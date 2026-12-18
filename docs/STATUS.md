@@ -5,8 +5,9 @@ _Last updated: 2026-12-18. Update this file at every milestone (see `CLAUDE.md` 
 ## Where we are
 **Phase 1 — core proof of concept (PWA)** is functionally complete (see ADR-0009 for how it was built).
 All five modules are written, unit-tested and checked in a browser; integration is done (all four
-end-to-end specs pass repeatedly, Docker image verified, README and `render.yaml` written). The review +
-fix pass is running.
+end-to-end specs pass repeatedly, Docker image verified, README and `render.yaml` written). The code is on
+GitHub: https://github.com/akshsisodiya/neontag-ar (`main`). The review + fix pass is paused before its
+first results.
 
 | Module | State | Evidence |
 |---|---|---|
@@ -16,24 +17,23 @@ fix pass is running.
 | Gameplay — `client/src/game`, Game/Calibrate screens | Done | 48 unit tests; practice, online and outfit-scan flows checked in the browser |
 | App shell — `main.ts`, `net`, `state`, `ui` | Done | 54 unit tests; two-browser create/join/settings/ready/kick/resume/start/end/results flow passed on the production build |
 | Integration — E2E, Docker, README | Done | E2E: multiplayer, identity (3 players), practice, PWA — 4/4 passed in three full runs (last two on 2026-12-18 after the restart: 34.5 s, 34.0 s); Docker image built and smoke-tested (non-root, health check, vision works from the container); README, `render.yaml`, screenshots in `docs/screenshots/`; SPEC updated. Log: `docs/process/reports/integration.md` |
-| Review + fix pass | In progress | 4 areas (server/security, vision, gameplay/app flow, mobile/PWA/effects): find → adversarial verify → fix |
+| Review + fix pass | Paused | 4 areas (server/security, vision, gameplay/app flow, mobile/PWA/effects): find → adversarial verify → fix. Started twice on 2026-12-18; both runs stopped before any result (first a usage limit, then stopped). Script: `docs/process/briefs/review.workflow.js` |
 
 Checked 2026-12-18 after the restart: typecheck clean, 39 test files / 562 unit tests passing.
 
 ## Next steps (in order)
-1. Review + fix pass: server/netcode/security, vision/geometry, gameplay/app flow, mobile/PWA/performance.
-2. Push to GitHub `sisodiyaaksh/neontag-ar` — **blocked**: GitHub is not yet linked to the owner's Claude
-   account (claude.ai GitHub connector, or `/web-setup` in the Claude Code CLI). Workaround in use: a git
-   bundle of the local repository is handed to the owner, who pushes it from their own computer.
-3. Deployment preparation — `docs/deployment.md`, ADR-0012 (**blocked on D2–D4**).
-4. Phase 2: accounts, friends and direct invites — `docs/design/accounts-friends-invites.md`, ADR-0013
+1. Review + fix pass: server/netcode/security, vision/geometry, gameplay/app flow, mobile/PWA/performance —
+   **paused until the owner resumes it**. Re-run `docs/process/briefs/review.workflow.js` (first update its
+   `ROOT` and `SCRATCH` paths for the new sandbox).
+2. Deployment preparation — `docs/deployment.md`, ADR-0012 (**blocked on D2–D4**).
+3. Phase 2: accounts, friends and direct invites — `docs/design/accounts-friends-invites.md`, ADR-0013
    (**blocked on D5–D8**).
-5. Real-device playtest on Android and iPhone; tune detection / identity thresholds from the findings.
+4. Real-device playtest on Android and iPhone; tune detection / identity thresholds from the findings.
 
 ## Open decisions (product owner)
 | # | Decision | Options | Recommendation |
 |---|---|---|---|
-| D1 | Code repository | **Decided: `sisodiyaaksh/neontag-ar`** (GitHub) | Push pending — see next step 3 |
+| D1 | Code repository | **Decided: `akshsisodiya/neontag-ar`** (GitHub, public) | Done — pushed 2026-12-18 (`sisodiyaaksh/neontag-ar`, recorded earlier, was a typo) |
 | D2 | Hosting | Render Starter (~$7/month) · Oracle Cloud Always Free VM + Caddy ($0, more setup) · Fly.io | See ADR-0012 |
 | D3 | Region | Closest to the testers | — |
 | D4 | Domain | Platform subdomain · custom domain (e.g. `play.company.com`) | Decide before sharing install links: an installed PWA is tied to its domain |
@@ -61,7 +61,9 @@ Checked 2026-12-18 after the restart: typecheck clean, 39 test files / 562 unit 
 - Contract deviations accepted during the build: ADR-0010.
 
 ## How to resume
-- This repository (code + `docs/`) is the source of truth. Agent scratch notes lived in an ephemeral sandbox
-  and are not needed.
+- This repository (code + `docs/`) is the source of truth: https://github.com/akshsisodiya/neontag-ar,
+  default branch `main`. A cloud session can attach it once GitHub is linked to that Claude account (done for
+  the owner's account on 2026-12-18). Commit new work on a branch and push it. Agent scratch notes lived in
+  an ephemeral sandbox and are not needed.
 - What each module engineer built, verified and flagged: `docs/process/reports/`. The briefs they worked
   from: `docs/process/briefs/`.

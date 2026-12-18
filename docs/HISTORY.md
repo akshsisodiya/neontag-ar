@@ -33,6 +33,13 @@ to ADRs / designs for details.
 - Repository chosen: `sisodiyaaksh/neontag-ar`. Linking GitHub to Claude failed for now, and attaching the
   owner's computer is not available for this account, so the local repository was committed and handed over
   as a git bundle for a manual push. After the restart: typecheck clean, 562 unit tests passing.
+- GitHub: the repository is `akshsisodiya/neontag-ar` (public); `sisodiyaaksh/neontag-ar` above was a typo.
+  The owner pushed the bundle from their computer (`main` = `02b311a`), then linked GitHub to Claude; the
+  cloud session attached the repository and connected its existing checkout to it as `origin` (same commits,
+  so no re-clone).
+- Review + fix pass: restarted after the usage limit reset, then stopped before it returned anything; paused
+  until the owner resumes it. Its script is now kept in `docs/process/briefs/review.workflow.js`.
+- Next: review/fix pass (when resumed) → deployment (D2–D4) → phase 2 (D5–D8).
 
 ## 2026-12-17
 - Requirements received (`docs/REQUIREMENTS.md`); clarified that the first proof of concept is a PWA

@@ -4,6 +4,7 @@ Multiplayer augmented-reality laser tag for phones, delivered as an installable 
 Phones run pose detection on the camera feed; every opponent gets a name + health bar above the head;
 shots are animated on their bodies; players join a match with a 4-character room code (or link / QR).
 One authoritative Node.js WebSocket server keeps rooms in memory.
+Code: https://github.com/akshsisodiya/neontag-ar (default branch `main`; new work goes on a branch).
 
 ## Start here (every new session or account)
 1. Read **`docs/STATUS.md`** — current state, next steps, open decisions, known issues. It is the source
