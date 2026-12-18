@@ -18,5 +18,8 @@ export function createGameScreen(ctx: AppContext, mode: 'online' | 'practice'): 
       controller?.unmount();
       controller = null;
     },
+    onBack(): void {
+      controller?.handleBack();
+    },
   };
 }

@@ -15,6 +15,7 @@ import { loadSettings, sanitizeSettingsPatch, storeSettings } from './state/sett
 import type { ConnectionApi, LocalSettings, Route, Screen, VisionPipelineApi } from './types';
 import { friendlyError, leftMessage } from './ui/errors';
 import { InstallManager } from './ui/install';
+import { HistoryGuard } from './ui/historyGuard';
 import { Router } from './ui/router';
 import { phaseNavigation } from './ui/routing';
 import { createCalibrateScreen } from './ui/screens/CalibrateScreen';
@@ -24,6 +25,7 @@ import { createLobbyScreen } from './ui/screens/LobbyScreen';
 import { createResultsScreen } from './ui/screens/ResultsScreen';
 import type { ShellContext, ShellState } from './ui/shell';
 import { Toaster } from './ui/toast';
+import { closeTopSheet, onSheetsChange, openSheetCount } from './ui/widgets';
 
 /** Elements whose taps get the UI click sound + a light haptic (the game screen has its own feedback). */
 const TAP_FEEDBACK_SELECTOR = '.ui-btn, .ui-iconbtn, .ui-seg__opt, .ui-switch__input, .lobby-code, .lobby-player__kick';
@@ -142,6 +144,21 @@ function boot(): void {
     if (route.name !== 'home') router?.navigate({ name: 'home' });
   });
 
+  // --- system back button / gesture (ADR-0021) ---------------------------------------------------------------------
+  // On room screens (and while a sheet is open) a guard history entry keeps back from closing the app; back then
+  // closes the newest sheet or goes to the screen's onBack (e.g. "Leave the room?").
+  const guard = new HistoryGuard(
+    history,
+    () => openSheetCount() > 0 || (router?.route != null && router.route.name !== 'home'),
+    () => {
+      if (closeTopSheet()) return;
+      router?.back();
+    },
+  );
+  router.onChange(() => guard.sync());
+  onSheetsChange(() => guard.sync());
+  window.addEventListener('popstate', () => guard.handlePopState());
+
   // --- global phase following ----------------------------------------------------------------------------------
   let lastPhase: Phase | null = null;
   let lastCode: string | null = store.session?.code ?? null;
@@ -186,7 +203,10 @@ function boot(): void {
 
   // --- connection health hints -----------------------------------------------------------------------------------
   window.addEventListener('online', () => conn.nudge());
+  // In the background (another app in front) no game sound may play: suspend the audio (all screens).
+  sfx.setBackground(document.visibilityState === 'hidden');
   document.addEventListener('visibilitychange', () => {
+    sfx.setBackground(document.visibilityState === 'hidden');
     if (document.visibilityState === 'visible') conn.nudge();
   });
   window.addEventListener('pageshow', (ev) => {

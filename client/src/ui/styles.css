@@ -178,11 +178,38 @@ button {
 
 .scr-top__title {
   flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 20px;
   font-weight: 800;
   letter-spacing: 0.22em;
   text-transform: uppercase;
   color: var(--text);
+}
+
+/* Very narrow screens: the header (Leave · title · connection pill) must not scroll the page sideways. */
+@media (max-width: 359px) {
+  .scr-top {
+    gap: 8px;
+  }
+  .scr-top__title {
+    font-size: 17px;
+    letter-spacing: 0.14em;
+  }
+  .scr-top .app-conn {
+    padding: 0 10px;
+  }
+  /* Only the status dot stays visible; the text is kept for screen readers. */
+  .scr-top .app-conn__text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
 
 .scr-actions {

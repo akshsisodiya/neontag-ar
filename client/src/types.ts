@@ -155,6 +155,12 @@ export interface VisionPipelineApi {
   readonly stats: VisionStats;
   /** Switch model variant (re-initialises the detector). */
   setModel(model: ModelVariant): Promise<void>;
+  /**
+   * Detection stopped for good after init() had succeeded: the detector kept failing (crash / hang recovery
+   * budget exhausted) or could not be restarted. Screens show their "AR could not start" overlay; Retry calls
+   * init() again, which starts a fresh detector (ADR-0023).
+   */
+  onError(cb: (err: Error) => void): () => void;
   dispose(): void;
 }
 
@@ -521,6 +527,11 @@ export type Route =
 export interface Screen {
   mount(root: HTMLElement): void | Promise<void>;
   unmount(): void;
+  /**
+   * The system back button / back gesture while this screen is shown (main.ts keeps a history guard entry on
+   * room screens, ADR-0021). Optional: e.g. ask before leaving the room, close an in-screen dialog.
+   */
+  onBack?(): void;
 }
 
 /** Shared services handed to every screen. Created once by main.ts. */

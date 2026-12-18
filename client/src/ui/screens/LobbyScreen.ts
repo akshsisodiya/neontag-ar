@@ -7,7 +7,7 @@ import { Disposer, copyText, h, icon, setClass, setText } from '../dom';
 import { durationLabel, inviteUrl, killLimitLabel, outfitScanMatters, settingsSummary, startBlockReason, unscannedWarning } from '../format';
 import { qrSvg } from '../qr';
 import { connectionChip, type ShellContext } from '../shell';
-import { button, segmented, setButtonLabel, type Segmented } from '../widgets';
+import { button, confirmSheet, segmented, setButtonLabel, type Segmented, type SheetHandle } from '../widgets';
 
 /** How long the kick button stays armed after the first tap. */
 const KICK_ARM_MS = 3000;
@@ -35,6 +35,7 @@ type SettingKey = keyof GameSettings;
 export function createLobbyScreen(ctx: ShellContext): Screen {
   const d = new Disposer();
   const rows = new Map<string, Row>();
+  let leaveAsk: SheetHandle | null = null;
 
   return {
     mount(root: HTMLElement) {
@@ -403,7 +404,20 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
     },
 
     unmount() {
+      leaveAsk?.close();
+      leaveAsk = null;
       d.dispose();
+    },
+
+    /** System back (ADR-0021): ask before leaving the room instead of closing the app. */
+    onBack() {
+      if (leaveAsk) return;
+      const ask = confirmSheet({ title: 'Leave the room?', text: 'You can join again with the room code.', okLabel: 'Leave', cancelLabel: 'Stay', testid: 'leave-sheet' });
+      leaveAsk = ask;
+      void ask.result.then((ok) => {
+        if (leaveAsk === ask) leaveAsk = null;
+        if (ok) ctx.store.leave();
+      });
     },
   };
 }

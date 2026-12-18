@@ -59,6 +59,8 @@ export interface GrabbedFrame {
   ctx: CanvasRenderingContext2D;
   width: number;
   height: number;
+  /** A new scene starts with this frame (first after start(), new camera stream / size): drop MediaPipe tracking. */
+  resetTracking?: boolean;
 }
 
 /** Where detection runs: a module worker, or the main thread as a fallback. */
@@ -79,7 +81,7 @@ export interface DetectorBackend {
 export type MainToWorker =
   | { type: 'init'; reqId: number; config: EngineConfig }
   /** `bitmap` is transferred; the worker closes it. `timestamp` = main-thread capture time (ms). */
-  | { type: 'frame'; reqId: number; bitmap: ImageBitmap; timestamp: number; crop: CropRect };
+  | { type: 'frame'; reqId: number; bitmap: ImageBitmap; timestamp: number; crop: CropRect; resetTracking?: boolean };
 
 export type WorkerToMain =
   | { type: 'progress'; reqId: number; stage: string; fraction: number }

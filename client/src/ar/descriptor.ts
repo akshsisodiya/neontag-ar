@@ -15,11 +15,27 @@ import {
 import type { Landmark } from '../types';
 import { LM } from '../types';
 
-/** Minimal RGBA image (ImageData, or anything shaped like it). */
+/**
+ * Minimal RGBA image (ImageData, or anything shaped like it). It may be a WINDOW of a larger frame: `data`,
+ * `width` and `height` describe the window, which sits at (`x`, `y`) in a frame of `frameWidth` × `frameHeight`
+ * px; landmarks are always relative to the whole frame. Without these fields the image is the whole frame.
+ */
 export interface ImageDataLike {
   readonly data: ArrayLike<number>;
   readonly width: number;
   readonly height: number;
+  readonly x?: number;
+  readonly y?: number;
+  readonly frameWidth?: number;
+  readonly frameHeight?: number;
+}
+
+/** Integer pixel rectangle. */
+export interface PixelRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
 }
 
 /** Index of the first achromatic bin inside a region. */
@@ -118,7 +134,12 @@ function sampleRegion(
   out: number[],
   offset: number,
 ): number {
-  const { width: W, height: H, data } = img;
+  const { width: ww, height: wh, data } = img;
+  // Frame size (sample positions are frame pixels) and the window's origin in it.
+  const W = img.frameWidth ?? ww;
+  const H = img.frameHeight ?? wh;
+  const ox = img.x ?? 0;
+  const oy = img.y ?? 0;
   let count = 0;
   for (let j = 0; j < GRID; j++) {
     const t = t0 + ((t1 - t0) * j) / (GRID - 1);
@@ -139,11 +160,13 @@ function sampleRegion(
       let n = 0;
       for (let dy = -step; dy <= step; dy += step || 1) {
         const y = cy + dy;
-        if (y < 0 || y >= H) continue;
+        const wy = y - oy;
+        if (y < 0 || y >= H || wy < 0 || wy >= wh) continue;
         for (let dx = -step; dx <= step; dx += step || 1) {
           const x = cx + dx;
-          if (x < 0 || x >= W) continue;
-          const idx = (y * W + x) * 4;
+          const wx = x - ox;
+          if (x < 0 || x >= W || wx < 0 || wx >= ww) continue;
+          const idx = (wy * ww + wx) * 4;
           r += data[idx];
           g += data[idx + 1];
           b += data[idx + 2];
@@ -159,9 +182,12 @@ function sampleRegion(
 }
 
 /** Neighbourhood spacing for a patch: 3×3 samples spread over up to 5 px, shrinking to 1 px for tiny people. */
+/** Largest neighbourhood spacing neighbourhoodStep() returns. */
+const MAX_STEP = 2;
+
 function neighbourhoodStep(patchW: number, patchH: number): number {
   const cell = Math.min(patchW, patchH) / (GRID - 1);
-  if (cell >= 6) return 2;
+  if (cell >= 6) return MAX_STEP;
   if (cell >= 3) return 1;
   return 0;
 }
@@ -188,18 +214,21 @@ function zeroRegion(d: number[], offset: number): void {
   for (let i = 0; i < DESCRIPTOR_REGION_BINS; i++) d[offset + i] = 0;
 }
 
-/**
- * Computes the outfit descriptor of one person.
- * `landmarks` are normalized to `img` (pixel = x·width, y·height).
- * Returns null when the shoulders are unreliable (v < 0.5) or the shirt region has too few pixels.
- */
-export function computeDescriptor(img: ImageDataLike, landmarks: readonly Landmark[]): number[] | null {
-  if (!img || !(img.width > 0) || !(img.height > 0) || img.data.length < img.width * img.height * 4) return null;
+/** Pixel-space geometry of the regions a descriptor samples (shared by computeDescriptor and its bounds). */
+interface DescriptorQuads {
+  LS: P2;
+  RS: P2;
+  LH: P2;
+  RH: P2;
+  sw: number;
+  /** Knees, when the trousers region can be sampled. */
+  knees: { LK: P2; RK: P2 } | null;
+}
+
+function descriptorQuads(landmarks: readonly Landmark[], W: number, H: number): DescriptorQuads | null {
   const ls = landmarks[LM.LEFT_SHOULDER];
   const rs = landmarks[LM.RIGHT_SHOULDER];
   if (!finitePoint(ls) || !finitePoint(rs) || vis(ls) < SHOULDER_MIN_V || vis(rs) < SHOULDER_MIN_V) return null;
-  const W = img.width;
-  const H = img.height;
   const LS: P2 = { x: ls.x * W, y: ls.y * H };
   const RS: P2 = { x: rs.x * W, y: rs.y * H };
   const sw = Math.hypot(RS.x - LS.x, RS.y - LS.y);
@@ -233,6 +262,68 @@ export function computeDescriptor(img: ImageDataLike, landmarks: readonly Landma
     LH = { x: LS.x + dx * off, y: LS.y + dy * off };
     RH = { x: RS.x + dx * off, y: RS.y + dy * off };
   }
+  const lk = landmarks[LM.LEFT_KNEE];
+  const rk = landmarks[LM.RIGHT_KNEE];
+  const knees =
+    finitePoint(lk) && finitePoint(rk) && vis(lk) >= JOINT_MIN_V && vis(rk) >= JOINT_MIN_V
+      ? { LK: { x: lk.x * W, y: lk.y * H }, RK: { x: rk.x * W, y: rk.y * H } }
+      : null;
+  return { LS, RS, LH, RH, sw, knees };
+}
+
+/**
+ * The pixel rectangle (clamped to the W×H frame) that holds every pixel computeDescriptor may read for this
+ * pose, or null when no descriptor is possible. Lets the caller read back only that part of the frame
+ * (a full-frame getImageData allocates ~1 MB per frame).
+ */
+export function descriptorSampleBounds(landmarks: readonly Landmark[], W: number, H: number): PixelRect | null {
+  if (!(W > 0) || !(H > 0)) return null;
+  const q = descriptorQuads(landmarks, W, H);
+  if (!q) return null;
+  const pts = q.knees ? [q.LS, q.RS, q.LH, q.RH, q.knees.LK, q.knees.RK] : [q.LS, q.RS, q.LH, q.RH];
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  for (const p of pts) {
+    x0 = Math.min(x0, p.x);
+    y0 = Math.min(y0, p.y);
+    x1 = Math.max(x1, p.x);
+    y1 = Math.max(y1, p.y);
+  }
+  // Every sample lies inside the quads' bounding box; its 3×3 neighbourhood reaches at most MAX_STEP px further.
+  const pad = MAX_STEP + 1;
+  const left = Math.max(0, Math.floor(x0) - pad);
+  const top = Math.max(0, Math.floor(y0) - pad);
+  const right = Math.min(W, Math.ceil(x1) + pad + 1);
+  const bottom = Math.min(H, Math.ceil(y1) + pad + 1);
+  if (!(right > left && bottom > top)) return null;
+  return { x: left, y: top, w: right - left, h: bottom - top };
+}
+
+/** Smallest rectangle containing both (either may be null). */
+export function unionRect(a: PixelRect | null, b: PixelRect | null): PixelRect | null {
+  if (!a) return b;
+  if (!b) return a;
+  const x = Math.min(a.x, b.x);
+  const y = Math.min(a.y, b.y);
+  return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y };
+}
+
+/**
+ * Computes the outfit descriptor of one person.
+ * `landmarks` are normalized to the frame `img` belongs to (pixel = x·frameWidth, y·frameHeight; see
+ * ImageDataLike — `img` may be a window of that frame, e.g. from descriptorSampleBounds).
+ * Returns null when the shoulders are unreliable (v < 0.5) or the shirt region has too few pixels.
+ */
+export function computeDescriptor(img: ImageDataLike, landmarks: readonly Landmark[]): number[] | null {
+  if (!img || !(img.width > 0) || !(img.height > 0) || img.data.length < img.width * img.height * 4) return null;
+  const W = img.frameWidth ?? img.width;
+  const H = img.frameHeight ?? img.height;
+  if (!(W > 0) || !(H > 0)) return null;
+  const q = descriptorQuads(landmarks, W, H);
+  if (!q) return null;
+  const { LS, RS, LH, RH, sw } = q;
 
   const out = new Array<number>(DESCRIPTOR_LENGTH).fill(0);
   const torsoLen = Math.hypot((LH.x + RH.x) / 2 - (LS.x + RS.x) / 2, (LH.y + RH.y) / 2 - (LS.y + RS.y) / 2);
@@ -241,11 +332,8 @@ export function computeDescriptor(img: ImageDataLike, landmarks: readonly Landma
   if (n0 < MIN_REGION_SAMPLES) return null;
   normalizeRegion(out, SHIRT_OFFSET);
 
-  const lk = landmarks[LM.LEFT_KNEE];
-  const rk = landmarks[LM.RIGHT_KNEE];
-  if (finitePoint(lk) && finitePoint(rk) && vis(lk) >= JOINT_MIN_V && vis(rk) >= JOINT_MIN_V) {
-    const LK: P2 = { x: lk.x * W, y: lk.y * H };
-    const RK: P2 = { x: rk.x * W, y: rk.y * H };
+  if (q.knees) {
+    const { LK, RK } = q.knees;
     const hipW = Math.hypot(RH.x - LH.x, RH.y - LH.y);
     const thighLen = Math.hypot((LK.x + RK.x) / 2 - (LH.x + RH.x) / 2, (LK.y + RK.y) / 2 - (LH.y + RH.y) / 2);
     const legStep = neighbourhoodStep(hipW * 0.7, thighLen * 0.45);
@@ -256,7 +344,6 @@ export function computeDescriptor(img: ImageDataLike, landmarks: readonly Landma
   return out;
 }
 
-/** True when `d` has the descriptor layout (length + finite, non-negative values). */
 export function isDescriptor(d: unknown): d is number[] {
   if (!Array.isArray(d) || d.length !== DESCRIPTOR_LENGTH) return false;
   for (let i = 0; i < d.length; i++) {

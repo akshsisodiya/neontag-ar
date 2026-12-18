@@ -53,6 +53,15 @@ export function urlHost(address: string): string {
   return address.includes(':') ? `[${address}]` : address;
 }
 
+/**
+ * Addresses for the self-signed certificate's SANs: exactly the IPv4 ones phones are given (lanUrls). IPv6
+ * global / unique-local addresses are left out on purpose: temporary privacy addresses rotate (typically
+ * daily), and any SAN change regenerates the certificate, making every phone accept the warning again.
+ */
+export function certificateIps(addresses: readonly LanAddress[]): string[] {
+  return addresses.filter((a) => a.family === 4).map((a) => a.address);
+}
+
 /** URLs phones can open, IPv4 only (nobody types IPv6 addresses). */
 export function lanUrls(protocol: 'http' | 'https', port: number, addresses: readonly LanAddress[]): string[] {
   return addresses.filter((a) => a.family === 4).map((a) => `${protocol}://${a.address}:${port}`);

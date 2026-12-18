@@ -284,6 +284,44 @@ describe('RoomStore', () => {
     expect(store.session).toBeNull();
   });
 
+  for (const code of ['SESSION_EXPIRED', 'RATE_LIMITED'] as const) {
+    it(`leave() during a resume that is rejected (${code}) does not swallow the next welcome (SRV-3)`, () => {
+      const storage = new MemoryStorage();
+      storage.setItem(SESSION_STORAGE_KEY, JSON.stringify({ code: 'ABCD', playerId: 'p2', token: 't2' }));
+      const { conn, store } = setup(storage);
+      const errors: string[] = [];
+      store.onError((c) => errors.push(c));
+      conn.setStatus('open'); // resume sent
+      store.leave();
+      conn.receive({ t: 'error', code, message: 'rejected' }); // answer to the resume
+      conn.receive({ t: 'error', code: 'NOT_IN_ROOM', message: 'You are not in a room' }); // answer to the leave
+      store.create('Bob');
+      expect(conn.sent.map((m) => m.t)).toEqual(['resume', 'leave', 'create']);
+      expect(store.busy).toBe(true);
+      conn.receive({ t: 'welcome', playerId: 'p9', token: 't9', room: snapshot({ code: 'WXYZ', hostId: 'p9' }) });
+      expect(store.room?.code).toBe('WXYZ');
+      expect(store.myId).toBe('p9');
+      expect(store.busy).toBe(false);
+      // The stale answers were consumed silently (no error toast on Home).
+      expect(errors).toEqual([]);
+    });
+  }
+
+  it('create right after leave-during-resume: the stale NOT_IN_ROOM does not clear busy early', () => {
+    const storage = new MemoryStorage();
+    storage.setItem(SESSION_STORAGE_KEY, JSON.stringify({ code: 'ABCD', playerId: 'p2', token: 't2' }));
+    const { conn, store } = setup(storage);
+    conn.setStatus('open');
+    store.leave();
+    store.create('Bob'); // sent before the server answered resume + leave
+    conn.receive({ t: 'error', code: 'SESSION_EXPIRED', message: 'expired' });
+    conn.receive({ t: 'error', code: 'NOT_IN_ROOM', message: 'not in a room' });
+    expect(store.busy).toBe(true);
+    conn.receive({ t: 'welcome', playerId: 'p9', token: 't9', room: snapshot({ code: 'WXYZ' }) });
+    expect(store.room?.code).toBe('WXYZ');
+    expect(store.busy).toBe(false);
+  });
+
   it('patches shots and respawns and emits events after patching', () => {
     const { conn, store } = setup();
     conn.setStatus('open');

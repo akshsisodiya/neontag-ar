@@ -1,7 +1,12 @@
 // NeonTag AR service worker (SPEC §7.5).
 //
 // - Versioned caches. The app-shell cache (index.html, build assets, icons) is replaced when VERSION changes (every
-//   build stamps a new VERSION); the large pose model + WASM files live in their own cache, which survives app updates.
+//   build stamps a new VERSION). The large pose model + MediaPipe WASM files live in their own cache, named after
+//   MODEL_VERSION (a hash of exactly those shipped bytes + the tasks-vision version, ADR-0022): it survives
+//   ordinary app updates, and is replaced when the runtime or a model changes, so new tasks-vision JS (bundled in
+//   the hashed /assets/) never runs against an old cached WASM.
+// - Install precaches the shell plus every built JS/CSS file (PRECACHE), including the lazily loaded vision
+//   worker / main-thread backend: a page that outlives a deploy can still start AR (old chunks 404 on the server).
 // - Navigations: network-first (fresh index.html when online); the cached shell when offline or the network
 //   is slower than NAV_TIMEOUT_MS.
 // - /assets/ (content-hashed build output), /icons/, /models/, /mediapipe/: cache-first.
@@ -9,10 +14,14 @@
 // - No skipWaiting(): an updated worker takes over once every tab of the old version is closed, so a running
 //   game never loses the files of the version it started with.
 
-// Replaced with a hash of the build output by vite.config.ts (serviceWorkerVersion) on every production build.
+// Stamped by vite.config.ts (serviceWorkerVersion → client/src/ui/swBuild.ts) on every production build:
+// VERSION = hash of the build output; MODEL_VERSION = hash of the shipped /mediapipe/ + /models/ files;
+// PRECACHE = every built /assets/ JS and CSS file.
 const VERSION = 'dev';
+const MODEL_VERSION = 'dev';
+const PRECACHE = [];
 const SHELL_CACHE = `neontag-shell-${VERSION}`;
-const MODEL_CACHE = 'neontag-models-v1';
+const MODEL_CACHE = `neontag-models-${MODEL_VERSION}`;
 const KEEP = new Set([SHELL_CACHE, MODEL_CACHE]);
 const SHELL_URL = '/';
 const SHELL_EXTRAS = ['/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/apple-touch-icon.png', '/icons/favicon-32.png'];
@@ -61,7 +70,10 @@ self.addEventListener('fetch', (event) => {
   // Anything else (sw.js, robots.txt, ...): default network handling.
 });
 
-/** Caches the app shell and the build assets index.html references, so the next start works offline. */
+/**
+ * Caches the app shell, the build assets index.html references and every other built JS/CSS file (PRECACHE),
+ * so the next start works offline and AR can start after a deploy removed this release's chunks from the server.
+ */
 async function precache() {
   const cache = await caches.open(SHELL_CACHE);
   await cache.add(new Request(SHELL_URL, { cache: 'reload' }));
@@ -69,7 +81,7 @@ async function precache() {
   const shell = await cache.match(SHELL_URL);
   if (!shell) return;
   const html = await shell.text();
-  const assets = new Set();
+  const assets = new Set(PRECACHE);
   for (const m of html.matchAll(/(?:src|href)="(\/assets\/[^"?#]+)"/g)) assets.add(m[1]);
   await Promise.all([...assets].map((u) => cache.add(u).catch(() => undefined)));
 }

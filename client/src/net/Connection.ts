@@ -123,6 +123,8 @@ export class Connection implements ConnectionApi {
   private attempt = 0;
   private everOpened = false;
   private openedAt = 0;
+  /** When the current socket last delivered anything (0 = nothing yet). */
+  private lastHeardAt = 0;
   private retryTimer: Timer | null = null;
   private connectTimer: Timer | null = null;
   private pingTimer: ReturnType<typeof setInterval> | null = null;
@@ -256,6 +258,7 @@ export class Connection implements ConnectionApi {
     this.clearConnectTimer();
     this.everOpened = true;
     this.openedAt = Date.now();
+    this.lastHeardAt = 0;
     this.awaitingSince = null;
     this.pingTimer = setInterval(() => this.pingTick(), this.pingIntervalMs);
     this.setStatus('open');
@@ -266,20 +269,20 @@ export class Connection implements ConnectionApi {
   private handleClose(sock: SocketLike, code: number): void {
     if (sock !== this.ws) return;
     this._lastCloseCode = code;
-    const wasOpenFor = this.openedAt > 0 ? Date.now() - this.openedAt : 0;
+    this.resetBackoffIfStable(Date.now());
     this.detach(sock);
     this.ws = null;
     if (!this.wanted) {
       this.setStatus('closed');
       return;
     }
-    if (wasOpenFor >= STABLE_OPEN_MS) this.attempt = 0;
     this.scheduleReconnect();
   }
 
   private handleData(sock: SocketLike, data: unknown): void {
     if (sock !== this.ws) return;
     this.awaitingSince = null;
+    this.lastHeardAt = Date.now();
     if (typeof data !== 'string') return;
     let parsed: unknown;
     try {
@@ -298,6 +301,16 @@ export class Connection implements ConnectionApi {
         console.error('[neontag] message listener failed', err);
       }
     }
+  }
+
+  /**
+   * Every path that loses an opened socket (close event, pong timeout) goes through here before detaching:
+   * a socket that worked for at least STABLE_OPEN_MS restarts the backoff at the minimum delay.
+   * `workedUntil` is the close time for a close event, but the last received data for a pong timeout
+   * (a socket that went silent right after opening was never healthy and must keep backing off).
+   */
+  private resetBackoffIfStable(workedUntil: number): void {
+    if (this.openedAt > 0 && workedUntil - this.openedAt >= STABLE_OPEN_MS) this.attempt = 0;
   }
 
   /** Closes and forgets the current socket without waiting for its close event. */
@@ -324,6 +337,7 @@ export class Connection implements ConnectionApi {
       this.pingTimer = null;
     }
     this.openedAt = 0;
+    this.lastHeardAt = 0;
     this.awaitingSince = null;
   }
 
@@ -360,6 +374,7 @@ export class Connection implements ConnectionApi {
   private pingTick(): void {
     if (this.awaitingSince !== null && Date.now() - this.awaitingSince > this.pongTimeoutMs) {
       // Nothing received since a ping sent long ago: the socket is dead even if the browser has not noticed.
+      this.resetBackoffIfStable(this.lastHeardAt);
       this.dropSocket(4002, 'pong timeout');
       this.scheduleReconnect();
       return;

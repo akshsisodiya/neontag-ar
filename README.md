@@ -41,7 +41,9 @@ Progressive Web App (PWA). This is the first proof of concept.
 - **Outfit scan** to tell players apart by their clothes in games with 3+ players.
 - **Practice mode**: offline, every detected person becomes a training dummy.
 - **PWA**: installable (Android "Install app", iPhone "Add to Home Screen"), works full screen, the app
-  shell and the pose model are cached by a service worker.
+  shell and the pose model are cached by a service worker (the model cache is replaced automatically when the
+  MediaPipe runtime or a model changes). The system back button / gesture asks before leaving a room instead
+  of closing the app.
 
 ## Testing on phones
 Phones only give a web page the camera (and service workers / installation) over **trusted HTTPS**. Pick one:

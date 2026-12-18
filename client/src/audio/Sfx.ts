@@ -390,6 +390,8 @@ export class Sfx implements SfxEngineApi {
   private unlocked = false;
   private primed = false;
   private _muted = false;
+  /** The page is hidden (app in the background): silent, and the context is suspended. */
+  private background = false;
   private readonly volume: number;
   private readonly createContext: AudioContextFactory;
   /** End times of recently started voices (ring buffer) for the voice cap. */
@@ -439,7 +441,7 @@ export class Sfx implements SfxEngineApi {
     const ctx = this.ctx;
     const master = this.master;
     const noiseBuf = this.noiseBuffer;
-    if (!ctx || !master || !noiseBuf || !this.unlocked || this._muted) return;
+    if (!ctx || !master || !noiseBuf || !this.unlocked || this._muted || this.background) return;
     const recipe = RECIPES[name];
     if (!recipe) return;
     try {
@@ -469,6 +471,28 @@ export class Sfx implements SfxEngineApi {
   setHeartbeat(intensity: number): void {
     const k = Number.isFinite(intensity) ? Math.min(1, Math.max(0, intensity)) : 0;
     this.heartbeatIntensity = k;
+    this.syncHeartbeat();
+  }
+
+  /**
+   * The page went to the background (true) or came back (false). Android Chrome keeps a running AudioContext
+   * audible in the background, and a match keeps sending shot events while hidden: suspend the context so no
+   * laser / hurt / death sound plays over other apps, and resume it on return (allowed once unlocked).
+   */
+  setBackground(hidden: boolean): void {
+    this.background = !!hidden;
+    const ctx = this.ctx;
+    if (ctx) {
+      try {
+        if (this.background) {
+          if (ctx.state === 'running') ctx.suspend().catch(() => undefined);
+        } else if (this.unlocked) {
+          this.tryResume(ctx);
+        }
+      } catch {
+        // suspend() / resume() unavailable: play() still honours the background flag.
+      }
+    }
     this.syncHeartbeat();
   }
 
@@ -543,7 +567,7 @@ export class Sfx implements SfxEngineApi {
 
   /** Starts or stops the heartbeat scheduler according to intensity and context state. */
   private syncHeartbeat(): void {
-    const shouldRun = this.heartbeatIntensity > 0 && this.ctx !== null && this.unlocked;
+    const shouldRun = this.heartbeatIntensity > 0 && this.ctx !== null && this.unlocked && !this.background;
     if (shouldRun && this.heartbeatTimer === null) {
       this.nextBeat = 0;
       this.heartbeatTimer = setInterval(() => this.heartbeatTick(), HEARTBEAT_TICK_MS);

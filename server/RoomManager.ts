@@ -7,6 +7,8 @@ import {
   MAX_ROOMS,
   MSG_BURST,
   MSG_RATE_PER_SEC,
+  ROOM_CREATE_BURST,
+  ROOM_CREATE_RATE_PER_SEC,
 } from '../shared/constants';
 import type { ClientMessage, ErrorCode, LeftReason, ServerMessage } from '../shared/protocol';
 import { isValidRoomCode, normalizeRoomCode } from '../shared/rules';
@@ -33,6 +35,9 @@ export interface RoomManagerOptions {
   clock?: () => number;
   ids?: IdSource;
   maxRooms?: number;
+  /** Server-wide `create` token bucket (default ROOM_CREATE_RATE_PER_SEC / ROOM_CREATE_BURST). */
+  createRatePerSec?: number;
+  createBurst?: number;
   logger?: Logger;
 }
 
@@ -44,6 +49,8 @@ const IDLE_TICK_MS = 1000;
 const JOIN_FAILURE_WINDOW_MS = 60_000;
 /** RATE_LIMITED notices for dropped messages are sent at most once per this interval. */
 const RATE_NOTICE_INTERVAL_MS = 1000;
+/** "Server full" / "room creation throttled" warnings are logged at most once per this interval. */
+const CAPACITY_WARN_INTERVAL_MS = 10_000;
 
 /** Per-connection state. */
 export class ClientSession {
@@ -77,6 +84,11 @@ export class ClientSession {
 /** A room plus the sink that maps its player ids to live sessions. */
 class RoomEntry implements RoomSink {
   readonly sessions = new Map<string, ClientSession>();
+  /**
+   * Connections whose player the host kicked: they may not join this room again. Only as strong as a
+   * connection (a reload gets a new one) until real client IPs are available (TRUST_PROXY).
+   */
+  readonly kicked = new WeakSet<ClientSession>();
   room!: Room;
 
   send(playerIds: readonly string[], msg: ServerMessage): void {
@@ -94,6 +106,7 @@ class RoomEntry implements RoomSink {
     const s = this.sessions.get(playerId);
     if (!s) return;
     this.sessions.delete(playerId);
+    if (reason === 'kicked') this.kicked.add(s);
     s.entry = null;
     s.playerId = null;
     s.send({ t: 'left', reason });
@@ -126,6 +139,12 @@ export class RoomManager {
   private readonly clock: () => number;
   private readonly ids: IdSource;
   private readonly maxRooms: number;
+  private readonly createRate: number;
+  private readonly createBurst: number;
+  /** Server-wide token bucket for `create` (a create-then-close flood uses a new connection each time). */
+  private createTokens: number;
+  private createRefilledAt: number;
+  private lastCapacityWarn = Number.NEGATIVE_INFINITY;
   private readonly log: Logger;
   private nextSessionId = 1;
   private lastIdleTick = Number.NEGATIVE_INFINITY;
@@ -134,6 +153,10 @@ export class RoomManager {
     this.clock = opts.clock ?? Date.now;
     this.ids = opts.ids ?? cryptoIds;
     this.maxRooms = opts.maxRooms ?? MAX_ROOMS;
+    this.createRate = opts.createRatePerSec ?? ROOM_CREATE_RATE_PER_SEC;
+    this.createBurst = opts.createBurst ?? ROOM_CREATE_BURST;
+    this.createTokens = this.createBurst;
+    this.createRefilledAt = this.clock();
     this.log = opts.logger ?? silentLogger;
   }
 
@@ -207,12 +230,15 @@ export class RoomManager {
     }
   }
 
-  /** Advances all rooms: running rooms every call, idle rooms about once per second. */
+  /**
+   * Advances all rooms: running rooms (and rooms holding a throttled snapshot) every call, idle rooms about
+   * once per second.
+   */
   tick(now: number = this.clock()): void {
     const idle = now - this.lastIdleTick >= IDLE_TICK_MS;
     if (idle) this.lastIdleTick = now;
     for (const entry of [...this.rooms.values()]) {
-      if (entry.room.running || idle) this.guard(() => entry.room.tick(now), `tick of room ${entry.room.code}`);
+      if (entry.room.running || entry.room.hasPendingBroadcast || idle) this.guard(() => entry.room.tick(now), `tick of room ${entry.room.code}`);
       this.deleteIfDone(entry, now);
     }
   }
@@ -232,7 +258,7 @@ export class RoomManager {
         session.send({ t: 'pong', id: msg.id, clientTime: msg.clientTime, serverTime: now });
         return;
       case 'create':
-        this.create(session, msg.name);
+        this.create(session, msg.name, now);
         return;
       case 'join':
         this.join(session, msg.code, msg.name, now);
@@ -268,13 +294,19 @@ export class RoomManager {
     this.deleteIfDone(entry);
   }
 
-  private create(session: ClientSession, name: string): void {
+  private create(session: ClientSession, name: string, now: number): void {
     if (session.entry) {
       session.sendError('INVALID_STATE', 'Already in a room: leave it first');
       return;
     }
     if (this.rooms.size >= this.maxRooms) {
+      this.warnCapacity(now, `server full: ${this.rooms.size} rooms, refusing create`);
       session.sendError('SERVER_FULL', 'The server is full, please try again later');
+      return;
+    }
+    if (!this.takeCreateToken(now)) {
+      this.warnCapacity(now, 'room creation rate limit reached (possible create flood)');
+      session.sendError('RATE_LIMITED', 'Too many new rooms right now, please try again in a moment');
       return;
     }
     const code = this.allocateCode();
@@ -311,6 +343,11 @@ export class RoomManager {
     if (!entry) {
       session.joinFailures.push(now);
       session.sendError('ROOM_NOT_FOUND', `Room ${code || '?'} does not exist`);
+      return;
+    }
+    if (entry.kicked.has(session)) {
+      // No dedicated error code (protocol unchanged): INVALID_STATE with an explicit message.
+      session.sendError('INVALID_STATE', 'The host removed you from this room');
       return;
     }
     const added = entry.room.addPlayer(name);
@@ -372,6 +409,21 @@ export class RoomManager {
       session.sendError('RATE_LIMITED', 'Too many messages: some were dropped');
     }
     return false;
+  }
+
+  private takeCreateToken(now: number): boolean {
+    const elapsedSec = Math.max(0, now - this.createRefilledAt) / 1000;
+    this.createTokens = Math.min(this.createBurst, this.createTokens + elapsedSec * this.createRate);
+    this.createRefilledAt = now;
+    if (this.createTokens < 1) return false;
+    this.createTokens -= 1;
+    return true;
+  }
+
+  private warnCapacity(now: number, msg: string): void {
+    if (now - this.lastCapacityWarn < CAPACITY_WARN_INTERVAL_MS) return;
+    this.lastCapacityWarn = now;
+    this.log.warn(msg);
   }
 
   private tooManyJoinFailures(session: ClientSession, now: number): boolean {

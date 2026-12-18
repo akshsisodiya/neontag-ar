@@ -146,8 +146,13 @@ export class RoomStore implements RoomStoreApi {
   private pending: RoomRequest | null = null;
   /** create/join sent, waiting for welcome / error. */
   private awaitingReply = false;
-  /** leave() was called while a resume was in flight: its welcome must not put us back in the room. */
-  private discardWelcome = false;
+  /**
+   * leave() was called while a resume was in flight: the resume's answer (welcome or error) is stale and is
+   * consumed silently. The server answers in order, so it is the next welcome / error to arrive.
+   */
+  private discardResumeReply = false;
+  /** That stale resume was rejected, so the server answers our `leave` with NOT_IN_ROOM: consume it too. */
+  private discardNotInRoom = false;
 
   private readonly changeListeners = new Set<() => void>();
   private readonly shotListeners = new Set<(e: ShotEvent) => void>();
@@ -265,7 +270,7 @@ export class RoomStore implements RoomStoreApi {
     const wasInRoom = this._myId !== null || this._session !== null || this._resuming;
     // Not in a room: nothing to tell the server (it would answer NOT_IN_ROOM).
     const sent = wasInRoom && this.conn.send({ t: 'leave' });
-    if (this._resuming && sent) this.discardWelcome = true;
+    if (this._resuming && sent) this.discardResumeReply = true;
     this.pending = null;
     this.awaitingReply = false;
     this.forget();
@@ -307,7 +312,8 @@ export class RoomStore implements RoomStoreApi {
       // Whatever was in flight is lost with the socket; resume is re-sent on the next open.
       this._resuming = false;
       this.awaitingReply = false;
-      this.discardWelcome = false;
+      this.discardResumeReply = false;
+      this.discardNotInRoom = false;
     }
     this.emitChange();
   }
@@ -354,13 +360,15 @@ export class RoomStore implements RoomStoreApi {
   }
 
   private applyWelcome(playerId: string, token: string, room: RoomSnapshot): void {
-    if (this.discardWelcome) {
+    if (this.discardResumeReply) {
       // Answer to a resume sent before leave(): the server processes our `leave` right after it.
-      this.discardWelcome = false;
+      // A create/join sent after leave() is still outstanding: awaitingReply stays as it is.
+      this.discardResumeReply = false;
       this._resuming = false;
       this.emitChange();
       return;
     }
+    this.discardNotInRoom = false;
     const resumed = this._resuming;
     this._resuming = false;
     this.awaitingReply = false;
@@ -374,10 +382,21 @@ export class RoomStore implements RoomStoreApi {
   }
 
   private applyError(code: ErrorCode, message: string): void {
+    if (this.discardResumeReply) {
+      // The abandoned resume was rejected (SESSION_EXPIRED, RATE_LIMITED, ...): nothing to undo, the store
+      // already forgot the room. Without this the flag would stay set and swallow the welcome of the
+      // player's next create/join (SRV-3). Our `leave` then finds no room: its NOT_IN_ROOM is stale too.
+      this.discardResumeReply = false;
+      this.discardNotInRoom = true;
+      return;
+    }
+    if (this.discardNotInRoom && code === 'NOT_IN_ROOM') {
+      this.discardNotInRoom = false;
+      return;
+    }
     const wasResuming = this._resuming;
     if (wasResuming) {
       this._resuming = false;
-      this.discardWelcome = false;
     } else {
       this.awaitingReply = false;
     }

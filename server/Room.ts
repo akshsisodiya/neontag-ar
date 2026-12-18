@@ -7,8 +7,10 @@ import {
   COUNTDOWN_MS,
   DEFAULT_SETTINGS,
   EMPTY_ROOM_TTL_MS,
+  LONELY_ROOM_TTL_MS,
   MAX_PLAYERS,
   MIN_PLAYERS_TO_START,
+  PLAYER_UPDATE_INTERVAL_MS,
   RECONNECT_GRACE_MS,
   SHOT_RATE_TOLERANCE,
   SPAWN_PROTECTION_MS,
@@ -88,6 +90,8 @@ interface PlayerRecord {
   lastShotAt: number;
   /** When the connection dropped (null while connected). */
   disconnectedAt: number | null;
+  /** Server time of the last snapshot broadcast this player triggered with name/ready/team/signature. */
+  lastUpdateAt: number;
 }
 
 /** Signature values are stored with 4 decimals: plenty for colour histograms, ~3x smaller snapshots. */
@@ -113,6 +117,12 @@ export class Room {
   private _results: MatchResults | null = null;
   /** Since when nobody is connected (null while someone is). */
   private emptySince: number | null = null;
+  /** At some point the room had two or more players (else it gets the short LONELY_ROOM_TTL_MS). */
+  private everHadCompany = false;
+  /** A throttled player update is not broadcast yet (tick() flushes it). */
+  private broadcastPending = false;
+  /** Server time of the last `room` snapshot broadcast. */
+  private lastBroadcastAt = Number.NEGATIVE_INFINITY;
 
   constructor(opts: RoomOptions) {
     this.code = opts.code;
@@ -150,6 +160,10 @@ export class Room {
   get running(): boolean {
     return this._phase === 'countdown' || this._phase === 'playing';
   }
+  /** A throttled player update waits for tick(): the room wants the fast tick until it is sent. */
+  get hasPendingBroadcast(): boolean {
+    return this.broadcastPending;
+  }
   get playerCount(): number {
     return this.records.size;
   }
@@ -169,10 +183,15 @@ export class Room {
     return [...this.records.values()].map((r) => r.state);
   }
 
-  /** True when the room should be deleted: no players at all, or nobody connected for EMPTY_ROOM_TTL_MS. */
+  /**
+   * True when the room should be deleted: no players at all, or nobody connected for EMPTY_ROOM_TTL_MS —
+   * or only LONELY_ROOM_TTL_MS for a room that never had a second player (a creator who disconnected alone,
+   * e.g. a create-then-close flood; ADR-0017). The disconnected creator's resume then gets SESSION_EXPIRED.
+   */
   shouldDelete(now: number): boolean {
     if (this.records.size === 0) return true;
-    return this.emptySince !== null && now - this.emptySince >= EMPTY_ROOM_TTL_MS;
+    if (this.emptySince === null) return false;
+    return now - this.emptySince >= (this.everHadCompany ? EMPTY_ROOM_TTL_MS : LONELY_ROOM_TTL_MS);
   }
 
   snapshot(now: number = this.clock()): RoomSnapshot {
@@ -228,8 +247,15 @@ export class Room {
       swatch: null,
       joinedAt: now,
     };
-    this.records.set(id, { state, token, lastShotAt: Number.NEGATIVE_INFINITY, disconnectedAt: null });
+    this.records.set(id, {
+      state,
+      token,
+      lastShotAt: Number.NEGATIVE_INFINITY,
+      disconnectedAt: null,
+      lastUpdateAt: Number.NEGATIVE_INFINITY,
+    });
     this.emptySince = null;
+    if (this.records.size >= 2) this.everHadCompany = true;
     this.ensureHost();
     return { ok: true, playerId: id, token };
   }
@@ -321,7 +347,7 @@ export class Room {
     const name = uniqueName(sanitizeName(raw, rec.state.name), this.namesExcept(rec.state.id));
     if (name !== rec.state.name) {
       rec.state.name = name;
-      this.broadcastRoom();
+      this.broadcastPlayerUpdate(rec);
     }
     return null;
   }
@@ -331,7 +357,7 @@ export class Room {
     if (this._phase !== 'lobby') return err('INVALID_STATE', 'Ready can only be changed in the lobby');
     if (rec.state.ready !== ready) {
       rec.state.ready = ready;
-      this.broadcastRoom();
+      this.broadcastPlayerUpdate(rec);
     }
     return null;
   }
@@ -342,7 +368,7 @@ export class Room {
     if (this._settings.mode !== 'teams') return err('INVALID_STATE', 'The room is not in teams mode');
     if (rec.state.team !== team) {
       rec.state.team = team;
-      this.broadcastRoom();
+      this.broadcastPlayerUpdate(rec);
     }
     return null;
   }
@@ -352,10 +378,13 @@ export class Room {
       return err('BAD_REQUEST', 'Invalid outfit signature');
     }
     if (swatch !== null && !isValidSwatch(swatch)) return err('BAD_REQUEST', 'Invalid swatch colour');
-    rec.state.signature =
+    const rounded =
       signature === null ? null : signature.map((x) => Math.round(x * SIGNATURE_PRECISION) / SIGNATURE_PRECISION);
+    // Unchanged (e.g. re-sent after a resume): nothing to tell the others.
+    if (swatch === rec.state.swatch && sameSignature(rounded, rec.state.signature)) return null;
+    rec.state.signature = rounded;
     rec.state.swatch = swatch;
-    this.broadcastRoom();
+    this.broadcastPlayerUpdate(rec);
     return null;
   }
 
@@ -364,14 +393,17 @@ export class Room {
     if (this._phase !== 'lobby') return err('INVALID_STATE', 'Settings can only be changed in the lobby');
     if (!isValidSettingsPatch(patch)) return err('BAD_REQUEST', 'Unknown setting or value not allowed');
     const prevMode = this._settings.mode;
-    this._settings = { ...this._settings, ...patch };
+    const next = { ...this._settings, ...patch };
+    // Nothing changed: no snapshot (the host's own updates are throttled like a player's, see below).
+    if ((Object.keys(next) as (keyof GameSettings)[]).every((k) => next[k] === this._settings[k])) return null;
+    this._settings = next;
     if (this._settings.mode !== prevMode) {
       if (this._settings.mode === 'teams') this.balanceTeams();
       else for (const r of this.records.values()) r.state.team = null;
     }
     // Lobby health follows the configured maximum so the player list shows the right numbers.
     for (const r of this.records.values()) r.state.health = this._settings.maxHealth;
-    this.broadcastRoom();
+    this.broadcastPlayerUpdate(rec);
     return null;
   }
 
@@ -580,7 +612,10 @@ export class Room {
       dirty = false;
     }
 
-    if (dirty) this.broadcastRoom();
+    // A throttled player update (see broadcastPlayerUpdate) goes out once the interval has passed.
+    if (dirty || (this.broadcastPending && now - this.lastBroadcastAt >= PLAYER_UPDATE_INTERVAL_MS)) {
+      this.broadcastRoom();
+    }
   }
 
   private end(reason: EndReason, now: number): void {
@@ -644,6 +679,32 @@ export class Room {
   }
 
   private broadcastRoom(except?: string): void {
+    // Every snapshot carries the full state, so it also delivers any throttled player update.
+    this.broadcastPending = false;
+    this.lastBroadcastAt = this.clock();
     this.broadcast({ t: 'room', room: this.snapshot() }, except);
   }
+
+  /**
+   * Snapshot after a player's own name / ready / team / signature change. Each of these is a full snapshot to
+   * every peer, so one (modified) client could otherwise make the room broadcast at the message rate limit
+   * (40/s). The change is applied at once; the broadcast happens right away at most once per
+   * PLAYER_UPDATE_INTERVAL_MS per player, otherwise tick() sends one coalesced snapshot later (ADR-0018).
+   */
+  private broadcastPlayerUpdate(rec: PlayerRecord): void {
+    const now = this.clock();
+    if (now - rec.lastUpdateAt >= PLAYER_UPDATE_INTERVAL_MS) {
+      rec.lastUpdateAt = now;
+      this.broadcastRoom();
+    } else {
+      this.broadcastPending = true;
+    }
+  }
+}
+
+function sameSignature(a: readonly number[] | null, b: readonly number[] | null): boolean {
+  if (a === null || b === null) return a === b;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
 }

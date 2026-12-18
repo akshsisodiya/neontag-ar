@@ -10,7 +10,7 @@ import { FilesetResolver, PoseLandmarker } from '@mediapipe/tasks-vision';
 import type { PoseLandmarkerResult } from '@mediapipe/tasks-vision';
 import type { CropRect, DetectedPose, Landmark } from '../types';
 import { LM, NUM_LANDMARKS } from '../types';
-import { computeDescriptor, type ImageDataLike } from './descriptor';
+import { computeDescriptor, descriptorSampleBounds, unionRect, type ImageDataLike, type PixelRect } from './descriptor';
 import { mapToFullFrame, toLandmark } from './frameMath';
 import {
   AssetError,
@@ -43,11 +43,41 @@ const DESCRIPTOR_MIN_SHOULDER_V = 0.5;
 export interface EngineInput {
   /** ImageBitmap (worker) or canvas (main thread) holding the crop region. */
   source: TexImageSource;
+  /** Size of `source` in px. */
+  width: number;
+  height: number;
   timestamp: number;
   /** Region of the full camera frame shown in `source` (normalized). */
   crop: CropRect;
-  /** RGBA pixels of `source`; only called when some pose can get a descriptor. */
-  readPixels(): ImageDataLike | null;
+  /**
+   * The frame shows a different scene than the previous one (first frame after start(), new camera stream):
+   * MediaPipe's tracking state must be dropped first.
+   */
+  resetTracking?: boolean;
+  /**
+   * RGBA pixels of `rect` (pixels of `source`), as a window ImageDataLike (x/y = rect origin, frameWidth /
+   * frameHeight = source size). Called at most once per frame, only when some pose can get a descriptor, with
+   * the union of the regions the descriptors sample — not the whole frame (VIS-6).
+   */
+  readPixels(rect: PixelRect): ImageDataLike | null;
+}
+
+/** What the previous frame's MediaPipe tracking state refers to. */
+export interface TrackingContext {
+  crop: CropRect;
+  width: number;
+  height: number;
+}
+
+/**
+ * Whether MediaPipe's tracking state must be dropped before analysing `next` (pure). Its tracked regions are in
+ * input-image coordinates of the previous frame: when the crop (scope zoom), the input size (device rotation)
+ * or the scene (camera flip / restart, `resetTracking`) changes, they point at the wrong place and produce
+ * displaced or duplicated people. Nothing to drop before the first frame.
+ */
+export function trackingResetNeeded(prev: TrackingContext | null, next: TrackingContext & { resetTracking?: boolean }): boolean {
+  if (!prev) return false;
+  return !!next.resetTracking || !sameCrop(prev.crop, next.crop) || prev.width !== next.width || prev.height !== next.height;
 }
 
 interface WebGlProbe {
@@ -219,8 +249,8 @@ export class PoseEngine {
   private current: Delegate = 'CPU';
   private lastTs = 0;
   private rebuilds = 0;
-  /** Crop of the previous frame (tracking state refers to it). */
-  private lastCrop: CropRect | null = null;
+  /** Crop and input size of the previous frame (tracking state refers to them). */
+  private lastInput: TrackingContext | null = null;
   private blank: ImageData | null = null;
 
   get delegate(): Delegate {
@@ -307,8 +337,9 @@ export class PoseEngine {
   async detect(input: EngineInput): Promise<BackendResult> {
     if (!this.landmarker) throw new Error('pose detector is not initialised');
     const t0 = performance.now();
-    if (this.lastCrop && !sameCrop(this.lastCrop, input.crop)) this.forgetTracking(input.timestamp);
-    this.lastCrop = { ...input.crop };
+    const ctx: TrackingContext = { crop: { ...input.crop }, width: input.width, height: input.height };
+    if (trackingResetNeeded(this.lastInput, { ...ctx, resetTracking: input.resetTracking })) this.forgetTracking(input.timestamp);
+    this.lastInput = ctx;
     let result: PoseLandmarkerResult;
     try {
       result = this.landmarker.detectForVideo(input.source, this.nextTimestamp(input.timestamp));
@@ -317,19 +348,22 @@ export class PoseEngine {
     }
     const inferenceMs = performance.now() - t0;
     const poses: DetectedPose[] = [];
-    // Pixels are read at most once per frame, and only if some pose can get a descriptor.
-    let pixels: ImageDataLike | null | undefined;
     try {
+      // Pass 1: landmarks (still relative to the analysed image) and the union of the regions the descriptors
+      // will sample, so only that rectangle is read back (at most once per frame, only when needed).
+      const all: Landmark[][] = [];
+      let rect: PixelRect | null = null;
       for (const raw of result.landmarks) {
         if (!raw || raw.length < NUM_LANDMARKS) continue;
         const lms: Landmark[] = new Array<Landmark>(NUM_LANDMARKS);
         for (let i = 0; i < NUM_LANDMARKS; i++) lms[i] = toLandmark(raw[i]);
-        let descriptor: number[] | null = null;
-        if (descriptorPossible(lms)) {
-          if (pixels === undefined) pixels = safeRead(input);
-          // Landmarks are still relative to the analysed image here, as computeDescriptor expects.
-          if (pixels) descriptor = computeDescriptor(pixels, lms);
-        }
+        all.push(lms);
+        if (descriptorPossible(lms)) rect = unionRect(rect, descriptorSampleBounds(lms, input.width, input.height));
+      }
+      const pixels = rect ? safeRead(input, rect) : null;
+      // Pass 2: descriptors from the same pixels, then landmarks mapped to full-frame coordinates.
+      for (const lms of all) {
+        const descriptor = pixels && descriptorPossible(lms) ? computeDescriptor(pixels, lms) : null;
         mapToFullFrame(lms, input.crop);
         poses.push({ landmarks: lms, descriptor });
       }
@@ -441,9 +475,9 @@ function sameCrop(a: CropRect, b: CropRect): boolean {
   return Math.abs(a.x - b.x) < eps && Math.abs(a.y - b.y) < eps && Math.abs(a.w - b.w) < eps && Math.abs(a.h - b.h) < eps;
 }
 
-function safeRead(input: EngineInput): ImageDataLike | null {
+function safeRead(input: EngineInput, rect: PixelRect): ImageDataLike | null {
   try {
-    return input.readPixels();
+    return input.readPixels(rect);
   } catch (err) {
     console.warn(`[vision] could not read frame pixels: ${errorMessage(err)}`);
     return null;

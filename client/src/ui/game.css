@@ -780,6 +780,46 @@
   }
 }
 
+/* Very narrow screens (320-359 px CSS: foldable cover screens, Android "Display size: Large"): the bottom row
+   (weapon panel + scope + FIRE) and the top row must still fit, so everything shrinks a step. Touch targets stay
+   >= 56 px. */
+@media (max-width: 359px) {
+  .nt-game .nt-bottom {
+    gap: 6px;
+  }
+  .nt-game .nt-bottom__left {
+    min-width: 0;
+  }
+  .nt-game .nt-bottom__right,
+  .nt-game .nt-actions {
+    gap: 6px;
+  }
+  .nt-game .nt-weapon {
+    width: 112px;
+    padding: 5px 8px 6px;
+  }
+  .nt-game .nt-act {
+    width: 56px;
+    height: 56px;
+  }
+  .nt-game .nt-fire {
+    width: 92px;
+    height: 92px;
+    font-size: 16px;
+  }
+  .nt-game .nt-practice__stats,
+  .nt-game .nt-kd {
+    white-space: normal;
+  }
+  .nt-game .nt-vitals {
+    width: 104px;
+  }
+  .nt-game .nt-timer {
+    padding: 4px 8px;
+    font-size: 18px;
+  }
+}
+
 /* ------------------------------------------------------------------------------------------------------- */
 /* Modal layers: loading, error, menu, confirm                                                              */
 /* ------------------------------------------------------------------------------------------------------- */

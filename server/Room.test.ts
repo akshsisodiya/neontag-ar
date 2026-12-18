@@ -4,6 +4,7 @@ import {
   DESCRIPTOR_LENGTH,
   EMPTY_ROOM_TTL_MS,
   HIT_ZONES,
+  LONELY_ROOM_TTL_MS,
   MAX_NAME_LENGTH,
   MAX_PLAYERS,
   PLAYER_COLORS,
@@ -882,8 +883,9 @@ describe('Room: connections, host migration and kick', () => {
   });
 
   it('shouldDelete: no players, or nobody connected for EMPTY_ROOM_TTL_MS', () => {
-    const h = makeRoom(['A']);
+    const h = makeRoom(['A', 'B']);
     const a = h.ids[0]!;
+    h.room.disconnect(h.ids[1]!);
     expect(h.room.shouldDelete(h.clock.now)).toBe(false);
     h.room.disconnect(a);
     expect(h.room.shouldDelete(h.clock.now + EMPTY_ROOM_TTL_MS - 1)).toBe(false);
@@ -891,6 +893,85 @@ describe('Room: connections, host migration and kick', () => {
     h.room.reconnect(a);
     expect(h.room.shouldDelete(h.clock.now + EMPTY_ROOM_TTL_MS)).toBe(false);
     h.room.leave(a);
+    h.room.leave(h.ids[1]!);
     expect(h.room.shouldDelete(h.clock.now)).toBe(true);
+  });
+});
+
+describe('Room: abuse protection (ADR-0017, ADR-0018)', () => {
+  it('a room that never had a second player is deleted LONELY_ROOM_TTL_MS after its creator disconnected', () => {
+    const h = makeRoom(['A']);
+    h.room.disconnect(h.ids[0]!);
+    expect(h.room.shouldDelete(h.clock.now + LONELY_ROOM_TTL_MS - 1)).toBe(false);
+    expect(h.room.shouldDelete(h.clock.now + LONELY_ROOM_TTL_MS)).toBe(true);
+  });
+
+  it('a room that had company keeps the long TTL even after the guest left', () => {
+    const h = makeRoom(['A', 'B']);
+    h.room.leave(h.ids[1]!);
+    h.room.disconnect(h.ids[0]!);
+    expect(h.room.shouldDelete(h.clock.now + LONELY_ROOM_TTL_MS)).toBe(false);
+    expect(h.room.shouldDelete(h.clock.now + EMPTY_ROOM_TTL_MS)).toBe(true);
+  });
+
+  const sig = (v: number): number[] => Array.from({ length: DESCRIPTOR_LENGTH }, (_, i) => (i === 0 ? v : 0));
+
+  it('an unchanged signature is not broadcast again', () => {
+    const h = makeRoom(['A', 'B']);
+    const [a] = h.ids as [string, string];
+    expect(h.cmd(a, { t: 'signature', signature: sig(0.5), swatch: '#112233' })).toBeNull();
+    h.sink.clear();
+    h.advance(5000);
+    expect(h.cmd(a, { t: 'signature', signature: sig(0.50001), swatch: '#112233' })).toBeNull(); // same after rounding
+    expect(h.sink.all('room')).toHaveLength(0);
+    expect(h.cmd(a, { t: 'signature', signature: sig(0.5), swatch: '#445566' })).toBeNull();
+    expect(h.sink.all('room')).toHaveLength(1);
+  });
+
+  it('40 alternating signatures in one second reach a peer as at most 2 snapshots, the last state included', () => {
+    const h = makeRoom(['A', 'B'], { mode: 'ffa' });
+    const [a, b] = h.ids as [string, string];
+    h.cmd(a, { t: 'start' });
+    h.tickBy(3000); // playing: ticked every 100 ms
+    h.sink.clear();
+    for (let i = 0; i < 40; i++) {
+      h.cmd(b, { t: 'signature', signature: i % 2 === 0 ? sig(0.9) : null, swatch: null });
+      h.advance(25);
+      if (i % 4 === 3) h.room.tick(h.clock.now);
+    }
+    const toA = h.sink.all('room').filter((m) => m.to.includes(a));
+    expect(toA.length).toBeLessThanOrEqual(2);
+    // The coalesced snapshot follows once the interval has passed and carries the final value (null).
+    h.tickBy(1000);
+    expect(h.sink.lastRoom().players.find((p) => p.id === b)?.signature).toBeNull();
+  });
+
+  it('ready spam in the lobby is coalesced, and a single change is still broadcast at once', () => {
+    const h = makeRoom(['A', 'B']);
+    const [a, b] = h.ids as [string, string];
+    h.sink.clear();
+    h.cmd(b, { t: 'ready', ready: true });
+    expect(h.sink.all('room')).toHaveLength(1); // immediate
+    for (let i = 0; i < 39; i++) h.cmd(b, { t: 'ready', ready: i % 2 === 0 ? false : true });
+    expect(h.sink.all('room')).toHaveLength(1); // throttled, state applied
+    h.tickBy(1000); // idle tick flushes one snapshot
+    expect(h.sink.all('room')).toHaveLength(2);
+    expect(h.sink.lastRoom().players.find((p) => p.id === b)?.ready).toBe(false);
+    // Another player's own first change is not held back by b's spam.
+    h.cmd(a, { t: 'ready', ready: true });
+    expect(h.sink.all('room')).toHaveLength(3);
+  });
+
+  it('host settings: an unchanged patch is not broadcast, spam is coalesced', () => {
+    const h = makeRoom(['A', 'B']);
+    const [a] = h.ids as [string, string];
+    h.sink.clear();
+    expect(h.cmd(a, { t: 'settings', settings: { durationSec: 300 } })).toBeNull(); // the default already
+    expect(h.sink.all('room')).toHaveLength(0);
+    for (let i = 0; i < 40; i++) h.cmd(a, { t: 'settings', settings: { durationSec: i % 2 === 0 ? 120 : 600 } });
+    expect(h.sink.all('room')).toHaveLength(1);
+    h.tickBy(1000);
+    expect(h.sink.all('room')).toHaveLength(2);
+    expect(h.sink.lastRoom().settings.durationSec).toBe(600);
   });
 });

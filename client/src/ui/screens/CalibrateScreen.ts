@@ -137,6 +137,7 @@ class CalibrateController {
   private cameraCode: CameraErrorCode | null = null;
   private cameraMessage = '';
   private visionState: 'idle' | 'loading' | 'ok' | 'error' = 'idle';
+  private visionErrorSubscribed = false;
   private visionMessage = '';
   private visionStage = 'Loading AI';
   private visionFraction: number | null = null;
@@ -329,6 +330,19 @@ class CalibrateController {
       if (this.disposed) return;
       this.pipeline = pipeline;
       this.visionState = 'ok';
+      // Detection that stops for good later (repeated crashes / hangs) shows the error overlay with Retry.
+      if (!this.visionErrorSubscribed) {
+        this.visionErrorSubscribed = true;
+        this.d.add(
+          pipeline.onError((e) => {
+            if (this.disposed) return;
+            this.visionState = 'error';
+            this.visionMessage = e.message;
+            this.stopScan();
+            this.updateOverlays();
+          }),
+        );
+      }
     } catch (err) {
       if (this.disposed) return;
       this.visionState = 'error';
@@ -495,6 +509,11 @@ class CalibrateController {
     this.progress = null;
     this.draw();
     void this.startCamera();
+  }
+
+  /** System back button / gesture: same as the screen's own back button. */
+  back(): void {
+    this.exit();
   }
 
   private exit(): void {
@@ -704,6 +723,9 @@ export function createCalibrateScreen(ctx: AppContext, returnTo: ReturnTo): Scre
     unmount(): void {
       controller?.unmount();
       controller = null;
+    },
+    onBack(): void {
+      controller?.back();
     },
   };
 }

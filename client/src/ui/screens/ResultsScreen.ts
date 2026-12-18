@@ -6,13 +6,21 @@ import type { Screen } from '../../types';
 import { Disposer, h, icon, setClass, setText } from '../dom';
 import { accuracyLabel, didIWin, winnerBanner } from '../format';
 import { connectionChip, type ShellContext } from '../shell';
-import { button, setButtonLabel } from '../widgets';
+import { button, confirmSheet, setButtonLabel, type SheetHandle } from '../widgets';
 
 /** Results whose jingle already played (endedAt), so re-opening the screen stays quiet. */
 let jinglePlayedFor: number | null = null;
 
+/**
+ * After sending 'lobby' the button stays locked this long (or until the phase changes): a double tap would
+ * otherwise send a second 'lobby' that the server rejects with INVALID_STATE ("Not possible right now").
+ * Same pattern as the lobby's Start lock.
+ */
+const LOBBY_LOCK_MS = 2000;
+
 export function createResultsScreen(ctx: ShellContext): Screen {
   const d = new Disposer();
+  let leaveAsk: SheetHandle | null = null;
 
   return {
     mount(root: HTMLElement) {
@@ -60,11 +68,18 @@ export function createResultsScreen(ctx: ShellContext): Screen {
 
       const waiting = h('p', { class: 'res-waiting', testid: 'results-waiting' });
       const backBtn = button('Back to lobby', { variant: 'primary', icon: 'users', testid: 'results-back' });
+      let lobbyLockedUntil = 0;
       backBtn.addEventListener('click', () => {
         const room = store.room;
         if (!room) return;
         if (room.phase === 'lobby') ctx.navigate({ name: 'lobby' });
+        else if (Date.now() < lobbyLockedUntil) return;
         else if (!conn.send({ t: 'lobby' })) ctx.toast('Not connected — try again in a moment', 'error');
+        else {
+          lobbyLockedUntil = Date.now() + LOBBY_LOCK_MS;
+          render();
+          d.timeout(render, LOBBY_LOCK_MS + 50);
+        }
       });
       const leaveBtn = button('Leave', { variant: 'ghost', icon: 'exit', testid: 'results-leave', onClick: () => store.leave() });
       const footer = h('footer', { class: 'scr-actions' }, waiting, backBtn, leaveBtn);
@@ -138,7 +153,7 @@ export function createResultsScreen(ctx: ShellContext): Screen {
         // Viewing the last results from the lobby: everyone may go back. After a match: the host decides.
         backBtn.hidden = !inLobby && !host;
         setButtonLabel(backBtn, 'Back to lobby', inLobby || conn.status === 'open' ? undefined : 'Reconnecting…');
-        backBtn.disabled = !inLobby && conn.status !== 'open';
+        backBtn.disabled = !inLobby && (conn.status !== 'open' || Date.now() < lobbyLockedUntil);
         waiting.hidden = inLobby || host;
         const hostName = store.player(room.hostId)?.name ?? 'the host';
         setText(waiting, `Waiting for ${hostName} to return to the lobby…`);
@@ -155,7 +170,24 @@ export function createResultsScreen(ctx: ShellContext): Screen {
     },
 
     unmount() {
+      leaveAsk?.close();
+      leaveAsk = null;
       d.dispose();
+    },
+
+    /** System back (ADR-0021): back to the lobby when it is open again, otherwise ask before leaving the room. */
+    onBack() {
+      if (ctx.store.room?.phase === 'lobby') {
+        ctx.navigate({ name: 'lobby' });
+        return;
+      }
+      if (leaveAsk) return;
+      const ask = confirmSheet({ title: 'Leave the room?', text: 'You can join again with the room code.', okLabel: 'Leave', cancelLabel: 'Stay', testid: 'leave-sheet' });
+      leaveAsk = ask;
+      void ask.result.then((ok) => {
+        if (leaveAsk === ask) leaveAsk = null;
+        if (ok) ctx.store.leave();
+      });
     },
   };
 }

@@ -6,7 +6,9 @@
 // presented a newer frame (requestVideoFrameCallback, or requestAnimationFrame polling as a fallback).
 //
 // Fallbacks: GPU → CPU delegate (inside the engine); worker → main thread when the worker cannot be created or
-// initialised (e.g. no WebGL in workers). A crashed worker is replaced automatically (a few times at most).
+// initialised (e.g. no WebGL in workers). A crashed worker — or one whose frame never comes back (FRAME_TIMEOUT)
+// — is replaced automatically, at most MAX_RECOVERIES times per RECOVERY_WINDOW_MS; beyond that the failure is
+// reported through onError() so the screens can offer Retry (ADR-0023).
 
 import type {
   CropRect,
@@ -61,8 +63,21 @@ const RAF_FRAME_MS = 33;
 const VFC_STALL_MS = 1500;
 const WATCHDOG_MS = 500;
 const MAX_RETRY_MS = 2000;
-/** How often a dead backend (crashed worker) is replaced before giving up. */
+/** How often a dead backend (crashed / hung worker) is replaced within RECOVERY_WINDOW_MS before giving up. */
 const MAX_RECOVERIES = 3;
+const RECOVERY_WINDOW_MS = 60_000;
+/**
+ * A frame whose analysis has not settled after max(FRAME_TIMEOUT_MIN_MS, FRAME_TIMEOUT_FACTOR × the usual
+ * inference time) means a hung detector (e.g. a GPU driver spinning inside WASM, a rebuild that never
+ * finishes): without a deadline the pipeline would wait for it forever and never analyse another frame.
+ */
+const FRAME_TIMEOUT_MIN_MS = 10_000;
+const FRAME_TIMEOUT_FACTOR = 20;
+
+/** Injectable parts (tests). */
+export interface VisionPipelineDeps {
+  createBackend?: (kind: 'worker' | 'main') => DetectorBackend | Promise<DetectorBackend>;
+}
 
 type PendingRequest =
   | { kind: 'init'; resolve: (d: Delegate) => void; reject: (e: Error) => void; onProgress: ProgressFn }
@@ -120,7 +135,9 @@ class WorkerBackend implements DetectorBackend {
       }
       const reqId = this.nextReq++;
       this.pending.set(reqId, { kind: 'frame', resolve, reject });
-      if (!this.post({ type: 'frame', reqId, bitmap, timestamp, crop }, [bitmap])) bitmap.close();
+      const msg: MainToWorker = { type: 'frame', reqId, bitmap, timestamp, crop };
+      if (frame.resetTracking) msg.resetTracking = true;
+      if (!this.post(msg, [bitmap])) bitmap.close();
     });
   }
 
@@ -187,7 +204,10 @@ export class VisionPipeline implements VisionPipelineApi {
   private readonly lifetime = new AbortController();
   private disposed = false;
   private modelChain: Promise<void> = Promise.resolve();
-  private recoveries = 0;
+  /** Times (performance.now) of recent backend replacements, oldest first (sliding window). */
+  private readonly recoveryTimes: number[] = [];
+  private readonly errorListeners = new Set<(err: Error) => void>();
+  private readonly createBackend: (kind: 'worker' | 'main') => DetectorBackend | Promise<DetectorBackend>;
 
   private video: HTMLVideoElement | null = null;
   private isRunning = false;
@@ -201,6 +221,16 @@ export class VisionPipeline implements VisionPipelineApi {
 
   // Frame loop state.
   private inFlight = false;
+  /** Id of the frame request in flight; a request that timed out is abandoned by bumping it. */
+  private frameReq = 0;
+  private frameTimer = 0;
+  /** Smoothed inference time (ms), for the frame deadline. */
+  private inferEma = 0;
+  /** The next frame starts a new scene (after start()): MediaPipe tracking must be reset (VIS-4). */
+  private resetPending = true;
+  private lastSrc: unknown = null;
+  private lastVw = 0;
+  private lastVh = 0;
   /** Incremented whenever the video has (probably) presented a new frame. */
   private frameSeq = 0;
   private grabbedSeq = -1;
@@ -218,7 +248,8 @@ export class VisionPipeline implements VisionPipelineApi {
   private ctx: CanvasRenderingContext2D | null = null;
   private ctxReadable = false;
 
-  constructor(opts: Partial<VisionPipelineOptions> = {}) {
+  constructor(opts: Partial<VisionPipelineOptions> = {}, deps: VisionPipelineDeps = {}) {
+    this.createBackend = deps.createBackend ?? ((kind) => (kind === 'worker' ? new WorkerBackend() : createMainThreadBackend()));
     const d = DEFAULT_VISION_OPTIONS;
     this.opts = {
       model: opts.model === 'full' ? 'full' : 'lite',
@@ -274,6 +305,7 @@ export class VisionPipeline implements VisionPipelineApi {
     this.video = video;
     this.isRunning = true;
     this.generation++;
+    this.resetPending = true;
     this.consecutiveErrors = 0;
     this.rolling.reset();
     if (this.backend) this.startFrameSource();
@@ -289,6 +321,13 @@ export class VisionPipeline implements VisionPipelineApi {
 
   setCrop(crop: CropRect): void {
     this.crop = normalizeCrop(crop);
+  }
+
+  onError(cb: (err: Error) => void): () => void {
+    this.errorListeners.add(cb);
+    return () => {
+      this.errorListeners.delete(cb);
+    };
   }
 
   onFrame(cb: (frame: DetectionFrame) => void): () => void {
@@ -321,10 +360,12 @@ export class VisionPipeline implements VisionPipelineApi {
     if (this.disposed) return;
     this.disposed = true;
     this.stop();
+    this.clearFrameTimer();
     this.lifetime.abort();
     this.backend?.dispose();
     this.backend = null;
     this.listeners.clear();
+    this.errorListeners.clear();
     this.progressListeners.clear();
     this.video = null;
     this.canvas = null;
@@ -343,7 +384,7 @@ export class VisionPipeline implements VisionPipelineApi {
     for (const kind of kinds) {
       let backend: DetectorBackend | null = null;
       try {
-        backend = kind === 'worker' ? new WorkerBackend() : await createMainThreadBackend();
+        backend = await this.createBackend(kind);
         const delegate = await this.guardedLoad(backend, model);
         if (this.disposed) throw new Error('VisionPipeline was disposed');
         this.backend = backend;
@@ -432,19 +473,38 @@ export class VisionPipeline implements VisionPipelineApi {
     for (const cb of this.progressListeners) safeProgress(cb, stage, fraction);
   }
 
-  /** Replaces a dead backend (e.g. crashed worker) by initialising again. */
+  /** Replaces a dead backend (crashed or hung worker) by initialising again; reports when that is not possible. */
   private recoverBackend(dead: DetectorBackend): void {
     if (this.backend !== dead || this.disposed) return;
     dead.dispose();
     this.backend = null;
     this.result = null;
     this.initPromise = null;
-    if (this.recoveries >= MAX_RECOVERIES) {
-      console.error('[vision] pose detection stopped: the detector failed repeatedly');
+    const now = performance.now();
+    // Sliding window: occasional crashes over a long session are always recovered; a crash loop is not.
+    while (this.recoveryTimes.length > 0 && now - this.recoveryTimes[0] > RECOVERY_WINDOW_MS) this.recoveryTimes.shift();
+    if (this.recoveryTimes.length >= MAX_RECOVERIES) {
+      // An explicit retry (init() from the screen's Retry button) starts with a fresh budget.
+      this.recoveryTimes.length = 0;
+      this.reportFailure(new Error('Pose detection stopped: the detector failed repeatedly.'));
       return;
     }
-    this.recoveries++;
-    this.init().catch((err: unknown) => console.error(`[vision] could not restart pose detection: ${errorMessage(err)}`));
+    this.recoveryTimes.push(now);
+    this.init().catch((err: unknown) => {
+      if (this.disposed) return;
+      this.reportFailure(new Error(`Pose detection could not restart (${errorMessage(err)}).`));
+    });
+  }
+
+  private reportFailure(err: Error): void {
+    console.error(`[vision] ${err.message}`);
+    for (const cb of [...this.errorListeners]) {
+      try {
+        cb(err);
+      } catch (e) {
+        console.error('[vision] onError listener failed', e);
+      }
+    }
   }
 
   // -------------------------------------------------------------------------------------------------------
@@ -552,24 +612,64 @@ export class VisionPipeline implements VisionPipelineApi {
       this.onDetectError(err, backend);
       return;
     }
+    // A new scene (first frame after start(), a new camera stream after a flip / restart, a new frame size
+    // after rotation): MediaPipe's tracking state refers to the old one and must be dropped (VIS-4).
+    const src: unknown = video.srcObject;
+    const resetTracking = this.resetPending || src !== this.lastSrc || vw !== this.lastVw || vh !== this.lastVh;
+    this.resetPending = false;
+    this.lastSrc = src;
+    this.lastVw = vw;
+    this.lastVh = vh;
     this.inFlight = true;
+    const req = ++this.frameReq;
+    this.armFrameTimer(req, backend);
     const gen = this.generation;
-    const frame: GrabbedFrame = { canvas, ctx, width: g.dw, height: g.dh };
+    const frame: GrabbedFrame = { canvas, ctx, width: g.dw, height: g.dh, resetTracking };
     backend.detect(frame, captureTime, crop).then(
       (res) => {
+        // Abandoned after its deadline: a newer request (or none) owns the in-flight slot.
+        if (req !== this.frameReq) return;
         this.inFlight = false;
+        this.clearFrameTimer();
         if (backend !== this.backend) return;
         this.consecutiveErrors = 0;
         this.lastError = null;
+        if (Number.isFinite(res.inferenceMs)) this.inferEma = this.inferEma > 0 ? this.inferEma + 0.1 * (res.inferenceMs - this.inferEma) : res.inferenceMs;
         if (gen === this.generation) this.deliver(res, captureTime, vw, vh, crop);
         this.tryGrab();
       },
       (err: unknown) => {
+        if (req !== this.frameReq) return;
         this.inFlight = false;
+        this.clearFrameTimer();
         if (backend !== this.backend) return;
+        if (resetTracking) this.resetPending = true;
         this.onDetectError(err, backend);
       },
     );
+  }
+
+  /** Arms the deadline of frame request `req` (see FRAME_TIMEOUT_MIN_MS). */
+  private armFrameTimer(req: number, backend: DetectorBackend): void {
+    this.clearFrameTimer();
+    const ms = Math.max(FRAME_TIMEOUT_MIN_MS, FRAME_TIMEOUT_FACTOR * this.inferEma);
+    this.frameTimer = window.setTimeout(() => {
+      this.frameTimer = 0;
+      if (req !== this.frameReq || !this.inFlight || this.disposed) return;
+      // Abandon the request and treat the backend as dead: disposing it terminates the worker (which rejects
+      // the request; the rejection is ignored), and a fresh backend is initialised.
+      this.frameReq++;
+      this.inFlight = false;
+      this.resetPending = true;
+      this.lastError = `frame analysis did not finish within ${Math.round(ms / 1000)} s`;
+      console.warn(`[vision] ${this.lastError}: restarting the detector`);
+      if (backend === this.backend) this.recoverBackend(backend);
+    }, ms);
+  }
+
+  private clearFrameTimer(): void {
+    if (this.frameTimer) clearTimeout(this.frameTimer);
+    this.frameTimer = 0;
   }
 
   private ensureCanvas(readable: boolean, w: number, h: number): CanvasRenderingContext2D | null {

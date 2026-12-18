@@ -41,6 +41,15 @@ export class Router {
     };
   }
 
+  /** Passes a system back press to the current screen (ADR-0021). */
+  back(): void {
+    try {
+      this.screen?.onBack?.();
+    } catch (err) {
+      console.error('[neontag] back handling failed', err);
+    }
+  }
+
   /** Shows `route` (no-op when it is already shown). */
   navigate(route: Route): void {
     if (sameRoute(this.current, route)) return;

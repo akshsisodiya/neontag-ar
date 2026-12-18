@@ -10,7 +10,7 @@
 import { WEAPONS } from '../../../shared/constants';
 import type { HitZone, WeaponId } from '../../../shared/constants';
 import type { BodyAnchor, PlayerState, RespawnEvent, RoomSnapshot, ShotEvent } from '../../../shared/protocol';
-import { buildBody } from '../ar/BodyModel';
+import { buildBody, wireAnchor } from '../ar/BodyModel';
 import { IdentityResolver } from '../ar/IdentityResolver';
 import { Tracker } from '../ar/Tracker';
 import { Viewport } from '../ar/Viewport';
@@ -181,6 +181,9 @@ export class GameController {
   private pipeline: VisionPipelineApi | null = null;
   private visionInfo: VisionInitResult | null = null;
   private frameUnsub: (() => void) | null = null;
+  private visionErrorUnsub: (() => void) | null = null;
+  /** The camera view is mirrored (selfie camera): anchors are converted at the network boundary (ADR-0024). */
+  private viewMirrored = false;
   private pipelineRunning = false;
   private cameraState: CameraState = 'idle';
   private cameraErrorCode: CameraErrorCode | null = null;
@@ -412,6 +415,16 @@ export class GameController {
       if (this.disposed) return;
       this.pipeline = pipeline;
       this.visionState = 'ok';
+      // Detection that stops for good later (repeated crashes / hangs) shows the same overlay with Retry.
+      if (!this.visionErrorUnsub) {
+        this.visionErrorUnsub = pipeline.onError((e) => {
+          if (this.disposed) return;
+          this.visionState = 'error';
+          this.visionError = e.message;
+          this.updateOverlays();
+        });
+        this.d.add(() => this.visionErrorUnsub?.());
+      }
       // init() is idempotent: resolves immediately with the delegate / worker info for the debug view.
       pipeline
         .init()
@@ -518,6 +531,8 @@ export class GameController {
     this.paused = false;
     this.tracker.reset();
     this.identity.reset();
+    // Effects queued while hidden (impacts on stale tracks, damage flashes) would all play in the first frame.
+    this.fx.clear();
     // iOS ends the camera track while the page is in the background: restart it.
     if (this.cameraState === 'ok' && !this.ctx.camera.active) void this.startCamera();
     else this.maybeRun();
@@ -756,7 +771,8 @@ export class GameController {
     if (e.hit) {
       this.hitsConfirmed++;
       const trackId = p && p.trackId !== null && p.targetId === e.hit.targetId ? p.trackId : this.trackForPlayer(e.hit.targetId);
-      const anchor = e.hit.anchor ?? p?.anchor ?? DEFAULT_ANCHOR;
+      // The echo carries the anchor in wire (camera-frame) orientation; the pending one is already local.
+      const anchor = (e.hit.anchor ? wireAnchor(e.hit.anchor, this.viewMirrored) : null) ?? p?.anchor ?? DEFAULT_ANCHOR;
       const hit: LocalHitInfo | null = trackId !== null ? { trackId, anchor, zone: e.hit.zone } : null;
       this.fx.confirmHit(hit, e.hit.damage, e.hit.killed);
       if (e.hit.killed) {
@@ -768,7 +784,7 @@ export class GameController {
       }
     } else if (e.blocked) {
       const trackId = p?.trackId ?? this.trackForPlayer(e.blocked.targetId);
-      this.fx.blocked(trackId, e.blocked.anchor ?? p?.anchor ?? null);
+      this.fx.blocked(trackId, (e.blocked.anchor ? wireAnchor(e.blocked.anchor, this.viewMirrored) : null) ?? p?.anchor ?? null);
       this.play('blocked');
     }
   }
@@ -788,7 +804,8 @@ export class GameController {
       } else {
         const tt = this.trackForPlayer(e.hit.targetId);
         if (tt !== null) {
-          this.fx.remoteImpact(tt, e.hit.anchor, e.hit.zone, shooter.color, e.hit.killed);
+          // Wire anchors are camera-frame oriented: convert to this phone's screen orientation (ADR-0024).
+          this.fx.remoteImpact(tt, e.hit.anchor ? wireAnchor(e.hit.anchor, this.viewMirrored) : null, e.hit.zone, shooter.color, e.hit.killed);
           audible = true;
         }
       }
@@ -802,11 +819,11 @@ export class GameController {
     this.hud.addHitNotice(shooter.name, shooter.color, damage, now);
     if (killed) {
       this.play('death');
-      this.ctx.haptics.pulse('death');
+      if (!this.paused) this.ctx.haptics.pulse('death');
       this.die(shooter);
     } else {
       this.play('hurt');
-      this.ctx.haptics.pulse('hurt');
+      if (!this.paused) this.ctx.haptics.pulse('hurt');
     }
   }
 
@@ -979,7 +996,8 @@ export class GameController {
       const oldest = this.pending.keys().next().value;
       if (oldest !== undefined) this.pending.delete(oldest);
     }
-    this.authority.sendShot(seq, weapon, claim);
+    // Anchors go over the wire in camera-frame orientation (ADR-0024); locally they stay screen-relative.
+    this.authority.sendShot(seq, weapon, claim && claim.anchor ? { ...claim, anchor: wireAnchor(claim.anchor, this.viewMirrored) } : claim);
     this.fx.fire(weapon, { x: this.width / 2, y: this.height / 2 }, localHit, this.myColor());
     this.play(`shot_${weapon}` as SfxName);
     this.ctx.haptics.pulse('shot');
@@ -989,6 +1007,8 @@ export class GameController {
   }
 
   private play(name: SfxName, volume?: number): void {
+    // Hidden page (app in the background): shot events keep arriving, but nothing may sound over other apps.
+    if (this.paused) return;
     this.ctx.sfx.play(name, volume !== undefined ? { volume } : undefined);
   }
 
@@ -1065,6 +1085,17 @@ export class GameController {
     return items;
   }
 
+  /**
+   * System back button / gesture (ADR-0021): closes the confirm dialog or the menu first; otherwise practice
+   * exits and an online match asks "Leave the match?" (never leaves without asking).
+   */
+  handleBack(): void {
+    if (this.disposed) return;
+    if (this.confirm.isOpen) this.confirm.dismiss();
+    else if (this.menu.isOpen) this.closeMenu();
+    else this.exitRequested();
+  }
+
   private exitPractice(): void {
     this.ctx.navigate({ name: 'home' });
   }
@@ -1136,6 +1167,7 @@ export class GameController {
 
     // Viewport, video zoom / mirror, detection crop.
     const mirror = cam.facing === 'user';
+    this.viewMirrored = mirror;
     this.viewport.configure({ screenW: W, screenH: H, videoW: cam.videoWidth, videoH: cam.videoHeight, zoom: this.zoom, mirror });
     const transform = `scale(${this.zoom})${mirror ? ' scaleX(-1)' : ''}`;
     if (transform !== this.appliedTransform) {

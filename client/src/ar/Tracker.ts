@@ -8,7 +8,7 @@ import type { DetectedPose, DetectionFrame, Track, TrackerApi } from '../types';
 import { NUM_LANDMARKS } from '../types';
 import { blendDescriptors } from './descriptor';
 import { DEFAULT_ONE_EURO, OneEuroVector, type OneEuroParams } from './OneEuro';
-import { measurePose } from './poseGeometry';
+import { measurePose, suppressNearDuplicates } from './poseGeometry';
 
 export interface TrackerOptions {
   /** Max association cost: shoulder-midpoint distance in body sizes, plus the scale-change penalty. */
@@ -188,17 +188,7 @@ export class Tracker implements TrackerApi {
       if (!m) continue;
       all.push({ pose, cx: m.cx, cy: m.cy, size: Math.max(m.size, this.opts.minSize), quality: m.quality });
     }
-    if (all.length < 2) return all;
-    all.sort((a, b) => b.quality - a.quality);
-    const kept: Detection[] = [];
-    for (const d of all) {
-      const dup = kept.some((k) => {
-        const big = Math.max(k.size, d.size);
-        return Math.hypot(k.cx - d.cx, k.cy - d.cy) < 0.3 * big && Math.min(k.size, d.size) / big > 0.6;
-      });
-      if (!dup) kept.push(d);
-    }
-    return kept;
+    return suppressNearDuplicates(all);
   }
 
   private createTrack(d: Detection, t: number, ax: number, ay: number, confirmed: boolean): TrackState {
