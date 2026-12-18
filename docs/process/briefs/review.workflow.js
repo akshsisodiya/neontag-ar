@@ -8,8 +8,8 @@ export const meta = {
   ],
 }
 
-const ROOT = '/home/user/neontag-ar'
-const SCRATCH = '/tmp/claude-0/s/732397977369/scratchpad/review'
+const ROOT = (args && args.root) || '/home/user/neontag-ar'
+const SCRATCH = (args && args.scratch) || '/tmp/neontag-review'
 
 const CONTEXT = `PROJECT: NeonTag AR at ${ROOT} — a multiplayer augmented-reality laser-tag game delivered as a PWA (proof of concept). Phones run MediaPipe pose detection on the camera feed; each opponent gets a name + health bar above the head; shots are animated on their bodies; players join a match with a 4-character room code. One authoritative Node.js WebSocket server keeps rooms in memory. Targets: Android Chrome >= 100 and iOS Safari >= 16.4, over trusted HTTPS, as a browser tab and as an installed PWA.
 
@@ -18,6 +18,7 @@ READ FIRST: ${ROOT}/CLAUDE.md (repository map, rules, verified technical facts),
 BASELINE (2026-12-18): typecheck clean (npm run typecheck), 39 test files / 562 unit tests pass (npx vitest run), production build OK, Playwright E2E 4/4 specs pass (multiplayer, identity with 3 players, practice, PWA) in repeated runs. Only headless Chromium with software rendering is available here — no real phones.
 
 GROUND RULES:
+- Do not commit or push; the lead commits at the end.
 - Usage budget is limited (two earlier runs were interrupted by usage limits): be economical — targeted reads (grep -n, sed -n ranges) after the first read of a file, compact scripts, no unnecessary re-reads.
 - Scratch files only in your own scratch dir (given below), never in the project unless you are a fixer.
 - Vite 8: start dev servers with --bypass-lock (others may run concurrently): cd ${ROOT} && NO_HTTPS=1 npx vite --port <PORT> --strictPort --bypass-lock. Game server: PORT=<PORT> STATIC_DIR=dist/client node dist/server/index.mjs (after npm run build) or npx tsx server/index.ts. Kill every process you start, by PID.
@@ -183,7 +184,7 @@ YOU OWN (may modify): ${side === 'server'
 Another fixer works CONCURRENTLY on the other files. Never edit files you do not own; if a fix needs them, record it under not_fixed with "needs". Avoid protocol changes; if one is unavoidable, make it backward compatible (optional fields) and report it.
 
 The findings below were confirmed (or marked uncertain) by an adversarial verifier. For each: re-check briefly, then fix it properly at the root cause with a regression test (vitest, colocated *.test.ts) where testable. Uncertain ones: fix only if the fix is clearly safe and cheap; otherwise explain under not_fixed. Low-severity ones: fix if cheap and safe. Keep changes minimal and consistent with SPEC/ADRs; comment non-obvious logic.
-DOCUMENTATION IS PART OF DONE (CLAUDE.md rules): for every significant decision create a new ADR file in docs/decisions/ using ONLY the numbers ${side === 'server' ? '0016-0019' : '0020-0023'} (template in docs/decisions/README.md); update SPEC.md (only your sections, small exact-match edits, re-read the file right before each edit because the other fixer may edit other sections) and README.md (client fixer only) when behaviour changes. Do NOT edit docs/STATUS.md, docs/HISTORY.md or docs/decisions/README.md — put that text in status_notes and the lead will apply it.
+DOCUMENTATION IS PART OF DONE (CLAUDE.md rules): for every significant decision create a new ADR file in docs/decisions/ using ONLY the numbers ${side === 'server' ? '0017-0020' : '0021-0024'} (template in docs/decisions/README.md); update SPEC.md (only your sections, small exact-match edits, re-read the file right before each edit because the other fixer may edit other sections) and README.md (client fixer only) when behaviour changes. Do NOT edit docs/STATUS.md, docs/HISTORY.md or docs/decisions/README.md — put that text in status_notes and the lead will apply it.
 Before finishing: npx tsc -p tsconfig.json --noEmit must be clean for your files and npx vitest run must pass (report exact counts; if a failure is caused by the other fixer's in-progress work, say so). ${side === 'client' ? 'For UI/vision/effects changes do a focused Playwright check with the fake camera (dev server on your port) and look at a screenshot; you may run ONE E2E spec at a time only if no other test run is active (npx playwright test e2e/<spec> --trace off) — the lead will run the full suite at the end.' : 'Do not run the E2E suite.'} Kill every process you start.
 
 FINDINGS TO FIX:
