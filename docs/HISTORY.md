@@ -3,6 +3,23 @@
 Newest first. One entry per working session: what was done, why, and what is next. Keep it short and link
 to ADRs / designs for details.
 
+## 2026-12-18 (later session)
+- Picked up from branch `claude/record-github-repo` (GitHub repository recorded, issue process ADR-0016);
+  found that the issue backlog had not been created yet (labels and milestones existed, 0 issues).
+- Baseline in a fresh sandbox: typecheck clean, 562 tests, build OK; E2E fixtures regenerated.
+- Review + fix pass resumed and completed (`docs/process/briefs/review.workflow.js`, now taking its paths from
+  `args`): 4 reviewers → 4 adversarial verifiers → server-side and client-side fixers. 22 findings, all
+  confirmed; all fixed with regression tests, two only partly (per-IP halves need TRUST_PROXY). Decisions:
+  ADR-0017 (room abuse limits without client IPs), 0018 (snapshot throttle), 0021 (back-button history
+  guard), 0022 (content-hashed model cache + full precache; supersedes part of 0015), 0023 (vision pipeline
+  failure recovery), 0024 (camera-frame wire anchors).
+- GAME-3 (Pulse Rifle shots dropped by the server's arrival-gap check) fixed separately with a per-shooter
+  token bucket shared by server and practice mode (ADR-0019), then reviewed adversarially (no abuse path
+  found). Small follow-ups: no join-code prefill after a kick, BodyAnchor comment, ADR index.
+- Result: typecheck clean, 43 test files / 613 tests, build OK, E2E 4/4; screenshots refreshed.
+- Next: owner merges the branch; create the GitHub issue backlog (drafted this session); TRUST_PROXY +
+  per-IP limits; PWA relaunch resume; deployment (D2–D4); phase 2 (D5–D8); real-device playtest.
+
 ## 2026-12-18
 - Usage limit lifted; resumed the build (attempt 3). The server engineer had been stopped with only manual
   checks left: the lead ran them (production bundle, HTTP + HTTPS smoke tests, precompression) instead of
