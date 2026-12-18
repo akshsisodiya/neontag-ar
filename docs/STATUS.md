@@ -24,10 +24,10 @@ Checked 2026-12-18 after the review + fix pass: typecheck clean, 43 test files /
 production build OK, E2E 4/4 (35.8 s).
 
 ## Next steps (in order)
-The tasks themselves live in the GitHub issues (ADR-0016); this is only the outline.
-1. Owner: merge branch `claude/busy-ramanujan-m61i7w` (GitHub-issue process + review fixes) into `main`.
-2. Phase 1 hardening left over from the review: TRUST_PROXY + per-IP limits (ADR-0017), PWA relaunch resume
-   (localStorage fallback in RoomStore).
+The tasks themselves are GitHub issues #2–#44 (ADR-0016); this is only the outline.
+1. Owner: merge pull request #1 (branch `claude/busy-ramanujan-m61i7w`) into `main` — issue #2.
+2. Phase 1 hardening left over from the review: TRUST_PROXY #3, per-IP limits #5, kick ban across reloads
+   #6, PWA relaunch resume #4.
 3. Deployment preparation — `docs/deployment.md`, ADR-0012 (**blocked on D2–D4**).
 4. Phase 2: accounts, friends and direct invites — `docs/design/accounts-friends-invites.md`, ADR-0013
    (**blocked on D5–D8**).
@@ -37,13 +37,13 @@ The tasks themselves live in the GitHub issues (ADR-0016); this is only the outl
 | # | Decision | Options | Recommendation |
 |---|---|---|---|
 | D1 | Code repository | **Decided: `akshsisodiya/neontag-ar`** (GitHub, public) | Done — pushed 2026-12-18 (`sisodiyaaksh/neontag-ar`, recorded earlier, was a typo) |
-| D2 | Hosting | Render Starter (~$7/month) · Oracle Cloud Always Free VM + Caddy ($0, more setup) · Fly.io | See ADR-0012 |
-| D3 | Region | Closest to the testers | — |
-| D4 | Domain | Platform subdomain · custom domain (e.g. `play.company.com`) | Decide before sharing install links: an installed PWA is tied to its domain |
-| D5 | Sign-in | Automatic guest accounts (+ optional Google/email later) · sign-in required | Guest accounts |
-| D6 | Database | PostgreSQL on the game VM · Oracle-managed MySQL HeatWave Always Free | PostgreSQL on the VM |
-| D7 | Push notifications for invites when the app is closed | Now · later | Now |
-| D8 | Profile data | Name/colour/friend code · plus match history and stats | — |
+| D2 ([#14](https://github.com/akshsisodiya/neontag-ar/issues/14)) | Hosting | Render Starter (~$7/month) · Oracle Cloud Always Free VM + Caddy ($0, more setup) · Fly.io | See ADR-0012 |
+| D3 ([#15](https://github.com/akshsisodiya/neontag-ar/issues/15)) | Region | Closest to the testers | — |
+| D4 ([#16](https://github.com/akshsisodiya/neontag-ar/issues/16)) | Domain | Platform subdomain · custom domain (e.g. `play.company.com`) | Decide before sharing install links: an installed PWA is tied to its domain |
+| D5 ([#28](https://github.com/akshsisodiya/neontag-ar/issues/28)) | Sign-in | Automatic guest accounts (+ optional Google/email later) · sign-in required | Guest accounts |
+| D6 ([#29](https://github.com/akshsisodiya/neontag-ar/issues/29)) | Database | PostgreSQL on the game VM · Oracle-managed MySQL HeatWave Always Free | PostgreSQL on the VM |
+| D7 ([#30](https://github.com/akshsisodiya/neontag-ar/issues/30)) | Push notifications for invites when the app is closed | Now · later | Now |
+| D8 ([#31](https://github.com/akshsisodiya/neontag-ar/issues/31)) | Profile data | Name/colour/friend code · plus match history and stats | — |
 
 ## Known issues and limitations
 - Not yet tested on real phones (only headless Chromium with software rendering). Unverified: iOS Safari

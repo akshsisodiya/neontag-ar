@@ -17,8 +17,11 @@ to ADRs / designs for details.
   token bucket shared by server and practice mode (ADR-0019), then reviewed adversarially (no abuse path
   found). Small follow-ups: no join-code prefill after a kick, BodyAnchor comment, ADR index.
 - Result: typecheck clean, 43 test files / 613 tests, build OK, E2E 4/4; screenshots refreshed.
-- Next: owner merges the branch; create the GitHub issue backlog (drafted this session); TRUST_PROXY +
-  per-IP limits; PWA relaunch resume; deployment (D2–D4); phase 2 (D5–D8); real-device playtest.
+- GitHub backlog created with the owner's approval: issues #2–#44 (12 phase-1, 14 deployment, 17 phase-2),
+  drafted from the docs and checked by a completeness critic. Tasks are `blocked` until #2 (merge pull
+  request #1 into `main`); the decision issues D2–D8 are open for the owner.
+- Next: owner merges #1 and answers the decision issues; then #3 TRUST_PROXY, #4 relaunch resume, #5 per-IP
+  limits; deployment (D2–D4); phase 2 (D5–D8); real-device playtest (#8).
 
 ## 2026-12-18
 - Usage limit lifted; resumed the build (attempt 3). The server engineer had been stopped with only manual
