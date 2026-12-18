@@ -15,3 +15,4 @@ admin_cidr     = "203.0.113.7/32" # your public IP + /32 (SSH is allowed only fr
 # instance_memory_gb         = 6
 # git_ref                    = "main"
 # site_address               = ""            # a custom domain instead of <a-b-c-d>.sslip.io
+# config_file_profile        = ""            # Cloud Shell only, if sign-in fails (runbook step 4, option A)

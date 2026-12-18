@@ -13,7 +13,8 @@ locals {
   is_flex = length(regexall("\\.Flex$", var.instance_shape)) > 0
   # CPU architecture of the shape: VM.Standard.A1/A2 are Arm, every other shape here is x86.
   shape_arch = length(regexall("^VM\\.Standard\\.A[0-9]", var.instance_shape)) > 0 ? "aarch64" : "x86_64"
-  ad_name    = data.oci_identity_availability_domains.ads.availability_domains[var.availability_domain_number - 1].name
+  ad_count   = length(data.oci_identity_availability_domains.ads.availability_domains)
+  ad_name    = try(data.oci_identity_availability_domains.ads.availability_domains[var.availability_domain_number - 1].name, "")
 
   newest_ubuntu = try(data.oci_core_images.ubuntu.images[0].id, "")
   image_id      = var.image_ocid != "" ? var.image_ocid : local.newest_ubuntu
@@ -229,6 +230,11 @@ resource "oci_core_instance" "game" {
     ignore_changes = [source_details[0].source_id, metadata]
     # Switching between an Arm and an x86 shape rebuilds the VM (see terraform_data.shape_arch).
     replace_triggered_by = [terraform_data.shape_arch]
+
+    precondition {
+      condition     = local.ad_name != ""
+      error_message = "availability_domain_number is ${var.availability_domain_number}, but this region has ${local.ad_count} availability domain(s) (Mumbai has 1): use a number from 1 to ${local.ad_count}."
+    }
 
     precondition {
       condition     = local.image_id != ""

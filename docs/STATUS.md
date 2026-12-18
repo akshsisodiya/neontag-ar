@@ -28,7 +28,8 @@ The tasks themselves are GitHub issues #2–#44 (ADR-0016); this is only the out
 1. Owner: merge pull request #1 (branch `claude/busy-ramanujan-m61i7w`) into `main` — issue #2.
 2. Phase 1 hardening left over from the review: TRUST_PROXY #3, per-IP limits #5, kick ban across reloads
    #6, PWA relaunch resume #4.
-3. Deployment preparation — `docs/deployment.md`, ADR-0012 (**blocked on D2–D4**).
+3. Deployment: `deploy/oci/` and the runbook in `docs/deployment.md` are ready (#19, ADR-0025); the owner
+   applies it (#18 account, #20 go live). Then CI (#17) and automatic deploys (#24).
 4. Phase 2: accounts, friends and direct invites — `docs/design/accounts-friends-invites.md`, ADR-0013
    (**blocked on D5–D8**).
 5. Real-device playtest on Android and iPhone; tune detection / identity thresholds from the findings.
@@ -37,9 +38,9 @@ The tasks themselves are GitHub issues #2–#44 (ADR-0016); this is only the out
 | # | Decision | Options | Recommendation |
 |---|---|---|---|
 | D1 | Code repository | **Decided: `akshsisodiya/neontag-ar`** (GitHub, public) | Done — pushed 2026-12-18 (`sisodiyaaksh/neontag-ar`, recorded earlier, was a typo) |
-| D2 ([#14](https://github.com/akshsisodiya/neontag-ar/issues/14)) | Hosting | Render Starter (~$7/month) · Oracle Cloud Always Free VM + Caddy ($0, more setup) · Fly.io | See ADR-0012 |
-| D3 ([#15](https://github.com/akshsisodiya/neontag-ar/issues/15)) | Region | Closest to the testers | — |
-| D4 ([#16](https://github.com/akshsisodiya/neontag-ar/issues/16)) | Domain | Platform subdomain · custom domain (e.g. `play.company.com`) | Decide before sharing install links: an installed PWA is tied to its domain |
+| D2 ([#14](https://github.com/akshsisodiya/neontag-ar/issues/14)) | Hosting | **Decided: Oracle Cloud Always Free VM** (ADR-0025) | Runbook in `docs/deployment.md` |
+| D3 ([#15](https://github.com/akshsisodiya/neontag-ar/issues/15)) | Region | **Decided: India West (Mumbai), `ap-mumbai-1`** (ADR-0025) | Must be the tenancy's home region |
+| D4 ([#16](https://github.com/akshsisodiya/neontag-ar/issues/16)) | Domain | **Decided: free `<a-b-c-d>.sslip.io` from a reserved IP** (ADR-0025) | The installed PWA is tied to it; a custom domain later means reinstalling |
 | D5 ([#28](https://github.com/akshsisodiya/neontag-ar/issues/28)) | Sign-in | Automatic guest accounts (+ optional Google/email later) · sign-in required | Guest accounts |
 | D6 ([#29](https://github.com/akshsisodiya/neontag-ar/issues/29)) | Database | PostgreSQL on the game VM · Oracle-managed MySQL HeatWave Always Free | PostgreSQL on the VM |
 | D7 ([#30](https://github.com/akshsisodiya/neontag-ar/issues/30)) | Push notifications for invites when the app is closed | Now · later | Now |

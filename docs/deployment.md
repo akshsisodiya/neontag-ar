@@ -31,8 +31,8 @@ phones ──HTTPS / WSS (443, HTTP/3 on UDP 443)──▶ reserved public IP  <
 | File | What it does |
 |---|---|
 | `deploy/oci/terraform/` | Terraform stack: VCN, public subnet, internet gateway, route table, security list, the VM, the reserved public IP. `schema.yaml` = the Resource Manager form; `terraform.tfvars.example` = the variables for Cloud Shell. |
-| `deploy/oci/cloud-init.yaml` | First boot: swap, unattended security upgrades, firewall, Docker, clone of the repository to `/opt/neontag`, `/etc/neontag/env`, first deploy, `neontag.service`. Log: `/var/log/neontag-bootstrap.log`. |
-| `deploy/oci/deploy.sh` | On the VM (`sudo neontag-deploy`): build `neontag-ar:<commit>` from git, swap with docker compose, wait for `/healthz`, roll back automatically on failure; `rollback`, `start`, `status`; keeps the last 3 images. |
+| `deploy/oci/cloud-init.yaml` | First boot: swap, unattended security upgrades, firewall, Docker, clone of the repository to `/opt/neontag` at `git_ref`, `/etc/neontag/env`, first deploy (skipped on a VM with less than 1.5 GB of memory: E2.1.Micro fallback), `neontag.service`. Log: `/var/log/neontag-bootstrap.log`. |
+| `deploy/oci/deploy.sh` | On the VM (`sudo neontag-deploy`): build `neontag-ar:<commit>` from git, swap with docker compose, wait for `/healthz`, roll back automatically on failure; `rollback`, `start`, `status`; keeps the last 3 releases' images (and any image newer than the current release, e.g. one loaded but not deployed yet). |
 | `deploy/oci/compose.yaml`, `deploy/oci/caddy/Caddyfile` | The two containers and the HTTPS proxy. |
 | `deploy/oci/neontag.service` | systemd unit: starts the current release at boot. |
 | `deploy/oci/neontag-refresh.{service,timer}` | Weekly (Monday 21:40 UTC = Tuesday 03:10 IST): pulls the newest `caddy:2` image and recreates Caddy only if it changed. |
@@ -73,19 +73,27 @@ idles most of the time). Pay-As-You-Go accounts are not reclaimed, and Always Fr
 ### 3. Collect what the stack needs (~5 min)
 1. **Tenancy OCID**: Console → profile icon (top right) → **Tenancy: <name>** → **OCID** → Copy.
    The **compartment** can simply be the root compartment: use the same OCID.
-2. **SSH key** on your computer (macOS / Linux / Windows PowerShell):
+2. **SSH key** on your computer. macOS / Linux (or Git Bash / WSL on Windows):
    ```bash
    ssh-keygen -t ed25519 -f ~/.ssh/neontag -C neontag-admin     # press Enter twice (or set a passphrase)
    cat ~/.ssh/neontag.pub                                         # the PUBLIC key: one line "ssh-ed25519 AAAA..."
    ```
-   Keep `~/.ssh/neontag` (the private key) on your computer only.
+   Windows PowerShell (5.1 does not expand `~` for programs such as `ssh-keygen`; use `$HOME\.ssh\neontag`):
+   ```powershell
+   ssh-keygen -t ed25519 -f $HOME\.ssh\neontag -C neontag-admin
+   Get-Content $HOME\.ssh\neontag.pub
+   ```
+   Keep `~/.ssh/neontag` (the private key) on your computer only. On Windows PowerShell, write
+   `$HOME\.ssh\neontag` wherever this runbook (or the stack's `ssh_command` output) says `~/.ssh/neontag`.
 3. **Your public IP** (only it may use SSH): open https://checkip.amazonaws.com and write it as
    `203.0.113.7/32`. Home and mobile connections often change their IP; when SSH stops answering, update
    `admin_cidr` and apply again (step 4: it only changes the firewall rule).
 
 ### 4. Create everything (~5 min of clicking, then 10–20 min of waiting)
-> Until the pull request that adds `deploy/oci/` is merged into `main`, the VM's first deploy needs the branch
-> name: clone with `-b <branch>` in option A and set `git_ref = "<branch>"` (A) / *Branch, tag or commit* (B).
+> Until the pull request that adds `deploy/oci/` is merged into `main`, deploy that branch: clone with
+> `-b <branch>` in option A and set `git_ref = "<branch>"` (A) / *Branch, tag or commit* (B). The VM checks the
+> branch out before its first deploy. After the merge (and the branch's deletion), `sudo neontag-deploy` warns
+> and deploys `main` instead; make `main` the default then (step 7).
 
 **Option A — Cloud Shell (Terraform, quickest).** Console → top bar **Developer tools** icon (`>_`) →
 **Cloud Shell** (it is already signed in as you and has `git` and `terraform`):
@@ -96,14 +104,24 @@ cp terraform.tfvars.example terraform.tfvars
 nano terraform.tfvars          # fill in tenancy_ocid, compartment_ocid, ssh_public_key, admin_cidr; Ctrl+O, Ctrl+X
                                # (echo $OCI_TENANCY in Cloud Shell usually prints the tenancy OCID)
 terraform init
-terraform apply                # review the plan (about 7 resources), type "yes"
+terraform apply                # review the plan (about 8 resources), type "yes"
 terraform output               # game_url, healthz_url, public_ip, ssh_command (assumes the key ~/.ssh/neontag)
 ```
 The Terraform **state** (which resources exist) is the file `terraform.tfstate` in that folder of your Cloud
 Shell home directory. It is needed to update or delete the stack later: keep the folder, and download a copy
 (Cloud Shell menu ⚙ → **Download** → `neontag-ar/deploy/oci/terraform/terraform.tfstate`). Cloud Shell home
-directories are deleted after 6 months without use. If `terraform plan` fails with an authentication or
-configuration error in Cloud Shell, use option B.
+directories are deleted after 6 months without use.
+
+If `terraform plan` fails with an authentication or configuration error in Cloud Shell (the stack expects
+Cloud Shell's own sign-in, which was not tested from this repository), point the provider at Cloud Shell's OCI
+CLI configuration and try again:
+```bash
+echo "$OCI_CLI_CONFIG_FILE $OCI_CLI_PROFILE"     # Cloud Shell's config file and profile (if set)
+export OCI_CONFIG_FILE=${OCI_CLI_CONFIG_FILE:-$HOME/.oci/config}
+export TF_VAR_config_file_profile=${OCI_CLI_PROFILE:-DEFAULT}   # the provider's config_file_profile
+terraform plan
+```
+If it still fails, use option B (Resource Manager needs no sign-in setup).
 
 **Option B — Resource Manager (managed Terraform, keeps the state for you).**
 1. On https://github.com/akshsisodiya/neontag-ar: **Code** → **Download ZIP** (or the zip of the branch).
@@ -130,16 +148,18 @@ Later changes: stack → **Edit** → **Edit stack** (variables) → **Apply**. 
 - Mumbai has a single availability domain; in a region with several, set `availability_domain_number = 2` or `3`.
 - Keep 1 OCPU / 6 GB (the default); asking for less does not help much.
 - **Fallback: `instance_shape = "VM.Standard.E2.1.Micro"`** (x86, 1 GB RAM, Always Free) with
-  `swap_size_gb = 4`. 1 GB is not enough to build the image comfortably: the first-boot build may fail or
-  take very long. Then build the image on your computer (Docker Desktop) and load it on the VM:
+  `swap_size_gb = 4`. 1 GB is too little to build the image, so on a VM with less than 1.5 GB of memory the
+  first boot only sets up the server and does not build: its log ends with "done (setup only, waiting for an
+  image)", and `neontag-deploy` refuses to build there. Build the image on your computer (Docker Desktop) and
+  load it on the VM (on Windows run this in Git Bash or WSL: PowerShell 5.1 corrupts binary data in pipes):
   ```bash
-  git clone https://github.com/akshsisodiya/neontag-ar.git && cd neontag-ar
-  SHA=$(git rev-parse HEAD); TAG=${SHA:0:12}                     # the commit main points to
+  git clone https://github.com/akshsisodiya/neontag-ar.git && cd neontag-ar   # add -b <branch> before the merge
+  SHA=$(git rev-parse HEAD); TAG=${SHA:0:12}                     # the commit to deploy (must be on GitHub)
   docker buildx build --platform linux/amd64 -t neontag-ar:$TAG --load .
   docker save neontag-ar:$TAG | gzip | ssh -i ~/.ssh/neontag ubuntu@<public_ip> 'gunzip | sudo docker load'
   ssh -i ~/.ssh/neontag ubuntu@<public_ip> sudo neontag-deploy deploy $SHA --no-build
   ```
-  Repeat for every update (`--no-build` refuses to build on the VM and uses the loaded image). When Arm
+  Repeat for every update (`--no-build` uses the loaded image; a loaded image is kept until it is deployed). When Arm
   capacity becomes available later, switch: set `instance_shape = "VM.Standard.A1.Flex"` (Cloud Shell: in
   `terraform.tfvars`; Resource Manager: Edit stack) and apply. The plan must say
   `oci_core_instance.game must be replaced` (a change between the x86 and the Arm shape always rebuilds the VM;
@@ -153,6 +173,7 @@ minutes on 1 OCPU). Follow it (the IP is `public_ip` from the outputs):
 ```bash
 ssh -i ~/.ssh/neontag ubuntu@<public_ip>
 sudo tail -f /var/log/neontag-bootstrap.log      # ends with "done: https://<a-b-c-d>.sslip.io"
+                                                  # (E2.1.Micro: "done (setup only, waiting for an image)")
 cloud-init status --long                          # "status: done" when finished; errors are listed here
 sudo less /var/log/cloud-init-output.log          # everything cloud-init printed
 ```
@@ -192,6 +213,12 @@ ssh -i ~/.ssh/neontag ubuntu@<public_ip>
 sudo neontag-deploy                         # newest commit of GIT_REF (main); no-op if already deployed
 sudo neontag-deploy deploy <branch|tag|commit>
 ```
+`GIT_REF` (in `/etc/neontag/env`) is the branch the stack's `git_ref` named. If that branch no longer exists
+(deployed before its pull request was merged, then deleted), `sudo neontag-deploy` logs a warning and deploys
+`main`. Make `main` the default after the merge:
+```bash
+sudo sed -i 's/^GIT_REF=.*/GIT_REF=main/' /etc/neontag/env
+```
 It fetches, builds `neontag-ar:<commit>` (a few minutes), swaps the game container, waits until `/healthz`
 answers through Caddy's network and **rolls back automatically** if the new version does not become healthy
 (the command then fails with "still running <old commit>"). Phones pick up the new app version after they
@@ -199,7 +226,7 @@ close and reopen it (service worker). CI can run the same command over SSH later
 
 ### 8. Roll back
 ```bash
-sudo neontag-deploy rollback               # back one release (repeat to go further, up to 3 releases)
+sudo neontag-deploy rollback               # back one release (repeat once more to go 2 back; the last 3 are kept)
 sudo neontag-deploy status                 # current release, release history, containers, health
 ```
 

@@ -32,16 +32,20 @@ Architecture (engineering), all in `deploy/oci/`, runbook in `docs/deployment.md
   domain later). Replacing the VM moves the reserved IP to the new VM, so the hostname stays.
 - **cloud-init** (`cloud-init.yaml`): swap file, daily unattended security upgrades including Docker's apt
   repository (reboot at 03:00 IST only when an update needs it; Docker runs with live-restore), TCP 80/443 +
-  UDP 443 opened in Oracle's in-VM iptables rules (persisted in `/etc/iptables/rules.v4`; Docker-published ports
-  traverse FORWARD, where Docker inserts its own rules ahead of Oracle's REJECT, and a reload of `rules.v4` by
-  netfilter-persistent restarts Docker to put them back), Docker Engine + compose plugin from Docker's apt
-  repository, the public repository cloned to `/opt/neontag`, first deploy, `neontag.service` to start the
+  UDP 443 opened in Oracle's in-VM iptables rules (persisted in `/etc/iptables/rules.v4`; Docker-published
+  ports traverse FORWARD, where Docker inserts its own rules ahead of Oracle's REJECT, and a reload of
+  `rules.v4` by netfilter-persistent restarts Docker to put them back), Docker Engine + compose plugin from
+  Docker's apt repository, the public repository cloned to `/opt/neontag` and moved to the stack's `git_ref`
+  (so a branch can be deployed before its pull request is merged), first deploy (skipped on a VM with less
+  than 1.5 GB of memory, where the owner loads an image built elsewhere), `neontag.service` to start the
   current release at boot, `neontag-refresh.timer` to update the Caddy image weekly. apt waits for the dpkg
   lock (apt-daily often runs during first boot).
 - **Build on the VM, no registry**: `deploy.sh` builds `neontag-ar:<12-char commit>` from `git archive` of the
   commit on the VM itself (native arm64, no QEMU), so there is no registry account, no credentials and no
   CI-to-cloud secret. `deploy.sh rollback` goes back one release; a deploy that does not become healthy rolls
-  back automatically; the last three releases' images are kept.
+  back automatically; the last three releases' images are kept (rollback reaches two releases back), and an
+  image that arrived after the current release's (built or loaded, not deployed yet) is never pruned. A plain
+  `deploy` follows `GIT_REF`; when that branch no longer exists (merged and deleted) it warns and deploys `main`.
 - **Caddy** (official image) in front of the game container (`compose.yaml`, `caddy/Caddyfile`): automatic
   HTTPS from Let's Encrypt, HTTP/3, WebSocket proxying, HSTS, `X-Forwarded-For` set to the real client (ready
   for `TRUST_PROXY`, #3). With the optional `acme_email`, Caddy's default issuers become Let's Encrypt and then

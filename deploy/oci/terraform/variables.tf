@@ -22,6 +22,12 @@ variable "compartment_ocid" {
   }
 }
 
+variable "config_file_profile" {
+  description = "Cloud Shell only, normally empty: the profile of the OCI config file (OCI_CONFIG_FILE) the provider signs in with, if plain sign-in fails (runbook step 4). Resource Manager ignores it."
+  type        = string
+  default     = ""
+}
+
 variable "region" {
   description = "OCI region identifier. Always Free resources exist only in the tenancy's HOME region."
   type        = string

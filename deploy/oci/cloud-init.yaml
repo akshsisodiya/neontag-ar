@@ -2,7 +2,7 @@
 # NeonTag AR game server: first-boot setup (Terraform templatefile; rendered into the VM's user_data).
 # Template variables: repo_url, git_ref, acme_email, site_address, swap_size_gb, instance_name.
 # Template syntax: a dollar or percent sign followed by an opening brace is interpolated; double the sign
-# to write one literally (the shell parameter expansion in write_env below is written that way).
+# to write one literally (the shell parameter expansions in write_env and checkout_ref are written that way).
 #
 # What it does (log: /var/log/neontag-bootstrap.log; cloud-init's own: /var/log/cloud-init-output.log):
 #   1. swap file, unattended security upgrades (cloud-config modules, no network needed);
@@ -10,9 +10,10 @@
 #      reserved public IP that Terraform attaches a minute or two after the VM starts, then:
 #      discovers the public IP -> SITE_ADDRESS=<a-b-c-d>.sslip.io; opens TCP 80/443 (+ UDP 443) in Oracle's
 #      iptables rules; installs Docker Engine + compose plugin from Docker's apt repository; clones the
-#      repository to /opt/neontag; writes /etc/neontag/env; builds and starts the game + Caddy with
-#      deploy/oci/deploy.sh; enables neontag.service (starts the current release at boot) and
-#      neontag-refresh.timer (weekly Caddy image update).
+#      repository to /opt/neontag and checks out GIT_REF (a branch, tag or commit); writes /etc/neontag/env;
+#      builds and starts the game + Caddy with deploy/oci/deploy.sh (skipped on VMs with less than 1.5 GB of
+#      memory, e.g. the E2.1.Micro fallback: the owner loads an image built elsewhere); enables
+#      neontag.service (starts the current release at boot) and neontag-refresh.timer (weekly Caddy update).
 
 timezone: Etc/UTC
 
@@ -247,6 +248,41 @@ write_files:
         return 1
       }
 
+      # Moves the clone to the requested branch / tag / commit (GIT_REF from /etc/neontag/env, else from the
+      # stack) BEFORE its systemd units and deploy.sh are used: a branch that is not merged yet (the only place
+      # deploy/oci/ exists before its pull request is merged) must work. Once a release is deployed, deploy.sh
+      # owns the checkout and this step leaves it alone.
+      checkout_ref() {
+        local ref sha candidate
+        if [ -s /var/lib/neontag/releases ]; then
+          log "a release is already deployed: checkout left to neontag-deploy"
+          return 0
+        fi
+        ref=$(sed -n 's/^GIT_REF=//p' "$ENV_FILE" 2>/dev/null | tail -n 1)
+        ref=$${ref:-$${GIT_REF:-main}}
+        git -C "$APP_DIR" fetch --quiet --prune --tags origin || log "warning: git fetch failed; using the clone as is"
+        sha=""
+        for candidate in "origin/$ref" "$ref"; do
+          if sha=$(git -C "$APP_DIR" rev-parse --verify --quiet "$candidate^{commit}"); then break; fi
+          sha=""
+        done
+        if [ -z "$sha" ]; then
+          log "ERROR: branch, tag or commit '$ref' not found in $REPO_URL (fix GIT_REF in $ENV_FILE)"
+          return 1
+        fi
+        git -C "$APP_DIR" -c advice.detachedHead=false checkout --quiet --force --detach "$sha"
+        log "checked out $ref ($${sha:0:12})"
+        if [ ! -f "$APP_DIR/deploy/oci/deploy.sh" ]; then
+          log "ERROR: $ref has no deploy/oci/ (deploy the branch that adds it: set GIT_REF in $ENV_FILE)"
+          return 1
+        fi
+      }
+
+      # Total memory in MB. Building the image (npm ci + Vite) needs more than 1 GB: on a smaller VM (the
+      # E2.1.Micro fallback) the first boot does not build; the owner loads an image built elsewhere.
+      MIN_BUILD_MEMORY_MB=1536
+      memory_mb() { awk '/^MemTotal:/ { print int($2 / 1024) }' /proc/meminfo; }
+
       main() {
         log "first-boot setup of $INSTANCE_NAME started"
         wait_for_internet
@@ -255,14 +291,25 @@ write_files:
         install_docker
         clone_repo
         write_env
-        local unit
+        checkout_ref
+        local unit mem
         for unit in neontag.service neontag-refresh.service neontag-refresh.timer; do
           install -m 0644 "$APP_DIR/deploy/oci/$unit" "/etc/systemd/system/$unit"
         done
         ln -sf "$APP_DIR/deploy/oci/deploy.sh" /usr/local/bin/neontag-deploy
+        install -d -m 0755 /var/lib/neontag
         systemctl daemon-reload
         systemctl enable neontag.service
         systemctl enable --now neontag-refresh.timer
+        mem=$(memory_mb)
+        if [ "$mem" -lt "$MIN_BUILD_MEMORY_MB" ]; then
+          touch /var/lib/neontag/bootstrap-done
+          log "only $mem MB of memory: too little to build the image here, so no release was built."
+          log "next step (docs/deployment.md, runbook step 4, E2.1.Micro fallback): build the image on your"
+          log "computer, load it with 'docker load' and run: sudo neontag-deploy deploy <commit> --no-build"
+          log "done (setup only, waiting for an image): https://$(sed -n 's/^SITE_ADDRESS=//p' "$ENV_FILE")"
+          return 0
+        fi
         log "building and starting the game (this takes several minutes on 1 OCPU)"
         if ! "$APP_DIR/deploy/oci/deploy.sh" deploy; then
           log "ERROR: the first deploy failed; fix the cause, then run: sudo neontag-deploy"

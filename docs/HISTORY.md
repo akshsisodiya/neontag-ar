@@ -20,7 +20,16 @@ to ADRs / designs for details.
 - GitHub backlog created with the owner's approval: issues #2–#44 (12 phase-1, 14 deployment, 17 phase-2),
   drafted from the docs and checked by a completeness critic. Tasks are `blocked` until #2 (merge pull
   request #1 into `main`); the decision issues D2–D8 are open for the owner.
-- Next: owner merges #1 and answers the decision issues; then #3 TRUST_PROXY, #4 relaunch resume, #5 per-IP
+- Hosting decided by the owner: Oracle Cloud Always Free, Mumbai, free sslip.io hostname (D2–D4, ADR-0025;
+  ADR-0012 superseded). Built `deploy/oci/`: Terraform stack (VCN, security list, reserved IP, A1.Flex VM;
+  also a Resource Manager schema), cloud-init bootstrap (security updates, Docker, Oracle iptables, build on
+  the VM, no registry), compose with Caddy (automatic HTTPS, Let's Encrypt then ZeroSSL), `deploy.sh`
+  (health-checked deploy, automatic and manual rollback, weekly Caddy refresh), owner runbook. Reviewed from
+  three lenses (OCI, security, runtime), repaired, then a final check found 7 more issues (incl. a branch
+  deploy failing at first boot), all fixed and verified. Validated here: terraform fmt/validate with the
+  real oracle/oci provider, cloud-init schema, shellcheck, arm64 image build, local compose through Caddy
+  (WebSocket create → welcome, /healthz, br assets, rollback). Not possible here: a real `terraform apply`.
+- Next: owner applies the stack (#18, #20) and merges #1 and answers the decision issues; then #3 TRUST_PROXY, #4 relaunch resume, #5 per-IP
   limits; deployment (D2–D4); phase 2 (D5–D8); real-device playtest (#8).
 
 ## 2026-12-18

@@ -37,6 +37,10 @@ variableGroups:
     variables:
       - tenancy_ocid
       - region
+  - title: "Cloud Shell only"
+    visible: false
+    variables:
+      - config_file_profile
 
 variables:
   compartment_ocid:
@@ -61,7 +65,7 @@ variables:
   availability_domain_number:
     type: integer
     title: "Availability domain number"
-    description: "1 = first. Mumbai has one availability domain."
+    description: "1 = first. Mumbai has one availability domain, so keep 1 there."
     minimum: 1
     maximum: 3
     default: 1
@@ -173,6 +177,11 @@ variables:
   region:
     type: oci:identity:region:name
     title: "Region"
+
+  config_file_profile:
+    type: string
+    title: "OCI config profile (Cloud Shell only)"
+    required: false
 
 outputGroups:
   - title: "Game"

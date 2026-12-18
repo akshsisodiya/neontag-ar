@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # NeonTag AR: build and deploy a release on the OCI VM (also callable over SSH, e.g. from CI).
 #
-#   sudo neontag-deploy                 # deploy the newest commit of GIT_REF (default branch from /etc/neontag/env)
+#   sudo neontag-deploy                 # deploy the newest commit of GIT_REF (from /etc/neontag/env); if that
+#                                       # branch no longer exists (merged and deleted): main, with a warning
 #   sudo neontag-deploy deploy <ref>    # deploy a branch, tag or commit (origin/<branch> is preferred)
 #   sudo neontag-deploy rollback        # go back one release
 #   sudo neontag-deploy start           # (re)start the current release (used at boot by neontag.service)
@@ -12,15 +13,20 @@
 # A release is one commit: the image neontag-ar:<12-char commit> is built ON THE VM (no registry) from
 # "git archive <commit>", the checkout is moved to that commit (compose.yaml + Caddyfile come from it) and
 # docker compose swaps the game container. If the new release does not become healthy, the previous one is
-# started again automatically. The last 3 releases' images are kept for rollbacks; older ones are pruned.
+# started again automatically. The last 3 releases' images are kept for rollbacks (rollback reaches up to 2
+# releases back); older ones are pruned, but never an image newer than the current release (one that was built
+# or loaded with "docker load" and not deployed yet).
 # Starting a new game container ends the matches running on the old one (rooms live in memory).
 #
 # Options:  --no-build  use an image that already exists (e.g. built elsewhere and loaded with "docker load"
 #                       on a VM too small to build: see docs/deployment.md); fails if it is missing.
+#                       On a VM with less than NEONTAG_MIN_BUILD_MEMORY_MB (1536) MB of memory (the E2.1.Micro
+#                       fallback) the script never builds: it then works as if --no-build was given.
 #           --force     redeploy even if the commit is already the current release.
 # Environment overrides (tests): NEONTAG_APP_DIR (/opt/neontag), NEONTAG_ENV_FILE (/etc/neontag/env),
 #   NEONTAG_STATE_DIR (/var/lib/neontag), NEONTAG_CADDY_GLOBAL_DIR (/etc/neontag/caddy),
-#   NEONTAG_HEALTH_TIMEOUT (seconds, 180), NEONTAG_COMPOSE_OVERRIDE (extra compose file).
+#   NEONTAG_HEALTH_TIMEOUT (seconds, 180), NEONTAG_COMPOSE_OVERRIDE (extra compose file),
+#   NEONTAG_MIN_BUILD_MEMORY_MB (1536; 0 = build whatever the memory).
 set -euo pipefail
 
 APP_DIR=${NEONTAG_APP_DIR:-/opt/neontag}
@@ -29,6 +35,7 @@ STATE_DIR=${NEONTAG_STATE_DIR:-/var/lib/neontag}
 CADDY_GLOBAL_DIR=${NEONTAG_CADDY_GLOBAL_DIR:-/etc/neontag/caddy}
 HEALTH_TIMEOUT=${NEONTAG_HEALTH_TIMEOUT:-180}
 COMPOSE_OVERRIDE=${NEONTAG_COMPOSE_OVERRIDE:-}
+MIN_BUILD_MEMORY_MB=${NEONTAG_MIN_BUILD_MEMORY_MB:-1536}
 IMAGE=neontag-ar
 KEEP_RELEASES=3
 RELEASES_FILE="$STATE_DIR/releases" # one commit per line, oldest first; the last line is the current release
@@ -80,6 +87,25 @@ previous_release() {
 
 image_exists() { docker image inspect "$IMAGE:$(tag_of "$1")" >/dev/null 2>&1; }
 
+# When an image tag arrived on this machine (built, loaded with "docker load" or tagged), in seconds since
+# 1970; the image's creation time if Docker does not record that; 0 if unknown.
+image_added() {
+  local when
+  when=$(docker image inspect --format '{{.Metadata.LastTagTime}}' "$IMAGE:$1" 2>/dev/null) || when=""
+  when=${when% UTC}
+  if [ -n "$when" ] && [[ $when != 0001-* ]] && date -d "$when" +%s 2>/dev/null; then return 0; fi
+  when=$(docker image inspect --format '{{.Created}}' "$IMAGE:$1" 2>/dev/null) || when=""
+  if [ -n "$when" ] && date -d "$when" +%s 2>/dev/null; then return 0; fi
+  echo 0
+}
+
+# True when this machine has too little memory to build the image (npm ci + Vite need more than 1 GB).
+low_memory() {
+  local mem
+  mem=$(awk '/^MemTotal:/ { print int($2 / 1024) }' /proc/meminfo 2>/dev/null || echo 0)
+  [ "${mem:-0}" -gt 0 ] && [ "$mem" -lt "$MIN_BUILD_MEMORY_MB" ]
+}
+
 # Records $1 as the current release (moved to the end if it was already in the list).
 push_release() {
   local tmp
@@ -125,6 +151,10 @@ build_image() {
     return 0
   fi
   [ "${NO_BUILD:-0}" = 1 ] && die "image $IMAGE:$tag is missing and --no-build was given"
+  if low_memory; then
+    die "image $IMAGE:$tag is missing and this VM has too little memory to build it: build it elsewhere" \
+      "and load it with 'docker load' (docs/deployment.md, runbook step 4, E2.1.Micro fallback)"
+  fi
   log "building $IMAGE:$tag (several minutes on 1 OCPU)"
   # The build context is an export of the commit (tracked files only, .dockerignore applies), so the checkout
   # stays on the running release until the swap.
@@ -186,12 +216,23 @@ check_public_https() {
 }
 
 prune_images() {
-  local keep tag
+  local keep tag current_tag current_added current_id
   keep=$(tail -n "$KEEP_RELEASES" "$RELEASES_FILE" 2>/dev/null | cut -c1-12 || true)
+  current_tag=$(tag_of "$(current_release)")
+  current_added=$(image_added "$current_tag")
+  current_id=$(docker image inspect --format '{{.Id}}' "$IMAGE:$current_tag" 2>/dev/null || true)
   while read -r tag; do
     # Only release images (12-hex-digit commit tags); other tags are left alone.
     [[ $tag =~ ^[0-9a-f]{12}$ ]] || continue
-    if ! grep -qx "$tag" <<<"$keep"; then
+    grep -qx "$tag" <<<"$keep" && continue
+    # An image that arrived after the current release's image was built or loaded for a deploy that has not
+    # happened yet (e.g. "docker load" before "deploy --no-build"): keep it.
+    # A tag of the very image the current release runs frees no space either.
+    if [ "$(image_added "$tag")" -gt "$current_added" ]; then
+      log "keeping $IMAGE:$tag (newer than the current release, not deployed yet)"
+    elif [ -n "$current_id" ] && [ "$(docker image inspect --format '{{.Id}}' "$IMAGE:$tag" 2>/dev/null)" = "$current_id" ]; then
+      continue
+    else
       log "removing old image $IMAGE:$tag"
       docker image rm "$IMAGE:$tag" >/dev/null || true
     fi
@@ -208,9 +249,19 @@ prune_images() {
 }
 
 cmd_deploy() {
-  local ref=${1:-$GIT_REF} sha current
+  local ref=${1:-} sha current
   log "fetching $(git_app remote get-url origin)"
   git_app fetch --quiet --prune --tags origin
+  if [ -z "$ref" ]; then
+    # The default branch from /etc/neontag/env. A branch deployed before its pull request was merged is
+    # usually deleted after the merge: then deploy main instead of failing.
+    ref=$GIT_REF
+    if ! sha=$(resolve_ref "$ref") && [ "$ref" != main ] && sha=$(resolve_ref main); then
+      log "warning: GIT_REF=$ref (in $ENV_FILE) no longer exists (merged and deleted?): deploying main instead"
+      log "warning: to make main the default, run: sudo sed -i 's/^GIT_REF=.*/GIT_REF=main/' $ENV_FILE"
+      ref=main
+    fi
+  fi
   sha=$(resolve_ref "$ref") || die "unknown branch, tag or commit: $ref"
   current=$(current_release)
   if [ "$sha" = "$current" ] && [ "${FORCE:-0}" != 1 ] && game_healthy; then
@@ -254,8 +305,13 @@ cmd_start() {
   local current
   current=$(current_release)
   if [ -z "$current" ]; then
+    if low_memory; then
+      log "no release yet, and this VM is too small to build one: load an image and run" \
+        "'neontag-deploy deploy <commit> --no-build' (docs/deployment.md, runbook step 4)"
+      return 0
+    fi
     log "no release yet: deploying $GIT_REF"
-    cmd_deploy "$GIT_REF"
+    cmd_deploy
     return
   fi
   start_release "$current"
@@ -264,7 +320,11 @@ cmd_start() {
 cmd_refresh() {
   local current
   current=$(current_release)
-  [ -n "$current" ] || die "no release yet: run 'neontag-deploy deploy' first"
+  if [ -z "$current" ]; then
+    # E.g. a low-memory VM still waiting for its first loaded image: nothing to refresh yet (not a failure).
+    log "no release yet: nothing to refresh"
+    return 0
+  fi
   pull_caddy
   # Recreates Caddy only when its image changed (that drops open WebSocket connections: matches end);
   # the game container is left alone.

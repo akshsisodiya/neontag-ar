@@ -17,4 +17,7 @@ terraform {
 
 provider "oci" {
   region = var.region
+  # Normally unset: Cloud Shell and Resource Manager sign in as the current user. Only if "terraform plan" in
+  # Cloud Shell fails to authenticate, name the OCI config profile to use (runbook step 4, option A).
+  config_file_profile = var.config_file_profile != "" ? var.config_file_profile : null
 }
