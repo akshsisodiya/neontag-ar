@@ -26,5 +26,4 @@ often beside it.
 ## Consequences
 - Mirrored and unmirrored phones agree on the side of the body. Observers looking at the target from the
   other side still see the mark mirrored (inherent to a 2D, per-view anchor).
-- `shared/protocol.ts`'s `BodyAnchor` comment still describes the old "as seen on screen" wording and should be
-  updated to this definition (file owned by the server side of the review).
+- `shared/protocol.ts`'s `BodyAnchor` comment describes this definition.

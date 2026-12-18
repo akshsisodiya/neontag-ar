@@ -188,8 +188,8 @@ function boot(): void {
 
   store.onLeft((reason) => {
     const msg = leftMessage(reason, lastCode);
-    // Easy way back in: Home pre-fills the code of the room just left.
-    if (lastCode) shell.joinCode = lastCode;
+    // Easy way back in: Home pre-fills the code of the room just left (not after a kick: the server refuses it).
+    shell.joinCode = lastCode && reason !== 'kicked' ? lastCode : '';
     lastPhase = null;
     navigate({ name: 'home' });
     toaster.show(msg.text, msg.kind);

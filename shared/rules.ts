@@ -10,6 +10,7 @@ import {
   ROOM_CODE_ALPHABET,
   ROOM_CODE_LENGTH,
   SETTINGS_OPTIONS,
+  SHOT_BURST,
   WEAPONS,
   WEAPON_IDS,
   type GameMode,
@@ -147,9 +148,58 @@ export function computeDamage(weapon: WeaponId, zone: HitZone): number {
   return WEAPONS[weapon].damage[zone];
 }
 
-/** Minimum time the server requires between two accepted shots with this weapon. */
-export function minShotIntervalMs(weapon: WeaponId, tolerance: number): number {
-  return isWeaponId(weapon) ? WEAPONS[weapon].fireIntervalMs * tolerance : 0;
+// ---------------------------------------------------------------------------
+// Shot rate limit (ADR-0019)
+// ---------------------------------------------------------------------------
+
+/**
+ * Per-shooter shot token bucket, kept in milliseconds of "fire time" so that it works across weapons:
+ * `credit / WEAPONS[w].fireIntervalMs` is the number of tokens (shots) available with weapon w.
+ * Mutated in place by takeShotToken (no allocation per shot).
+ */
+export interface ShotBucket {
+  /** Banked fire time (ms) as of `at`. */
+  credit: number;
+  /** Clock time of the last evaluation (-Infinity = never: the bucket counts as full). */
+  at: number;
+}
+
+/** A full bucket (the first SHOT_BURST shots of any weapon are accepted at once). */
+export function createShotBucket(): ShotBucket {
+  return { credit: 0, at: Number.NEGATIVE_INFINITY };
+}
+
+/** Refills the bucket to full (match start). */
+export function resetShotBucket(bucket: ShotBucket): void {
+  bucket.credit = 0;
+  bucket.at = Number.NEGATIVE_INFINITY;
+}
+
+/**
+ * Shot rate check shared by the server (Room) and practice mode (PracticeAuthority). Token bucket with
+ * capacity `burst` shots of the weapon being fired, refilling one token per `fireIntervalMs` of that weapon:
+ * the banked fire time grows 1 ms per ms, is capped at `burst * fireIntervalMs` of the weapon being fired,
+ * and an accepted shot costs one `fireIntervalMs`. Returns true (and takes the token) when the shot is
+ * accepted, false when it comes too fast (or the weapon is unknown).
+ *
+ * Because the bank is in milliseconds, switching weapons cannot raise the rate: tokens saved with a slow
+ * weapon are capped to `burst` shots of a fast one, and tokens saved with a fast weapon are worth
+ * proportionally fewer shots of a slow one. Over any window of length T, the fire intervals of the accepted
+ * shots add up to at most T + burst * (longest fireIntervalMs used).
+ */
+export function takeShotToken(bucket: ShotBucket, weapon: WeaponId, now: number, burst: number = SHOT_BURST): boolean {
+  if (!isWeaponId(weapon) || !Number.isFinite(now)) return false;
+  const interval = WEAPONS[weapon].fireIntervalMs;
+  // A clock that went backwards adds nothing (and cannot drain the bank either).
+  const elapsed = now > bucket.at ? now - bucket.at : 0;
+  const credit = Math.min(burst * interval, bucket.credit + elapsed);
+  bucket.at = now;
+  if (credit < interval) {
+    bucket.credit = credit;
+    return false;
+  }
+  bucket.credit = credit - interval;
+  return true;
 }
 
 /** Hit ratio 0..1 (0 when no shots were fired). */

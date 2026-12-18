@@ -48,8 +48,13 @@ export const MAX_MESSAGE_BYTES = 16 * 1024;
 /** Token bucket per connection: sustained messages per second and burst size. */
 export const MSG_RATE_PER_SEC = 40;
 export const MSG_BURST = 80;
-/** Server accepts a shot if it comes at least fireIntervalMs * SHOT_RATE_TOLERANCE after the previous accepted shot (absorbs network jitter / packet bunching). */
-export const SHOT_RATE_TOLERANCE = 0.6;
+/**
+ * Shot rate limit (ADR-0019): token bucket per shooter holding up to SHOT_BURST shots of the current weapon,
+ * refilled with one shot per fireIntervalMs. Absorbs network jitter / packet bunching (several shots arriving
+ * close together) while the long-run rate stays at most one shot per fireIntervalMs (+ the burst).
+ * See shared/rules.ts `takeShotToken`.
+ */
+export const SHOT_BURST = 3;
 /** Failed join attempts (bad room code) allowed per connection per minute. */
 export const MAX_JOIN_FAILURES_PER_MIN = 12;
 

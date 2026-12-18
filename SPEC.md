@@ -176,9 +176,14 @@ and the outfit-scan screen provides `calibration()` (`{ status, fraction, done, 
   `phaseEndsAt = now + durationSec*1000`; respawns due → alive, health = max, `protectedUntil = now +
   SPAWN_PROTECTION_MS`, broadcast `respawn` then `room`; playing time up → end(`time`).
   Remove expired disconnected players; if fewer than 2 players remain while playing → end(`not_enough_players`).
-- `shot` handling (phase `playing` only, else ignored): shooter must be alive. Rate check per shooter:
-  accept only if `now - lastAcceptedShotAt >= WEAPONS[weapon].fireIntervalMs * SHOT_RATE_TOLERANCE`; rejected
-  shots are dropped silently. Accepted → `shots++`. If `hit` given: validate target (exists, not the shooter)
+- `shot` handling (phase `playing` only, else ignored): shooter must be alive. Rate check per shooter
+  (ADR-0019): token bucket `takeShotToken(bucket, weapon, now)` from `shared/rules.ts`, capacity `SHOT_BURST`
+  shots of the weapon being fired, refilled with one shot per `WEAPONS[weapon].fireIntervalMs`. The bucket is
+  kept in milliseconds of fire time (grows 1 ms per ms, capped at `SHOT_BURST * fireIntervalMs` of the weapon
+  being fired; an accepted shot costs one `fireIntervalMs`), so switching weapons cannot raise the rate. Full
+  when the player joins and at every match start; death / respawn do not touch it (it refills meanwhile).
+  Rejected shots are dropped silently. Practice mode (`PracticeAuthority`) uses the same function.
+  Accepted → `shots++`. If `hit` given: validate target (exists, not the shooter)
   — invalid → `blocked{unknown_target}`; target dead → `blocked{dead}`; disconnected → `blocked{disconnected}`;
   same team in teams mode → `blocked{friendly}`; `protectedUntil > now` → `blocked{protected}`. Otherwise
   `damage = WEAPONS[weapon].damage[zone]`, `health = max(0, health - damage)`, shooter `hits++`
@@ -205,6 +210,11 @@ export function sanitizeName(raw: unknown, fallback: string): string
 export function normalizeRoomCode(raw: string): string         // uppercase, strip non-alphabet chars, max length
 export function isValidRoomCode(code: string): boolean
 export function computeDamage(weapon: WeaponId, zone: HitZone): number
+export interface ShotBucket { credit: number; at: number }      // banked fire time (ms) as of clock time `at`
+export function createShotBucket(): ShotBucket                   // full bucket
+export function resetShotBucket(bucket: ShotBucket): void        // refill to full (match start)
+export function takeShotToken(bucket: ShotBucket, weapon: WeaponId, now: number, burst = SHOT_BURST): boolean
+                                                                 // shot rate check (ADR-0019), mutates bucket
 export function isValidSignature(sig: unknown): sig is number[]
 export function isValidSettingsPatch(patch: unknown): patch is Partial<GameSettings>
 export function rankStandings(players: PlayerState[]): Standing[]  // sort + ranks (ties share rank)
@@ -447,7 +457,8 @@ calibrate → back to where it came from. On Home with nothing open, back leaves
   Kill feed (last 4, 5 s). Respawn of me → `fx.respawn()`.
 - Scope: toggles zoom 1 ↔ `WEAPONS[w].zoom` (also resets on weapon switch / death), sets CSS transform,
   viewport zoom and `pipeline.setCrop(viewport.visibleCrop())` (full frame when zoom = 1).
-- Practice mode (`PracticeAuthority`): local simulation with the same damage rules; each visible track is a
+- Practice mode (`PracticeAuthority`): local simulation with the same damage rules and the same shot rate
+  token bucket (`takeShotToken`, ADR-0019; `reset()` refills it); each visible track is a
   dummy (`playerId = 'dummy-<trackId>'`, name `DUMMY <n>`, 100 HP, respawn 3 s, no protection); emits the same
   ShotEvent/RespawnEvent shapes; HUD shows hits/kills instead of a timer.
 - Lifecycle: on `visibilitychange` hidden → pause loop and pipeline; no sounds / haptics while paused (main.ts

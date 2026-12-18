@@ -15,8 +15,9 @@ export type Phase = 'lobby' | 'countdown' | 'playing' | 'ended';
 /**
  * A point expressed in a body-relative frame so it stays attached to a moving person.
  * Origin = midpoint between the shoulders. Unit length = shoulder width.
- * u: along the person's left-to-right shoulder axis as seen on screen (+u = towards the
- *    shoulder that appears on the right of the screen).
+ * u: along the person's shoulder axis, in camera-frame orientation (+u = towards camera-frame +x,
+ *    i.e. the shoulder on the right of the screen in an UNMIRRORED view). Mirrored (selfie) views
+ *    convert with wireAnchor() before sending and after receiving (ADR-0024).
  * v: along the body's "down" axis (+v = towards the hips/feet; the head is at about v = -0.9).
  * Values are clamped to [-4, 4] by the server.
  */

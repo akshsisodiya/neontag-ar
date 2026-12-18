@@ -11,7 +11,7 @@
 //   latency=<ms> (default 60)  skeleton=1  left=1  muted=1  model=lite|full  delegate=auto|gpu|cpu
 //   thread=auto|worker|main    bobsig=1 (BOB gets the outfit signature saved by the scan screen)
 
-import { COUNTDOWN_MS, DEFAULT_SETTINGS, PLAYER_COLORS, SHOT_RATE_TOLERANCE, SPAWN_PROTECTION_MS, WEAPONS } from '../../shared/constants';
+import { COUNTDOWN_MS, DEFAULT_SETTINGS, PLAYER_COLORS, SPAWN_PROTECTION_MS } from '../../shared/constants';
 import type { GameSettings, HitZone, TeamId, WeaponId } from '../../shared/constants';
 import type {
   BlockReason,
@@ -24,7 +24,15 @@ import type {
   ShotClaim,
   ShotEvent,
 } from '../../shared/protocol';
-import { clampAnchor, computeDamage, computeResults, teamKillTotals } from '../../shared/rules';
+import {
+  clampAnchor,
+  computeDamage,
+  computeResults,
+  createShotBucket,
+  takeShotToken,
+  teamKillTotals,
+  type ShotBucket,
+} from '../../shared/rules';
 import { Camera } from '../src/ar/Camera';
 import { VisionPipeline } from '../src/ar/VisionPipeline';
 import { Haptics } from '../src/audio/Haptics';
@@ -194,7 +202,8 @@ class FakeStore implements RoomStoreApi {
 
 class FakeServer {
   readonly room: RoomSnapshot;
-  private readonly lastShotAt = new Map<string, number>();
+  /** Shot rate limit per shooter (the server's token bucket, ADR-0019). */
+  private readonly shotBuckets = new Map<string, ShotBucket>();
   private readonly seqs = new Map<string, number>();
   private readonly timer: ReturnType<typeof setInterval>;
 
@@ -302,10 +311,10 @@ class FakeServer {
     const shooter = this.player(shooterId);
     if (room.phase !== 'playing' || !shooter || !shooter.alive) return null;
     if (!force) {
-      const last = this.lastShotAt.get(shooterId);
-      if (last !== undefined && now - last < WEAPONS[weapon].fireIntervalMs * SHOT_RATE_TOLERANCE) return null;
+      let bucket = this.shotBuckets.get(shooterId);
+      if (!bucket) this.shotBuckets.set(shooterId, (bucket = createShotBucket()));
+      if (!takeShotToken(bucket, weapon, now)) return null;
     }
-    this.lastShotAt.set(shooterId, now);
     const nextSeq = seq ?? (this.seqs.get(shooterId) ?? 0) + 1;
     this.seqs.set(shooterId, nextSeq);
     shooter.shots++;

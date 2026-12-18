@@ -6,6 +6,7 @@ import {
   ROOM_CODE_ALPHABET,
   ROOM_CODE_LENGTH,
   SETTINGS_OPTIONS,
+  SHOT_BURST,
   WEAPONS,
   WEAPON_IDS,
   HIT_ZONES,
@@ -19,6 +20,7 @@ import {
   clampAnchor,
   computeDamage,
   computeResults,
+  createShotBucket,
   defaultPlayerName,
   firstFreeColor,
   isHitZone,
@@ -27,11 +29,12 @@ import {
   isValidSignature,
   isValidSwatch,
   isWeaponId,
-  minShotIntervalMs,
   normalizeRoomCode,
   pickTeam,
   rankStandings,
+  resetShotBucket,
   sanitizeName,
+  takeShotToken,
   teamKillTotals,
   uniqueName,
 } from './rules';
@@ -178,11 +181,6 @@ describe('weapons & damage', () => {
     expect(isWeaponId(1)).toBe(false);
     expect(isHitZone('limb')).toBe(true);
     expect(isHitZone('legs')).toBe(false);
-  });
-
-  it('minShotIntervalMs scales the fire interval', () => {
-    expect(minShotIntervalMs('blaster', 0.6)).toBeCloseTo(168);
-    expect(minShotIntervalMs('rail', 1)).toBe(1100);
   });
 
   it('accuracy', () => {
@@ -380,5 +378,162 @@ describe('computeResults', () => {
 
   it('teamKillTotals sums kills per team', () => {
     expect(teamKillTotals([player({ id: 'a', team: 0, kills: 2 }), player({ id: 'b', team: 0, kills: 1 }), player({ id: 'c', team: 1, kills: 4 }), player({ id: 'd', kills: 9 })])).toEqual([3, 4]);
+  });
+});
+
+describe('shot rate token bucket (ADR-0019)', () => {
+  /** Deterministic pseudo-random numbers in [0, 1). */
+  function lcg(seed: number): () => number {
+    let x = seed >>> 0;
+    return () => {
+      x = (Math.imul(x, 1664525) + 1013904223) >>> 0;
+      return x / 2 ** 32;
+    };
+  }
+
+  /** Feeds (weapon, time) arrivals through one bucket; returns the accepted ones. */
+  function run(arrivals: ReadonlyArray<{ w: WeaponId; t: number }>): { w: WeaponId; t: number }[] {
+    const b = createShotBucket();
+    return arrivals.filter((a) => takeShotToken(b, a.w, a.t));
+  }
+
+  /** Sum of the fire intervals of the accepted shots (the "fire time" they used). */
+  const fireTime = (shots: ReadonlyArray<{ w: WeaponId }>): number =>
+    shots.reduce((sum, s) => sum + WEAPONS[s.w].fireIntervalMs, 0);
+
+  it('starts full: SHOT_BURST shots at once, then one per fire interval', () => {
+    expect(SHOT_BURST).toBeGreaterThanOrEqual(2);
+    for (const w of WEAPON_IDS) {
+      const iv = WEAPONS[w].fireIntervalMs;
+      const b = createShotBucket();
+      for (let i = 0; i < SHOT_BURST; i++) expect(takeShotToken(b, w, 1000)).toBe(true);
+      expect(takeShotToken(b, w, 1000)).toBe(false);
+      expect(takeShotToken(b, w, 1000 + iv - 1)).toBe(false);
+      expect(takeShotToken(b, w, 1000 + iv)).toBe(true);
+      expect(takeShotToken(b, w, 1000 + iv)).toBe(false);
+      // Refills to the capacity, not beyond.
+      expect(takeShotToken(b, w, 1_000_000)).toBe(true);
+      for (let i = 1; i < SHOT_BURST; i++) expect(takeShotToken(b, w, 1_000_000)).toBe(true);
+      expect(takeShotToken(b, w, 1_000_000)).toBe(false);
+      resetShotBucket(b);
+      expect(takeShotToken(b, w, 1_000_000)).toBe(true);
+    }
+  });
+
+  it('accepts every shot fired at the nominal rate despite jitter and bunching on the way', () => {
+    for (const w of WEAPON_IDS) {
+      const iv = WEAPONS[w].fireIntervalMs;
+      const maxDelay = (SHOT_BURST - 1) * iv; // jitter the bucket is meant to absorb (rifle: 220 ms)
+      for (let seed = 1; seed <= 20; seed++) {
+        const rnd = lcg(seed * 7919);
+        const arrivals: { w: WeaponId; t: number }[] = [];
+        let last = Number.NEGATIVE_INFINITY;
+        for (let k = 0; k < 300; k++) {
+          // Network delay varies in [0, maxDelay]; TCP keeps the order, so a late shot holds up the next ones.
+          const t = Math.max(last, 5000 + k * iv + rnd() * maxDelay);
+          last = t;
+          arrivals.push({ w, t });
+        }
+        expect(run(arrivals)).toHaveLength(arrivals.length);
+      }
+    }
+  });
+
+  it('accepts a stalled connection delivering a burst of shots at once', () => {
+    const iv = WEAPONS.rifle.fireIntervalMs;
+    const arrivals: { w: WeaponId; t: number }[] = [];
+    for (let k = 0; k < 10; k++) arrivals.push({ w: 'rifle', t: k * iv });
+    // Shots 10..12 (fired at 1100, 1210, 1320) all arrive at 1320.
+    for (let k = 10; k < 13; k++) arrivals.push({ w: 'rifle', t: 12 * iv });
+    for (let k = 13; k < 30; k++) arrivals.push({ w: 'rifle', t: k * iv });
+    expect(run(arrivals)).toHaveLength(arrivals.length);
+  });
+
+  it('caps sustained over-rate spam at the long-run rate plus the burst', () => {
+    for (const w of WEAPON_IDS) {
+      const iv = WEAPONS[w].fireIntervalMs;
+      for (const step of [0, 1, 7, Math.floor(iv / 2), iv - 1]) {
+        const duration = 20_000;
+        const arrivals: { w: WeaponId; t: number }[] = [];
+        // step 0 = three shots every millisecond.
+        for (let t = 0; t <= duration; t += step || 1) {
+          for (let i = 0; i < (step === 0 ? 3 : 1); i++) arrivals.push({ w, t });
+        }
+        const accepted = run(arrivals);
+        expect(accepted.length).toBeLessThanOrEqual(Math.floor(duration / iv) + SHOT_BURST);
+        expect(accepted.length).toBeGreaterThanOrEqual(Math.floor(duration / iv));
+      }
+    }
+  });
+
+  it('cannot be abused by switching weapons', () => {
+    const rifle = WEAPONS.rifle.fireIntervalMs;
+    const rail = WEAPONS.rail.fireIntervalMs;
+    // Tokens banked with the fast rifle are worth proportionally fewer rail shots.
+    const b = createShotBucket();
+    expect(takeShotToken(b, 'rifle', 0)).toBe(true); // capped at SHOT_BURST rifle shots, one taken
+    expect(takeShotToken(b, 'rail', 0)).toBe(false);
+    expect(takeShotToken(b, 'rail', rail - (SHOT_BURST - 1) * rifle - 1)).toBe(false);
+    expect(takeShotToken(b, 'rail', rail - (SHOT_BURST - 1) * rifle)).toBe(true);
+    // A bank full of rail time is capped to SHOT_BURST rifle shots.
+    const c = createShotBucket();
+    expect(takeShotToken(c, 'rail', 0)).toBe(true);
+    let n = 0;
+    while (takeShotToken(c, 'rifle', 10 * rail) && n < 100) n++;
+    expect(n).toBe(SHOT_BURST);
+
+    // Spam that alternates / cycles weapons on every message.
+    const patterns: WeaponId[][] = [
+      ['rifle', 'rail'],
+      ['rail', 'rifle'],
+      ['blaster', 'rifle', 'rail'],
+      ['rail', 'rail', 'rifle'],
+      ['rifle', 'rifle', 'rifle', 'rail'],
+    ];
+    const duration = 30_000;
+    for (const pattern of patterns) {
+      for (const step of [1, 5, 55, 110, 300]) {
+        const arrivals: { w: WeaponId; t: number }[] = [];
+        let i = 0;
+        for (let t = 0; t <= duration; t += step) arrivals.push({ w: pattern[i++ % pattern.length]!, t });
+        const accepted = run(arrivals);
+        // The fire time used never exceeds the elapsed time plus one full burst of the slowest weapon.
+        expect(fireTime(accepted)).toBeLessThanOrEqual(duration + SHOT_BURST * rail);
+        for (const w of WEAPON_IDS) {
+          const count = accepted.filter((a) => a.w === w).length;
+          expect(count).toBeLessThanOrEqual(Math.floor(duration / WEAPONS[w].fireIntervalMs) + SHOT_BURST);
+        }
+      }
+    }
+  });
+
+  it('holds over random weapon / timing sequences', () => {
+    for (let seed = 1; seed <= 50; seed++) {
+      const rnd = lcg(seed);
+      const arrivals: { w: WeaponId; t: number }[] = [];
+      let t = 0;
+      for (let k = 0; k < 2000; k++) {
+        t += Math.floor(rnd() * 60);
+        arrivals.push({ w: WEAPON_IDS[Math.floor(rnd() * WEAPON_IDS.length)]!, t });
+      }
+      const accepted = run(arrivals);
+      // Any window [t0, t1]: fire time of the shots accepted inside <= (t1 - t0) + SHOT_BURST * longest interval.
+      for (let i = 0; i < accepted.length; i += 37) {
+        for (let j = i; j < accepted.length; j += 53) {
+          const inside = accepted.slice(i, j + 1);
+          expect(fireTime(inside)).toBeLessThanOrEqual(accepted[j]!.t - accepted[i]!.t + SHOT_BURST * WEAPONS.rail.fireIntervalMs);
+        }
+      }
+    }
+  });
+
+  it('rejects unknown weapons and bad clocks; a clock going backwards adds no tokens', () => {
+    const b = createShotBucket();
+    expect(takeShotToken(b, 'bazooka' as WeaponId, 0)).toBe(false);
+    expect(takeShotToken(b, 'blaster', Number.NaN)).toBe(false);
+    for (let i = 0; i < SHOT_BURST; i++) expect(takeShotToken(b, 'blaster', 10_000)).toBe(true);
+    expect(takeShotToken(b, 'blaster', 5_000)).toBe(false);
+    expect(takeShotToken(b, 'blaster', 5_000 + WEAPONS.blaster.fireIntervalMs - 1)).toBe(false);
+    expect(takeShotToken(b, 'blaster', 5_000 + WEAPONS.blaster.fireIntervalMs)).toBe(true);
   });
 });

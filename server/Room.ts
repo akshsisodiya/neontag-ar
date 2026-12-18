@@ -12,7 +12,6 @@ import {
   MIN_PLAYERS_TO_START,
   PLAYER_UPDATE_INTERVAL_MS,
   RECONNECT_GRACE_MS,
-  SHOT_RATE_TOLERANCE,
   SPAWN_PROTECTION_MS,
   type GameSettings,
   type HitZone,
@@ -39,6 +38,7 @@ import {
   clampAnchor,
   computeDamage,
   computeResults,
+  createShotBucket,
   defaultPlayerName,
   firstFreeColor,
   isHitZone,
@@ -46,10 +46,12 @@ import {
   isValidSignature,
   isValidSwatch,
   isWeaponId,
-  minShotIntervalMs,
   pickTeam,
+  resetShotBucket,
   sanitizeName,
+  takeShotToken,
   uniqueName,
+  type ShotBucket,
 } from '../shared/rules';
 import { safeEqual, type IdSource } from './ids';
 
@@ -86,8 +88,11 @@ interface PlayerRecord {
   /** Public state, sent as-is in snapshots. */
   state: PlayerState;
   token: string;
-  /** Server time of the last accepted shot (rate limiting). */
-  lastShotAt: number;
+  /**
+   * Shot rate limit (token bucket, ADR-0019). Not touched by death / respawn: it simply refills while the
+   * player is dead. Reset to full at match start.
+   */
+  shotBucket: ShotBucket;
   /** When the connection dropped (null while connected). */
   disconnectedAt: number | null;
   /** Server time of the last snapshot broadcast this player triggered with name/ready/team/signature. */
@@ -250,7 +255,7 @@ export class Room {
     this.records.set(id, {
       state,
       token,
-      lastShotAt: Number.NEGATIVE_INFINITY,
+      shotBucket: createShotBucket(),
       disconnectedAt: null,
       lastUpdateAt: Number.NEGATIVE_INFINITY,
     });
@@ -442,7 +447,7 @@ export class Room {
       p.headshots = 0;
       p.protectedUntil = null;
       p.respawnAt = null;
-      r.lastShotAt = Number.NEGATIVE_INFINITY;
+      resetShotBucket(r.shotBucket);
     }
     this._results = null;
     this._teamScores = teams ? [0, 0] : null;
@@ -495,8 +500,7 @@ export class Room {
     // Shots outside the match, from dead players, unknown weapons or too fast are dropped silently.
     if (this._phase !== 'playing' || !shooter.state.alive || !isWeaponId(weapon)) return;
     const now = this.clock();
-    if (now - shooter.lastShotAt < minShotIntervalMs(weapon, SHOT_RATE_TOLERANCE)) return;
-    shooter.lastShotAt = now;
+    if (!takeShotToken(shooter.shotBucket, weapon, now)) return;
     shooter.state.shots++;
 
     const event: ShotEvent = { t: 'shot', shooterId: shooter.state.id, weapon, seq, at: now, hit: null, blocked: null };

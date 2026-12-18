@@ -9,7 +9,7 @@ import {
   MAX_PLAYERS,
   PLAYER_COLORS,
   RECONNECT_GRACE_MS,
-  SHOT_RATE_TOLERANCE,
+  SHOT_BURST,
   SPAWN_PROTECTION_MS,
   WEAPONS,
   WEAPON_IDS,
@@ -641,24 +641,83 @@ describe('Room: shots', () => {
     expect(h.room.player(b)!.shots).toBe(0);
   });
 
-  it('rate limit: shots faster than fireInterval * tolerance are dropped silently', () => {
-    const minGap = WEAPONS.blaster.fireIntervalMs * SHOT_RATE_TOLERANCE;
-    h.cmd(a, { t: 'shot', seq: 1, weapon: 'blaster', hit: null });
-    h.advance(minGap - 1);
-    h.cmd(a, { t: 'shot', seq: 2, weapon: 'blaster', hit: null });
+  it('rate limit: a burst of SHOT_BURST shots, then one per fire interval; extra shots dropped silently', () => {
+    const iv = WEAPONS.blaster.fireIntervalMs;
+    let n = 0;
+    const fire = (who: string, weapon: WeaponId = 'blaster') => h.cmd(who, { t: 'shot', seq: ++n, weapon, hit: null });
+    for (let i = 0; i < SHOT_BURST + 2; i++) expect(fire(a)).toBeNull(); // dropped silently: no error either
+    expect(h.sink.shots()).toHaveLength(SHOT_BURST);
+    h.advance(iv - 1);
+    fire(a);
+    expect(h.sink.shots()).toHaveLength(SHOT_BURST);
     h.advance(1);
-    h.cmd(a, { t: 'shot', seq: 3, weapon: 'blaster', hit: null });
-    expect(h.sink.shots().map((s) => s.seq)).toEqual([1, 3]);
-    expect(h.room.player(a)!.shots).toBe(2);
-    // The rifle has a shorter interval, the rail a much longer one.
-    h.advance(WEAPONS.rifle.fireIntervalMs * SHOT_RATE_TOLERANCE);
-    h.cmd(a, { t: 'shot', seq: 4, weapon: 'rifle', hit: null });
-    h.advance(WEAPONS.rifle.fireIntervalMs * SHOT_RATE_TOLERANCE);
-    h.cmd(a, { t: 'shot', seq: 5, weapon: 'rail', hit: null });
-    expect(h.sink.shots().map((s) => s.seq)).toEqual([1, 3, 4]);
+    fire(a);
+    fire(a);
+    expect(h.sink.shots()).toHaveLength(SHOT_BURST + 1);
+    expect(h.room.player(a)!.shots).toBe(SHOT_BURST + 1);
     // Rate limits are per shooter.
-    h.cmd(b, { t: 'shot', seq: 1, weapon: 'blaster', hit: null });
-    expect(h.sink.shots().map((s) => `${s.shooterId}:${s.seq}`)).toEqual([`${a}:1`, `${a}:3`, `${a}:4`, `${b}:1`]);
+    fire(b);
+    expect(h.sink.shots().filter((s) => s.shooterId === b)).toHaveLength(1);
+  });
+
+  it('accepts every Pulse Rifle shot fired at the nominal rate despite network jitter and bunching (GAME-3)', () => {
+    const iv = WEAPONS.rifle.fireIntervalMs;
+    const t0 = h.clock.now;
+    // Client fires exactly every fireIntervalMs; the network adds 0..200 ms (TCP keeps the order, so a late
+    // shot holds up the ones behind it and they arrive bunched together).
+    const delays = [0, 180, 20, 0, 200, 5, 90, 0, 150, 150, 0, 60, 200, 0, 0, 110, 30, 190, 0, 70];
+    let last = t0;
+    for (let k = 0; k < 200; k++) {
+      const at = Math.max(last, t0 + k * iv + delays[k % delays.length]!);
+      h.advance(at - h.clock.now);
+      last = at;
+      h.cmd(a, { t: 'shot', seq: k + 1, weapon: 'rifle', hit: null });
+    }
+    expect(h.sink.shots()).toHaveLength(200);
+    expect(h.room.player(a)!.shots).toBe(200);
+  });
+
+  it('caps sustained over-rate spam at the long-run rate plus the burst', () => {
+    const duration = 10_000;
+    for (let t = 0, k = 1; t <= duration; t += 5, k++) {
+      h.cmd(a, { t: 'shot', seq: k, weapon: 'rifle', hit: null });
+      h.advance(5);
+    }
+    const accepted = h.sink.shots().length;
+    expect(accepted).toBeLessThanOrEqual(Math.floor(duration / WEAPONS.rifle.fireIntervalMs) + SHOT_BURST);
+    expect(accepted).toBeGreaterThanOrEqual(Math.floor(duration / WEAPONS.rifle.fireIntervalMs));
+  });
+
+  it('switching weapons on every shot does not raise the rate', () => {
+    const duration = 10_000;
+    const cycle: WeaponId[] = ['rail', 'rifle', 'blaster'];
+    for (let t = 0, k = 0; t <= duration; t += 5, k++) {
+      h.cmd(a, { t: 'shot', seq: k + 1, weapon: cycle[k % cycle.length]!, hit: null });
+      h.advance(5);
+    }
+    const shots = h.sink.shots();
+    const fireTime = shots.reduce((sum, s) => sum + WEAPONS[s.weapon].fireIntervalMs, 0);
+    expect(fireTime).toBeLessThanOrEqual(duration + SHOT_BURST * WEAPONS.rail.fireIntervalMs);
+    expect(shots.filter((s) => s.weapon === 'rail').length).toBeLessThanOrEqual(
+      Math.floor(duration / WEAPONS.rail.fireIntervalMs) + SHOT_BURST,
+    );
+    // Rifle tokens saved up are not worth rail shots: after a full rifle burst, the rail must wait.
+    h.advance(10_000);
+    h.sink.clear();
+    for (let k = 0; k < SHOT_BURST; k++) h.cmd(a, { t: 'shot', seq: 1000 + k, weapon: 'rifle', hit: null });
+    h.advance(WEAPONS.rifle.fireIntervalMs);
+    h.cmd(a, { t: 'shot', seq: 2000, weapon: 'rail', hit: null });
+    expect(h.sink.shots().map((s) => s.weapon)).toEqual(Array(SHOT_BURST).fill('rifle'));
+  });
+
+  it('the shot bucket is full again at the next match start', () => {
+    for (let k = 0; k < SHOT_BURST; k++) h.cmd(a, { t: 'shot', seq: k + 1, weapon: 'rail', hit: null });
+    expect(h.sink.shots()).toHaveLength(SHOT_BURST);
+    h.cmd(a, { t: 'end' });
+    h.cmd(a, { t: 'lobby' });
+    startMatch(h); // countdown (3 s) alone would refill less than SHOT_BURST rail shots
+    for (let k = 0; k < SHOT_BURST; k++) h.cmd(a, { t: 'shot', seq: 10 + k, weapon: 'rail', hit: null });
+    expect(h.sink.shots()).toHaveLength(SHOT_BURST);
   });
 
   it('shots outside the playing phase are ignored', () => {
