@@ -4,10 +4,9 @@ _Last updated: 2026-12-18. Update this file at every milestone (see `CLAUDE.md` 
 
 ## Where we are
 **Phase 1 — core proof of concept (PWA)** is functionally complete (see ADR-0009 for how it was built).
-All five modules are written, unit-tested and checked in a browser. The integration step got through its
-work — all four end-to-end specs passed, Docker image built and smoke-tested, README and `render.yaml`
-written — but was stopped by a container restart before its final repeat runs. The review pass has not
-started.
+All five modules are written, unit-tested and checked in a browser; integration is done (all four
+end-to-end specs pass repeatedly, Docker image verified, README and `render.yaml` written). The review +
+fix pass is running.
 
 | Module | State | Evidence |
 |---|---|---|
@@ -16,21 +15,20 @@ started.
 | Server — `server`, `shared/rules.ts` | Done | 201 unit + in-process integration tests; HTTP and HTTPS (LAN) modes smoke-tested |
 | Gameplay — `client/src/game`, Game/Calibrate screens | Done | 48 unit tests; practice, online and outfit-scan flows checked in the browser |
 | App shell — `main.ts`, `net`, `state`, `ui` | Done | 54 unit tests; two-browser create/join/settings/ready/kick/resume/start/end/results flow passed on the production build |
-| Integration — E2E, Docker, README | Nearly done | E2E: multiplayer, identity (3 players), practice, PWA specs all passed on the first full run (34.6 s); Docker image built and smoke-tested (non-root, health check, vision works from the container); README, `render.yaml`, screenshots in `docs/screenshots/`; SPEC updated. Not done: second run of each spec, final cleanup. Log: `docs/process/reports/integration.md` |
-| Review + fix pass | Not started | — |
+| Integration — E2E, Docker, README | Done | E2E: multiplayer, identity (3 players), practice, PWA — 4/4 passed in three full runs (last two on 2026-12-18 after the restart: 34.5 s, 34.0 s); Docker image built and smoke-tested (non-root, health check, vision works from the container); README, `render.yaml`, screenshots in `docs/screenshots/`; SPEC updated. Log: `docs/process/reports/integration.md` |
+| Review + fix pass | In progress | 4 areas (server/security, vision, gameplay/app flow, mobile/PWA/effects): find → adversarial verify → fix |
 
 Checked 2026-12-18 after the restart: typecheck clean, 39 test files / 562 unit tests passing.
 
 ## Next steps (in order)
-1. Finish integration: run each E2E spec twice more (`npm run e2e`) and fix any flakiness.
-2. Review + fix pass: server/netcode/security, vision/geometry, gameplay/app flow, mobile/PWA/performance.
-3. Push to GitHub `sisodiyaaksh/neontag-ar` — **blocked**: GitHub is not yet linked to the owner's Claude
+1. Review + fix pass: server/netcode/security, vision/geometry, gameplay/app flow, mobile/PWA/performance.
+2. Push to GitHub `sisodiyaaksh/neontag-ar` — **blocked**: GitHub is not yet linked to the owner's Claude
    account (claude.ai GitHub connector, or `/web-setup` in the Claude Code CLI). Workaround in use: a git
    bundle of the local repository is handed to the owner, who pushes it from their own computer.
-4. Deployment preparation — `docs/deployment.md`, ADR-0012 (**blocked on D2–D4**).
-5. Phase 2: accounts, friends and direct invites — `docs/design/accounts-friends-invites.md`, ADR-0013
+3. Deployment preparation — `docs/deployment.md`, ADR-0012 (**blocked on D2–D4**).
+4. Phase 2: accounts, friends and direct invites — `docs/design/accounts-friends-invites.md`, ADR-0013
    (**blocked on D5–D8**).
-6. Real-device playtest on Android and iPhone; tune detection / identity thresholds from the findings.
+5. Real-device playtest on Android and iPhone; tune detection / identity thresholds from the findings.
 
 ## Open decisions (product owner)
 | # | Decision | Options | Recommendation |
