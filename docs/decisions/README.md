@@ -1,0 +1,43 @@
+# Architecture decision records (ADRs)
+
+One file per significant decision, named `NNNN-short-title.md`. ADRs are never rewritten: when a decision
+changes, add a new ADR and set the old one's status to "Superseded by ADR-XXXX". Proposed ADRs wait for the
+product owner's decision (see the open-decisions table in `docs/STATUS.md`).
+
+| ADR | Decision | Status |
+|---|---|---|
+| [0001](0001-pwa-for-the-poc.md) | Deliver the proof of concept as a PWA | Accepted |
+| [0002](0002-tech-stack.md) | TypeScript everywhere, no UI framework, Vite, Node + ws | Accepted |
+| [0003](0003-on-device-pose-detection.md) | On-device pose detection with MediaPipe in a module worker | Accepted |
+| [0004](0004-identity-by-outfit-colour.md) | Tell players apart by outfit colour signatures | Accepted |
+| [0005](0005-hit-detection-and-authority.md) | Shooter's phone detects hits; server is authoritative for damage and rules | Accepted |
+| [0006](0006-realtime-networking.md) | One authoritative WebSocket server with in-memory rooms | Accepted |
+| [0007](0007-effects-and-audio.md) | Canvas 2D additive effects, synthesized audio | Accepted |
+| [0008](0008-testing-strategy.md) | Unit tests + Playwright E2E with fake-camera videos | Accepted |
+| [0009](0009-build-process.md) | Contracts first, parallel module engineers, resumable agents | Accepted |
+| [0010](0010-accepted-contract-deviations.md) | Deviations from the original contracts accepted during the build | Accepted |
+| [0011](0011-documentation-and-handoff.md) | Documentation and handoff process | Accepted |
+| [0012](0012-hosting-and-deployment.md) | Hosting and deployment | Proposed |
+| [0013](0013-accounts-friends-invites.md) | Accounts, friends, direct invites and a database | Proposed |
+| [0014](0014-first-person-gun-placement.md) | Gun scales with orientation, mirrors in left-handed mode | Accepted |
+| [0015](0015-service-worker-versioning.md) | Service worker cache version stamped at build time | Accepted |
+
+## Template
+```markdown
+# ADR-NNNN: Title
+- Status: Proposed | Accepted | Superseded by ADR-XXXX
+- Date: YYYY-MM-DD
+- Decided by: product owner | engineering
+
+## Context
+What forces are at play; what problem needs a decision.
+
+## Decision
+What we do.
+
+## Alternatives considered
+Each option and why it was not chosen.
+
+## Consequences
+What becomes easier or harder; follow-up work; risks.
+```

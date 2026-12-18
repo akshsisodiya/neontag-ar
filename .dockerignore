@@ -1,0 +1,21 @@
+# Keep the Docker build context small and reproducible: dependencies, build output and downloaded
+# assets are recreated inside the image (npm ci + postinstall + npm run build).
+.git
+.gitignore
+.dockerignore
+Dockerfile
+render.yaml
+node_modules
+dist
+certs
+client/public/models/*.task
+client/public/mediapipe
+# E2E fixtures (large videos) and test output are not needed to build or run the game.
+e2e
+test-results
+playwright-report
+docs
+*.log
+.DS_Store
+.env
+.env.*

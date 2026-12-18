@@ -1,0 +1,282 @@
+// Practice mode authority (SPEC §7.3): a local stand-in for the game server. Every visible person (track) is a
+// training dummy (`dummy-<trackId>`, "DUMMY n", 100 HP, respawn after 3 s, no spawn protection). Shots are
+// resolved with the server's rules (rate check, blocked when dead / unknown, WEAPONS damage table) and come
+// back as the same ShotEvent / RespawnEvent shapes the online game receives, so the GameController handles
+// both modes with one code path.
+//
+// Time: the injected clock is "server time" (epoch ms by default, like the server). Results are queued and
+// delivered by update() (called every frame), never synchronously from sendShot(), so callers can register
+// the shot as pending before its result arrives — exactly like a network round trip.
+
+import { HIT_ZONES, SHOT_RATE_TOLERANCE, WEAPONS } from '../../../shared/constants';
+import type { HitZone, WeaponId } from '../../../shared/constants';
+import type { RespawnEvent, ShotClaim, ShotEvent } from '../../../shared/protocol';
+import type { GameAuthority } from '../types';
+import { clampAnchor } from './targeting';
+
+export const PRACTICE_PLAYER_ID = 'practice-me';
+export const PRACTICE_MAX_HEALTH = 100;
+export const PRACTICE_RESPAWN_MS = 3000;
+/** Nameplate colour of training dummies. */
+export const DUMMY_COLOR = '#FFB300';
+/**
+ * A dummy whose person left the view is kept this long. A person appearing meanwhile (typically the same one,
+ * re-detected under a new track id) takes over its number and health instead of getting a fresh dummy.
+ */
+export const DUMMY_ADOPT_MS = 4000;
+
+export interface PracticeDummy {
+  /** `dummy-<trackId>` of the first track it was created for (stable when another track takes it over). */
+  playerId: string;
+  /** The track currently (or last) showing this dummy. */
+  trackId: number;
+  /** Display number ("DUMMY n"). */
+  number: number;
+  name: string;
+  /** Nameplate colour (DUMMY_COLOR). */
+  color: string;
+  health: number;
+  maxHealth: number;
+  alive: boolean;
+  /** Clock time of the respawn while dead, else null. */
+  respawnAt: number | null;
+  /** Clock time when its track was last reported visible. */
+  lastSeen: number;
+  visible: boolean;
+}
+
+export interface PracticeStats {
+  shots: number;
+  hits: number;
+  headshots: number;
+  kills: number;
+}
+
+export interface PracticeOptions {
+  /** Clock (ms). Default Date.now (same time base as the server's epoch timestamps). */
+  now?: () => number;
+  /** Simulated delay before a shot result is delivered (ms). Default 0 = next update(). */
+  latencyMs?: number;
+  respawnMs?: number;
+  maxHealth?: number;
+  adoptMs?: number;
+}
+
+interface Queued {
+  at: number;
+  event: ShotEvent;
+}
+
+export class PracticeAuthority implements GameAuthority {
+  readonly myId = PRACTICE_PLAYER_ID;
+  private readonly now: () => number;
+  private readonly latencyMs: number;
+  private readonly respawnMs: number;
+  private readonly maxHealth: number;
+  private readonly adoptMs: number;
+  private readonly byTrack = new Map<number, PracticeDummy>();
+  private readonly byPlayer = new Map<string, PracticeDummy>();
+  private readonly outbox: Queued[] = [];
+  private readonly shotListeners = new Set<(e: ShotEvent) => void>();
+  private readonly respawnListeners = new Set<(e: RespawnEvent) => void>();
+  private lastAcceptedAt = Number.NEGATIVE_INFINITY;
+  private readonly totals: PracticeStats = { shots: 0, hits: 0, headshots: 0, kills: 0 };
+  /** Track ids seen in the current syncTracks() call (reused). */
+  private readonly seen = new Set<number>();
+
+  constructor(opts: PracticeOptions = {}) {
+    this.now = opts.now ?? (() => Date.now());
+    this.latencyMs = Math.max(0, opts.latencyMs ?? 0);
+    this.respawnMs = opts.respawnMs ?? PRACTICE_RESPAWN_MS;
+    this.maxHealth = opts.maxHealth ?? PRACTICE_MAX_HEALTH;
+    this.adoptMs = opts.adoptMs ?? DUMMY_ADOPT_MS;
+  }
+
+  get stats(): Readonly<PracticeStats> {
+    return this.totals;
+  }
+
+  /** Current clock (the practice "server time"). */
+  serverNow(): number {
+    return this.now();
+  }
+
+  dummyForTrack(trackId: number): PracticeDummy | undefined {
+    return this.byTrack.get(trackId);
+  }
+
+  dummy(playerId: string): PracticeDummy | undefined {
+    return this.byPlayer.get(playerId);
+  }
+
+  /** All dummies (visible ones and recently lost ones), ordered by number. */
+  dummies(): PracticeDummy[] {
+    return [...this.byPlayer.values()].sort((a, b) => a.number - b.number);
+  }
+
+  /**
+   * Reports the tracks visible this frame (all tracks the tracker returns, coasting ones included): a new track
+   * gets a dummy, or takes over the most recently lost one; dummies out of view for `adoptMs` are forgotten.
+   */
+  syncTracks(tracks: ReadonlyArray<{ readonly id: number }>): void {
+    const now = this.now();
+    const seen = this.seen;
+    seen.clear();
+    for (const t of tracks) seen.add(t.id);
+    // Unbind tracks that disappeared (deleting while iterating a Map is safe).
+    for (const id of this.byTrack.keys()) if (!seen.has(id)) this.byTrack.delete(id);
+    for (const d of this.byPlayer.values()) {
+      d.visible = this.byTrack.get(d.trackId) === d;
+      if (d.visible) d.lastSeen = now;
+    }
+    // New tracks (after the pass above, so "lost" really means out of view this frame).
+    for (const id of seen) if (!this.byTrack.has(id)) this.bind(id, now);
+    for (const d of this.byPlayer.values()) {
+      if (!d.visible && now - d.lastSeen > this.adoptMs) this.byPlayer.delete(d.playerId);
+    }
+  }
+
+  sendShot(seq: number, weapon: WeaponId, hit: ShotClaim | null): void {
+    const def = WEAPONS[weapon];
+    if (!def) return;
+    const now = this.now();
+    // Same rate rule as the server: shots arriving too fast are dropped silently.
+    if (now - this.lastAcceptedAt < def.fireIntervalMs * SHOT_RATE_TOLERANCE) return;
+    this.lastAcceptedAt = now;
+    this.totals.shots++;
+    const event: ShotEvent = { t: 'shot', shooterId: this.myId, weapon, seq, at: now, hit: null, blocked: null };
+    if (hit) {
+      const anchor = clampAnchor(hit.anchor);
+      const target = this.byPlayer.get(hit.targetId);
+      const zone: HitZone | null = HIT_ZONES.includes(hit.zone) ? hit.zone : null;
+      if (!target || !zone) {
+        event.blocked = { targetId: hit.targetId, reason: 'unknown_target', anchor };
+      } else if (!target.alive) {
+        event.blocked = { targetId: target.playerId, reason: 'dead', anchor };
+      } else {
+        const damage = def.damage[zone];
+        target.health = Math.max(0, target.health - damage);
+        this.totals.hits++;
+        if (zone === 'head') this.totals.headshots++;
+        const killed = target.health === 0;
+        if (killed) {
+          target.alive = false;
+          target.respawnAt = now + this.respawnMs;
+          this.totals.kills++;
+        }
+        event.hit = { targetId: target.playerId, zone, damage, health: target.health, killed, anchor };
+      }
+    }
+    this.outbox.push({ at: now + this.latencyMs, event });
+  }
+
+  /** Delivers due shot results and respawns. Call every frame. */
+  update(): void {
+    const now = this.now();
+    if (this.outbox.length > 0) {
+      let n = 0;
+      while (n < this.outbox.length && this.outbox[n].at <= now) n++;
+      if (n > 0) {
+        const due = this.outbox.splice(0, n);
+        for (const q of due) this.emitShot(q.event);
+      }
+    }
+    for (const d of this.byPlayer.values()) {
+      if (!d.alive && d.respawnAt !== null && now >= d.respawnAt) {
+        d.alive = true;
+        d.health = d.maxHealth;
+        d.respawnAt = null;
+        this.emitRespawn({ t: 'respawn', playerId: d.playerId, health: d.health, protectedUntil: now, at: now });
+      }
+    }
+  }
+
+  onShot(cb: (e: ShotEvent) => void): () => void {
+    this.shotListeners.add(cb);
+    return () => {
+      this.shotListeners.delete(cb);
+    };
+  }
+
+  onRespawn(cb: (e: RespawnEvent) => void): () => void {
+    this.respawnListeners.add(cb);
+    return () => {
+      this.respawnListeners.delete(cb);
+    };
+  }
+
+  /** Forgets every dummy, queued result and statistic. */
+  reset(): void {
+    this.byTrack.clear();
+    this.byPlayer.clear();
+    this.outbox.length = 0;
+    this.lastAcceptedAt = Number.NEGATIVE_INFINITY;
+    this.totals.shots = this.totals.hits = this.totals.headshots = this.totals.kills = 0;
+  }
+
+  /** Removes all listeners and state. */
+  dispose(): void {
+    this.reset();
+    this.shotListeners.clear();
+    this.respawnListeners.clear();
+  }
+
+  private bind(trackId: number, now: number): void {
+    // Take over the most recently lost dummy, if any (the same person re-detected under a new track id keeps
+    // its number and health). Its playerId stays the same so results of shots already sent still apply.
+    let dummy: PracticeDummy | null = null;
+    for (const d of this.byPlayer.values()) {
+      if (!d.visible && now - d.lastSeen <= this.adoptMs && (!dummy || d.lastSeen > dummy.lastSeen)) dummy = d;
+    }
+    if (!dummy) {
+      const number = this.freeNumber();
+      dummy = {
+        playerId: `dummy-${trackId}`,
+        trackId,
+        number,
+        name: `DUMMY ${number}`,
+        color: DUMMY_COLOR,
+        health: this.maxHealth,
+        maxHealth: this.maxHealth,
+        alive: true,
+        respawnAt: null,
+        lastSeen: now,
+        visible: true,
+      };
+      this.byPlayer.set(dummy.playerId, dummy);
+    }
+    dummy.trackId = trackId;
+    dummy.visible = true;
+    dummy.lastSeen = now;
+    this.byTrack.set(trackId, dummy);
+  }
+
+  /** Smallest positive number not used by a current dummy. */
+  private freeNumber(): number {
+    const used = new Set<number>();
+    for (const d of this.byPlayer.values()) used.add(d.number);
+    let n = 1;
+    while (used.has(n)) n++;
+    return n;
+  }
+
+  private emitShot(e: ShotEvent): void {
+    for (const cb of [...this.shotListeners]) {
+      try {
+        cb(e);
+      } catch (err) {
+        console.error('[practice] shot listener failed', err);
+      }
+    }
+  }
+
+  private emitRespawn(e: RespawnEvent): void {
+    for (const cb of [...this.respawnListeners]) {
+      try {
+        cb(e);
+      } catch (err) {
+        console.error('[practice] respawn listener failed', err);
+      }
+    }
+  }
+}

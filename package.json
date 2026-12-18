@@ -1,0 +1,44 @@
+{
+  "name": "neontag-ar",
+  "version": "1.0.0",
+  "private": true,
+  "description": "NeonTag AR - multiplayer augmented-reality laser tag for mobile browsers",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "postinstall": "node scripts/fetch-assets.mjs",
+    "assets": "node scripts/fetch-assets.mjs",
+    "dev": "node scripts/dev.mjs",
+    "dev:server": "tsx watch server/index.ts",
+    "dev:client": "vite",
+    "build": "npm run build:client && npm run build:server",
+    "build:client": "vite build && node scripts/precompress.mjs",
+    "build:server": "esbuild server/index.ts --bundle --platform=node --format=esm --target=node20 --packages=external --outfile=dist/server/index.mjs",
+    "start": "node dist/server/index.mjs",
+    "lan": "npm run build && node dist/server/index.mjs --https",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "e2e:fixtures": "python3 scripts/make-test-video.py",
+    "e2e": "npm run build && playwright test --trace off"
+  },
+  "dependencies": {
+    "@mediapipe/tasks-vision": "1.4.0",
+    "qrcode-generator": "2.0.4",
+    "selfsigned": "5.5.0",
+    "ws": "8.23.3"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0",
+    "@types/node": "^22.10.0",
+    "@types/ws": "8.18.2",
+    "@vitejs/plugin-basic-ssl": "2.3.0",
+    "esbuild": "0.28.2",
+    "tsx": "4.23.16",
+    "typescript": "7.0.2",
+    "vite": "8.4.4",
+    "vitest": "5.1.2"
+  }
+}

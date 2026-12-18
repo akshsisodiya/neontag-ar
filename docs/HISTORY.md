@@ -1,0 +1,48 @@
+# Development history
+
+Newest first. One entry per working session: what was done, why, and what is next. Keep it short and link
+to ADRs / designs for details.
+
+## 2026-12-18
+- Usage limit lifted; resumed the build (attempt 3). The server engineer had been stopped with only manual
+  checks left: the lead ran them (production bundle, HTTP + HTTPS smoke tests, precompression) instead of
+  starting a new agent. Gameplay and app-shell engineers then ran in parallel and both finished with browser
+  verification (whole project: 560 tests, typecheck clean, build OK). Integration started (E2E, screenshots,
+  Docker / Render, README).
+- Deployment planning: compared Render, Fly.io, Railway and Oracle Cloud (OCI); listed the OCI services the
+  game needs; confirmed the development sandbox cannot reach OCI (network policy, and OCI's per-request key
+  signing would need the private key inside the sandbox). Plan: infrastructure-as-code that the owner applies
+  from OCI Cloud Shell / Resource Manager; updates deploy from GitHub Actions. → `docs/deployment.md`,
+  ADR-0012 (proposed).
+- New product requirement: persistent players, friends ("connections") and direct invites — needs a
+  database. Design proposed → `docs/design/accounts-friends-invites.md`, ADR-0013; waiting for decisions
+  D5–D8.
+- New process requirement: document every development decision so any session or account can pick the
+  project up → `CLAUDE.md`, `docs/STATUS.md`, this file, `docs/REQUIREMENTS.md`, ADRs 0001–0013, process
+  records (ADR-0011).
+- Next: integration → review/fix pass → GitHub repository → deployment → phase 2.
+- Integration (stopped by a container restart before its final repeat runs): typecheck clean, 560 unit tests
+  and a clean build at the start; wrote `playwright.config.ts` and four E2E specs (multiplayer, identity with
+  three players, practice, PWA) — all passed on the first full run; screenshots in `docs/screenshots/`.
+  Fixes: lobby "scan needed" warning only for 3+ players; smaller gun in landscape and mirrored gun in
+  left-handed mode (ADR-0014); service-worker version stamped per build (ADR-0015); dev proxy port via
+  `GAME_SERVER_PORT`, `scripts/dev.mjs` forwards arguments to Vite; absolute Vite input path (fixes the
+  dependency-scan error). Dockerfile + `.dockerignore` verified with a real Docker build (image 444 MB,
+  9.8 MB production dependencies, non-root, health check OK); `render.yaml`; README; SPEC brought in line
+  with ADR-0010/0014/0015.
+- Repository chosen: `sisodiyaaksh/neontag-ar`. Linking GitHub to Claude failed for now, and attaching the
+  owner's computer is not available for this account, so the local repository was committed and handed over
+  as a git bundle for a manual push. After the restart: typecheck clean, 562 unit tests passing.
+
+## 2026-12-17
+- Requirements received (`docs/REQUIREMENTS.md`); clarified that the first proof of concept is a PWA
+  (ADR-0001). The reference site lightwarsar.com could not be fetched from the sandbox (network policy); the
+  design follows the written request (phone-only AR laser tag).
+- Technical spike: MediaPipe PoseLandmarker in a module Web Worker on a fake camera feed in headless Chromium
+  works with the ES-module WASM loader (the classic loader fails in module workers); CPU ≈ 90 ms/frame for
+  two people; the GPU delegate is slower on software GL (ADR-0003).
+- Wrote the contracts: `SPEC.md`, `shared/constants.ts`, `shared/protocol.ts`, `client/src/types.ts`; test
+  fixtures (fake-camera videos + reference landmarks) generated from MediaPipe's sample photo (ADR-0008).
+- Build attempt 1 (six parallel module engineers, ADR-0009) was stopped by a usage limit; partial vision and
+  effects code survived. Attempt 2 finished vision and effects and nearly finished the server, then hit the
+  usage limit again. Since then every agent keeps a resumable status log.

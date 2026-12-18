@@ -1,0 +1,1227 @@
+/* Game + outfit-scan screens (SPEC §6 style, §7.6 tokens). Everything is scoped under the two screen roots
+   (.nt-game, .nt-cal) so these rules never leak into the app shell's screens. Mobile first; safe-area aware;
+   portrait and landscape. No per-frame layout work: the HUD only changes text / transforms / classes. */
+
+:is(.nt-game, .nt-cal) {
+  --g-bg: var(--bg, #070b14);
+  --g-panel: var(--panel, rgba(12, 20, 38, 0.78));
+  --g-border: var(--panel-border, rgba(0, 229, 255, 0.28));
+  --g-accent: var(--accent, #00e5ff);
+  --g-accent-2: var(--accent-2, #ff2bd6);
+  --g-good: var(--good, #3dff8b);
+  --g-warn: var(--warn, #ffb300);
+  --g-bad: var(--bad, #ff3b5c);
+  --g-text: var(--text, #e8f6ff);
+  --g-muted: var(--muted, #7f90ad);
+  --g-radius: 14px;
+  --g-font: 'Rajdhani', 'Orbitron', 'Segoe UI', system-ui, sans-serif;
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-l: env(safe-area-inset-left, 0px);
+
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: #000;
+  color: var(--g-text);
+  font-family: var(--g-font);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  /* No selection, callouts, double-tap zoom or browser gestures on the play surface. */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+  /* Low on purpose: app-shell toasts (any positive z-index) must stay visible above the game. */
+  z-index: 1;
+}
+
+:is(.nt-game, .nt-cal) *,
+:is(.nt-game, .nt-cal) *::before,
+:is(.nt-game, .nt-cal) *::after {
+  box-sizing: border-box;
+}
+
+/* The hidden attribute must win over display rules below. */
+:is(.nt-game, .nt-cal) [hidden] {
+  display: none !important;
+}
+
+/* ------------------------------------------------------------------------------------------------------- */
+/* Camera + overlay canvas                                                                                  */
+/* ------------------------------------------------------------------------------------------------------- */
+
+:is(.nt-game__stage, .nt-cal__stage) {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: radial-gradient(ellipse at center, #0b1424 0%, #000 75%);
+}
+
+:is(.nt-game__video, .nt-cal__video) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform-origin: 50% 50%;
+  pointer-events: none;
+}
+
+:is(.nt-game__fx, .nt-cal__canvas) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+/* ------------------------------------------------------------------------------------------------------- */
+/* Shared bits: panels, icons, buttons                                                                      */
+/* ------------------------------------------------------------------------------------------------------- */
+
+:is(.nt-game, .nt-cal) .nt-panel {
+  background: var(--g-panel);
+  border: 1px solid var(--g-border);
+  border-radius: var(--g-radius);
+}
+
+:is(.nt-game, .nt-cal) .nt-icon {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+:is(.nt-game, .nt-cal) .nt-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 56px;
+  min-width: 56px;
+  padding: 0 22px;
+  border: 1.5px solid var(--g-accent);
+  border-radius: var(--g-radius);
+  background: rgba(0, 229, 255, 0.08);
+  color: var(--g-text);
+  font: 700 17px/1 var(--g-font);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: box-shadow 0.15s, transform 0.1s, background 0.15s;
+}
+:is(.nt-game, .nt-cal) .nt-btn:active {
+  transform: scale(0.97);
+  box-shadow: 0 0 18px rgba(0, 229, 255, 0.55), inset 0 0 12px rgba(0, 229, 255, 0.25);
+}
+:is(.nt-game, .nt-cal) .nt-btn:focus-visible,
+:is(.nt-game, .nt-cal) .nt-iconbtn:focus-visible,
+:is(.nt-game, .nt-cal) .nt-act:focus-visible,
+:is(.nt-game, .nt-cal) .nt-fire:focus-visible {
+  outline: 2px solid var(--g-text);
+  outline-offset: 2px;
+}
+:is(.nt-game, .nt-cal) .nt-btn--primary {
+  background: var(--g-accent);
+  color: #001218;
+  box-shadow: 0 0 16px rgba(0, 229, 255, 0.35);
+}
+:is(.nt-game, .nt-cal) .nt-btn--ghost {
+  background: transparent;
+  border-color: rgba(232, 246, 255, 0.35);
+}
+:is(.nt-game, .nt-cal) .nt-btn--danger {
+  border-color: var(--g-bad);
+  background: rgba(255, 59, 92, 0.1);
+}
+:is(.nt-game, .nt-cal) .nt-btn--danger:active {
+  box-shadow: 0 0 18px rgba(255, 59, 92, 0.55);
+}
+:is(.nt-game, .nt-cal) .nt-btn--small {
+  padding: 0 14px;
+  font-size: 14px;
+}
+:is(.nt-game, .nt-cal) .nt-btn:disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+:is(.nt-game, .nt-cal) .nt-iconbtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  border: 1px solid var(--g-border);
+  border-radius: var(--g-radius);
+  background: var(--g-panel);
+  color: var(--g-text);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+:is(.nt-game, .nt-cal) .nt-iconbtn:active {
+  box-shadow: 0 0 16px rgba(0, 229, 255, 0.5);
+}
+
+:is(.nt-game, .nt-cal) .nt-name {
+  font-weight: 700;
+}
+
+/* ------------------------------------------------------------------------------------------------------- */
+/* HUD layer                                                                                                */
+/* ------------------------------------------------------------------------------------------------------- */
+
+.nt-game .nt-hud {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  --weapon: var(--g-accent);
+}
+.nt-game .nt-hud :is(button, .nt-panel) {
+  pointer-events: auto;
+}
+
+/* --- Top bar ------------------------------------------------------------------------------------------- */
+.nt-game .nt-top {
+  position: absolute;
+  top: calc(var(--safe-t) + 8px);
+  left: calc(var(--safe-l) + 8px);
+  right: calc(var(--safe-r) + 8px);
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+.nt-game .nt-top > :first-child {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.nt-game .nt-top__center {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+}
+.nt-game .nt-top__center .nt-panel {
+  pointer-events: none;
+}
+.nt-game .nt-top__right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.nt-game .nt-vitals {
+  position: relative;
+  /* Narrow enough that the centred match timer never touches it on ~360-400 px wide phones. */
+  width: clamp(120px, 33vw, 172px);
+  padding: 6px 10px 7px;
+  pointer-events: none;
+}
+.nt-game .nt-vitals__row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  line-height: 1;
+}
+.nt-game .nt-vitals__label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--g-muted);
+  letter-spacing: 0.14em;
+}
+.nt-game .nt-vitals__value {
+  font-size: 24px;
+  font-weight: 800;
+}
+.nt-game .nt-shield-tag {
+  /* Badge under the vitals panel (inside it there is no room on narrow phones). */
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  white-space: nowrap;
+  padding: 3px 8px;
+  border: 1px solid rgba(0, 229, 255, 0.5);
+  border-radius: 6px;
+  background: rgba(0, 24, 34, 0.8);
+  color: var(--g-accent);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  animation: nt-pulse 1s ease-in-out infinite;
+}
+.nt-game .nt-hpbar {
+  position: relative;
+  height: 10px;
+  margin: 5px 0 4px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+.nt-game .nt-hpbar__fill {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 50%;
+  background: var(--g-good);
+  box-shadow: 0 0 10px rgba(61, 255, 139, 0.55);
+  transition: transform 0.25s ease-out, background-color 0.25s;
+}
+.nt-game .nt-hpbar[data-level='mid'] .nt-hpbar__fill {
+  background: var(--g-warn);
+  box-shadow: 0 0 10px rgba(255, 179, 0, 0.55);
+}
+.nt-game .nt-hpbar[data-level='low'] .nt-hpbar__fill {
+  background: var(--g-bad);
+  box-shadow: 0 0 10px rgba(255, 59, 92, 0.6);
+}
+.nt-game .nt-kd {
+  font-size: 13px;
+  color: var(--g-muted);
+  white-space: pre;
+}
+.nt-game .nt-kd b {
+  color: var(--g-text);
+  font-size: 15px;
+}
+
+.nt-game .nt-practice {
+  padding: 6px 10px 7px;
+  pointer-events: none;
+}
+.nt-game .nt-practice__title {
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.2em;
+  color: var(--g-warn);
+}
+.nt-game .nt-practice__stats {
+  font-size: 13px;
+  color: var(--g-muted);
+  white-space: pre;
+}
+.nt-game .nt-practice__stats b {
+  color: var(--g-text);
+  font-size: 16px;
+}
+
+.nt-game .nt-timer {
+  padding: 4px 14px;
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+.nt-game .nt-timer.is-urgent {
+  color: var(--g-bad);
+  border-color: rgba(255, 59, 92, 0.6);
+  animation: nt-pulse 1s ease-in-out infinite;
+}
+.nt-game .nt-teams {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 12px;
+  font-size: 14px;
+  font-weight: 800;
+  white-space: pre;
+}
+.nt-game .nt-teams__team {
+  color: var(--team);
+}
+.nt-game .nt-teams__team b {
+  font-size: 18px;
+}
+.nt-game .nt-teams__team.is-mine {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.nt-game .nt-teams__sep {
+  color: var(--g-muted);
+}
+
+.nt-game .nt-ping {
+  padding: 3px 8px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.45);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--g-muted);
+}
+.nt-game .nt-ping[data-level='good'] {
+  color: var(--g-good);
+}
+.nt-game .nt-ping[data-level='ok'] {
+  color: var(--g-warn);
+}
+.nt-game .nt-ping[data-level='bad'] {
+  color: var(--g-bad);
+}
+
+.nt-game .nt-banner {
+  position: absolute;
+  top: calc(var(--safe-t) + 88px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 8px 16px;
+  border-radius: 10px;
+  background: rgba(255, 59, 92, 0.88);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  animation: nt-pulse 1.2s ease-in-out infinite;
+}
+
+/* --- Kill feed + hit notices ------------------------------------------------------------------------------ */
+.nt-game .nt-feed {
+  position: absolute;
+  top: calc(var(--safe-t) + 88px);
+  right: calc(var(--safe-r) + 8px);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  max-width: 62%;
+}
+.nt-game .nt-hud.has-banner .nt-feed {
+  top: calc(var(--safe-t) + 128px);
+}
+.nt-game .nt-feed__row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: 8px;
+  background: rgba(5, 10, 20, 0.6);
+  font-size: 12px;
+  white-space: nowrap;
+  animation: nt-slide-in 0.25s ease-out;
+}
+.nt-game .nt-feed__row.is-mine {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.55);
+}
+.nt-game .nt-feed__weapon {
+  color: var(--g-muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+.nt-game .nt-feed__row .nt-name {
+  max-width: 9em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nt-game .nt-notices {
+  position: absolute;
+  top: calc(50% + 62px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+.nt-game .nt-notice {
+  padding: 4px 12px;
+  border-radius: 8px;
+  background: rgba(40, 0, 10, 0.72);
+  border: 1px solid rgba(255, 59, 92, 0.6);
+  font-size: 16px;
+  font-weight: 800;
+  white-space: nowrap;
+  animation: nt-pop 0.22s ease-out;
+}
+.nt-game .nt-notice.is-bump {
+  animation: nt-bump 0.2s ease-out;
+}
+.nt-game .nt-notice__amount {
+  color: var(--g-bad);
+}
+
+/* --- Countdown / centre message / death ------------------------------------------------------------------- */
+.nt-game .nt-countdown {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  /* Sit above the crosshair so "GET READY" does not cover it. */
+  padding-bottom: 30vh;
+  background: rgba(3, 6, 12, 0.35);
+  pointer-events: none;
+}
+.nt-game .nt-countdown__num {
+  font-size: min(34vw, 34vh, 180px);
+  font-weight: 800;
+  line-height: 1;
+  color: var(--g-accent);
+  text-shadow: 0 0 24px rgba(0, 229, 255, 0.85), 0 0 2px #fff;
+}
+.nt-game .nt-countdown__num.is-pop {
+  animation: nt-count 0.9s ease-out both;
+}
+.nt-game .nt-countdown.is-go .nt-countdown__num {
+  color: var(--g-good);
+  text-shadow: 0 0 28px rgba(61, 255, 139, 0.9), 0 0 2px #fff;
+}
+.nt-game .nt-countdown__sub {
+  margin-top: 8px;
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: 0.4em;
+  color: var(--g-text);
+}
+
+.nt-game .nt-center-msg {
+  position: absolute;
+  top: 38%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  padding: 10px 22px;
+  border-radius: var(--g-radius);
+  background: rgba(3, 6, 12, 0.7);
+  border: 1px solid var(--g-border);
+  font-size: 28px;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  white-space: nowrap;
+}
+
+.nt-game .nt-death {
+  position: absolute;
+  top: calc(36% + 52px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(78%, 320px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+.nt-game .nt-death__by {
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  color: var(--g-text);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nt-game .nt-death__timer {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  color: var(--g-muted);
+}
+.nt-game .nt-death__bar {
+  position: relative;
+  width: 100%;
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+.nt-game .nt-death__fill {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 50%;
+  transform: scaleX(0);
+  background: var(--g-text);
+  transition: transform 0.15s linear;
+}
+
+/* --- Bottom: weapon panel + controls ---------------------------------------------------------------------- */
+.nt-game .nt-bottom {
+  position: absolute;
+  left: calc(var(--safe-l) + 10px);
+  right: calc(var(--safe-r) + 10px);
+  bottom: calc(var(--safe-b) + 12px);
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+}
+.nt-game .nt-bottom__left {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+.nt-game .nt-bottom__right {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+}
+.nt-game .nt-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.nt-game .nt-weapon {
+  width: 148px;
+  padding: 6px 10px 8px;
+  pointer-events: none;
+}
+.nt-game .nt-weapon__name {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--weapon);
+  white-space: nowrap;
+}
+.nt-game .nt-weapon__ammo {
+  display: flex;
+  align-items: baseline;
+  gap: 2px;
+  line-height: 1.05;
+}
+.nt-game .nt-weapon__count {
+  font-size: 28px;
+  font-weight: 800;
+}
+.nt-game .nt-weapon__mag {
+  font-size: 15px;
+  color: var(--g-muted);
+}
+.nt-game .nt-weapon.is-low .nt-weapon__count {
+  color: var(--g-warn);
+}
+.nt-game .nt-weapon.is-empty .nt-weapon__count {
+  color: var(--g-bad);
+}
+.nt-game .nt-weapon__bar {
+  position: relative;
+  height: 4px;
+  margin-top: 4px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+.nt-game .nt-weapon__fill {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 50%;
+  background: var(--weapon);
+  transition: transform 0.12s linear;
+}
+.nt-game .nt-weapon__reload {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 50%;
+  transform: scaleX(0);
+  background: #fff;
+  opacity: 0;
+}
+.nt-game .nt-weapon.is-reloading .nt-weapon__reload {
+  opacity: 1;
+}
+.nt-game .nt-weapon.is-reloading .nt-weapon__count {
+  color: var(--g-muted);
+}
+
+.nt-game .nt-act {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 64px;
+  height: 64px;
+  padding: 0;
+  border: 1px solid var(--g-border);
+  border-radius: var(--g-radius);
+  background: var(--g-panel);
+  color: var(--g-text);
+  font: 800 10px/1 var(--g-font);
+  letter-spacing: 0.1em;
+  touch-action: none;
+  cursor: pointer;
+  transition: box-shadow 0.12s, transform 0.08s;
+}
+.nt-game .nt-act:active,
+.nt-game .nt-act.is-active {
+  border-color: var(--weapon);
+  box-shadow: 0 0 16px rgba(255, 255, 255, 0.35);
+}
+.nt-game .nt-act:active {
+  transform: scale(0.94);
+}
+.nt-game .nt-act.is-disabled {
+  opacity: 0.35;
+  pointer-events: none;
+}
+.nt-game .nt-act__label {
+  white-space: nowrap;
+}
+
+.nt-game .nt-fire {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 116px;
+  height: 116px;
+  padding: 0;
+  border-radius: 50%;
+  border: 3px solid var(--g-bad);
+  background: radial-gradient(circle at 50% 40%, rgba(255, 59, 92, 0.55), rgba(110, 0, 24, 0.72) 70%);
+  color: #fff;
+  font: 800 18px/1 var(--g-font);
+  letter-spacing: 0.16em;
+  box-shadow: 0 0 22px rgba(255, 59, 92, 0.45), inset 0 0 18px rgba(255, 255, 255, 0.12);
+  touch-action: none;
+  cursor: pointer;
+  transition: transform 0.06s, box-shadow 0.1s, filter 0.15s;
+}
+.nt-game .nt-fire .nt-icon {
+  width: 34px;
+  height: 34px;
+}
+.nt-game .nt-fire.is-pressed {
+  transform: scale(0.93);
+  box-shadow: 0 0 34px rgba(255, 59, 92, 0.85), inset 0 0 26px rgba(255, 255, 255, 0.3);
+}
+.nt-game .nt-fire[data-state='reloading'],
+.nt-game .nt-fire[data-state='switching'] {
+  border-color: var(--g-warn);
+  background: radial-gradient(circle at 50% 40%, rgba(255, 179, 0, 0.4), rgba(80, 50, 0, 0.72) 70%);
+  box-shadow: 0 0 18px rgba(255, 179, 0, 0.35);
+}
+.nt-game .nt-fire[data-state='locked'],
+.nt-game .nt-fire[data-state='dead'] {
+  filter: grayscale(1) brightness(0.7);
+}
+
+/* Buttons over the camera image need an opaque-ish backing to stay readable on bright scenes. */
+.nt-game .nt-hud .nt-btn {
+  background: var(--g-panel);
+}
+.nt-game .nt-exit {
+  min-height: 56px;
+}
+
+/* Left-handed: FIRE + scope on the left, weapon panel + reload / switch on the right. */
+.nt-game[data-hand='left'] .nt-bottom {
+  flex-direction: row-reverse;
+}
+.nt-game[data-hand='left'] .nt-bottom__right {
+  flex-direction: row-reverse;
+}
+.nt-game[data-hand='left'] .nt-bottom__left {
+  align-items: flex-end;
+}
+.nt-game[data-hand='left'] .nt-actions {
+  flex-direction: row-reverse;
+}
+
+/* Short screens (landscape phones): compact controls, still >= 56 px touch targets. */
+@media (max-height: 520px) {
+  .nt-game .nt-fire {
+    width: 96px;
+    height: 96px;
+    font-size: 16px;
+  }
+  .nt-game .nt-act {
+    width: 58px;
+    height: 58px;
+  }
+  .nt-game .nt-bottom__left {
+    flex-direction: row;
+    align-items: flex-end;
+  }
+  .nt-game[data-hand='left'] .nt-bottom__left {
+    flex-direction: row-reverse;
+  }
+  .nt-game .nt-weapon {
+    width: 132px;
+  }
+  .nt-game .nt-feed {
+    top: calc(var(--safe-t) + 84px);
+    max-width: 40%;
+  }
+  .nt-game .nt-banner {
+    top: calc(var(--safe-t) + 70px);
+  }
+  .nt-game .nt-notices {
+    top: calc(50% + 40px);
+  }
+  .nt-game .nt-death {
+    top: calc(36% + 40px);
+  }
+}
+
+/* Narrow portrait phones: keep the top bar from colliding with the centred timer. */
+@media (max-width: 380px) {
+  .nt-game .nt-fire {
+    width: 104px;
+    height: 104px;
+  }
+}
+
+/* ------------------------------------------------------------------------------------------------------- */
+/* Modal layers: loading, error, menu, confirm                                                              */
+/* ------------------------------------------------------------------------------------------------------- */
+
+:is(.nt-game, .nt-cal) .nt-layer {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: calc(var(--safe-t) + 16px) calc(var(--safe-r) + 16px) calc(var(--safe-b) + 16px) calc(var(--safe-l) + 16px);
+  background: rgba(3, 6, 12, 0.72);
+  overflow-y: auto;
+  touch-action: pan-y;
+  z-index: 5;
+}
+:is(.nt-game, .nt-cal) .nt-loading {
+  background: radial-gradient(ellipse at center, rgba(7, 11, 20, 0.86), rgba(3, 5, 10, 0.97));
+}
+
+:is(.nt-game, .nt-cal) .nt-card {
+  width: 100%;
+  max-width: 420px;
+  margin: auto;
+  padding: 22px 20px 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid var(--g-border);
+  border-radius: var(--g-radius);
+  background: rgba(10, 17, 32, 0.94);
+  box-shadow: 0 0 40px rgba(0, 229, 255, 0.12);
+  text-align: center;
+}
+:is(.nt-game, .nt-cal) .nt-card--error {
+  border-color: rgba(255, 59, 92, 0.5);
+}
+:is(.nt-game, .nt-cal) .nt-card__title {
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+:is(.nt-game, .nt-cal) .nt-card__text {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.4;
+  letter-spacing: 0.02em;
+  color: var(--g-text);
+  user-select: text;
+  -webkit-user-select: text;
+}
+:is(.nt-game, .nt-cal) .nt-card--error .nt-card__text {
+  align-self: stretch;
+  text-align: left;
+}
+:is(.nt-game, .nt-cal) .nt-card--error .nt-card__text + .nt-card__text {
+  color: #c4d3ea;
+}
+:is(.nt-game, .nt-cal) .nt-card__badge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  border: 2px solid var(--g-bad);
+  color: var(--g-bad);
+  font-size: 28px;
+  font-weight: 800;
+  box-shadow: 0 0 18px rgba(255, 59, 92, 0.45);
+}
+:is(.nt-game, .nt-cal) .nt-card__hint {
+  font-size: 13px;
+  color: var(--g-muted);
+}
+:is(.nt-game, .nt-cal) .nt-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  margin-top: 4px;
+}
+:is(.nt-game, .nt-cal) .nt-card__actions .nt-btn {
+  flex: 1 1 130px;
+  padding: 0 14px;
+  font-size: 15px;
+  letter-spacing: 0.06em;
+}
+
+:is(.nt-game, .nt-cal) .nt-loading__spinner {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  border: 3px solid rgba(0, 229, 255, 0.18);
+  border-top-color: var(--g-accent);
+  animation: nt-spin 0.9s linear infinite;
+}
+:is(.nt-game, .nt-cal) .nt-loading__stage {
+  font-size: 15px;
+  color: var(--g-text);
+  min-height: 1.3em;
+}
+:is(.nt-game, .nt-cal) .nt-progress {
+  position: relative;
+  width: 100%;
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+:is(.nt-game, .nt-cal) .nt-progress__fill {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 50%;
+  transform: scaleX(0);
+  background: var(--g-accent);
+  box-shadow: 0 0 10px rgba(0, 229, 255, 0.7);
+  transition: transform 0.2s ease-out;
+}
+:is(.nt-game, .nt-cal) .nt-loading.is-indeterminate .nt-progress__fill {
+  width: 35%;
+  transform: none;
+  transition: none;
+  animation: nt-indeterminate 1.2s ease-in-out infinite;
+}
+
+/* In-game menu: bottom sheet. */
+.nt-game .nt-menu {
+  align-items: flex-end;
+}
+.nt-game .nt-menu__sheet {
+  width: 100%;
+  max-width: 460px;
+  margin: 0 auto;
+  padding: 12px 14px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: rgba(10, 17, 32, 0.96);
+  animation: nt-sheet-up 0.2s ease-out;
+}
+.nt-game .nt-menu__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.nt-game .nt-menu__title {
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--g-muted);
+}
+.nt-game .nt-menu__list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.nt-game .nt-menu__item {
+  justify-content: space-between;
+  width: 100%;
+  text-align: left;
+}
+.nt-game .nt-toggle {
+  padding: 4px 10px;
+  border-radius: 8px;
+  font-size: 13px;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--g-muted);
+}
+.nt-game .nt-toggle.is-on {
+  background: rgba(61, 255, 139, 0.16);
+  color: var(--g-good);
+}
+.nt-game .nt-confirm {
+  z-index: 6;
+}
+
+/* ------------------------------------------------------------------------------------------------------- */
+/* Outfit scan screen                                                                                       */
+/* ------------------------------------------------------------------------------------------------------- */
+
+.nt-cal {
+  --cal-color: var(--g-accent);
+}
+.nt-cal .nt-cal__top {
+  position: absolute;
+  top: calc(var(--safe-t) + 8px);
+  left: calc(var(--safe-l) + 8px);
+  right: calc(var(--safe-r) + 8px);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.nt-cal .nt-cal__title {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: center;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nt-cal .nt-cal__flip {
+  flex: none;
+  gap: 6px;
+  padding: 0 12px;
+  background: var(--g-panel);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+.nt-cal .nt-cal__flip .nt-icon {
+  width: 20px;
+  height: 20px;
+}
+
+.nt-cal :is(.nt-cal__panel, .nt-cal__result) {
+  position: absolute;
+  left: 0;
+  right: 0;
+  margin: 0 auto;
+  bottom: calc(var(--safe-b) + 16px);
+  width: min(calc(100% - 24px - var(--safe-l) - var(--safe-r)), 460px);
+  padding: 12px 14px;
+  background: rgba(10, 17, 32, 0.86);
+}
+.nt-cal .nt-cal__panel {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  border-color: var(--cal-color);
+  transition: border-color 0.2s;
+}
+.nt-cal .nt-cal__texts {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.nt-cal .nt-cal__status {
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--cal-color);
+  transition: color 0.2s;
+}
+.nt-cal .nt-cal__hint {
+  font-size: 13px;
+  line-height: 1.3;
+  color: var(--g-muted);
+}
+
+.nt-cal .nt-ring__wrap {
+  position: relative;
+  flex: none;
+  width: 76px;
+  height: 76px;
+}
+.nt-cal .nt-ring {
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+.nt-cal .nt-ring__track {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.14);
+  stroke-width: 8;
+}
+.nt-cal .nt-ring__fill {
+  fill: none;
+  stroke: var(--cal-color);
+  stroke-width: 8;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.25s ease-out, stroke 0.2s;
+}
+.nt-cal .nt-ring__text {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 17px;
+  font-weight: 800;
+}
+
+.nt-cal .nt-cal__result {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  border-color: rgba(61, 255, 139, 0.55);
+  animation: nt-pop 0.25s ease-out;
+}
+.nt-cal .nt-cal__result-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.nt-cal .nt-cal__swatch {
+  flex: none;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  border: 3px solid #fff;
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.5), 0 0 22px rgba(255, 255, 255, 0.25);
+}
+.nt-cal .nt-cal__result-texts {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.nt-cal .nt-cal__result-title {
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  color: var(--g-muted);
+}
+.nt-cal .nt-cal__quality {
+  font-size: 18px;
+  font-weight: 800;
+}
+.nt-cal .nt-cal__quality.is-good {
+  color: var(--g-good);
+}
+.nt-cal .nt-cal__quality.is-bad {
+  color: var(--g-warn);
+}
+.nt-cal .nt-card__actions {
+  margin-top: 0;
+}
+
+/* Tinted borders / glows where color-mix() exists (Chrome 111+, Safari 16.2+); plain fallbacks above. */
+@supports (color: color-mix(in srgb, red 50%, transparent)) {
+  .nt-game .nt-weapon {
+    border-color: color-mix(in srgb, var(--weapon) 45%, transparent);
+  }
+  .nt-game .nt-act:active,
+  .nt-game .nt-act.is-active {
+    box-shadow: 0 0 16px color-mix(in srgb, var(--weapon) 60%, transparent);
+  }
+  .nt-cal .nt-cal__panel {
+    border-color: color-mix(in srgb, var(--cal-color) 55%, transparent);
+  }
+}
+
+/* ------------------------------------------------------------------------------------------------------- */
+/* Animations                                                                                               */
+/* ------------------------------------------------------------------------------------------------------- */
+
+@keyframes nt-reload-fill {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+@keyframes nt-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.55;
+  }
+}
+@keyframes nt-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes nt-indeterminate {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(290%);
+  }
+}
+@keyframes nt-count {
+  0% {
+    transform: scale(1.7);
+    opacity: 0;
+  }
+  18% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  75% {
+    opacity: 1;
+  }
+  100% {
+    transform: scale(0.92);
+    opacity: 0.25;
+  }
+}
+@keyframes nt-pop {
+  from {
+    transform: scale(0.85);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+@keyframes nt-bump {
+  50% {
+    transform: scale(1.12);
+  }
+}
+@keyframes nt-slide-in {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+@keyframes nt-sheet-up {
+  from {
+    transform: translateY(40px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(.nt-game, .nt-cal) *:not(.nt-weapon__reload):not(.nt-loading__spinner) {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

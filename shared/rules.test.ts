@@ -1,0 +1,384 @@
+import { describe, expect, it } from 'vitest';
+import {
+  DESCRIPTOR_LENGTH,
+  MAX_NAME_LENGTH,
+  PLAYER_COLORS,
+  ROOM_CODE_ALPHABET,
+  ROOM_CODE_LENGTH,
+  SETTINGS_OPTIONS,
+  WEAPONS,
+  WEAPON_IDS,
+  HIT_ZONES,
+  type WeaponId,
+  type HitZone,
+} from './constants';
+import type { PlayerState } from './protocol';
+import {
+  accuracy,
+  balancedTeams,
+  clampAnchor,
+  computeDamage,
+  computeResults,
+  defaultPlayerName,
+  firstFreeColor,
+  isHitZone,
+  isValidRoomCode,
+  isValidSettingsPatch,
+  isValidSignature,
+  isValidSwatch,
+  isWeaponId,
+  minShotIntervalMs,
+  normalizeRoomCode,
+  pickTeam,
+  rankStandings,
+  sanitizeName,
+  teamKillTotals,
+  uniqueName,
+} from './rules';
+
+function player(over: Partial<PlayerState> & { id: string }): PlayerState {
+  return {
+    name: over.id,
+    color: '#00E5FF',
+    team: null,
+    connected: true,
+    ready: false,
+    health: 100,
+    alive: true,
+    respawnAt: null,
+    protectedUntil: null,
+    kills: 0,
+    deaths: 0,
+    shots: 0,
+    hits: 0,
+    headshots: 0,
+    signature: null,
+    swatch: null,
+    joinedAt: 0,
+    ...over,
+  };
+}
+
+describe('sanitizeName', () => {
+  it('keeps ordinary names', () => {
+    expect(sanitizeName('Alex', 'Player 1')).toBe('Alex');
+    expect(sanitizeName('Zoë 🚀', 'P')).toBe('Zoë 🚀');
+  });
+
+  it('trims and collapses whitespace (incl. tabs, newlines, NBSP, ideographic space)', () => {
+    expect(sanitizeName('   Big    Bob  ', 'P')).toBe('Big Bob');
+    expect(sanitizeName('John\nDoe\tX', 'P')).toBe('John Doe X');
+    expect(sanitizeName('a\u00A0\u3000b', 'P')).toBe('a b');
+  });
+
+  it('strips control, zero-width, bidi and invisible filler characters', () => {
+    expect(sanitizeName('B\u200Bo\u200Db\uFEFF', 'P')).toBe('Bob');
+    expect(sanitizeName('\u202EEvil\u202C', 'P')).toBe('Evil');
+    expect(sanitizeName('A\u0000\u0007\u007F\u009FB', 'P')).toBe('AB');
+    expect(sanitizeName('\u3164\u115F\u2800', 'Player 3')).toBe('Player 3');
+    expect(sanitizeName('x\uD800y', 'P')).toBe('xy'); // lone surrogate
+  });
+
+  it('limits stacked combining marks', () => {
+    // 'q' has no precomposed accented forms, so NFC leaves the marks alone.
+    const zalgo = 'q\u0301\u0302\u0303\u0304\u0305o';
+    expect(sanitizeName(zalgo, 'P')).toBe('q\u0301\u0302o');
+  });
+
+  it('truncates to MAX_NAME_LENGTH code points without splitting surrogate pairs', () => {
+    const long = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+    expect(sanitizeName(long, 'P')).toBe(long.slice(0, MAX_NAME_LENGTH));
+    const emoji = '😀'.repeat(20);
+    const out = sanitizeName(emoji, 'P');
+    expect(Array.from(out)).toHaveLength(MAX_NAME_LENGTH);
+    expect(out).toBe('😀'.repeat(MAX_NAME_LENGTH));
+  });
+
+  it('does not leave a trailing space after truncation', () => {
+    expect(sanitizeName('ABCDEFGHIJKLMNO PQRS', 'P')).toBe('ABCDEFGHIJKLMNO');
+  });
+
+  it('returns the fallback for empty or non-string input', () => {
+    expect(sanitizeName('', 'Player 1')).toBe('Player 1');
+    expect(sanitizeName('   \u200B ', 'Player 2')).toBe('Player 2');
+    expect(sanitizeName(42, 'Player 3')).toBe('Player 3');
+    expect(sanitizeName(null, 'Player 4')).toBe('Player 4');
+    expect(sanitizeName(undefined, 'Player 5')).toBe('Player 5');
+  });
+
+  it('normalizes to NFC so equal-looking names compare equal', () => {
+    expect(sanitizeName('e\u0301', 'P')).toBe('\u00E9');
+  });
+});
+
+describe('uniqueName / defaultPlayerName', () => {
+  it('appends " 2", " 3" to duplicates (case-insensitive)', () => {
+    expect(uniqueName('Bob', [])).toBe('Bob');
+    expect(uniqueName('Bob', ['bob'])).toBe('Bob 2');
+    expect(uniqueName('Bob', ['Bob', 'Bob 2'])).toBe('Bob 3');
+    expect(uniqueName('Bob', ['Alice'])).toBe('Bob');
+  });
+
+  it('shortens the base so the result fits MAX_NAME_LENGTH', () => {
+    const base = 'ABCDEFGHIJKLMNOP'; // 16
+    const out = uniqueName(base, [base]);
+    expect(out).toBe('ABCDEFGHIJKLMN 2');
+    expect(Array.from(out).length).toBeLessThanOrEqual(MAX_NAME_LENGTH);
+  });
+
+  it('picks the smallest free "Player N"', () => {
+    expect(defaultPlayerName([])).toBe('Player 1');
+    expect(defaultPlayerName(['Player 1', 'Alex'])).toBe('Player 2');
+    expect(defaultPlayerName(['player 1', 'Player 2', 'Player 4'])).toBe('Player 3');
+  });
+});
+
+describe('room codes', () => {
+  it('normalizes case, strips non-alphabet characters and cuts to length', () => {
+    expect(normalizeRoomCode(' abcd ')).toBe('ABCD');
+    expect(normalizeRoomCode('ab-cd')).toBe('ABCD');
+    expect(normalizeRoomCode('a b c d e f')).toBe('ABCD');
+    expect(normalizeRoomCode('0O1I')).toBe(''); // ambiguous characters are not in the alphabet
+    expect(normalizeRoomCode('x9y8')).toBe('X9Y8');
+    expect(normalizeRoomCode(123 as unknown as string)).toBe('');
+  });
+
+  it('validates length and alphabet', () => {
+    expect(isValidRoomCode('ABCD')).toBe(true);
+    expect(isValidRoomCode('AB2Z')).toBe(true);
+    expect(isValidRoomCode('ABC')).toBe(false);
+    expect(isValidRoomCode('ABCDE')).toBe(false);
+    expect(isValidRoomCode('abcd')).toBe(false);
+    expect(isValidRoomCode('AB0D')).toBe(false);
+    expect(isValidRoomCode('')).toBe(false);
+  });
+
+  it('accepts every alphabet character', () => {
+    for (const ch of ROOM_CODE_ALPHABET) expect(isValidRoomCode(ch.repeat(ROOM_CODE_LENGTH))).toBe(true);
+  });
+});
+
+describe('weapons & damage', () => {
+  it('computeDamage matches the weapon table for every weapon and zone', () => {
+    for (const w of WEAPON_IDS) for (const z of HIT_ZONES) expect(computeDamage(w, z)).toBe(WEAPONS[w].damage[z]);
+    expect(computeDamage('blaster', 'head')).toBe(34);
+    expect(computeDamage('rifle', 'torso')).toBe(10);
+    expect(computeDamage('rail', 'limb')).toBe(35);
+  });
+
+  it('returns 0 for unknown weapons or zones', () => {
+    expect(computeDamage('laser' as WeaponId, 'head')).toBe(0);
+    expect(computeDamage('blaster', 'foot' as HitZone)).toBe(0);
+    expect(computeDamage('toString' as WeaponId, 'head')).toBe(0);
+  });
+
+  it('type guards', () => {
+    expect(isWeaponId('rail')).toBe(true);
+    expect(isWeaponId('constructor')).toBe(false);
+    expect(isWeaponId(1)).toBe(false);
+    expect(isHitZone('limb')).toBe(true);
+    expect(isHitZone('legs')).toBe(false);
+  });
+
+  it('minShotIntervalMs scales the fire interval', () => {
+    expect(minShotIntervalMs('blaster', 0.6)).toBeCloseTo(168);
+    expect(minShotIntervalMs('rail', 1)).toBe(1100);
+  });
+
+  it('accuracy', () => {
+    expect(accuracy(0, 0)).toBe(0);
+    expect(accuracy(10, 5)).toBe(0.5);
+    expect(accuracy(4, 4)).toBe(1);
+    expect(accuracy(4, 9)).toBe(1);
+    expect(accuracy(-1, 1)).toBe(0);
+    expect(accuracy(Number.NaN, 1)).toBe(0);
+  });
+});
+
+describe('clampAnchor', () => {
+  it('passes valid anchors through as a fresh object', () => {
+    const a = { u: 0.25, v: -0.9, extra: 'x' };
+    const out = clampAnchor(a);
+    expect(out).toEqual({ u: 0.25, v: -0.9 });
+    expect(out).not.toBe(a);
+  });
+
+  it('clamps to [-4, 4]', () => {
+    expect(clampAnchor({ u: 10, v: -10 })).toEqual({ u: 4, v: -4 });
+    expect(clampAnchor({ u: 4, v: -4 })).toEqual({ u: 4, v: -4 });
+  });
+
+  it('rejects non-finite or malformed anchors', () => {
+    expect(clampAnchor({ u: Number.NaN, v: 0 })).toBeNull();
+    expect(clampAnchor({ u: Infinity, v: 0 })).toBeNull();
+    expect(clampAnchor({ u: '1', v: 0 })).toBeNull();
+    expect(clampAnchor({ u: 1 })).toBeNull();
+    expect(clampAnchor(null)).toBeNull();
+    expect(clampAnchor(undefined)).toBeNull();
+    expect(clampAnchor('0,0')).toBeNull();
+  });
+});
+
+describe('isValidSignature / isValidSwatch', () => {
+  const valid = Array.from({ length: DESCRIPTOR_LENGTH }, (_, i) => (i % 28) / 28);
+
+  it('accepts DESCRIPTOR_LENGTH finite numbers in [0, 1]', () => {
+    expect(isValidSignature(valid)).toBe(true);
+    expect(isValidSignature(new Array(DESCRIPTOR_LENGTH).fill(0))).toBe(true);
+    expect(isValidSignature(new Array(DESCRIPTOR_LENGTH).fill(1))).toBe(true);
+  });
+
+  it('rejects wrong length, out-of-range, non-finite, non-number and sparse arrays', () => {
+    expect(isValidSignature(valid.slice(1))).toBe(false);
+    expect(isValidSignature([...valid, 0])).toBe(false);
+    expect(isValidSignature(valid.map((x, i) => (i === 3 ? 1.01 : x)))).toBe(false);
+    expect(isValidSignature(valid.map((x, i) => (i === 3 ? -0.01 : x)))).toBe(false);
+    expect(isValidSignature(valid.map((x, i) => (i === 3 ? Number.NaN : x)))).toBe(false);
+    expect(isValidSignature(valid.map((x, i) => (i === 3 ? '0.5' : x)))).toBe(false);
+    expect(isValidSignature(new Array(DESCRIPTOR_LENGTH))).toBe(false);
+    expect(isValidSignature(null)).toBe(false);
+    expect(isValidSignature({ length: DESCRIPTOR_LENGTH })).toBe(false);
+  });
+
+  it('swatch must be #RRGGBB', () => {
+    expect(isValidSwatch('#00e5ff')).toBe(true);
+    expect(isValidSwatch('#00E5FF')).toBe(true);
+    expect(isValidSwatch('00E5FF')).toBe(false);
+    expect(isValidSwatch('#0E5')).toBe(false);
+    expect(isValidSwatch('#00E5FFAA')).toBe(false);
+    expect(isValidSwatch('#GGGGGG')).toBe(false);
+    expect(isValidSwatch(null)).toBe(false);
+  });
+});
+
+describe('isValidSettingsPatch', () => {
+  it('accepts every allowed value of every setting', () => {
+    for (const [key, values] of Object.entries(SETTINGS_OPTIONS)) {
+      for (const value of values as readonly unknown[]) expect(isValidSettingsPatch({ [key]: value })).toBe(true);
+    }
+    expect(isValidSettingsPatch({})).toBe(true);
+    expect(isValidSettingsPatch({ mode: 'teams', durationSec: 600, killLimit: 0, maxHealth: 200, respawnSec: 12 })).toBe(true);
+  });
+
+  it('rejects unknown keys, disallowed values and non-objects', () => {
+    expect(isValidSettingsPatch({ mode: 'ctf' })).toBe(false);
+    expect(isValidSettingsPatch({ durationSec: 301 })).toBe(false);
+    expect(isValidSettingsPatch({ durationSec: '300' })).toBe(false);
+    expect(isValidSettingsPatch({ killLimit: -1 })).toBe(false);
+    expect(isValidSettingsPatch({ gravity: 1 })).toBe(false);
+    expect(isValidSettingsPatch({ toString: 1 })).toBe(false);
+    expect(isValidSettingsPatch(JSON.parse('{"__proto__": {"mode": "ffa"}}'))).toBe(false);
+    expect(isValidSettingsPatch(null)).toBe(false);
+    expect(isValidSettingsPatch([])).toBe(false);
+    expect(isValidSettingsPatch('mode=ffa')).toBe(false);
+    expect(isValidSettingsPatch(new Date())).toBe(false);
+  });
+});
+
+describe('colours and teams', () => {
+  it('firstFreeColor picks the first unused palette entry', () => {
+    expect(firstFreeColor([])).toBe(PLAYER_COLORS[0]);
+    expect(firstFreeColor([PLAYER_COLORS[0]!])).toBe(PLAYER_COLORS[1]);
+    expect(firstFreeColor([PLAYER_COLORS[1]!])).toBe(PLAYER_COLORS[0]);
+    expect(firstFreeColor(PLAYER_COLORS.slice(0, 7))).toBe(PLAYER_COLORS[7]);
+    expect(firstFreeColor(PLAYER_COLORS)).toBe(PLAYER_COLORS[0]);
+  });
+
+  it('pickTeam joins the smaller team, red on a tie', () => {
+    expect(pickTeam([])).toBe(0);
+    expect(pickTeam([0])).toBe(1);
+    expect(pickTeam([0, 1])).toBe(0);
+    expect(pickTeam([1, 1, 0])).toBe(0);
+    expect(pickTeam([0, 0, 1])).toBe(1);
+    expect(pickTeam([null, null])).toBe(0);
+  });
+
+  it('balancedTeams alternates', () => {
+    expect(balancedTeams(0)).toEqual([]);
+    expect(balancedTeams(5)).toEqual([0, 1, 0, 1, 0]);
+  });
+});
+
+describe('rankStandings', () => {
+  it('sorts by kills desc, deaths asc, hits desc, name asc', () => {
+    const players = [
+      player({ id: 'a', name: 'Cara', kills: 3, deaths: 1, hits: 10 }),
+      player({ id: 'b', name: 'Bob', kills: 5, deaths: 2, hits: 4 }),
+      player({ id: 'c', name: 'Abe', kills: 3, deaths: 0, hits: 2 }),
+      player({ id: 'd', name: 'dan', kills: 3, deaths: 1, hits: 12 }),
+      player({ id: 'e', name: 'Eve', kills: 0, deaths: 5, hits: 0 }),
+    ];
+    const s = rankStandings(players);
+    expect(s.map((x) => x.playerId)).toEqual(['b', 'c', 'd', 'a', 'e']);
+    expect(s.map((x) => x.rank)).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it('ties (same kills, deaths, hits) share a rank and the next rank is skipped', () => {
+    const players = [
+      player({ id: 'x', name: 'Zed', kills: 2, deaths: 1, hits: 5 }),
+      player({ id: 'y', name: 'amy', kills: 2, deaths: 1, hits: 5 }),
+      player({ id: 'z', name: 'Kim', kills: 1, deaths: 0, hits: 1 }),
+      player({ id: 'w', name: 'Lou', kills: 1, deaths: 0, hits: 1 }),
+      player({ id: 'v', name: 'Mo', kills: 0, deaths: 0, hits: 0 }),
+    ];
+    const s = rankStandings(players);
+    expect(s.map((x) => x.name)).toEqual(['amy', 'Zed', 'Kim', 'Lou', 'Mo']);
+    expect(s.map((x) => x.rank)).toEqual([1, 1, 3, 3, 5]);
+  });
+
+  it('copies the standing fields and does not mutate the input', () => {
+    const input = [player({ id: 'p', name: 'P', color: '#FF2BD6', team: 1, kills: 1, deaths: 2, shots: 9, hits: 3, headshots: 1 })];
+    const copy = structuredClone(input);
+    const [s] = rankStandings(input);
+    expect(s).toEqual({
+      playerId: 'p',
+      name: 'P',
+      color: '#FF2BD6',
+      team: 1,
+      kills: 1,
+      deaths: 2,
+      shots: 9,
+      hits: 3,
+      headshots: 1,
+      rank: 1,
+    });
+    expect(input).toEqual(copy);
+    expect(rankStandings([])).toEqual([]);
+  });
+});
+
+describe('computeResults', () => {
+  it('FFA: all rank-1 players with a kill win', () => {
+    const r = computeResults(
+      [player({ id: 'a', kills: 2, deaths: 1, hits: 3 }), player({ id: 'b', kills: 2, deaths: 1, hits: 3 }), player({ id: 'c', kills: 1 })],
+      'ffa',
+      'time',
+      1234,
+      null,
+    );
+    expect(r.winnerIds.sort()).toEqual(['a', 'b']);
+    expect(r.winnerTeam).toBeNull();
+    expect(r.teamScores).toBeNull();
+    expect(r.reason).toBe('time');
+    expect(r.endedAt).toBe(1234);
+    expect(r.standings).toHaveLength(3);
+  });
+
+  it('FFA: nobody scored -> no winners', () => {
+    const r = computeResults([player({ id: 'a' }), player({ id: 'b' })], 'ffa', 'host_ended', 1, null);
+    expect(r.winnerIds).toEqual([]);
+  });
+
+  it('teams: higher score wins, draw -> null, winnerIds empty', () => {
+    const ps = [player({ id: 'a', team: 0, kills: 3 }), player({ id: 'b', team: 1, kills: 1 })];
+    expect(computeResults(ps, 'teams', 'kill_limit', 1, [3, 1])).toMatchObject({ winnerTeam: 0, teamScores: [3, 1], winnerIds: [] });
+    expect(computeResults(ps, 'teams', 'time', 1, [2, 5]).winnerTeam).toBe(1);
+    expect(computeResults(ps, 'teams', 'time', 1, [2, 2]).winnerTeam).toBeNull();
+    // Without running scores they are derived from the players' kills.
+    expect(computeResults(ps, 'teams', 'time', 1, null).teamScores).toEqual([3, 1]);
+  });
+
+  it('teamKillTotals sums kills per team', () => {
+    expect(teamKillTotals([player({ id: 'a', team: 0, kills: 2 }), player({ id: 'b', team: 0, kills: 1 }), player({ id: 'c', team: 1, kills: 4 }), player({ id: 'd', kills: 9 })])).toEqual([3, 4]);
+  });
+});

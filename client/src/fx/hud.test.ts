@@ -1,0 +1,55 @@
+import { describe, expect, it } from 'vitest';
+import type { TargetLabel } from '../types';
+import { CROSSHAIR_COLORS, crosshairCaption } from './crosshair';
+import { damageIntensity, shakeAmplitude } from './screenFx';
+
+const label = (patch: Partial<TargetLabel> = {}): TargetLabel => ({
+  playerId: 'p1',
+  name: 'Bob',
+  color: '#FF2BD6',
+  health: 100,
+  maxHealth: 100,
+  alive: true,
+  protected: false,
+  respawnInMs: null,
+  relation: 'enemy',
+  confidence: 1,
+  ...patch,
+});
+
+describe('crosshair captions', () => {
+  it('shows LOCKED with the enemy name', () => {
+    expect(crosshairCaption('enemy', label())).toBe('LOCKED · BOB');
+    expect(crosshairCaption('enemy', null)).toBe('LOCKED');
+  });
+
+  it('labels allies, unknown people and blocked targets', () => {
+    expect(crosshairCaption('ally', label({ name: 'Ann', relation: 'ally' }))).toBe('ALLY · ANN');
+    expect(crosshairCaption('unknown', null)).toBe('UNIDENTIFIED');
+    expect(crosshairCaption('blocked', label({ protected: true }))).toBe('SHIELDED');
+    expect(crosshairCaption('blocked', label({ alive: false }))).toBe('DOWN');
+    expect(crosshairCaption('blocked', null)).toBe('BLOCKED');
+    expect(crosshairCaption('idle', label())).toBe('');
+  });
+
+  it('uses the SPEC state colours', () => {
+    expect(CROSSHAIR_COLORS.idle).toBe('#FFFFFF');
+    expect(CROSSHAIR_COLORS.enemy.toUpperCase()).toBe('#FF3B5C');
+    expect(CROSSHAIR_COLORS.ally.toUpperCase()).toBe('#3DFF8B');
+  });
+});
+
+describe('damage feedback scaling', () => {
+  it('vignette intensity grows with damage and is clamped', () => {
+    expect(damageIntensity(0)).toBeCloseTo(0.35, 9);
+    expect(damageIntensity(20)).toBeGreaterThan(damageIntensity(10));
+    expect(damageIntensity(1000)).toBe(1);
+    expect(damageIntensity(Number.NaN)).toBeCloseTo(0.35, 9);
+  });
+
+  it('shake amplitude grows with damage within 4..16 px', () => {
+    expect(shakeAmplitude(0)).toBe(4);
+    expect(shakeAmplitude(34)).toBeGreaterThan(shakeAmplitude(10));
+    expect(shakeAmplitude(100)).toBe(16);
+  });
+});

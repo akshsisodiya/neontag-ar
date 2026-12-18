@@ -1,0 +1,3 @@
+# NeonTag AR is a private game server: nothing to index.
+User-agent: *
+Disallow: /

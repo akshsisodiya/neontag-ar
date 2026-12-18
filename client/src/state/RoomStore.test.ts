@@ -1,0 +1,432 @@
+import { describe, expect, it, vi } from 'vitest';
+import { DEFAULT_SETTINGS, PROTOCOL_VERSION } from '../../../shared/constants';
+import type { ClientMessage, PlayerState, RoomSnapshot, ServerMessage } from '../../../shared/protocol';
+import type { ConnectionApi, ConnectionStatus } from '../types';
+import { Connection, SOCKET_CONNECTING, SOCKET_OPEN, type SocketLike } from '../net/Connection';
+import { RoomStore, SESSION_STORAGE_KEY, applyRespawn, applyShot, readSession, type KeyValueStorage } from './RoomStore';
+import { DEFAULT_LOCAL_SETTINGS, SETTINGS_STORAGE_KEY, clampName, loadSettings, parseSettings, storeSettings } from './settings';
+
+class MemoryStorage implements KeyValueStorage {
+  data = new Map<string, string>();
+  getItem(k: string): string | null {
+    return this.data.get(k) ?? null;
+  }
+  setItem(k: string, v: string): void {
+    this.data.set(k, v);
+  }
+  removeItem(k: string): void {
+    this.data.delete(k);
+  }
+}
+
+class FakeConn implements ConnectionApi {
+  status: ConnectionStatus = 'idle';
+  sent: ClientMessage[] = [];
+  rttMs = 0;
+  private msgCbs = new Set<(m: ServerMessage) => void>();
+  private statusCbs = new Set<(s: ConnectionStatus) => void>();
+  connect(): void {}
+  close(): void {}
+  send(msg: ClientMessage): boolean {
+    if (this.status !== 'open') return false;
+    this.sent.push(msg);
+    return true;
+  }
+  onMessage(cb: (m: ServerMessage) => void): () => void {
+    this.msgCbs.add(cb);
+    return () => this.msgCbs.delete(cb);
+  }
+  onStatus(cb: (s: ConnectionStatus) => void): () => void {
+    this.statusCbs.add(cb);
+    return () => this.statusCbs.delete(cb);
+  }
+  serverNow(): number {
+    return 42_000;
+  }
+  setStatus(s: ConnectionStatus): void {
+    this.status = s;
+    for (const cb of this.statusCbs) cb(s);
+  }
+  receive(m: ServerMessage): void {
+    for (const cb of this.msgCbs) cb(m);
+  }
+}
+
+function player(id: string, extra: Partial<PlayerState> = {}): PlayerState {
+  return {
+    id,
+    name: id.toUpperCase(),
+    color: '#00E5FF',
+    team: null,
+    connected: true,
+    ready: false,
+    health: 100,
+    alive: true,
+    respawnAt: null,
+    protectedUntil: null,
+    kills: 0,
+    deaths: 0,
+    shots: 0,
+    hits: 0,
+    headshots: 0,
+    signature: null,
+    swatch: null,
+    joinedAt: 1,
+    ...extra,
+  };
+}
+
+function snapshot(extra: Partial<RoomSnapshot> = {}): RoomSnapshot {
+  return {
+    code: 'ABCD',
+    hostId: 'p1',
+    phase: 'lobby',
+    phaseEndsAt: null,
+    settings: { ...DEFAULT_SETTINGS },
+    players: [player('p1'), player('p2')],
+    teamScores: null,
+    results: null,
+    serverNow: 1000,
+    ...extra,
+  };
+}
+
+function setup(storage = new MemoryStorage()) {
+  const conn = new FakeConn();
+  const store = new RoomStore(conn, { storage });
+  const changes = vi.fn();
+  store.subscribe(changes);
+  return { conn, store, storage, changes };
+}
+
+describe('RoomStore', () => {
+  it('applies welcome and room snapshots and persists the session', () => {
+    const { conn, store, storage, changes } = setup();
+    const welcomes: boolean[] = [];
+    store.onWelcome((w) => welcomes.push(w.resumed));
+    conn.setStatus('open');
+    store.create('Alice');
+    expect(conn.sent).toEqual([{ t: 'create', v: PROTOCOL_VERSION, name: 'Alice' }]);
+    expect(store.busy).toBe(true);
+
+    conn.receive({ t: 'welcome', playerId: 'p1', token: 'tok-1', room: snapshot() });
+    expect(store.busy).toBe(false);
+    expect(store.myId).toBe('p1');
+    expect(store.room?.code).toBe('ABCD');
+    expect(store.isHost()).toBe(true);
+    expect(store.me()?.id).toBe('p1');
+    expect(store.player('p2')?.name).toBe('P2');
+    expect(store.player('nope')).toBeUndefined();
+    expect(welcomes).toEqual([false]);
+    expect(JSON.parse(storage.getItem(SESSION_STORAGE_KEY) ?? 'null')).toEqual({ code: 'ABCD', playerId: 'p1', token: 'tok-1' });
+
+    const next = snapshot({ hostId: 'p2', players: [player('p1', { ready: true }), player('p2')] });
+    conn.receive({ t: 'room', room: next });
+    expect(store.room).toBe(next);
+    expect(store.isHost()).toBe(false);
+    expect(store.me()?.ready).toBe(true);
+    expect(changes).toHaveBeenCalled();
+    expect(store.serverNow()).toBe(42_000);
+  });
+
+  it('queues create/join until the socket opens and normalizes codes', () => {
+    const { conn, store } = setup();
+    store.join(' ab-cd ', 'Bob');
+    expect(conn.sent).toEqual([]);
+    expect(store.busy).toBe(true);
+    conn.setStatus('open');
+    expect(conn.sent).toEqual([{ t: 'join', v: PROTOCOL_VERSION, code: 'ABCD', name: 'Bob' }]);
+  });
+
+  it('cancelRequest drops a queued request', () => {
+    const { conn, store } = setup();
+    store.create('A');
+    store.cancelRequest();
+    expect(store.busy).toBe(false);
+    conn.setStatus('open');
+    expect(conn.sent).toEqual([]);
+  });
+
+  it('reports errors and clears the busy flag', () => {
+    const { conn, store } = setup();
+    const errors: string[] = [];
+    store.onError((code) => errors.push(code));
+    conn.setStatus('open');
+    store.join('ZZZZ', 'Bob');
+    conn.receive({ t: 'error', code: 'ROOM_NOT_FOUND', message: 'nope' });
+    expect(errors).toEqual(['ROOM_NOT_FOUND']);
+    expect(store.busy).toBe(false);
+    expect(store.room).toBeNull();
+  });
+
+  it('resumes automatically on every (re)open when a session exists', () => {
+    const storage = new MemoryStorage();
+    storage.setItem(SESSION_STORAGE_KEY, JSON.stringify({ code: 'ABCD', playerId: 'p2', token: 't2' }));
+    const { conn, store } = setup(storage);
+    const welcomes: boolean[] = [];
+    store.onWelcome((w) => welcomes.push(w.resumed));
+    expect(store.session?.playerId).toBe('p2');
+    conn.setStatus('open');
+    expect(conn.sent).toEqual([{ t: 'resume', v: PROTOCOL_VERSION, code: 'ABCD', playerId: 'p2', token: 't2' }]);
+    expect(store.resuming).toBe(true);
+    conn.receive({ t: 'welcome', playerId: 'p2', token: 't2', room: snapshot() });
+    expect(store.resuming).toBe(false);
+    expect(welcomes).toEqual([true]);
+
+    // Socket drops and comes back: resume again.
+    conn.setStatus('reconnecting');
+    expect(store.room?.code).toBe('ABCD'); // stale view kept while reconnecting
+    conn.setStatus('open');
+    expect(conn.sent.filter((m) => m.t === 'resume')).toHaveLength(2);
+  });
+
+  it('holds create/join back while a resume is in flight', () => {
+    const storage = new MemoryStorage();
+    storage.setItem(SESSION_STORAGE_KEY, JSON.stringify({ code: 'ABCD', playerId: 'p2', token: 't2' }));
+    const { conn, store } = setup(storage);
+    conn.setStatus('open');
+    store.create('X');
+    expect(conn.sent.map((m) => m.t)).toEqual(['resume']);
+    // Resume rejected: the session is cleared and the queued create goes out.
+    conn.receive({ t: 'error', code: 'SESSION_EXPIRED', message: 'expired' });
+    expect(conn.sent.map((m) => m.t)).toEqual(['resume', 'create']);
+  });
+
+  it('clears the session when a resume is rejected (SESSION_EXPIRED) and reports left(expired)', () => {
+    const storage = new MemoryStorage();
+    storage.setItem(SESSION_STORAGE_KEY, JSON.stringify({ code: 'ABCD', playerId: 'p2', token: 't2' }));
+    const { conn, store } = setup(storage);
+    const left: string[] = [];
+    const errors: string[] = [];
+    store.onLeft((r) => left.push(r));
+    store.onError((c) => errors.push(c));
+    conn.setStatus('open');
+    conn.receive({ t: 'error', code: 'SESSION_EXPIRED', message: 'x' });
+    expect(store.session).toBeNull();
+    expect(storage.getItem(SESSION_STORAGE_KEY)).toBeNull();
+    expect(store.resuming).toBe(false);
+    expect(left).toEqual(['expired']);
+    expect(errors).toEqual(['SESSION_EXPIRED']);
+    // Next open: no resume.
+    conn.setStatus('reconnecting');
+    conn.setStatus('open');
+    expect(conn.sent.filter((m) => m.t === 'resume')).toHaveLength(1);
+  });
+
+  it('keeps the session on other errors', () => {
+    const storage = new MemoryStorage();
+    storage.setItem(SESSION_STORAGE_KEY, JSON.stringify({ code: 'ABCD', playerId: 'p2', token: 't2' }));
+    const { conn, store } = setup(storage);
+    conn.setStatus('open');
+    conn.receive({ t: 'error', code: 'VERSION_MISMATCH', message: 'x' });
+    expect(store.session).not.toBeNull();
+    expect(store.resuming).toBe(false);
+  });
+
+  it('clears everything on left (kicked / replaced) and ignores late room messages', () => {
+    const { conn, store, storage } = setup();
+    const left: string[] = [];
+    store.onLeft((r) => left.push(r));
+    conn.setStatus('open');
+    conn.receive({ t: 'welcome', playerId: 'p2', token: 't', room: snapshot() });
+    conn.receive({ t: 'left', reason: 'kicked' });
+    expect(left).toEqual(['kicked']);
+    expect(store.room).toBeNull();
+    expect(store.myId).toBeNull();
+    expect(storage.getItem(SESSION_STORAGE_KEY)).toBeNull();
+    conn.receive({ t: 'room', room: snapshot() });
+    expect(store.room).toBeNull();
+    // After 'replaced' the next open must not resume.
+    conn.setStatus('reconnecting');
+    conn.setStatus('open');
+    expect(conn.sent.some((m) => m.t === 'resume')).toBe(false);
+  });
+
+  it('leave() sends leave, forgets the room at once and ignores the server confirmation', () => {
+    const { conn, store, storage } = setup();
+    const left: string[] = [];
+    store.onLeft((r) => left.push(r));
+    conn.setStatus('open');
+    conn.receive({ t: 'welcome', playerId: 'p2', token: 't', room: snapshot() });
+    expect(store.leave()).toBe(true);
+    expect(conn.sent[conn.sent.length - 1]).toEqual({ t: 'leave' });
+    expect(store.room).toBeNull();
+    expect(storage.getItem(SESSION_STORAGE_KEY)).toBeNull();
+    conn.receive({ t: 'left', reason: 'left' });
+    expect(left).toEqual(['left']);
+  });
+
+  it('leave() while offline still forgets the session (no resume later)', () => {
+    const { conn, store } = setup();
+    conn.setStatus('open');
+    conn.receive({ t: 'welcome', playerId: 'p2', token: 't', room: snapshot() });
+    conn.setStatus('reconnecting');
+    expect(store.leave()).toBe(false);
+    conn.setStatus('open');
+    expect(conn.sent.some((m) => m.t === 'resume')).toBe(false);
+  });
+
+  it('leave() outside a room sends nothing', () => {
+    const { conn, store } = setup();
+    conn.setStatus('open');
+    expect(store.leave()).toBe(false);
+    expect(conn.sent).toEqual([]);
+  });
+
+  it('leave() during a resume discards the late welcome', () => {
+    const storage = new MemoryStorage();
+    storage.setItem(SESSION_STORAGE_KEY, JSON.stringify({ code: 'ABCD', playerId: 'p2', token: 't2' }));
+    const { conn, store } = setup(storage);
+    conn.setStatus('open');
+    store.leave();
+    conn.receive({ t: 'welcome', playerId: 'p2', token: 't2', room: snapshot() });
+    expect(store.room).toBeNull();
+    expect(store.session).toBeNull();
+  });
+
+  it('patches shots and respawns and emits events after patching', () => {
+    const { conn, store } = setup();
+    conn.setStatus('open');
+    conn.receive({ t: 'welcome', playerId: 'p1', token: 't', room: snapshot({ phase: 'playing' }) });
+    const seen: number[] = [];
+    store.onShot(() => seen.push(store.player('p2')?.health ?? -1));
+    conn.receive({
+      t: 'shot',
+      shooterId: 'p1',
+      weapon: 'blaster',
+      seq: 1,
+      at: 5000,
+      hit: { targetId: 'p2', zone: 'head', damage: 34, health: 66, killed: false, anchor: null },
+      blocked: null,
+    });
+    expect(seen).toEqual([66]);
+    expect(store.player('p1')).toMatchObject({ shots: 1, hits: 1, headshots: 1, kills: 0 });
+
+    conn.receive({
+      t: 'shot',
+      shooterId: 'p1',
+      weapon: 'rail',
+      seq: 2,
+      at: 6000,
+      hit: { targetId: 'p2', zone: 'torso', damage: 66, health: 0, killed: true, anchor: { u: 0, v: 0.5 } },
+      blocked: null,
+    });
+    expect(store.player('p2')).toMatchObject({ health: 0, alive: false, deaths: 1, respawnAt: 6000 + DEFAULT_SETTINGS.respawnSec * 1000 });
+    expect(store.player('p1')).toMatchObject({ shots: 2, hits: 2, kills: 1 });
+
+    // Miss / blocked shots only count as shots.
+    conn.receive({ t: 'shot', shooterId: 'p1', weapon: 'blaster', seq: 3, at: 6100, hit: null, blocked: { targetId: 'p2', reason: 'dead', anchor: null } });
+    expect(store.player('p1')).toMatchObject({ shots: 3, hits: 2 });
+
+    const respawns: string[] = [];
+    store.onRespawn((e) => respawns.push(e.playerId));
+    conn.receive({ t: 'respawn', playerId: 'p2', health: 100, protectedUntil: 20_000, at: 17_000 });
+    expect(respawns).toEqual(['p2']);
+    expect(store.player('p2')).toMatchObject({ alive: true, health: 100, protectedUntil: 20_000, respawnAt: null });
+  });
+});
+
+describe('pure patch helpers', () => {
+  it('keep unrelated players and return the same room when nothing changes', () => {
+    const room = snapshot();
+    const out = applyShot(room, { t: 'shot', shooterId: 'ghost', weapon: 'blaster', seq: 1, at: 1, hit: null, blocked: null });
+    expect(out).toBe(room);
+    const out2 = applyShot(room, { t: 'shot', shooterId: 'p1', weapon: 'blaster', seq: 1, at: 1, hit: null, blocked: null });
+    expect(out2).not.toBe(room);
+    expect(out2.players[1]).toBe(room.players[1]);
+    expect(applyRespawn(room, { t: 'respawn', playerId: 'ghost', health: 100, protectedUntil: 1, at: 1 })).toBe(room);
+  });
+});
+
+describe('session persistence helpers', () => {
+  it('rejects malformed sessions', () => {
+    const s = new MemoryStorage();
+    expect(readSession(s)).toBeNull();
+    s.setItem(SESSION_STORAGE_KEY, '{bad json');
+    expect(readSession(s)).toBeNull();
+    s.setItem(SESSION_STORAGE_KEY, JSON.stringify({ code: 'AB', playerId: 'p', token: 't' }));
+    expect(readSession(s)).toBeNull();
+    s.setItem(SESSION_STORAGE_KEY, JSON.stringify({ code: 'ABCD', playerId: '', token: 't' }));
+    expect(readSession(s)).toBeNull();
+    s.setItem(SESSION_STORAGE_KEY, JSON.stringify({ code: 'ABCD', playerId: 'p', token: 't' }));
+    expect(readSession(s)).toEqual({ code: 'ABCD', playerId: 'p', token: 't' });
+    expect(readSession(null)).toBeNull();
+  });
+});
+
+describe('RoomStore + Connection integration (mock WebSocket)', () => {
+  class MockSocket implements SocketLike {
+    readyState = SOCKET_CONNECTING;
+    sent: string[] = [];
+    onopen: (() => void) | null = null;
+    onclose: ((ev: { code: number; reason: string }) => void) | null = null;
+    onmessage: ((ev: { data: unknown }) => void) | null = null;
+    onerror: (() => void) | null = null;
+    send(d: string): void {
+      this.sent.push(d);
+    }
+    close(): void {
+      this.readyState = 3;
+    }
+  }
+
+  it('resumes the same player after the socket drops', () => {
+    vi.useFakeTimers();
+    try {
+      const sockets: MockSocket[] = [];
+      const conn = new Connection('ws://x/ws', {
+        random: () => 1,
+        socketFactory: () => {
+          const s = new MockSocket();
+          sockets.push(s);
+          return s;
+        },
+      });
+      const store = new RoomStore(conn, { storage: new MemoryStorage() });
+      conn.connect();
+      const open = (s: MockSocket) => {
+        s.readyState = SOCKET_OPEN;
+        s.onopen?.();
+      };
+      open(sockets[0]);
+      store.join('abcd', 'Guest');
+      sockets[0].onmessage?.({ data: JSON.stringify({ t: 'welcome', playerId: 'p2', token: 'tok', room: snapshot() }) });
+      expect(store.myId).toBe('p2');
+      sockets[0].readyState = 3;
+      sockets[0].onclose?.({ code: 1006, reason: '' });
+      vi.advanceTimersByTime(500);
+      expect(sockets).toHaveLength(2);
+      open(sockets[1]);
+      const first = JSON.parse(sockets[1].sent[0]) as ClientMessage;
+      expect(first).toEqual({ t: 'resume', v: PROTOCOL_VERSION, code: 'ABCD', playerId: 'p2', token: 'tok' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('local settings', () => {
+  it('parses with defaults and drops invalid fields', () => {
+    expect(parseSettings(null)).toEqual(DEFAULT_LOCAL_SETTINGS);
+    expect(parseSettings('not json')).toEqual(DEFAULT_LOCAL_SETTINGS);
+    expect(parseSettings(JSON.stringify({ name: 'Zed', model: 'huge', muted: 'yes', haptics: false }))).toEqual({
+      ...DEFAULT_LOCAL_SETTINGS,
+      name: 'Zed',
+      haptics: false,
+    });
+  });
+
+  it('round-trips through storage', () => {
+    const s = new MemoryStorage();
+    const settings = { ...DEFAULT_LOCAL_SETTINGS, name: 'Ana', model: 'full' as const, leftHanded: true };
+    storeSettings(settings, s);
+    expect(s.getItem(SETTINGS_STORAGE_KEY)).not.toBeNull();
+    expect(loadSettings(s)).toEqual(settings);
+    expect(loadSettings(null)).toEqual(DEFAULT_LOCAL_SETTINGS);
+  });
+
+  it('clamps names to 16 code points and strips control characters', () => {
+    expect(clampName('a\u0007b')).toBe('ab');
+    expect(Array.from(clampName('😀'.repeat(20)))).toHaveLength(16);
+  });
+});

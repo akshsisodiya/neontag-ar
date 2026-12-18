@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <meta name="theme-color" content="#070B14" />
+    <title>NeonTag AR · vision harness</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: #070b14;
+        color: #e8f6ff;
+        font: 13px/1.35 system-ui, sans-serif;
+        -webkit-user-select: none;
+        user-select: none;
+      }
+      #stage {
+        position: fixed;
+        inset: 0;
+        overflow: hidden;
+      }
+      #stage video {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        transform-origin: 50% 50%;
+      }
+      #overlay {
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+      }
+      #hud {
+        position: fixed;
+        top: max(8px, env(safe-area-inset-top));
+        left: max(8px, env(safe-area-inset-left));
+        margin: 0;
+        padding: 6px 9px;
+        background: rgba(12, 20, 38, 0.78);
+        border: 1px solid rgba(0, 229, 255, 0.28);
+        border-radius: 10px;
+        font: 11px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-variant-numeric: tabular-nums;
+        white-space: pre;
+        pointer-events: none;
+      }
+      #status {
+        position: fixed;
+        left: 50%;
+        top: 42%;
+        transform: translate(-50%, -50%);
+        max-width: 86vw;
+        padding: 10px 14px;
+        border-radius: 12px;
+        background: rgba(12, 20, 38, 0.85);
+        border: 1px solid rgba(0, 229, 255, 0.28);
+        text-align: center;
+      }
+      #status:empty {
+        display: none;
+      }
+      #status.error {
+        border-color: #ff3b5c;
+      }
+      #controls {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: max(10px, env(safe-area-inset-bottom));
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        justify-content: center;
+      }
+      button {
+        min-height: 44px;
+        padding: 0 14px;
+        border-radius: 12px;
+        border: 1px solid #00e5ff;
+        background: rgba(12, 20, 38, 0.85);
+        color: #e8f6ff;
+        font: 600 14px system-ui, sans-serif;
+        letter-spacing: 0.04em;
+      }
+      button:active {
+        background: rgba(0, 229, 255, 0.25);
+      }
+      button[hidden] {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="stage"></div>
+    <canvas id="overlay"></canvas>
+    <pre id="hud"></pre>
+    <div id="status"></div>
+    <div id="controls">
+      <button id="start" hidden>Start camera</button>
+      <button id="scan">Scan</button>
+      <button id="clear">Clear</button>
+      <button id="flip">Flip</button>
+      <button id="zoom">Zoom 1×</button>
+    </div>
+    <script type="module" src="./vision.ts"></script>
+  </body>
+</html>

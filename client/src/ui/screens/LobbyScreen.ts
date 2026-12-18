@@ -1,0 +1,409 @@
+// Lobby: room code (copy / share / QR), player list, outfit scan, ready, team switch, host settings and start.
+
+import { MAX_PLAYERS, SETTINGS_OPTIONS, TEAM_COLORS, TEAM_NAMES, type GameSettings, type TeamId } from '../../../../shared/constants';
+import type { PlayerState, RoomSnapshot } from '../../../../shared/protocol';
+import type { Screen } from '../../types';
+import { Disposer, copyText, h, icon, setClass, setText } from '../dom';
+import { durationLabel, inviteUrl, killLimitLabel, outfitScanMatters, settingsSummary, startBlockReason, unscannedWarning } from '../format';
+import { qrSvg } from '../qr';
+import { connectionChip, type ShellContext } from '../shell';
+import { button, segmented, setButtonLabel, type Segmented } from '../widgets';
+
+/** How long the kick button stays armed after the first tap. */
+const KICK_ARM_MS = 3000;
+/** Start stays disabled this long after a tap (a double tap would otherwise earn an INVALID_STATE error). */
+const START_LOCK_MS = 2000;
+
+interface Row {
+  el: HTMLLIElement;
+  avatar: HTMLElement;
+  name: HTMLElement;
+  crown: HTMLElement;
+  you: HTMLElement;
+  team: HTMLElement;
+  outfit: HTMLElement;
+  swatch: HTMLElement;
+  outfitText: HTMLElement;
+  offline: HTMLElement;
+  ready: HTMLElement;
+  kick: HTMLButtonElement;
+  kickArmed: ReturnType<typeof setTimeout> | null;
+}
+
+type SettingKey = keyof GameSettings;
+
+export function createLobbyScreen(ctx: ShellContext): Screen {
+  const d = new Disposer();
+  const rows = new Map<string, Row>();
+
+  return {
+    mount(root: HTMLElement) {
+      const { store, conn } = ctx;
+
+      // --- header -------------------------------------------------------------------------------------------
+      const chip = connectionChip();
+      const leaveBtn = button('Leave', { variant: 'ghost', small: true, icon: 'exit', testid: 'lobby-leave', onClick: () => store.leave() });
+      const header = h('header', { class: 'scr-top' }, leaveBtn, h('div', { class: 'scr-top__title', text: 'Lobby' }), chip.el);
+      const offlineBanner = h('div', { class: 'app-banner', hidden: true, attrs: { role: 'status' } }, h('span', { class: 'ui-spinner', attrs: { 'aria-hidden': 'true' } }), h('span', { text: 'Connection lost — reconnecting…' }));
+
+      // --- invite card --------------------------------------------------------------------------------------
+      const codeBtn = h('button', { class: 'lobby-code', testid: 'lobby-code', attrs: { type: 'button' } });
+      codeBtn.addEventListener('click', () => void copy(store.room?.code ?? '', 'Room code copied'));
+      const copyBtn = button('Copy link', { variant: 'ghost', small: true, icon: 'link', testid: 'lobby-copy', onClick: () => void copy(link(), 'Invite link copied') });
+      const shareBtn = button('Share', { variant: 'accent', small: true, icon: 'share', testid: 'lobby-share', onClick: () => void share() });
+      const qrHost = h('div', { class: 'lobby-qr__code' });
+      const localHint = h('p', { class: 'lobby-invite__hint', hidden: true, testid: 'lobby-localhost-hint' });
+      const invite = h(
+        'section',
+        { class: 'ui-card lobby-invite' },
+        h(
+          'div',
+          { class: 'lobby-invite__main' },
+          h('div', { class: 'ui-kicker', text: 'Room code' }),
+          codeBtn,
+          h('div', { class: 'lobby-invite__tap', text: 'Tap the code to copy it' }),
+          h('div', { class: 'lobby-invite__actions' }, copyBtn, shareBtn),
+        ),
+        h('figure', { class: 'lobby-qr' }, qrHost, h('figcaption', { text: 'Scan to join' })),
+        localHint,
+      );
+
+      // --- players ------------------------------------------------------------------------------------------
+      const count = h('span', { class: 'ui-count', testid: 'lobby-count' });
+      const readyCount = h('span', { class: 'lobby-section__meta' });
+      const list = h('ul', { class: 'lobby-list', testid: 'lobby-players' });
+      const warn = h('p', { class: 'lobby-warn', hidden: true, testid: 'lobby-scan-warning', attrs: { role: 'note' } });
+      const players = h('section', { class: 'lobby-players' }, h('div', { class: 'lobby-section' }, h('h2', { class: 'lobby-section__title', text: 'Players' }), count, readyCount), list, warn);
+
+      // --- me: outfit + team --------------------------------------------------------------------------------
+      const mySwatch = h('span', { class: 'ui-swatch ui-swatch--lg', attrs: { 'aria-hidden': 'true' } });
+      const myOutfitText = h('span', { class: 'lobby-me__status' });
+      const scanBtn = button('Scan', { variant: 'accent', small: true, icon: 'shirt', testid: 'lobby-scan', onClick: () => ctx.navigate({ name: 'calibrate', returnTo: 'lobby' }) });
+      const teamSeg = segmented<TeamId>({
+        label: 'Your team',
+        options: [
+          { value: 0, label: TEAM_NAMES[0] },
+          { value: 1, label: TEAM_NAMES[1] },
+        ],
+        value: 0,
+        testid: 'lobby-team',
+        onChange: (team) => {
+          if (conn.send({ t: 'team', team })) teamSeg.set(team);
+        },
+      });
+      teamSeg.el.classList.add('lobby-teamseg');
+      const meCard = h(
+        'section',
+        { class: 'ui-card lobby-me' },
+        h('div', { class: 'lobby-me__outfit' }, mySwatch, h('div', { class: 'lobby-me__text' }, h('div', { class: 'ui-kicker', text: 'Your outfit' }), myOutfitText), scanBtn),
+        teamSeg.el,
+      );
+
+      // --- settings -----------------------------------------------------------------------------------------
+      const sendSetting = <K extends SettingKey>(key: K, value: GameSettings[K]): void => {
+        const patch: Partial<GameSettings> = {};
+        patch[key] = value;
+        if (!conn.send({ t: 'settings', settings: patch })) ctx.toast('Not connected — try again in a moment', 'error');
+      };
+      const seg = <K extends SettingKey>(key: K, label: string, options: readonly GameSettings[K][], fmt: (v: GameSettings[K]) => string): Segmented<GameSettings[K] & (string | number)> => {
+        const s = segmented<GameSettings[K] & (string | number)>({
+          label,
+          options: options.map((v) => ({ value: v as GameSettings[K] & (string | number), label: fmt(v) })),
+          value: options[0] as GameSettings[K] & (string | number),
+          testid: `lobby-setting-${key}`,
+          onChange: (v) => {
+            s.set(v); // optimistic; the next snapshot confirms (or reverts) it
+            sendSetting(key, v);
+          },
+        });
+        return s;
+      };
+      const segs = {
+        mode: seg('mode', 'Mode', SETTINGS_OPTIONS.mode, (v) => (v === 'teams' ? 'Teams' : 'Free for all')),
+        durationSec: seg('durationSec', 'Duration', SETTINGS_OPTIONS.durationSec, durationLabel),
+        killLimit: seg('killLimit', 'Kill limit', SETTINGS_OPTIONS.killLimit, (v) => (v === 0 ? 'None' : String(v))),
+        maxHealth: seg('maxHealth', 'Health', SETTINGS_OPTIONS.maxHealth, (v) => `${v}`),
+        respawnSec: seg('respawnSec', 'Respawn', SETTINGS_OPTIONS.respawnSec, (v) => `${v}s`),
+      };
+      const hostControls = h('div', { class: 'lobby-settings__grid', attrs: { id: 'lobby-settings-controls' } }, ...Object.values(segs).map((s) => s.el));
+      const summary = h('ul', { class: 'lobby-settings__chips', testid: 'lobby-settings-summary' });
+      const settingsNote = h('p', { class: 'ui-note' });
+      // The host edits in a collapsible panel so the lobby stays short on phones.
+      let editing = false;
+      const editBtn = button('Edit', { variant: 'ghost', small: true, icon: 'settings', testid: 'lobby-settings-edit' });
+      editBtn.setAttribute('aria-controls', 'lobby-settings-controls');
+      editBtn.addEventListener('click', () => {
+        editing = !editing;
+        render();
+      });
+      const settingsCard = h(
+        'section',
+        { class: 'ui-card lobby-settings', testid: 'lobby-settings' },
+        h('div', { class: 'lobby-section' }, h('h2', { class: 'lobby-section__title', text: 'Match settings' }), editBtn),
+        summary,
+        hostControls,
+        settingsNote,
+      );
+
+      // --- tip ----------------------------------------------------------------------------------------------
+      const resultsBtn = button('Last match results', { variant: 'ghost', small: true, icon: 'trophy', testid: 'lobby-results', onClick: () => ctx.navigate({ name: 'results' }) });
+      const tip = h(
+        'section',
+        { class: 'lobby-tip' },
+        icon('info', 'lobby-tip__icon'),
+        h(
+          'div',
+          null,
+          h('p', { text: 'Wear different coloured tops. With 3+ players everyone should scan their outfit so the game can tell you apart.' }),
+          h('p', { class: 'lobby-tip__sub', text: 'The host starts the match once at least 2 players are connected. Play in an open, well-lit space and point your phone at the others.' }),
+        ),
+      );
+
+      // --- footer -------------------------------------------------------------------------------------------
+      const readyBtn = button('Ready', { variant: 'good', icon: 'check', testid: 'lobby-ready' });
+      readyBtn.addEventListener('click', () => {
+        const me = store.me();
+        if (me && !conn.send({ t: 'ready', ready: !me.ready })) ctx.toast('Not connected — try again in a moment', 'error');
+      });
+      const startBtn = button('Start match', { variant: 'primary', icon: 'play', testid: 'lobby-start' });
+      let startLockedUntil = 0;
+      startBtn.addEventListener('click', () => {
+        if (Date.now() < startLockedUntil) return;
+        if (!conn.send({ t: 'start' })) {
+          ctx.toast('Not connected — try again in a moment', 'error');
+          return;
+        }
+        startLockedUntil = Date.now() + START_LOCK_MS;
+        render();
+        d.timeout(render, START_LOCK_MS + 50);
+      });
+      const footer = h('footer', { class: 'scr-actions' }, readyBtn, startBtn);
+
+      const view = h(
+        'main',
+        { class: 'scr scr--lobby', testid: 'screen-lobby' },
+        header,
+        offlineBanner,
+        h('div', { class: 'lobby-grid' }, h('div', { class: 'lobby-col' }, invite, players, resultsBtn), h('div', { class: 'lobby-col' }, meCard, settingsCard, tip)),
+        footer,
+      );
+      root.append(view);
+
+      // --- helpers ------------------------------------------------------------------------------------------
+      let qrFor = '';
+      function link(): string {
+        return inviteUrl(location.origin, store.room?.code ?? '');
+      }
+
+      async function copy(text: string, ok: string): Promise<void> {
+        if (!text) return;
+        if (await copyText(text)) ctx.toast(ok, 'success');
+        else ctx.toast(`Could not copy — the code is ${store.room?.code ?? ''}`, 'error');
+      }
+
+      async function share(): Promise<void> {
+        const code = store.room?.code;
+        if (!code) return;
+        const url = link();
+        const data: ShareData = { title: 'NeonTag AR', text: `Join my NeonTag AR laser-tag room ${code}`, url };
+        if (typeof navigator.share === 'function' && (typeof navigator.canShare !== 'function' || navigator.canShare(data))) {
+          try {
+            await navigator.share(data);
+            return;
+          } catch (err) {
+            // The user closed the share sheet: nothing to do. Other failures fall back to copying.
+            if (err instanceof DOMException && err.name === 'AbortError') return;
+          }
+        }
+        await copy(url, 'Invite link copied');
+      }
+
+      function render(): void {
+        const room = store.room;
+        if (!room) return; // left: main.ts navigates home
+        const me = store.me();
+        const host = store.isHost();
+        const online = conn.status === 'open';
+
+        // Invite
+        setText(codeBtn, room.code);
+        codeBtn.setAttribute('aria-label', `Room code ${room.code.split('').join(' ')}. Tap to copy.`);
+        if (qrFor !== room.code) {
+          qrFor = room.code;
+          qrHost.replaceChildren(qrSvg(link(), `QR code to join room ${room.code}`));
+        }
+        const isLocal = /^(localhost|127\.|\[?::1\]?)/.test(location.hostname);
+        localHint.hidden = !isLocal;
+        if (isLocal) setText(localHint, 'This page is open on localhost: other phones need the Network URL printed by the server (same Wi-Fi).');
+
+        // Players
+        renderPlayers(room, host);
+        setText(count, `${room.players.length}/${MAX_PLAYERS}`);
+        const nReady = room.players.filter((p) => p.ready).length;
+        setText(readyCount, `${nReady} ready`);
+        const w = unscannedWarning(room.players);
+        warn.hidden = !w;
+        if (w) setText(warn, w);
+
+        // Me
+        const scanned = !!me?.signature;
+        mySwatch.style.setProperty('--swatch', me?.swatch ?? 'transparent');
+        setClass(mySwatch, 'is-empty', !me?.swatch);
+        setText(myOutfitText, scanned ? 'Scanned' : 'Not scanned yet');
+        setClass(myOutfitText, 'is-warn', !scanned && outfitScanMatters(room.players.length));
+        setButtonLabel(scanBtn, scanned ? 'Rescan' : 'Scan');
+        scanBtn.setAttribute('aria-label', scanned ? 'Rescan my outfit' : 'Scan my outfit');
+        setClass(scanBtn, 'ui-btn--accent', !scanned);
+        setClass(scanBtn, 'ui-btn--ghost', scanned);
+        const teams = room.settings.mode === 'teams';
+        teamSeg.el.hidden = !teams;
+        if (teams && me && me.team !== null) teamSeg.set(me.team);
+        teamSeg.setDisabled(!online);
+
+        // Settings
+        if (!host) editing = false;
+        editBtn.hidden = !host;
+        setButtonLabel(editBtn, editing ? 'Done' : 'Edit');
+        editBtn.setAttribute('aria-expanded', editing ? 'true' : 'false');
+        hostControls.hidden = !editing;
+        summary.hidden = editing;
+        for (const key of Object.keys(segs) as SettingKey[]) {
+          const s = segs[key] as Segmented<string | number>;
+          s.set(room.settings[key]);
+          s.setDisabled(!host || !online);
+        }
+        const chips = settingsSummary(room.settings).join('|');
+        if (summary.dataset.value !== chips) {
+          summary.dataset.value = chips;
+          summary.replaceChildren(...settingsSummary(room.settings).map((t) => h('li', { class: 'ui-chip', text: t })));
+        }
+        const rule = room.settings.killLimit === 0
+          ? `Time limit only: ${durationLabel(room.settings.durationSec)}.`
+          : `First to ${killLimitLabel(room.settings.killLimit)}${teams ? ' (team total)' : ''} or best after ${durationLabel(room.settings.durationSec)}.`;
+        setText(settingsNote, host ? rule : `${rule} Only the host (${store.player(room.hostId)?.name ?? '—'}) can change the settings.`);
+
+        // Footer
+        readyBtn.hidden = host;
+        startBtn.hidden = !host;
+        if (me) {
+          setButtonLabel(readyBtn, me.ready ? 'Ready!' : 'I’m ready', me.ready ? 'Tap to cancel' : 'Tap when you are set');
+          setClass(readyBtn, 'is-on', me.ready);
+          readyBtn.setAttribute('aria-pressed', me.ready ? 'true' : 'false');
+        }
+        readyBtn.disabled = !online || !me;
+        const block = startBlockReason(room);
+        startBtn.disabled = !online || block !== null || Date.now() < startLockedUntil;
+        setButtonLabel(startBtn, 'Start match', !online ? 'Reconnecting…' : (block ?? `${room.players.length} players · ${nReady} ready`));
+
+        resultsBtn.hidden = !room.results;
+        offlineBanner.hidden = online;
+        chip.update(conn.status);
+      }
+
+      function renderPlayers(room: RoomSnapshot, host: boolean): void {
+        const seen = new Set<string>();
+        room.players.forEach((p, i) => {
+          seen.add(p.id);
+          let row = rows.get(p.id);
+          if (!row) {
+            row = createRow(p.id);
+            rows.set(p.id, row);
+          }
+          updateRow(row, p, room, host);
+          if (list.children[i] !== row.el) list.insertBefore(row.el, list.children[i] ?? null);
+        });
+        for (const [id, row] of rows) {
+          if (seen.has(id)) continue;
+          if (row.kickArmed) clearTimeout(row.kickArmed);
+          row.el.remove();
+          rows.delete(id);
+        }
+      }
+
+      function createRow(id: string): Row {
+        const kick = h('button', { class: 'lobby-player__kick', attrs: { type: 'button' }, testid: 'lobby-kick' }, icon('kick'), h('span', { class: 'lobby-player__kicklabel', text: 'Kick?' }));
+        const swatch = h('span', { class: 'ui-swatch', attrs: { 'aria-hidden': 'true' } });
+        const outfitText = h('span');
+        const row: Row = {
+          el: h('li', { class: 'lobby-player', testid: 'lobby-player' }),
+          avatar: h('span', { class: 'lobby-player__avatar', attrs: { 'aria-hidden': 'true' } }),
+          name: h('span', { class: 'lobby-player__name', testid: 'lobby-player-name' }),
+          crown: h('span', { class: 'lobby-player__crown', attrs: { title: 'Host' } }, icon('crown'), h('span', { class: 'sr-only', text: 'Host' })),
+          you: h('span', { class: 'ui-tag', text: 'You' }),
+          team: h('span', { class: 'ui-tag ui-tag--team' }),
+          outfit: h('span', { class: 'lobby-player__outfit' }, swatch, outfitText),
+          swatch,
+          outfitText,
+          offline: h('span', { class: 'ui-tag ui-tag--off', text: 'Offline' }),
+          ready: h('span', { class: 'lobby-player__ready', testid: 'lobby-player-ready' }),
+          kick,
+          kickArmed: null,
+        };
+        row.el.dataset.playerId = id;
+        row.el.append(
+          row.avatar,
+          h('div', { class: 'lobby-player__main' }, h('div', { class: 'lobby-player__line' }, row.name, row.crown, row.you), h('div', { class: 'lobby-player__meta' }, row.team, row.outfit, row.offline)),
+          row.ready,
+          kick,
+        );
+        kick.addEventListener('click', () => {
+          if (row.kickArmed) {
+            clearTimeout(row.kickArmed);
+            row.kickArmed = null;
+            setClass(kick, 'is-armed', false);
+            if (!conn.send({ t: 'kick', playerId: id })) ctx.toast('Not connected — try again in a moment', 'error');
+            return;
+          }
+          // First tap arms the button; a second tap within KICK_ARM_MS kicks.
+          setClass(kick, 'is-armed', true);
+          row.kickArmed = setTimeout(() => {
+            row.kickArmed = null;
+            setClass(kick, 'is-armed', false);
+          }, KICK_ARM_MS);
+        });
+        return row;
+      }
+
+      function updateRow(row: Row, p: PlayerState, room: RoomSnapshot, host: boolean): void {
+        const isMe = p.id === store.myId;
+        const teamColor = p.team !== null ? TEAM_COLORS[p.team] : null;
+        row.el.style.setProperty('--pc', p.color);
+        row.el.style.setProperty('--tc', teamColor ?? p.color);
+        setClass(row.el, 'is-me', isMe);
+        setClass(row.el, 'is-offline', !p.connected);
+        setClass(row.el, 'is-ready', p.ready);
+        setText(row.avatar, Array.from(p.name.trim())[0]?.toUpperCase() ?? '?');
+        setText(row.name, p.name);
+        row.crown.hidden = room.hostId !== p.id;
+        row.you.hidden = !isMe;
+        row.team.hidden = p.team === null;
+        if (p.team !== null) setText(row.team, TEAM_NAMES[p.team]);
+        row.swatch.style.setProperty('--swatch', p.swatch ?? 'transparent');
+        // Unscanned outfits are only a problem from 3 players on (see outfitScanMatters).
+        const scanMatters = outfitScanMatters(room.players.length);
+        setClass(row.outfit, 'is-missing', !p.signature && scanMatters);
+        setClass(row.outfit, 'is-unscanned', !p.signature && !scanMatters);
+        setText(row.outfitText, p.signature ? 'Outfit scanned' : scanMatters ? 'Scan needed' : 'Not scanned');
+        row.offline.hidden = p.connected;
+        const isHostRow = room.hostId === p.id;
+        setText(row.ready, isHostRow ? 'Host' : p.ready ? 'Ready' : 'Not ready');
+        setClass(row.ready, 'is-host', isHostRow);
+        row.kick.hidden = !host || isMe;
+        row.kick.setAttribute('aria-label', `Remove ${p.name} from the room`);
+        row.kick.disabled = conn.status !== 'open';
+      }
+
+      render();
+      d.add(store.subscribe(render));
+      d.add(conn.onStatus(render));
+      d.add(() => {
+        for (const row of rows.values()) if (row.kickArmed) clearTimeout(row.kickArmed);
+        rows.clear();
+      });
+    },
+
+    unmount() {
+      d.dispose();
+    },
+  };
+}

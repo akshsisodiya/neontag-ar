@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en" data-route="boot">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <title>NeonTag AR — augmented-reality laser tag</title>
+    <meta name="description" content="Multiplayer augmented-reality laser tag in your phone's browser: point your camera at friends, tag them, win." />
+    <meta name="theme-color" content="#070B14" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="NeonTag" />
+    <meta name="application-name" content="NeonTag AR" />
+    <meta name="format-detection" content="telephone=no" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
+    <style>
+      /* Dark from the very first paint (before the stylesheet loads). */
+      html,
+      body {
+        margin: 0;
+        background: #070b14;
+        color: #e8f6ff;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app"><div class="boot" aria-hidden="true">NEONTAG</div></div>
+    <noscript>NeonTag AR needs JavaScript to run.</noscript>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

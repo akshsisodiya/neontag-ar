@@ -1,0 +1,182 @@
+// Pure targeting helpers for the game screen (SPEC §7.3): who is under the crosshair, how each visible
+// person is labelled (enemy / ally / training dummy) from the room snapshot, which players are identity
+// candidates, and what a shot claims.
+
+import { TEAM_COLORS, WEAPONS } from '../../../shared/constants';
+import type { GameMode, WeaponId } from '../../../shared/constants';
+import type { BodyAnchor, PlayerState, RoomSnapshot, ShotClaim } from '../../../shared/protocol';
+import { hitTestBody } from '../ar/BodyModel';
+import type { BodyHit, BodyShapes, CrosshairState, IdentityCandidate, TargetLabel, Vec2 } from '../types';
+
+/** Distances closer than this (px) count as a tie. */
+const TIE_EPS = 1e-6;
+
+/** Aim-assist tolerance (px) of a weapon on a screen of the given size. */
+export function aimTolerancePx(weapon: WeaponId, screenW: number, screenH: number): number {
+  const def = WEAPONS[weapon] ?? WEAPONS.blaster;
+  return def.aimAssist * Math.max(0, Math.min(screenW, screenH));
+}
+
+export interface AimResult {
+  /** Index into the bodies passed to pickAimedTarget(). */
+  index: number;
+  hit: BodyHit;
+}
+
+/**
+ * The body under `point` (the crosshair): the best hitTestBody() within `tolerancePx` — smallest distance;
+ * ties (e.g. the crosshair inside two overlapping people) go to the larger body, i.e. the person in front.
+ * Entries may be null (people without a usable body this frame).
+ */
+export function pickAimedTarget(
+  bodies: ReadonlyArray<BodyShapes | null | undefined>,
+  point: Vec2,
+  tolerancePx: number,
+): AimResult | null {
+  let best: AimResult | null = null;
+  let bestScale = 0;
+  for (let i = 0; i < bodies.length; i++) {
+    const body = bodies[i];
+    if (!body) continue;
+    const hit = hitTestBody(body, point, tolerancePx);
+    if (!hit) continue;
+    const better =
+      best === null ||
+      hit.distance < best.hit.distance - TIE_EPS ||
+      (Math.abs(hit.distance - best.hit.distance) <= TIE_EPS && body.scale > bestScale);
+    if (better) {
+      best = { index: i, hit };
+      bestScale = body.scale;
+    }
+  }
+  return best;
+}
+
+/**
+ * Identity candidates: every other player in the room (alive or not, connected or not). In teams mode allies
+ * are candidates too, so they can be recognised and labelled as allies.
+ */
+export function identityCandidates(room: RoomSnapshot | null, myId: string | null): IdentityCandidate[] {
+  if (!room) return [];
+  const out: IdentityCandidate[] = [];
+  for (const p of room.players) if (p.id !== myId) out.push({ playerId: p.id, signature: p.signature });
+  return out;
+}
+
+/** Ally = same team in teams mode; everyone else is an enemy. */
+export function relationTo(me: PlayerState | null | undefined, other: PlayerState, mode: GameMode): 'enemy' | 'ally' {
+  if (mode === 'teams' && me && me.team !== null && other.team !== null && me.team === other.team) return 'ally';
+  return 'enemy';
+}
+
+/** Nameplate / tracer colour of a player: team colour in teams mode, personal colour in FFA. */
+export function playerColor(p: PlayerState, mode: GameMode): string {
+  if (mode === 'teams' && p.team !== null) return TEAM_COLORS[p.team] ?? p.color;
+  return p.color;
+}
+
+function emptyLabel(): TargetLabel {
+  return {
+    playerId: '',
+    name: '',
+    color: '#FFFFFF',
+    health: 0,
+    maxHealth: 1,
+    alive: true,
+    protected: false,
+    respawnInMs: null,
+    relation: 'enemy',
+    confidence: 0,
+  };
+}
+
+/**
+ * Nameplate data of another player. `serverNow` = estimated server time (respawn countdown, spawn
+ * protection). Writes into `out` when given (no allocation per frame).
+ */
+export function playerLabel(
+  other: PlayerState,
+  room: RoomSnapshot,
+  me: PlayerState | null | undefined,
+  confidence: number,
+  serverNow: number,
+  out: TargetLabel = emptyLabel(),
+): TargetLabel {
+  const mode = room.settings.mode;
+  out.playerId = other.id;
+  out.name = other.name;
+  out.color = playerColor(other, mode);
+  out.maxHealth = Math.max(1, room.settings.maxHealth);
+  out.health = clamp(other.health, 0, out.maxHealth);
+  out.alive = other.alive;
+  out.protected = other.alive && other.protectedUntil !== null && other.protectedUntil > serverNow;
+  out.respawnInMs = !other.alive && other.respawnAt !== null ? Math.max(0, other.respawnAt - serverNow) : null;
+  out.relation = relationTo(me, other, mode);
+  out.confidence = clamp(confidence, 0, 1);
+  return out;
+}
+
+export interface DummyInfo {
+  playerId: string;
+  name: string;
+  color: string;
+  health: number;
+  maxHealth: number;
+  alive: boolean;
+  respawnAt: number | null;
+}
+
+/** Nameplate data of a practice dummy (never protected, always identified). */
+export function dummyLabel(d: DummyInfo, now: number, out: TargetLabel = emptyLabel()): TargetLabel {
+  out.playerId = d.playerId;
+  out.name = d.name;
+  out.color = d.color;
+  out.maxHealth = Math.max(1, d.maxHealth);
+  out.health = clamp(d.health, 0, out.maxHealth);
+  out.alive = d.alive;
+  out.protected = false;
+  out.respawnInMs = !d.alive && d.respawnAt !== null ? Math.max(0, d.respawnAt - now) : null;
+  out.relation = 'dummy';
+  out.confidence = 1;
+  return out;
+}
+
+/** True when a shot at this person may claim a hit: an identified enemy (or dummy) that is alive. */
+export function isShootable(label: TargetLabel | null): label is TargetLabel {
+  return !!label && (label.relation === 'enemy' || label.relation === 'dummy') && label.alive && label.confidence > 0;
+}
+
+/** Crosshair colour state for the aimed person (null label = unidentified person). */
+export function crosshairState(aimed: boolean, label: TargetLabel | null): CrosshairState {
+  if (!aimed) return 'idle';
+  if (!label) return 'unknown';
+  if (label.relation === 'ally') return 'ally';
+  return label.alive && !label.protected ? 'enemy' : 'blocked';
+}
+
+/**
+ * What a shot claims: the aimed person when shootable (spawn-protected enemies included — the server answers
+ * with `blocked{protected}`), else null (a miss: nobody, an ally, an unidentified or a dead person).
+ */
+export function buildShotClaim(aim: AimResult | null, label: TargetLabel | null): ShotClaim | null {
+  if (!aim || !isShootable(label)) return null;
+  return { targetId: label.playerId, zone: aim.hit.zone, anchor: clampAnchor(aim.hit.anchor) };
+}
+
+/** Server rule: anchor components clamped to [-4, 4]; non-finite → null. */
+export function clampAnchor(a: BodyAnchor | null | undefined): BodyAnchor | null {
+  if (!a || !Number.isFinite(a.u) || !Number.isFinite(a.v)) return null;
+  return { u: clamp(a.u, -4, 4), v: clamp(a.v, -4, 4) };
+}
+
+/** The other player a track was identified as (null = unidentified, me, or no longer in the room). */
+export function playerForIdentity(playerId: string | null, myId: string | null, room: RoomSnapshot | null): PlayerState | null {
+  if (!room || !playerId || playerId === myId) return null;
+  for (const p of room.players) if (p.id === playerId) return p;
+  return null;
+}
+
+function clamp(v: number, lo: number, hi: number): number {
+  if (!Number.isFinite(v)) return lo;
+  return v < lo ? lo : v > hi ? hi : v;
+}

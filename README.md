@@ -1,0 +1,272 @@
+# NeonTag AR
+
+Multiplayer **augmented-reality laser tag in the phone browser**. Players point their phones at each other:
+on-device pose detection finds people in the camera image, every opponent gets a **name and health bar
+floating above their head**, and shots are drawn as laser tracers, impacts and scorch marks **on their body**.
+Players join a match with a 4-character **room code** (or link / QR code). No app store: it is an installable
+Progressive Web App (PWA). This is the first proof of concept.
+
+<p>
+  <img src="docs/screenshots/game-host-aim.png" width="200" alt="Aiming at an opponent: nameplate and health bar above the head, crosshair locked">
+  <img src="docs/screenshots/game-host-hit.png" width="200" alt="Hit: impact on the body, damage number, health bar drops">
+  <img src="docs/screenshots/game-host-kill.png" width="200" alt="Elimination: de-rez particle burst">
+  <img src="docs/screenshots/game-guest-hurt.png" width="200" alt="The opponent's phone: hit notice and damage vignette">
+</p>
+
+## Contents
+- [Features](#features)
+- [Testing on phones](#testing-on-phones) (start here)
+- [How to play](#how-to-play)
+- [Outfit scan and player identification](#outfit-scan-and-player-identification)
+- [Development](#development)
+- [Architecture](#architecture)
+- [Testing](#testing)
+- [Troubleshooting](#troubleshooting)
+- [Browser support](#browser-support)
+- [Project documentation](#project-documentation)
+
+## Features
+- **Rooms by code, link or QR**: create a room, share the 4-character code; deep links `/?room=ABCD`;
+  automatic rejoin after a reload or a network drop (60 s grace).
+- **Lobby**: player list with colours, ready state, outfit swatches and connection state; host controls for
+  mode (free-for-all / teams), duration, kill limit, max health and respawn time; kick.
+- **AR combat**: MediaPipe pose detection in a Web Worker (up to 4 people), smoothed tracking, nameplates
+  with health bars, hit zones (head / torso / limbs), aim assist, three weapons (Volt Pistol, Pulse Rifle,
+  Rail Lance) with ammo, reload, weapon switch and a scope that also improves long-range detection.
+- **Effects**: laser tracers, muzzle flash and recoil on a procedural first-person gun, impact sparks,
+  glowing scorch marks that stick to the body, damage numbers, kill "de-rez" bursts, damage vignette, screen
+  shake, spawn shields; synthesized sound effects and vibration.
+- **Server-authoritative rules**: damage, kills, respawns with spawn protection, friendly fire off in teams,
+  shot-rate checks, kill feed, results with K/D, accuracy and headshots.
+- **Outfit scan** to tell players apart by their clothes in games with 3+ players.
+- **Practice mode**: offline, every detected person becomes a training dummy.
+- **PWA**: installable (Android "Install app", iPhone "Add to Home Screen"), works full screen, the app
+  shell and the pose model are cached by a service worker.
+
+## Testing on phones
+Phones only give a web page the camera (and service workers / installation) over **trusted HTTPS**. Pick one:
+
+### (a) Quickest: your laptop + a Cloudflare quick tunnel
+Needs Node.js ≥ 20 and [`cloudflared`](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/)
+(no Cloudflare account needed).
+```bash
+npm install            # also downloads the pose models (needs internet)
+npm run build
+npm start              # game server + built app on http://localhost:8787
+# second terminal:
+cloudflared tunnel --url http://localhost:8787
+```
+`cloudflared` prints a URL like `https://random-words.trycloudflare.com`: open it on every phone. The tunnel
+gives a trusted certificate and passes WebSockets through. The URL changes every time you start the tunnel and
+stops working when your laptop sleeps, so it is for test sessions, not for sharing install links.
+
+### (b) Deploy to Render (free) or any Docker / Node host
+- **Render**: push this repository to GitHub, then in Render choose **New → Blueprint** and pick the
+  repository. [`render.yaml`](render.yaml) creates one Docker web service with a health check on
+  `/healthz` and an `https://<name>.onrender.com` URL. Free instances sleep after ~15 minutes without
+  traffic (the first visit then takes about a minute) and every restart ends running matches; set
+  `plan: starter` in `render.yaml` to keep it awake.
+- **Any Docker host** (behind an HTTPS reverse proxy such as Caddy, or a platform that terminates TLS):
+  ```bash
+  docker build -t neontag-ar .
+  docker run -d --name neontag -p 8787:8787 --restart unless-stopped neontag-ar
+  ```
+  The image is multi-stage (build with all dependencies, run on `node:22-slim` with production dependencies
+  only, as the non-root `node` user), listens on `$PORT` (default 8787) and has a `HEALTHCHECK` on
+  `/healthz`.
+- **Plain Node host**: `npm ci && npm run build && npm start` (`PORT`, `HOST` and `STATIC_DIR` environment
+  variables are supported), with HTTPS in front.
+- Run **exactly one instance**: rooms live in the server's memory. The WebSocket is at `/ws` on the same
+  origin, so the proxy must allow WebSocket upgrades.
+
+Hosting options and costs (Render, Fly.io, Railway, Oracle Cloud Always Free) are compared in
+[ADR-0012](docs/decisions/0012-hosting-and-deployment.md).
+
+### (c) Same Wi-Fi, no internet hosting: `npm run lan`
+```bash
+npm install
+npm run lan            # builds, then serves HTTPS with a self-signed certificate
+```
+The server prints its network URL (`https://192.168.x.y:8787`) and a QR code. Every phone must accept the
+certificate warning once (Android Chrome: *Advanced → Proceed*; iPhone Safari: *Show Details → visit this
+website*). The camera then works, but with an untrusted certificate the **service worker and "install app"
+do not**, so use (a) or (b) to test installation.
+
+### Then, on every phone
+1. Open the URL in **Chrome** (Android) or **Safari** (iPhone) and allow the camera when asked.
+2. Optional, recommended: install it. Android: tap **Install app** on the home screen of the game (or
+   Chrome menu → *Install app*). iPhone: **Share → Add to Home Screen**. Start it from the new icon: it runs
+   full screen.
+3. Enter a callsign. One player taps **Create room**; the others type the 4-character code and tap **Join**
+   (or scan the QR code / open the shared link).
+4. With 3 or more players: everyone taps **Scan** in the lobby to scan their outfit (see below).
+5. Players tap **Ready** (optional); the host taps **Start match** (needs at least 2 connected players).
+
+<p>
+  <img src="docs/screenshots/lobby-host.png" width="200" alt="Lobby as seen by the host: room code, QR code, players, start button">
+  <img src="docs/screenshots/lobby-guest.png" width="200" alt="Lobby as seen by a guest: ready button">
+  <img src="docs/screenshots/practice.png" width="200" alt="Practice mode: a training dummy with a nameplate">
+  <img src="docs/screenshots/results.png" width="200" alt="Results: winner banner and standings">
+</p>
+
+## How to play
+- After a 3-2-1 countdown the back camera opens. Point your phone at an opponent: their **nameplate and
+  health bar** appear above their head; the crosshair turns red and shows **LOCKED · NAME** when they are
+  under it (green on team-mates).
+- **FIRE** shoots (hold it with the Pulse Rifle). **RELOAD**, **weapon switch** (Volt Pistol → Pulse Rifle →
+  Rail Lance) and **scope** (zoom) are next to it. Headshots do the most damage; limbs the least.
+- At 0 HP you are eliminated: the screen greys out and shows who got you and a respawn countdown. After the
+  respawn you are protected by a shield for 3 seconds.
+- The match ends at the kill limit or when the time is up (or when the host ends it from the menu ☰). The
+  results show the winner and everyone's kills, deaths, accuracy and headshots. The host can go back to the
+  lobby for a rematch.
+- **Practice** (on the home screen) needs no server room: every person the camera sees is a training dummy.
+- Menu ☰: sound, vibration, left-handed layout (mirrors the controls and the gun), skeleton overlay, leave.
+- Desktop keys (for testing): Space / Enter fire, R reload, Q switch weapon, E or Z scope, Esc menu.
+
+<p>
+  <img src="docs/screenshots/game-guest-dead.png" width="200" alt="Eliminated: respawn countdown">
+  <img src="docs/screenshots/game-host-identity.png" width="412" alt="Landscape view with two players identified by their outfits">
+</p>
+
+## Outfit scan and player identification
+The camera sees *people*, not *players*: the game has to decide which detected person is which player.
+
+- **Two players** need nothing: the only other player must be the person in your camera.
+- **Three or more players** must scan their outfits. **Scan** in the lobby opens the selfie camera (or the
+  back camera, so a friend can scan you). Stand back until your whole upper body and hips are in view and
+  hold still for about two seconds. The game samples colours on your shirt and trousers into a colour
+  histogram (12 hues × 2 saturation levels + 4 grey levels, per region), averages 12 good frames and uploads
+  this **signature** to the room. The swatch next to your name shows the colour it saw.
+- During the match every phone computes the same histogram for each person it sees, compares it with the
+  signatures of the other players (Hellinger distance, shirt 65 % / trousers 35 %), accumulates evidence over
+  several frames and picks the best one-to-one assignment (Hungarian algorithm). A label only switches after
+  the new answer wins three updates in a row, so labels do not flicker. Unsure people get a grey **?** and
+  cannot be shot for points.
+
+**Tips**
+- Wear clearly **different coloured tops** (red, blue, green, yellow, black, white...). Two dark-blue
+  hoodies cannot be told apart.
+- Scan in the **same light** you will play in; good, even light works best. Avoid strong coloured light.
+- Bags, jackets or scarves that cover the top change the signature: rescan after changing clothes.
+- Limits: identification is by colour only (no faces). Very similar outfits, very dark scenes and people far
+  away (use the scope) reduce accuracy. Bystanders can be mistaken for a player whose outfit looks similar.
+
+## Development
+Requirements: Node.js ≥ 20 (22 recommended); for the E2E fixtures python3 + Pillow + ffmpeg.
+```bash
+npm install            # postinstall downloads the MediaPipe pose models + copies the WASM runtime
+npm run dev            # game server (port 8787, auto-restart) + Vite dev server (https://localhost:5173)
+```
+- `npm run dev` serves the client over HTTPS with a self-signed certificate so phones on the same Wi-Fi can
+  open `https://<your-ip>:5173` (accept the warning). On the laptop only, `NO_HTTPS=1 npm run dev` serves
+  plain `http://localhost:5173` (localhost counts as secure). `GAME_SERVER_PORT=8790 npm run dev` moves the
+  game server; extra arguments go to Vite (`npm run dev -- --port 5200`).
+- Dev-only harness pages: `/dev/vision.html` (camera → pose → tracking → identity), `/dev/fx.html` (every
+  effect over a test photo), `/dev/game.html` (game screen with a simulated server).
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Game server + Vite dev server with hot reload |
+| `npm run build` | Client (`dist/client`, precompressed `.br`/`.gz`) + server bundle (`dist/server/index.mjs`) |
+| `npm start` | Production server: serves `dist/client` and the game WebSocket on port 8787 (HTTP) |
+| `npm run lan` | Build + HTTPS with a self-signed certificate for phones on the same Wi-Fi |
+| `npm run typecheck` | TypeScript strict check of everything |
+| `npm test` | Unit and server integration tests (vitest) |
+| `npm run e2e:fixtures` | Generate the fake-camera videos for E2E tests (once) |
+| `npm run e2e` | Build + Playwright end-to-end tests |
+
+Server options: `node dist/server/index.mjs [--https] [--http] [--port n] [--host addr] [--static dir]
+[--no-qr]`, or the environment variables `PORT` (8787), `HOST` (0.0.0.0), `STATIC_DIR` (`dist/client`),
+`HTTPS=1`, `TLS_CERT` / `TLS_KEY` (your own certificate files), `NO_QR=1`.
+
+## Architecture
+```
+ Phone (PWA, one per player)                                         Node.js game server (one instance)
+┌────────────────────────────────────────────────────────────┐      ┌──────────────────────────────────┐
+│ main.ts ─ router ─ Home / Lobby / Calibrate / Game / Results│      │ index.ts  HTTP(S) + /healthz     │
+│                                                            │      │ static.ts dist/client, .br/.gz,  │
+│ Camera ──frames──▶ VisionPipeline ──ImageBitmap──▶ Worker  │      │           cache + security hdrs  │
+│ (getUserMedia)     (crop for scope)                │        │      │ app.ts    WebSocket /ws          │
+│                                     MediaPipe PoseLandmarker│      │ RoomManager: codes, sessions,    │
+│                                     + outfit descriptor    │      │   resume, rate limits            │
+│                          ◀── poses (33 landmarks each) ────┘│      │ Room: lobby → countdown →        │
+│ Tracker (One Euro smoothing, stable ids)                   │      │   playing → ended; damage, kills,│
+│ IdentityResolver (outfit signatures → player ids)          │      │   respawns, shields, results     │
+│ Viewport + BodyModel (screen hit shapes, body anchors)     │      │ validate.ts every message        │
+│ GameController: aim, WeaponState, HUD, kill feed           │      └──────────────▲───────────────────┘
+│ FxEngine (Canvas 2D overlay) · Sfx (WebAudio) · Haptics    │                     │ JSON over WebSocket
+│ Connection (reconnect, ping, clock offset) · RoomStore ────┼─────────────────────┘
+└────────────────────────────────────────────────────────────┘
+```
+- **Hit detection on the shooter's phone, rules on the server**: the shooter's phone decides who is under
+  the crosshair and where (zone + body-relative anchor) and sends a `shot` claim; the server checks the
+  phase, fire rate, target state, teams and spawn protection, applies damage and broadcasts the result, which
+  every phone draws on the right body.
+- Effects attached to a body use body-relative anchors (origin between the shoulders, unit = shoulder
+  width), so impacts stay on a moving person and appear on the target's body on other phones too.
+- Contracts between modules: [`SPEC.md`](SPEC.md), [`shared/protocol.ts`](shared/protocol.ts),
+  [`shared/constants.ts`](shared/constants.ts), [`client/src/types.ts`](client/src/types.ts).
+
+### Protocol summary (WebSocket `/ws`, JSON, one message per frame, discriminator `t`)
+| Client → server | Server → client |
+|---|---|
+| `create {v, name}` · `join {v, code, name}` · `resume {v, code, playerId, token}` · `leave` | `welcome {playerId, token, room}` (keep the token to resume) |
+| `name` · `ready` · `team` · `signature {signature, swatch}` | `room {room}`: full snapshot after every structural change |
+| host: `settings` · `start` · `end` · `lobby` · `kick` | `shot {shooterId, weapon, seq, at, hit, blocked}` for every accepted shot |
+| `shot {seq, weapon, hit: {targetId, zone, anchor} \| null}` | `respawn {playerId, health, protectedUntil, at}` |
+| `ping {id, clientTime}` | `pong {id, clientTime, serverTime}` · `error {code, message}` · `left {reason}` |
+
+## Testing
+```bash
+npm run typecheck
+npm test                 # vitest: rules, rooms, server + WebSocket integration, vision, effects, gameplay, app
+npm run e2e:fixtures     # once: fake-camera videos (python3 + Pillow + ffmpeg)
+npm run e2e              # production build + Playwright
+```
+- **Unit tests** are colocated `*.test.ts` files (node, no DOM); the server tests also start the real
+  server on a random port and drive WebSocket clients.
+- **End-to-end tests** (`e2e/*.spec.ts`) run the production build on the real server (port 8795) and launch
+  one Chromium per player, each with its own fake camera video:
+  - `multiplayer` — host and guest: create + join by code, lobby, start, countdown; the host's camera person
+    is labelled as the guest; the host fires until the guest is eliminated; respawn; kill feeds; host ends
+    the match; both see the right results.
+  - `identity` — three players: two guests scan black and red outfits through the real scan screen; the
+    host's landscape camera shows both people and must label left = black guest, right = red guest.
+  - `practice` — dummy nameplate, hits reduce its health, elimination and respawn.
+  - `pwa` — manifest and icons, service worker, offline reload of the app.
+- **Fixtures**: `scripts/make-test-video.py` composites MediaPipe's public sample photo into
+  `e2e/fixtures/solo_portrait` (black shirt), `solo_red_portrait` and `duo_landscape` (both) `.png`/`.y4m`;
+  the `.y4m` videos (~41 MB each) are generated, not committed.
+- The tests read game state through `window.__neontag.debug()` (see SPEC §3) and save the screenshots used in
+  this README to `docs/screenshots/`.
+
+## Troubleshooting
+| Problem | What to do |
+|---|---|
+| "Camera blocked" / no camera prompt | The page must be HTTPS (or `localhost`). Android Chrome: lock icon → *Permissions* → Camera → Allow. iPhone: *Settings → Safari → Camera → Allow* (or *aA* → *Website Settings*), then reload. Close other apps that use the camera. |
+| iPhone specifics | Needs iOS 16.4 or newer. Install with *Share → Add to Home Screen*; iOS asks for the camera again in the installed app. iOS stops the camera when you switch apps; the game restarts it when you come back (tap **Retry** if it asks). Vibration is not supported on iOS. |
+| Stuck on "Loading pose model" | The first start downloads ~10 MB (model + WASM), later starts use the cache. On a server, make sure `npm install` downloaded the models (`npm run assets` retries). |
+| Low frame rate / hot phone | Home → settings → Model **Lite** (the default). Close other apps; keep the phone out of power-saving mode. |
+| People not detected | More light, avoid backlight (windows behind people), keep the head, shoulders and hips in view. Far away: use the **scope**, which analyses only the zoomed area. |
+| Wrong names on people | Everyone scans their outfit (3+ players), in the playing light, wearing clearly different colours; rescan after changing clothes. |
+| Others cannot join | Everyone must use the same server URL (not `localhost`); check the code; a room without connected players is deleted after 2 minutes. |
+| Install / offline does not work | Service workers need a *trusted* certificate: use the Cloudflare tunnel or a deployed HTTPS URL, not `npm run lan`. |
+
+## Browser support
+| Platform | Support |
+|---|---|
+| Android: Chrome ≥ 100 (also Edge, Samsung Internet on Chromium ≥ 100) | Full: camera, worker detection, install, vibration |
+| iPhone / iPad: Safari ≥ 16.4 (and browsers on iOS, which use Safari's engine) | Supported; no vibration; detection falls back to the main thread where workers lack canvas support |
+| Desktop Chrome / Edge / Firefox / Safari | For development and testing (webcam + keyboard) |
+
+The pose models and the WASM runtime are self-hosted; the game needs no third-party services at runtime.
+Tested so far in headless Chromium with fake cameras only; real-device testing is pending (see
+[`docs/STATUS.md`](docs/STATUS.md)).
+
+## Project documentation
+- [`docs/STATUS.md`](docs/STATUS.md) — current state, next steps, open decisions, known issues.
+- [`docs/HISTORY.md`](docs/HISTORY.md) — what each working session did.
+- [`docs/decisions/`](docs/decisions/) — architecture decision records.
+- [`SPEC.md`](SPEC.md) — technical specification and module contracts.
+- [`CLAUDE.md`](CLAUDE.md) — guide for AI coding sessions.

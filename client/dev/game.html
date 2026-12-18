@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <meta name="theme-color" content="#070B14" />
+    <title>NeonTag AR · game harness</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: #070b14;
+        color: #e8f6ff;
+        font: 14px/1.4 system-ui, sans-serif;
+      }
+      #app {
+        position: fixed;
+        inset: 0;
+      }
+      #toasts {
+        position: fixed;
+        top: calc(env(safe-area-inset-top, 0px) + 72px);
+        left: 50%;
+        transform: translateX(-50%);
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        z-index: 100;
+        pointer-events: none;
+      }
+      .toast {
+        padding: 8px 14px;
+        border-radius: 10px;
+        background: rgba(12, 20, 38, 0.92);
+        border: 1px solid rgba(0, 229, 255, 0.4);
+        white-space: nowrap;
+      }
+      .toast--error {
+        border-color: #ff3b5c;
+      }
+      .toast--success {
+        border-color: #3dff8b;
+      }
+      .route {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 12px;
+        padding: 24px;
+        text-align: center;
+      }
+      .route h1 {
+        margin: 0 0 8px;
+        font-size: 22px;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+      }
+      .route button {
+        min-width: 220px;
+        min-height: 52px;
+        border-radius: 14px;
+        border: 1.5px solid #00e5ff;
+        background: rgba(0, 229, 255, 0.08);
+        color: #e8f6ff;
+        font: 700 15px system-ui, sans-serif;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <div id="toasts" aria-live="polite"></div>
+    <script type="module" src="./game.ts"></script>
+  </body>
+</html>

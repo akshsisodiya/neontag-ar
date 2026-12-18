@@ -1,0 +1,350 @@
+// Home: name, create / join (room code boxes), practice, outfit scan, settings sheet, how to play, PWA install.
+
+import { MAX_NAME_LENGTH, ROOM_CODE_LENGTH } from '../../../../shared/constants';
+import { isValidRoomCode, normalizeRoomCode, sanitizeName } from '../../../../shared/rules';
+import { loadSavedSignature } from '../../game/signatureStore';
+import { clampName } from '../../state/settings';
+import type { Screen } from '../../types';
+import { Disposer, h, icon, logoMark, setClass } from '../dom';
+import { routeForPhase } from '../routing';
+import { connectionChip, type ShellContext } from '../shell';
+import { button, iconButton, openSheet, segmented, setButtonLabel, toggleRow, type SheetHandle } from '../widgets';
+
+/** A create/join that could not be sent for this long (no connection) is abandoned with an error toast. */
+const REQUEST_TIMEOUT_MS = 12_000;
+
+export function createHomeScreen(ctx: ShellContext): Screen {
+  const d = new Disposer();
+  let sheet: SheetHandle | null = null;
+  let requestTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const clearRequestTimer = (): void => {
+    if (requestTimer !== null) clearTimeout(requestTimer);
+    requestTimer = null;
+  };
+
+  return {
+    mount(root: HTMLElement) {
+      const { store, conn } = ctx;
+
+      // --- header -------------------------------------------------------------------------------------------
+      const chip = connectionChip();
+      const settingsBtn = iconButton('settings', 'Settings', { testid: 'home-settings', onClick: () => openSettings() });
+      const header = h('header', { class: 'home-top' }, chip.el, settingsBtn);
+
+      // --- hero ---------------------------------------------------------------------------------------------
+      const hero = h(
+        'section',
+        { class: 'home-hero' },
+        h('div', { class: 'home-hero__logo' }, logoMark()),
+        h(
+          'h1',
+          { class: 'home-title', attrs: { 'aria-label': 'NeonTag AR' } },
+          h('span', { class: 'home-title__neon', text: 'Neon' }),
+          h('span', { class: 'home-title__tag', text: 'Tag' }),
+          h('span', { class: 'home-title__ar', text: 'AR' }),
+        ),
+        h('p', { class: 'home-tagline', text: 'Laser tag in the real world — through your phone camera' }),
+      );
+
+      // --- name ---------------------------------------------------------------------------------------------
+      const nameInput = h('input', {
+        class: 'ui-input',
+        testid: 'home-name',
+        attrs: {
+          type: 'text',
+          id: 'home-name',
+          placeholder: 'Your callsign',
+          autocomplete: 'nickname',
+          autocapitalize: 'words',
+          spellcheck: 'false',
+          enterkeyhint: 'done',
+          maxlength: String(MAX_NAME_LENGTH * 2),
+        },
+      });
+      nameInput.value = ctx.settings.name;
+      nameInput.addEventListener('input', () => {
+        const v = clampName(nameInput.value);
+        if (v !== nameInput.value) nameInput.value = v;
+        ctx.saveSettings({ name: v });
+      });
+      nameInput.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') nameInput.blur();
+      });
+      const nameField = h(
+        'div',
+        { class: 'ui-field' },
+        h('label', { class: 'ui-field__label', text: 'Callsign', attrs: { for: 'home-name' } }),
+        nameInput,
+      );
+
+      // --- create / join ------------------------------------------------------------------------------------
+      const createBtn = button('Create room', { variant: 'primary', icon: 'plus', testid: 'home-create', onClick: () => submit('create') });
+
+      const codeInput = h('input', {
+        class: 'codebox__input',
+        testid: 'home-code',
+        attrs: {
+          type: 'text',
+          inputmode: 'text',
+          autocomplete: 'off',
+          autocapitalize: 'characters',
+          autocorrect: 'off',
+          spellcheck: 'false',
+          enterkeyhint: 'go',
+          maxlength: '12',
+          'aria-label': 'Room code (4 characters)',
+        },
+      });
+      const cells = Array.from({ length: ROOM_CODE_LENGTH }, () => h('span', { class: 'codebox__cell', attrs: { 'aria-hidden': 'true' } }));
+      const codeBox = h('div', { class: 'codebox' }, h('div', { class: 'codebox__cells' }, ...cells), codeInput);
+      const joinBtn = button('Join room', { variant: 'accent', icon: 'users', testid: 'home-join', onClick: () => submit('join') });
+      const joinSection = h('div', { class: 'home-join' }, h('div', { class: 'ui-divider' }, h('span', { text: 'or join with a code' })), codeBox, joinBtn);
+
+      const renderCode = (): void => {
+        const v = codeInput.value;
+        const focused = document.activeElement === codeInput;
+        cells.forEach((c, i) => {
+          const ch = v[i] ?? '';
+          if (c.textContent !== ch) c.textContent = ch;
+          setClass(c, 'is-filled', ch !== '');
+          setClass(c, 'is-active', focused && i === Math.min(v.length, ROOM_CODE_LENGTH - 1) && v.length < ROOM_CODE_LENGTH);
+        });
+        setClass(codeBox, 'is-complete', isValidRoomCode(v));
+        setClass(codeBox, 'is-focused', focused);
+        renderBusy();
+      };
+      const keepCaretAtEnd = (): void => {
+        const n = codeInput.value.length;
+        codeInput.setSelectionRange(n, n);
+      };
+      codeInput.addEventListener('input', () => {
+        // Normalize as you type: uppercase, only the unambiguous alphabet, 4 characters.
+        const v = normalizeRoomCode(codeInput.value);
+        if (v !== codeInput.value) codeInput.value = v;
+        ctx.shell.joinCode = v;
+        keepCaretAtEnd();
+        renderCode();
+        if (isValidRoomCode(v)) setClass(joinSection, 'is-ready', true);
+      });
+      codeInput.addEventListener('focus', () => {
+        keepCaretAtEnd();
+        renderCode();
+      });
+      codeInput.addEventListener('blur', renderCode);
+      codeInput.addEventListener('click', keepCaretAtEnd);
+      codeInput.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          submit('join');
+        }
+      });
+
+      const mainCard = h('section', { class: 'ui-card home-card' }, nameField, createBtn, joinSection);
+
+      // --- rejoin / in-room notice --------------------------------------------------------------------------
+      const noticeText = h('span', { class: 'home-notice__text' });
+      const returnBtn = button('Return', { variant: 'primary', small: true, testid: 'home-return' });
+      const notice = h('div', { class: 'home-notice', hidden: true, attrs: { role: 'status' } }, h('span', { class: 'ui-spinner', attrs: { 'aria-hidden': 'true' } }), noticeText, returnBtn);
+      returnBtn.addEventListener('click', () => {
+        const room = store.room;
+        if (room) ctx.navigate(routeForPhase(room.phase));
+        // The stored session could not be resumed (e.g. after an app update): drop it.
+        else store.leave();
+      });
+
+      // --- practice / outfit --------------------------------------------------------------------------------
+      const saved = loadSavedSignature();
+      const practiceBtn = button('Practice', { variant: 'ghost', icon: 'crosshair', sub: 'Solo · targets are dummies', testid: 'home-practice', onClick: () => ctx.navigate({ name: 'game', mode: 'practice' }) });
+      const scanBtn = button(saved ? 'Rescan outfit' : 'Scan outfit', {
+        variant: 'ghost',
+        icon: 'shirt',
+        sub: saved ? 'Saved on this phone' : 'Helps the game spot you',
+        testid: 'home-scan',
+        onClick: () => ctx.navigate({ name: 'calibrate', returnTo: 'home' }),
+      });
+      if (saved) {
+        const sw = h('span', { class: 'ui-swatch', attrs: { 'aria-hidden': 'true' } });
+        sw.style.setProperty('--swatch', saved.swatch);
+        scanBtn.append(sw);
+      }
+      const tools = h('section', { class: 'home-tools' }, practiceBtn, scanBtn);
+
+      // --- install (PWA) ------------------------------------------------------------------------------------
+      const installBtn = button('Install app', { variant: 'ghost', icon: 'download', sub: 'Full screen, starts instantly', testid: 'home-install' });
+      installBtn.addEventListener('click', () => {
+        void ctx.install.prompt().then((outcome) => {
+          if (outcome === 'accepted') ctx.toast('NeonTag installed — find it on your home screen', 'success');
+        });
+      });
+      const iosHint = h(
+        'div',
+        { class: 'home-ioshint', testid: 'home-ios-hint', attrs: { role: 'note' } },
+        icon('share', 'home-ioshint__icon'),
+        h('p', { class: 'home-ioshint__text' }, 'Install NeonTag: tap ', h('strong', { text: 'Share' }), ', then ', h('strong', { text: 'Add to Home Screen' }), '.'),
+        iconButton('close', 'Dismiss', { testid: 'home-ios-hint-close', onClick: () => ctx.install.dismissIosHint() }),
+      );
+      const installSection = h('section', { class: 'home-install' }, installBtn, iosHint);
+      const renderInstall = (): void => {
+        installBtn.hidden = !ctx.install.canPrompt;
+        iosHint.hidden = ctx.install.canPrompt || !ctx.install.showIosHint;
+        installSection.hidden = installBtn.hidden && iosHint.hidden;
+      };
+
+      // --- how to play --------------------------------------------------------------------------------------
+      const step = (title: string, text: string): HTMLElement => h('li', null, h('strong', { text: title }), ' ', text);
+      const howTo = h(
+        'details',
+        { class: 'ui-card home-howto', testid: 'home-howto' },
+        h('summary', null, icon('info'), h('span', { text: 'How to play' })),
+        h(
+          'ol',
+          { class: 'home-howto__steps' },
+          step('Gather.', 'One player taps Create room and shares the code, link or QR code. Everyone else joins with it.'),
+          step('Dress apart.', 'Wear clearly different coloured tops, then tap Scan my outfit in the lobby so the game can recognise you.'),
+          step('Hunt.', 'When the match starts, point your phone at other players: their name and health float above their heads.'),
+          step('Fire.', 'Put the crosshair on a player and tap FIRE. Headshots hit hardest; the scope helps at long range.'),
+          step('Play safe.', 'Pick an open space, keep an eye on your surroundings and never run while looking at the screen.'),
+        ),
+      );
+
+      const view = h(
+        'main',
+        { class: 'scr scr--home', testid: 'screen-home' },
+        header,
+        hero,
+        notice,
+        mainCard,
+        tools,
+        installSection,
+        howTo,
+        h('footer', { class: 'home-foot', text: 'NeonTag AR · on-device pose detection, nothing leaves your phone but the game.' }),
+      );
+      root.append(view);
+
+      // --- behaviour ----------------------------------------------------------------------------------------
+      /** Which request is in flight (for the button labels). */
+      let lastKind: 'create' | 'join' | null = null;
+      const pendingKind = (): 'create' | 'join' | null => (store.busy ? lastKind : null);
+
+      function submit(kind: 'create' | 'join'): void {
+        if (store.busy || store.resuming || store.room) return;
+        lastKind = kind;
+        const name = sanitizeName(nameInput.value, '');
+        if (kind === 'join') {
+          const code = normalizeRoomCode(codeInput.value);
+          if (!isValidRoomCode(code)) {
+            ctx.toast(`Enter the ${ROOM_CODE_LENGTH}-character room code`, 'error');
+            codeInput.focus();
+            return;
+          }
+          store.join(code, name);
+        } else {
+          store.create(name);
+        }
+        conn.connect();
+        clearRequestTimer();
+        requestTimer = setTimeout(() => {
+          requestTimer = null;
+          if (store.busy && conn.status !== 'open') {
+            store.cancelRequest();
+            ctx.toast('Cannot reach the game server — check your connection', 'error');
+          }
+        }, REQUEST_TIMEOUT_MS);
+        renderBusy();
+      }
+
+      function renderBusy(): void {
+        const busy = store.busy;
+        const blocked = busy || store.resuming || store.session !== null || store.room !== null;
+        const pending = store.busy ? (conn.status === 'open' ? 'Contacting server…' : 'Connecting…') : undefined;
+        createBtn.disabled = blocked;
+        joinBtn.disabled = blocked || !isValidRoomCode(codeInput.value);
+        setClass(createBtn, 'is-busy', busy && pendingKind() === 'create');
+        setClass(joinBtn, 'is-busy', busy && pendingKind() === 'join');
+        setButtonLabel(createBtn, 'Create room', pendingKind() === 'create' ? pending : undefined);
+        setButtonLabel(joinBtn, 'Join room', pendingKind() === 'join' ? pending : undefined);
+
+        const room = store.room;
+        if (room) {
+          notice.hidden = false;
+          noticeText.textContent = `You are in room ${room.code}`;
+          returnBtn.hidden = false;
+          setButtonLabel(returnBtn, 'Return');
+          setClass(notice, 'is-spinning', false);
+        } else if (store.session) {
+          // Waiting for the socket / the resume answer, or the resume failed without expiring the session.
+          const stuck = conn.status === 'open' && !store.resuming;
+          notice.hidden = false;
+          noticeText.textContent = stuck ? `Could not rejoin room ${store.session.code}` : `Rejoining room ${store.session.code}…`;
+          returnBtn.hidden = !stuck;
+          setButtonLabel(returnBtn, 'Forget');
+          setClass(notice, 'is-spinning', !stuck);
+        } else {
+          notice.hidden = true;
+        }
+      }
+
+
+      function openSettings(): void {
+        if (sheet) return;
+        const s = ctx.settings;
+        const model = segmented<'lite' | 'full'>({
+          label: 'Detection quality',
+          options: [
+            { value: 'lite', label: 'Lite · fast' },
+            { value: 'full', label: 'Full · accurate' },
+          ],
+          value: s.model,
+          testid: 'settings-model',
+          onChange: (v) => {
+            ctx.saveSettings({ model: v });
+            model.set(v);
+          },
+        });
+        sheet = openSheet({
+          title: 'Settings',
+          testid: 'settings-sheet',
+          onClose: () => (sheet = null),
+          body: [
+            toggleRow({ label: 'Sound', icon: 'sound', checked: !s.muted, testid: 'settings-sound', onChange: (on) => ctx.saveSettings({ muted: !on }) }).el,
+            toggleRow({ label: 'Vibration', icon: 'vibrate', hint: 'On hits and shots (Android)', checked: s.haptics, testid: 'settings-haptics', onChange: (on) => ctx.saveSettings({ haptics: on }) }).el,
+            toggleRow({ label: 'Left-handed controls', icon: 'hand', hint: 'Fire button on the left', checked: s.leftHanded, testid: 'settings-lefthanded', onChange: (on) => ctx.saveSettings({ leftHanded: on }) }).el,
+            toggleRow({ label: 'Show pose skeletons', icon: 'skeleton', hint: 'Debug view of what the AI sees', checked: s.showSkeleton, testid: 'settings-skeleton', onChange: (on) => ctx.saveSettings({ showSkeleton: on }) }).el,
+            h('div', { class: 'ui-sheet__group' }, model.el, h('p', { class: 'ui-note', text: 'Lite runs smoothly on most phones. Full spots people further away and in odd poses, but needs a recent phone. The model downloads once (5–9 MB).' })),
+          ],
+        });
+      }
+
+      // --- initial state & subscriptions --------------------------------------------------------------------
+      const prefill = normalizeRoomCode(ctx.shell.joinCode);
+      codeInput.value = prefill;
+      renderCode();
+      renderInstall();
+      chip.update(conn.status);
+      d.add(conn.onStatus((st) => {
+        chip.update(st);
+        renderBusy();
+      }));
+      d.add(store.subscribe(renderBusy));
+      d.add(store.onError(() => clearRequestTimer()));
+      d.add(ctx.install.onChange(renderInstall));
+      d.add(clearRequestTimer);
+
+      if (ctx.shell.focusJoin) {
+        ctx.shell.focusJoin = false;
+        setClass(joinSection, 'is-ready', true);
+        // Deep link: the code is filled in, the Join button is focused (Enter / tap joins).
+        if (isValidRoomCode(prefill)) joinBtn.focus({ preventScroll: true });
+        else codeInput.focus({ preventScroll: true });
+        joinSection.scrollIntoView({ block: 'center' });
+      }
+    },
+
+    unmount() {
+      d.dispose();
+      sheet?.close();
+      sheet = null;
+    },
+  };
+}

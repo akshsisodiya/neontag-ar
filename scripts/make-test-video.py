@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+"""Generate fake-camera fixtures for automated tests (Chromium --use-file-for-fake-video-capture).
+
+Outputs (in e2e/fixtures/):
+  person.png            full-body person on a plain wall (source photo, black shirt)
+  solo_portrait.png     720x1280 portrait frame, one person centred (black shirt)
+  duo_landscape.png     1280x720 landscape frame, two people: left = black shirt, right = red shirt
+  solo_red_portrait.png 720x1280 portrait frame, the same person wearing a RED shirt
+  solo_portrait.y4m     2 s @ 15 fps of solo_portrait with a slight sway
+  solo_red_portrait.y4m 2 s @ 15 fps of solo_red_portrait with a slight sway
+  duo_landscape.y4m     2 s @ 15 fps of duo_landscape with a slight sway
+
+The duo's left person matches solo_portrait (black shirt) and the right person matches
+solo_red_portrait (red shirt): scanning each solo clip as an outfit signature should let the game
+tell the two people in the duo clip apart.
+
+The source photo is MediaPipe's public test image `male_full_height_hands.jpg`
+(downloaded from storage.googleapis.com on first run).
+Requires: python3 + Pillow, ffmpeg.
+"""
+import os
+import subprocess
+import sys
+import urllib.request
+
+from PIL import Image
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUT = os.path.join(ROOT, 'e2e', 'fixtures')
+SRC_URL = 'https://storage.googleapis.com/mediapipe-assets/tasks/testdata/vision/male_full_height_hands.jpg'
+WALL = (205, 203, 200)
+FPS = 15
+SECONDS = 2
+
+
+def load_person():
+    path = os.path.join(OUT, 'person.png')
+    if not os.path.exists(path):
+        print('[fixtures] downloading source photo ...')
+        tmp = path + '.jpg'
+        urllib.request.urlretrieve(SRC_URL, tmp)
+        Image.open(tmp).convert('RGB').save(path)
+        os.remove(tmp)
+    return Image.open(path).convert('RGB')
+
+
+def red_shirt(img):
+    """Tint the dark shirt pixels in the torso band red (a second, visually distinct player)."""
+    out = img.copy()
+    px = out.load()
+    w, h = out.size
+    for y in range(int(h * 0.22), int(h * 0.52)):
+        for x in range(w):
+            r, g, b = px[x, y]
+            if r + g + b < 150:
+                px[x, y] = (min(255, 120 + r * 2), g // 2, b // 2)
+    return out
+
+
+def scaled(img, height):
+    w = int(img.width * height / img.height)
+    return img.resize((w, height), Image.LANCZOS)
+
+
+def solo_frame(person, dx=0, red=False):
+    W, H = 720, 1280
+    frame = Image.new('RGB', (W, H), WALL)
+    p = scaled(red_shirt(person) if red else person, 1000)
+    frame.paste(p, ((W - p.width) // 2 + dx, 160))
+    return frame
+
+
+def duo_frame(person, dx=0):
+    W, H = 1280, 720
+    frame = Image.new('RGB', (W, H), WALL)
+    a = scaled(person, 640)
+    b = scaled(red_shirt(person), 640)
+    frame.paste(a, (230 + dx, 50))
+    frame.paste(b, (W - 230 - b.width - dx, 50))
+    return frame
+
+
+def write_y4m(frames, path):
+    tmpdir = path + '.frames'
+    os.makedirs(tmpdir, exist_ok=True)
+    for i, f in enumerate(frames):
+        f.save(os.path.join(tmpdir, f'{i:04d}.png'))
+    subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-framerate', str(FPS), '-i',
+                    os.path.join(tmpdir, '%04d.png'), '-pix_fmt', 'yuv420p', path], check=True)
+    for f in os.listdir(tmpdir):
+        os.remove(os.path.join(tmpdir, f))
+    os.rmdir(tmpdir)
+
+
+def main():
+    os.makedirs(OUT, exist_ok=True)
+    person = load_person()
+    solo_frame(person).save(os.path.join(OUT, 'solo_portrait.png'))
+    solo_frame(person, red=True).save(os.path.join(OUT, 'solo_red_portrait.png'))
+    duo_frame(person).save(os.path.join(OUT, 'duo_landscape.png'))
+    n = FPS * SECONDS
+    sway = [int(8 * __import__('math').sin(i / n * 6.283)) for i in range(n)]
+    write_y4m([solo_frame(person, d) for d in sway], os.path.join(OUT, 'solo_portrait.y4m'))
+    write_y4m([solo_frame(person, d, red=True) for d in sway], os.path.join(OUT, 'solo_red_portrait.y4m'))
+    write_y4m([duo_frame(person, d) for d in sway], os.path.join(OUT, 'duo_landscape.y4m'))
+    for f in sorted(os.listdir(OUT)):
+        print(f'[fixtures] {f}: {os.path.getsize(os.path.join(OUT, f)) / 1e6:.1f} MB')
+
+
+if __name__ == '__main__':
+    sys.exit(main())

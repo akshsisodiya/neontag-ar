@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <meta name="theme-color" content="#070B14" />
+    <title>NeonTag AR · FX harness</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: #070b14;
+        color: #e8f6ff;
+        font-family: 'Rajdhani', 'Orbitron', 'Segoe UI', system-ui, sans-serif;
+        -webkit-tap-highlight-color: transparent;
+        user-select: none;
+      }
+      #stage {
+        position: fixed;
+        inset: 0;
+        overflow: hidden;
+        background: #000;
+      }
+      /* Camera stand-in: the fixture photo, object-fit cover, moved by the same affine as the bodies. */
+      #bg {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 100vw;
+        height: 100vh;
+        object-fit: cover;
+        transform-origin: 0 0;
+        will-change: transform;
+      }
+      #fx {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 100vw;
+        height: 100vh;
+        pointer-events: none;
+      }
+      #panel {
+        position: fixed;
+        left: 0;
+        right: 0;
+        top: 0;
+        max-height: 48vh;
+        overflow-y: auto;
+        padding: calc(6px + env(safe-area-inset-top)) 6px 6px;
+        background: rgba(7, 11, 20, 0.84);
+        border-bottom: 1px solid rgba(0, 229, 255, 0.28);
+        z-index: 2;
+        font-size: 12px;
+      }
+      #panel.hidden {
+        display: none;
+      }
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px;
+        margin-bottom: 4px;
+      }
+      .row > span {
+        min-width: 52px;
+        color: #7f90ad;
+        text-transform: uppercase;
+        letter-spacing: 1px;
+        font-weight: 700;
+      }
+      #panel button,
+      #panel select {
+        font: inherit;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        color: #e8f6ff;
+        background: rgba(12, 20, 38, 0.9);
+        border: 1px solid rgba(0, 229, 255, 0.4);
+        border-radius: 8px;
+        padding: 6px 8px;
+        min-height: 30px;
+      }
+      #panel button:active,
+      #panel button.on {
+        background: rgba(0, 229, 255, 0.22);
+        border-color: #00e5ff;
+      }
+      #toggle {
+        position: fixed;
+        right: calc(8px + env(safe-area-inset-right));
+        top: calc(8px + env(safe-area-inset-top));
+        z-index: 3;
+        font: 700 12px 'Rajdhani', 'Segoe UI', system-ui, sans-serif;
+        color: #e8f6ff;
+        background: rgba(12, 20, 38, 0.85);
+        border: 1px solid #00e5ff;
+        border-radius: 8px;
+        padding: 6px 10px;
+      }
+      #stats {
+        position: fixed;
+        left: calc(8px + env(safe-area-inset-left));
+        bottom: calc(8px + env(safe-area-inset-bottom));
+        z-index: 3;
+        font: 600 11px ui-monospace, 'SFMono-Regular', Menlo, monospace;
+        color: #9fb3cf;
+        background: rgba(7, 11, 20, 0.7);
+        padding: 3px 6px;
+        border-radius: 6px;
+        pointer-events: none;
+        white-space: pre;
+      }
+      body.clean #toggle,
+      body.clean #stats,
+      body.clean #panel {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="stage">
+      <img id="bg" alt="" />
+      <canvas id="fx"></canvas>
+    </div>
+    <div id="panel"></div>
+    <button id="toggle" type="button">FX ▾</button>
+    <div id="stats"></div>
+    <script type="module" src="./fx.ts"></script>
+  </body>
+</html>

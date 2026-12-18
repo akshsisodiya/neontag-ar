@@ -1,0 +1,540 @@
+// Client-side module contracts. Every module implements / consumes these interfaces.
+// CONTRACT FILE: see SPEC.md for behaviour. Do not change signatures without updating every user.
+
+import type { GameSettings, HitZone, TeamId, WeaponId } from '../../shared/constants';
+import type {
+  BodyAnchor,
+  ClientMessage,
+  PlayerState,
+  RespawnEvent,
+  RoomSnapshot,
+  ServerMessage,
+  ShotEvent,
+  ShotClaim,
+} from '../../shared/protocol';
+
+export type { BodyAnchor, GameSettings, HitZone, TeamId, WeaponId };
+
+// ===========================================================================
+// Geometry
+// ===========================================================================
+export interface Vec2 {
+  x: number;
+  y: number;
+}
+
+/** Normalized rectangle in [0,1] camera-frame coordinates. */
+export interface CropRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export const FULL_FRAME: Readonly<CropRect> = Object.freeze({ x: 0, y: 0, w: 1, h: 1 });
+
+// ===========================================================================
+// Vision (owned by the vision module: client/src/ar/*)
+// ===========================================================================
+
+/**
+ * A pose landmark in normalized FULL camera-frame coordinates: x,y in [0,1] (may go slightly
+ * outside for body parts out of frame), origin top-left of the UN-MIRRORED camera image.
+ * v = min(visibility, presence) in [0,1]. z = MediaPipe relative depth (smaller = closer).
+ */
+export interface Landmark {
+  x: number;
+  y: number;
+  z: number;
+  v: number;
+}
+
+/** BlazePose landmark indices (33 landmarks). */
+export const LM = {
+  NOSE: 0,
+  LEFT_EYE: 2,
+  RIGHT_EYE: 5,
+  LEFT_EAR: 7,
+  RIGHT_EAR: 8,
+  MOUTH_LEFT: 9,
+  MOUTH_RIGHT: 10,
+  LEFT_SHOULDER: 11,
+  RIGHT_SHOULDER: 12,
+  LEFT_ELBOW: 13,
+  RIGHT_ELBOW: 14,
+  LEFT_WRIST: 15,
+  RIGHT_WRIST: 16,
+  LEFT_HIP: 23,
+  RIGHT_HIP: 24,
+  LEFT_KNEE: 25,
+  RIGHT_KNEE: 26,
+  LEFT_ANKLE: 27,
+  RIGHT_ANKLE: 28,
+} as const;
+export const NUM_LANDMARKS = 33;
+
+export interface DetectedPose {
+  /** 33 landmarks in full-frame normalized coordinates (already mapped back from any crop). */
+  landmarks: Landmark[];
+  /** Outfit colour descriptor for this pose (length DESCRIPTOR_LENGTH) or null if not computable. */
+  descriptor: number[] | null;
+}
+
+export interface DetectionFrame {
+  poses: DetectedPose[];
+  /** performance.now() when the frame was grabbed from the video element. */
+  captureTime: number;
+  /** Intrinsic camera frame size in pixels. */
+  videoWidth: number;
+  videoHeight: number;
+  /** Region of the camera frame that was analysed (FULL_FRAME unless zoomed). */
+  crop: CropRect;
+  inferenceMs: number;
+}
+
+export type FacingMode = 'environment' | 'user';
+export type CameraErrorCode =
+  | 'denied'
+  | 'not_found'
+  | 'insecure_context'
+  | 'in_use'
+  | 'unsupported'
+  | 'unknown';
+
+export interface CameraController {
+  /** The <video> element showing the stream (playsinline, muted, autoplay). Owned by the controller. */
+  readonly video: HTMLVideoElement;
+  /** Starts (or switches to) the given camera. Must be called from a user gesture the first time on iOS. Throws CameraError. */
+  start(facing: FacingMode): Promise<void>;
+  stop(): void;
+  readonly facing: FacingMode;
+  readonly active: boolean;
+  readonly videoWidth: number;
+  readonly videoHeight: number;
+}
+
+export type ModelVariant = 'lite' | 'full';
+
+export interface VisionOptions {
+  model: ModelVariant;
+  /** Max simultaneous people to detect (default 4). */
+  maxPoses: number;
+  /** Longest side (px) of the frame handed to the detector (default 640). */
+  detectMaxSize: number;
+}
+
+export interface VisionInitResult {
+  delegate: 'GPU' | 'CPU';
+  inWorker: boolean;
+  model: ModelVariant;
+}
+
+export interface VisionStats {
+  /** Detection frames per second (rolling). */
+  fps: number;
+  inferenceMs: number;
+  /** Time from frame capture to result delivery (rolling). */
+  latencyMs: number;
+}
+
+/**
+ * Runs pose detection continuously on a video element (in a Web Worker when possible),
+ * computing an outfit descriptor for every detected pose.
+ */
+export interface VisionPipelineApi {
+  /** Loads WASM + model. Idempotent; safe to call again (returns the same promise). */
+  init(onProgress?: (stage: string, fraction: number) => void): Promise<VisionInitResult>;
+  /** Start analysing frames from this video. Replaces any previous video. */
+  start(video: HTMLVideoElement): void;
+  stop(): void;
+  readonly running: boolean;
+  /** Analyse only this region of the camera frame (used while zoomed). Results stay in full-frame coords. */
+  setCrop(crop: CropRect): void;
+  /** Subscribe to detection results. Returns an unsubscribe function. */
+  onFrame(cb: (frame: DetectionFrame) => void): () => void;
+  readonly stats: VisionStats;
+  /** Switch model variant (re-initialises the detector). */
+  setModel(model: ModelVariant): Promise<void>;
+  dispose(): void;
+}
+
+export interface TrackIdentity {
+  /** Player id this person is believed to be, or null (unidentified). */
+  playerId: string | null;
+  /** 0..1 */
+  confidence: number;
+}
+
+/** A person followed across frames. */
+export interface Track {
+  /** Stable id, unique for the lifetime of the Tracker. */
+  id: number;
+  /** Smoothed landmarks (full-frame normalized coords). */
+  landmarks: Landmark[];
+  /** Running average of recent descriptors (or null). */
+  descriptor: number[] | null;
+  firstSeen: number;
+  lastSeen: number;
+  /** Number of detection frames this track was matched in. */
+  matchedFrames: number;
+  /** True while the track is coasting (not matched in the latest detection frame). */
+  stale: boolean;
+  /** Render opacity 0..1 (1 when fresh, fades to 0 while coasting before removal). */
+  alpha: number;
+  identity: TrackIdentity;
+}
+
+export interface TrackerApi {
+  update(frame: DetectionFrame): void;
+  /** Current tracks at time `now` (performance.now()); removes expired ones. Do not mutate. */
+  tracks(now: number): Track[];
+  reset(): void;
+}
+
+export interface IdentityCandidate {
+  playerId: string;
+  signature: number[] | null;
+}
+
+export interface IdentityResolverApi {
+  /** Assigns track.identity for each track (mutates). Call once per detection frame or render frame. */
+  update(tracks: Track[], candidates: IdentityCandidate[], now: number): void;
+  reset(): void;
+}
+
+/** Outfit scan result (calibration). */
+export interface SignatureResult {
+  signature: number[];
+  /** Representative outfit colour (#RRGGBB) for UI. */
+  swatch: string;
+  /** 0..1 consistency of the samples (low = moving / bad light). */
+  quality: number;
+  samples: number;
+}
+
+export type CalibrationStatus =
+  | 'no_person'
+  | 'multiple_people'
+  | 'too_close'
+  | 'too_far'
+  | 'hold_still'
+  | 'capturing'
+  | 'done';
+
+export interface CalibrationProgress {
+  status: CalibrationStatus;
+  /** 0..1 capture progress. */
+  fraction: number;
+  /** The pose being used (for drawing a guide skeleton), if any. */
+  pose: DetectedPose | null;
+}
+
+export interface CalibrationApi {
+  /** Begin collecting descriptors from the vision pipeline's frames. */
+  start(pipeline: VisionPipelineApi): void;
+  stop(): void;
+  onProgress(cb: (p: CalibrationProgress) => void): () => void;
+  /** Resolves when enough samples were captured. */
+  result(): Promise<SignatureResult>;
+}
+
+// ===========================================================================
+// Screen mapping & body model (vision module)
+// ===========================================================================
+
+export interface ViewportConfig {
+  /** Screen (CSS px) size of the full-screen camera view. */
+  screenW: number;
+  screenH: number;
+  /** Intrinsic camera frame size (px). */
+  videoW: number;
+  videoH: number;
+  /** Digital zoom around the screen centre (1 = none). */
+  zoom: number;
+  /** True for the selfie camera (displayed mirrored). */
+  mirror: boolean;
+}
+
+/**
+ * Maps between normalized full-frame camera coordinates and screen CSS pixels, for a video
+ * displayed with `object-fit: cover`, scaled by `zoom` around the screen centre, optionally mirrored.
+ */
+export interface ViewportApi {
+  configure(cfg: ViewportConfig): void;
+  readonly config: Readonly<ViewportConfig>;
+  toScreen(p: { x: number; y: number }): Vec2;
+  toVideo(p: Vec2): Vec2;
+  /** Normalized camera-frame region currently visible on screen (clamped to [0,1]). */
+  visibleCrop(): CropRect;
+  /** CSS px per camera-frame pixel (includes zoom). */
+  readonly pxPerVideoPx: number;
+}
+
+export interface Circle {
+  c: Vec2;
+  r: number;
+}
+
+export interface Capsule {
+  a: Vec2;
+  b: Vec2;
+  r: number;
+  zone: HitZone;
+}
+
+/** Body hit-shapes and reference frame of one person, in screen CSS px. */
+export interface BodyShapes {
+  head: Circle;
+  /** Torso polygon (convex quad: left shoulder, right shoulder, right hip, left hip as seen on screen). */
+  torso: Vec2[];
+  /** Neck, arms and legs. Neck capsule uses zone 'torso'. */
+  limbs: Capsule[];
+  /** Shoulder width in px (with robust fallbacks; never below a small minimum). */
+  scale: number;
+  /** Body frame origin (shoulder midpoint). */
+  origin: Vec2;
+  /** Unit vector along +u (screen-left shoulder -> screen-right shoulder). */
+  right: Vec2;
+  /** Unit vector along +v (from shoulders towards hips). */
+  down: Vec2;
+  /** Where the nameplate goes: just above the top of the head. */
+  headTop: Vec2;
+  /** Axis-aligned bounds of all shapes. */
+  bounds: { x: number; y: number; w: number; h: number };
+  /** Wrist positions (where an opponent's phone/"gun" is). */
+  hands: Vec2[];
+}
+
+export interface BodyHit {
+  zone: HitZone;
+  /** Screen point that was hit. */
+  point: Vec2;
+  anchor: BodyAnchor;
+  /** Distance (px) from the shape boundary; 0 when inside. */
+  distance: number;
+}
+
+// ===========================================================================
+// Effects & audio (owned by the fx module: client/src/fx/*, client/src/audio/*)
+// ===========================================================================
+
+export type Relation = 'enemy' | 'ally' | 'dummy';
+
+export interface TargetLabel {
+  playerId: string;
+  name: string;
+  /** Nameplate colour (player colour in FFA, team colour in teams mode). */
+  color: string;
+  health: number;
+  maxHealth: number;
+  alive: boolean;
+  /** Spawn protection active (draw a shield). */
+  protected: boolean;
+  /** ms until respawn when dead, else null. */
+  respawnInMs: number | null;
+  relation: Relation;
+  /** Identity confidence 0..1 (low confidence may be drawn dimmer / with '?'). */
+  confidence: number;
+}
+
+/** One person to draw this frame. */
+export interface RenderTarget {
+  trackId: number;
+  body: BodyShapes;
+  alpha: number;
+  /** null = person not identified as a player (drawn as a neutral '?' marker). */
+  label: TargetLabel | null;
+  /** The crosshair is on this person. */
+  aimed: boolean;
+}
+
+export type CrosshairState = 'idle' | 'enemy' | 'ally' | 'unknown' | 'blocked';
+
+export interface HudRenderState {
+  crosshair: CrosshairState;
+  weapon: WeaponId;
+  /** Current zoom (1 = none). */
+  zoom: number;
+  /** Reload progress 0..1, or null when not reloading. */
+  reloading: number | null;
+  /** Weapon switch progress 0..1, or null. */
+  switching: number | null;
+  /** 0..1 low-health screen effect intensity. */
+  lowHealth: number;
+  dead: boolean;
+  /** Local player is spawn-protected. */
+  protected: boolean;
+  /** Debug: draw pose skeletons. */
+  showSkeleton: boolean;
+  /** Draw the first-person weapon. */
+  showWeapon: boolean;
+  /** Left-handed HUD layout: the first-person weapon is mirrored to the bottom-left corner (default false). */
+  leftHanded?: boolean;
+}
+
+export interface LocalHitInfo {
+  trackId: number;
+  anchor: BodyAnchor;
+  zone: HitZone;
+}
+
+/**
+ * Canvas overlay renderer for everything drawn over the camera image:
+ * nameplates + health bars over heads, shot effects on bodies, crosshair, first-person weapon,
+ * screen-space damage effects. Effects referencing a trackId stay attached to that person's body
+ * (positions recomputed from the latest RenderTarget each frame via the anchor).
+ */
+export interface FxEngineApi {
+  /** Call on layout change. cssW/cssH = canvas CSS size, dpr = devicePixelRatio (cap 2). */
+  resize(cssW: number, cssH: number, dpr: number): void;
+  /** Draw one frame. `now` = performance.now(). */
+  render(now: number, targets: RenderTarget[], hud: HudRenderState): void;
+
+  /** Local player fired: recoil, muzzle flash, tracer to aimPoint, and an immediate (predicted) impact on the body or a miss spark. */
+  fire(weapon: WeaponId, aimPoint: Vec2, hit: LocalHitInfo | null, color: string): void;
+  /** Server confirmed the local player's hit: hit marker + floating damage number (+ kill burst). */
+  confirmHit(hit: LocalHitInfo | null, damage: number, killed: boolean): void;
+  /** Local player's shot was blocked (spawn shield etc.): shield ripple on that body. */
+  blocked(trackId: number | null, anchor: BodyAnchor | null): void;
+  /** Another player fired (they are visible as track `trackId`): muzzle flash at their hands. */
+  remoteFire(trackId: number, color: string): void;
+  /** Another player's shot hit someone visible as track `trackId`. */
+  remoteImpact(trackId: number, anchor: BodyAnchor | null, zone: HitZone, color: string, killed: boolean): void;
+  /** The local player took damage: red vignette, screen shake, crack flash. */
+  damageTaken(amount: number, attackerColor: string): void;
+  /** The local player was eliminated. */
+  death(): void;
+  /** The local player respawned. */
+  respawn(): void;
+  /** Reload / weapon-switch animations of the first-person weapon. */
+  reload(weapon: WeaponId, durationMs: number): void;
+  switchWeapon(weapon: WeaponId): void;
+  /** Remove all transient effects. */
+  clear(): void;
+}
+
+export type SfxName =
+  | 'shot_blaster'
+  | 'shot_rifle'
+  | 'shot_rail'
+  | 'remote_shot'
+  | 'hit'
+  | 'headshot'
+  | 'kill'
+  | 'blocked'
+  | 'hurt'
+  | 'death'
+  | 'respawn'
+  | 'reload'
+  | 'empty'
+  | 'switch'
+  | 'countdown'
+  | 'go'
+  | 'victory'
+  | 'defeat'
+  | 'ui_tap'
+  | 'ui_join'
+  | 'scan_done';
+
+export interface SfxEngineApi {
+  /** Must be called from a user gesture (iOS) before sounds can play. */
+  unlock(): Promise<void>;
+  play(name: SfxName, opts?: { volume?: number; detune?: number }): void;
+  /** Continuous heartbeat while health is low; intensity 0 stops it. */
+  setHeartbeat(intensity: number): void;
+  setMuted(muted: boolean): void;
+  readonly muted: boolean;
+}
+
+export type HapticPattern = 'shot' | 'hit' | 'hurt' | 'kill' | 'death' | 'tap';
+
+export interface HapticsApi {
+  pulse(pattern: HapticPattern): void;
+  setEnabled(enabled: boolean): void;
+}
+
+// ===========================================================================
+// Networking & state (owned by the app module: client/src/net/*, client/src/state/*)
+// ===========================================================================
+
+export type ConnectionStatus = 'idle' | 'connecting' | 'open' | 'reconnecting' | 'closed';
+
+export interface ConnectionApi {
+  /** Opens the socket (no-op if already open/connecting). Reconnects automatically with backoff until close(). */
+  connect(): void;
+  close(): void;
+  /** Sends if open; returns false (and drops the message) otherwise. */
+  send(msg: ClientMessage): boolean;
+  readonly status: ConnectionStatus;
+  onMessage(cb: (msg: ServerMessage) => void): () => void;
+  onStatus(cb: (s: ConnectionStatus) => void): () => void;
+  /** Smoothed round-trip time in ms (0 until measured). */
+  readonly rttMs: number;
+  /** Estimated current server time (epoch ms). */
+  serverNow(): number;
+}
+
+/** Client mirror of the server room state. Applies server messages; emits changes. */
+export interface RoomStoreApi {
+  readonly room: RoomSnapshot | null;
+  readonly myId: string | null;
+  me(): PlayerState | null;
+  player(id: string): PlayerState | undefined;
+  isHost(): boolean;
+  /** Any state change (snapshot, health change, respawn, ...). */
+  subscribe(cb: () => void): () => void;
+  onShot(cb: (e: ShotEvent) => void): () => void;
+  onRespawn(cb: (e: RespawnEvent) => void): () => void;
+  /** Estimated server time (epoch ms). */
+  serverNow(): number;
+}
+
+/**
+ * Where shots are sent: the network (online) or a local simulation (practice mode).
+ * Results come back as ShotEvent / RespawnEvent through RoomStoreApi-like callbacks.
+ */
+export interface GameAuthority {
+  sendShot(seq: number, weapon: WeaponId, hit: ShotClaim | null): void;
+}
+
+// ===========================================================================
+// App shell (owned by the app module)
+// ===========================================================================
+
+export interface LocalSettings {
+  name: string;
+  model: ModelVariant;
+  muted: boolean;
+  haptics: boolean;
+  showSkeleton: boolean;
+  /** Mirror HUD buttons for left-handed play. */
+  leftHanded: boolean;
+}
+
+export type Route =
+  | { name: 'home' }
+  | { name: 'lobby' }
+  | { name: 'calibrate'; returnTo: 'lobby' | 'home' }
+  | { name: 'game'; mode: 'online' | 'practice' }
+  | { name: 'results' };
+
+export interface Screen {
+  mount(root: HTMLElement): void | Promise<void>;
+  unmount(): void;
+}
+
+/** Shared services handed to every screen. Created once by main.ts. */
+export interface AppContext {
+  conn: ConnectionApi;
+  store: RoomStoreApi;
+  camera: CameraController;
+  /** Lazily initialises the vision pipeline (shows progress via the callback). */
+  ensureVision(onProgress?: (stage: string, fraction: number) => void): Promise<VisionPipelineApi>;
+  sfx: SfxEngineApi;
+  haptics: HapticsApi;
+  settings: LocalSettings;
+  saveSettings(patch: Partial<LocalSettings>): void;
+  navigate(route: Route): void;
+  /** Transient message at the top of the screen. */
+  toast(message: string, kind?: 'info' | 'error' | 'success'): void;
+}

@@ -1,0 +1,196 @@
+// Reusable UI controls for the app-shell screens: buttons, segmented controls, switches, bottom sheets.
+
+import { h, icon, setClass, type Child, type IconName } from './dom';
+
+export type ButtonVariant = 'primary' | 'accent' | 'ghost' | 'danger' | 'good';
+
+export interface ButtonOptions {
+  variant?: ButtonVariant;
+  icon?: IconName;
+  testid?: string;
+  small?: boolean;
+  /** Secondary line under the label (e.g. a disabled reason). */
+  sub?: string;
+  ariaLabel?: string;
+  onClick?: (ev: MouseEvent) => void;
+}
+
+/** A neon button. Its label lives in `.ui-btn__label` so it can be updated with setButtonLabel(). */
+export function button(label: string, opts: ButtonOptions = {}): HTMLButtonElement {
+  const cls = ['ui-btn', `ui-btn--${opts.variant ?? 'ghost'}`];
+  if (opts.small) cls.push('ui-btn--small');
+  const b = h(
+    'button',
+    { class: cls.join(' '), attrs: { type: 'button' }, testid: opts.testid },
+    opts.icon ? icon(opts.icon) : null,
+    h('span', { class: 'ui-btn__text' }, h('span', { class: 'ui-btn__label', text: label }), h('span', { class: 'ui-btn__sub', text: opts.sub ?? '', hidden: !opts.sub })),
+  );
+  if (opts.ariaLabel) b.setAttribute('aria-label', opts.ariaLabel);
+  if (opts.onClick) b.addEventListener('click', opts.onClick);
+  return b;
+}
+
+export function setButtonLabel(b: HTMLButtonElement, label: string, sub?: string): void {
+  const l = b.querySelector('.ui-btn__label');
+  if (l && l.textContent !== label) l.textContent = label;
+  const s = b.querySelector<HTMLElement>('.ui-btn__sub');
+  if (s) {
+    const text = sub ?? '';
+    if (s.textContent !== text) s.textContent = text;
+    s.hidden = !text;
+  }
+}
+
+/** Round icon-only button (needs an accessible label). */
+export function iconButton(name: IconName, label: string, opts: { testid?: string; onClick?: (ev: MouseEvent) => void; cls?: string } = {}): HTMLButtonElement {
+  const b = h('button', { class: `ui-iconbtn${opts.cls ? ` ${opts.cls}` : ''}`, attrs: { type: 'button', 'aria-label': label, title: label }, testid: opts.testid }, icon(name));
+  if (opts.onClick) b.addEventListener('click', opts.onClick);
+  return b;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Segmented control (radio group)
+// ---------------------------------------------------------------------------------------------------------------
+
+export interface SegmentOption<T> {
+  value: T;
+  label: string;
+}
+
+export interface Segmented<T> {
+  el: HTMLElement;
+  set(value: T): void;
+  setDisabled(disabled: boolean): void;
+}
+
+export function segmented<T extends string | number>(opts: {
+  label: string;
+  options: readonly SegmentOption<T>[];
+  value: T;
+  onChange: (value: T) => void;
+  testid?: string;
+}): Segmented<T> {
+  let current = opts.value;
+  let disabled = false;
+  const buttons = opts.options.map((o) => {
+    const b = h('button', {
+      class: 'ui-seg__opt',
+      text: o.label,
+      attrs: { type: 'button', role: 'radio', 'data-value': String(o.value) },
+    });
+    b.addEventListener('click', () => {
+      if (disabled || o.value === current) return;
+      opts.onChange(o.value);
+    });
+    return b;
+  });
+  const group = h('div', { class: 'ui-seg__opts', attrs: { role: 'radiogroup', 'aria-label': opts.label } }, ...buttons);
+  // Arrow keys move between options (radio-group keyboard pattern).
+  group.addEventListener('keydown', (ev) => {
+    if (disabled || (ev.key !== 'ArrowRight' && ev.key !== 'ArrowLeft')) return;
+    const idx = opts.options.findIndex((o) => o.value === current);
+    const next = opts.options[(idx + (ev.key === 'ArrowRight' ? 1 : opts.options.length - 1)) % opts.options.length];
+    ev.preventDefault();
+    opts.onChange(next.value);
+  });
+  const el = h('div', { class: 'ui-seg', testid: opts.testid }, h('div', { class: 'ui-seg__label', text: opts.label }), group);
+  const set = (value: T): void => {
+    current = value;
+    opts.options.forEach((o, i) => {
+      const on = o.value === value;
+      buttons[i].setAttribute('aria-checked', on ? 'true' : 'false');
+      buttons[i].tabIndex = on ? 0 : -1;
+      setClass(buttons[i], 'is-on', on);
+    });
+  };
+  set(current);
+  return {
+    el,
+    set,
+    setDisabled(d: boolean) {
+      disabled = d;
+      for (const b of buttons) b.disabled = d;
+      setClass(el, 'is-disabled', d);
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Switch row
+// ---------------------------------------------------------------------------------------------------------------
+
+export interface Toggle {
+  el: HTMLElement;
+  input: HTMLInputElement;
+  set(on: boolean): void;
+}
+
+export function toggleRow(opts: { label: string; hint?: string; icon?: IconName; checked: boolean; onChange: (on: boolean) => void; testid?: string }): Toggle {
+  const input = h('input', { class: 'ui-switch__input', attrs: { type: 'checkbox', role: 'switch' }, testid: opts.testid });
+  input.checked = opts.checked;
+  input.addEventListener('change', () => opts.onChange(input.checked));
+  const el = h(
+    'label',
+    { class: 'ui-toggle' },
+    opts.icon ? icon(opts.icon, 'ui-toggle__icon') : null,
+    h('span', { class: 'ui-toggle__text' }, h('span', { class: 'ui-toggle__label', text: opts.label }), opts.hint ? h('span', { class: 'ui-toggle__hint', text: opts.hint }) : null),
+    h('span', { class: 'ui-switch' }, input, h('span', { class: 'ui-switch__track', attrs: { 'aria-hidden': 'true' } })),
+  );
+  return {
+    el,
+    input,
+    set(on: boolean) {
+      input.checked = on;
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Bottom sheet (modal)
+// ---------------------------------------------------------------------------------------------------------------
+
+export interface SheetHandle {
+  el: HTMLElement;
+  close(): void;
+}
+
+/** Opens a modal bottom sheet over the whole app. Escape / backdrop / close button dismiss it. */
+export function openSheet(opts: { title: string; body: Child[]; testid?: string; onClose?: () => void }): SheetHandle {
+  const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  let closed = false;
+  const titleId = `sheet-title-${Math.random().toString(36).slice(2, 8)}`;
+  const closeBtn = iconButton('close', 'Close', { testid: 'sheet-close' });
+  const panel = h(
+    'div',
+    { class: 'ui-sheet__panel', attrs: { role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId, tabindex: '-1' } },
+    h('div', { class: 'ui-sheet__head' }, h('h2', { class: 'ui-sheet__title', text: opts.title, attrs: { id: titleId } }), closeBtn),
+    h('div', { class: 'ui-sheet__body' }, ...opts.body),
+  );
+  const backdrop = h('div', { class: 'ui-sheet__backdrop' });
+  const root = h('div', { class: 'ui-sheet', testid: opts.testid }, backdrop, panel);
+
+  const onKey = (ev: KeyboardEvent): void => {
+    if (ev.key === 'Escape') {
+      ev.preventDefault();
+      close();
+    }
+  };
+  const close = (): void => {
+    if (closed) return;
+    closed = true;
+    document.removeEventListener('keydown', onKey, true);
+    root.classList.add('is-closing');
+    // Let the exit animation play (it is disabled with prefers-reduced-motion).
+    const remove = (): void => root.remove();
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) remove();
+    else setTimeout(remove, 180);
+    previousFocus?.focus({ preventScroll: true });
+    opts.onClose?.();
+  };
+  closeBtn.addEventListener('click', close);
+  backdrop.addEventListener('click', close);
+  document.addEventListener('keydown', onKey, true);
+  document.body.append(root);
+  panel.focus({ preventScroll: true });
+  return { el: root, close };
+}

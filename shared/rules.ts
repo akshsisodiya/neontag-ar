@@ -1,0 +1,312 @@
+// Pure game rules shared by the authoritative server and the client (practice mode, UI).
+// No Node or DOM APIs in here: this file is bundled into the browser as well.
+// See SPEC.md §4.4.
+
+import {
+  DESCRIPTOR_LENGTH,
+  HIT_ZONES,
+  MAX_NAME_LENGTH,
+  PLAYER_COLORS,
+  ROOM_CODE_ALPHABET,
+  ROOM_CODE_LENGTH,
+  SETTINGS_OPTIONS,
+  WEAPONS,
+  WEAPON_IDS,
+  type GameMode,
+  type GameSettings,
+  type HitZone,
+  type TeamId,
+  type WeaponId,
+} from './constants';
+import type { BodyAnchor, EndReason, MatchResults, PlayerState, Standing } from './protocol';
+
+/** Body anchors are clamped to [-ANCHOR_LIMIT, ANCHOR_LIMIT] (shoulder widths from the shoulder midpoint). */
+export const ANCHOR_LIMIT = 4;
+
+/** Outfit swatch colour format accepted by the server. */
+export const SWATCH_PATTERN = /^#[0-9a-fA-F]{6}$/;
+
+const hasOwn = (obj: object, key: PropertyKey): boolean => Object.prototype.hasOwnProperty.call(obj, key);
+
+// ---------------------------------------------------------------------------
+// Names
+// ---------------------------------------------------------------------------
+
+/** Longest raw input we look at; anything beyond can never survive truncation in a meaningful way. */
+const MAX_RAW_NAME_UNITS = 512;
+/** Tabs / line breaks become spaces (so "John\nDoe" reads "John Doe") before control chars are stripped. */
+const BREAKING_WHITESPACE_RE = /[\t\n\v\f\r\u0085\u2028\u2029]/g;
+/**
+ * Invisible characters removed from names:
+ * - \p{Cc} control characters (C0/C1, DEL)
+ * - \p{Cf} format characters: zero-width space / joiners (U+200B-U+200D), word joiner (U+2060),
+ *   BOM (U+FEFF), soft hyphen, bidi embeddings / overrides / isolates (U+202A-U+202E, U+2066-U+2069)
+ * - \p{Cs} lone surrogates (JSON.parse happily produces them from "\ud800")
+ * - Hangul fillers and the Braille blank, which render as invisible "letters" (classic blank-name trick)
+ */
+const INVISIBLE_RE = /[\p{Cc}\p{Cf}\p{Cs}\u115F\u1160\u3164\uFFA0\u2800]/gu;
+/** Any remaining whitespace or separator run (NBSP, ideographic space, en/em spaces, ...). */
+const WHITESPACE_RUN_RE = /[\s\p{Z}]+/gu;
+/** Stacked combining marks ("Zalgo" text) are limited to two per base character. */
+const MARK_STACK_RE = /(\p{M}{2})\p{M}+/gu;
+
+/**
+ * Cleans a user-provided player name: strips control / zero-width / invisible characters,
+ * collapses whitespace, trims and truncates to MAX_NAME_LENGTH code points.
+ * Returns `fallback` when nothing printable is left (or the input is not a string).
+ */
+export function sanitizeName(raw: unknown, fallback: string): string {
+  if (typeof raw !== 'string') return fallback;
+  let s = raw.length > MAX_RAW_NAME_UNITS ? raw.slice(0, MAX_RAW_NAME_UNITS) : raw;
+  s = s
+    .normalize('NFC')
+    .replace(BREAKING_WHITESPACE_RE, ' ')
+    .replace(INVISIBLE_RE, '')
+    .replace(MARK_STACK_RE, '$1')
+    .replace(WHITESPACE_RUN_RE, ' ')
+    .trim();
+  s = truncateCodePoints(s, MAX_NAME_LENGTH).trimEnd();
+  return s.length > 0 ? s : fallback;
+}
+
+function truncateCodePoints(s: string, max: number): string {
+  // Fast path: a string of <= max UTF-16 units has <= max code points.
+  if (s.length <= max) return s;
+  const cps = Array.from(s);
+  return cps.length > max ? cps.slice(0, max).join('') : s;
+}
+
+const nameKey = (name: string): string => name.toLowerCase();
+
+/**
+ * Makes `name` unique among `taken` (compared case-insensitively) by appending " 2", " 3", ...
+ * The base is shortened when needed so the result never exceeds MAX_NAME_LENGTH code points.
+ */
+export function uniqueName(name: string, taken: Iterable<string>): string {
+  const used = new Set<string>();
+  for (const t of taken) used.add(nameKey(t));
+  if (!used.has(nameKey(name))) return name;
+  const base = Array.from(name);
+  for (let n = 2; ; n++) {
+    const suffix = ` ${n}`;
+    const room = MAX_NAME_LENGTH - suffix.length;
+    const head = (base.length > room ? base.slice(0, room).join('') : name).trimEnd();
+    const candidate = head + suffix;
+    if (!used.has(nameKey(candidate))) return candidate;
+  }
+}
+
+/** "Player N" with the smallest N >= 1 that is not taken (case-insensitive). */
+export function defaultPlayerName(taken: Iterable<string>): string {
+  const used = new Set<string>();
+  for (const t of taken) used.add(nameKey(t));
+  for (let n = 1; ; n++) {
+    const candidate = `Player ${n}`;
+    if (!used.has(nameKey(candidate))) return candidate;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Room codes
+// ---------------------------------------------------------------------------
+
+/** Uppercases, strips every character that is not in ROOM_CODE_ALPHABET and cuts to ROOM_CODE_LENGTH. */
+export function normalizeRoomCode(raw: string): string {
+  if (typeof raw !== 'string') return '';
+  let out = '';
+  for (const ch of raw.toUpperCase()) {
+    if (ROOM_CODE_ALPHABET.includes(ch)) {
+      out += ch;
+      if (out.length >= ROOM_CODE_LENGTH) break;
+    }
+  }
+  return out;
+}
+
+export function isValidRoomCode(code: string): boolean {
+  if (typeof code !== 'string' || code.length !== ROOM_CODE_LENGTH) return false;
+  for (const ch of code) if (!ROOM_CODE_ALPHABET.includes(ch)) return false;
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// Weapons & damage
+// ---------------------------------------------------------------------------
+
+export function isWeaponId(x: unknown): x is WeaponId {
+  return typeof x === 'string' && (WEAPON_IDS as readonly string[]).includes(x);
+}
+
+export function isHitZone(x: unknown): x is HitZone {
+  return typeof x === 'string' && (HIT_ZONES as readonly string[]).includes(x);
+}
+
+/** Damage of one hit. Unknown weapons / zones (only possible with unvalidated input) deal 0. */
+export function computeDamage(weapon: WeaponId, zone: HitZone): number {
+  if (!isWeaponId(weapon) || !isHitZone(zone)) return 0;
+  return WEAPONS[weapon].damage[zone];
+}
+
+/** Minimum time the server requires between two accepted shots with this weapon. */
+export function minShotIntervalMs(weapon: WeaponId, tolerance: number): number {
+  return isWeaponId(weapon) ? WEAPONS[weapon].fireIntervalMs * tolerance : 0;
+}
+
+/** Hit ratio 0..1 (0 when no shots were fired). */
+export function accuracy(shots: number, hits: number): number {
+  if (!Number.isFinite(shots) || !Number.isFinite(hits) || shots <= 0) return 0;
+  return Math.min(1, Math.max(0, hits / shots));
+}
+
+/** Validates a body anchor: both coordinates finite numbers, clamped to [-4, 4]. Anything else -> null. */
+export function clampAnchor(a: unknown): BodyAnchor | null {
+  if (a === null || typeof a !== 'object') return null;
+  const { u, v } = a as { u?: unknown; v?: unknown };
+  if (typeof u !== 'number' || typeof v !== 'number' || !Number.isFinite(u) || !Number.isFinite(v)) return null;
+  return {
+    u: Math.min(ANCHOR_LIMIT, Math.max(-ANCHOR_LIMIT, u)),
+    v: Math.min(ANCHOR_LIMIT, Math.max(-ANCHOR_LIMIT, v)),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Outfit signature & settings validation
+// ---------------------------------------------------------------------------
+
+/** Exactly DESCRIPTOR_LENGTH finite numbers in [0, 1]. */
+export function isValidSignature(sig: unknown): sig is number[] {
+  if (!Array.isArray(sig) || sig.length !== DESCRIPTOR_LENGTH) return false;
+  // Index loop (not .every) so holes in sparse arrays are rejected too.
+  for (let i = 0; i < sig.length; i++) {
+    const x: unknown = sig[i];
+    if (typeof x !== 'number' || !Number.isFinite(x) || x < 0 || x > 1) return false;
+  }
+  return true;
+}
+
+export function isValidSwatch(swatch: unknown): swatch is string {
+  return typeof swatch === 'string' && SWATCH_PATTERN.test(swatch);
+}
+
+/**
+ * A plain object whose every key is a known setting and every value one of SETTINGS_OPTIONS.
+ * The empty object is a valid (no-op) patch.
+ */
+export function isValidSettingsPatch(patch: unknown): patch is Partial<GameSettings> {
+  if (patch === null || typeof patch !== 'object' || Array.isArray(patch)) return false;
+  const proto: unknown = Object.getPrototypeOf(patch);
+  if (proto !== Object.prototype && proto !== null) return false;
+  const record = patch as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    if (!hasOwn(SETTINGS_OPTIONS, key)) return false;
+    const allowed = SETTINGS_OPTIONS[key as keyof typeof SETTINGS_OPTIONS] as readonly unknown[];
+    if (!allowed.includes(record[key])) return false;
+  }
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// Colours & teams
+// ---------------------------------------------------------------------------
+
+/** First PLAYER_COLORS entry not in `used` (falls back to the first colour if all are taken). */
+export function firstFreeColor(used: Iterable<string>): string {
+  const taken = new Set(used);
+  for (const c of PLAYER_COLORS) if (!taken.has(c)) return c;
+  return PLAYER_COLORS[0] ?? '#FFFFFF';
+}
+
+/** Team for a newly joining player: the smaller team, team 0 on a tie. */
+export function pickTeam(teams: Iterable<TeamId | null>): TeamId {
+  let red = 0;
+  let blue = 0;
+  for (const t of teams) {
+    if (t === 0) red++;
+    else if (t === 1) blue++;
+  }
+  return blue < red ? 1 : 0;
+}
+
+/** Balanced assignment for `count` players in join order: 0, 1, 0, 1, ... */
+export function balancedTeams(count: number): TeamId[] {
+  const out: TeamId[] = [];
+  for (let i = 0; i < count; i++) out.push(i % 2 === 0 ? 0 : 1);
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Standings & results
+// ---------------------------------------------------------------------------
+
+function compareNames(a: string, b: string): number {
+  const la = a.toLowerCase();
+  const lb = b.toLowerCase();
+  if (la !== lb) return la < lb ? -1 : 1;
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+const sameScore = (a: PlayerState, b: PlayerState): boolean =>
+  a.kills === b.kills && a.deaths === b.deaths && a.hits === b.hits;
+
+/**
+ * Sorts players best first (kills desc, deaths asc, hits desc, name asc) and assigns 1-based
+ * competition ranks: players with equal kills, deaths and hits share a rank ("1, 1, 3").
+ */
+export function rankStandings(players: PlayerState[]): Standing[] {
+  const sorted = players.slice().sort(
+    (a, b) =>
+      b.kills - a.kills ||
+      a.deaths - b.deaths ||
+      b.hits - a.hits ||
+      compareNames(a.name, b.name) ||
+      (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+  );
+  const out: Standing[] = [];
+  let rank = 0;
+  for (let i = 0; i < sorted.length; i++) {
+    const p = sorted[i]!;
+    if (i === 0 || !sameScore(sorted[i - 1]!, p)) rank = i + 1;
+    out.push({
+      playerId: p.id,
+      name: p.name,
+      color: p.color,
+      team: p.team,
+      kills: p.kills,
+      deaths: p.deaths,
+      shots: p.shots,
+      hits: p.hits,
+      headshots: p.headshots,
+      rank,
+    });
+  }
+  return out;
+}
+
+/** Team kill totals computed from the players' kills (used when no running score is available). */
+export function teamKillTotals(players: readonly PlayerState[]): [number, number] {
+  const scores: [number, number] = [0, 0];
+  for (const p of players) if (p.team === 0 || p.team === 1) scores[p.team] += p.kills;
+  return scores;
+}
+
+/**
+ * Final results of a match.
+ * FFA: winners = every rank-1 player with at least one kill (none if nobody scored).
+ * Teams: winnerTeam = the team with the higher score (null on a draw), winnerIds empty.
+ */
+export function computeResults(
+  players: readonly PlayerState[],
+  mode: GameMode,
+  reason: EndReason,
+  endedAt: number,
+  teamScores: readonly [number, number] | null,
+): MatchResults {
+  const standings = rankStandings(players.slice());
+  if (mode === 'teams') {
+    const scores: [number, number] = teamScores ? [teamScores[0], teamScores[1]] : teamKillTotals(players);
+    const winnerTeam: TeamId | null = scores[0] > scores[1] ? 0 : scores[1] > scores[0] ? 1 : null;
+    return { endedAt, reason, winnerIds: [], winnerTeam, teamScores: scores, standings };
+  }
+  const winnerIds = standings.filter((s) => s.rank === 1 && s.kills >= 1).map((s) => s.playerId);
+  return { endedAt, reason, winnerIds, winnerTeam: null, teamScores: null, standings };
+}

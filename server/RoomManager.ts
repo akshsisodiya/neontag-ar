@@ -1,0 +1,410 @@
+// Connection-level protocol handling: routes validated client messages to rooms, owns the
+// room registry, room codes, per-connection rate limits and the session <-> player bindings.
+// Transport-agnostic (tests drive it with fake transports; app.ts plugs in `ws` sockets).
+
+import {
+  MAX_JOIN_FAILURES_PER_MIN,
+  MAX_ROOMS,
+  MSG_BURST,
+  MSG_RATE_PER_SEC,
+} from '../shared/constants';
+import type { ClientMessage, ErrorCode, LeftReason, ServerMessage } from '../shared/protocol';
+import { isValidRoomCode, normalizeRoomCode } from '../shared/rules';
+import { cryptoIds, type IdSource } from './ids';
+import { Room, type RoomCommand, type RoomError, type RoomSink } from './Room';
+import { parseClientMessage } from './validate';
+
+/** Minimal view of a client socket. */
+export interface ClientTransport {
+  /** Send one serialized message (dropped if the socket is not open). */
+  send(data: string): void;
+  close(code: number, reason: string): void;
+}
+
+export interface Logger {
+  info(msg: string): void;
+  warn(msg: string): void;
+  error(msg: string, err?: unknown): void;
+}
+
+export const silentLogger: Logger = { info() {}, warn() {}, error() {} };
+
+export interface RoomManagerOptions {
+  clock?: () => number;
+  ids?: IdSource;
+  maxRooms?: number;
+  logger?: Logger;
+}
+
+/** WebSocket close code sent to a connection whose player resumed elsewhere. */
+export const CLOSE_REPLACED = 4000;
+
+/** Rooms that are not running are ticked at most this often (expiry of players / empty rooms). */
+const IDLE_TICK_MS = 1000;
+const JOIN_FAILURE_WINDOW_MS = 60_000;
+/** RATE_LIMITED notices for dropped messages are sent at most once per this interval. */
+const RATE_NOTICE_INTERVAL_MS = 1000;
+
+/** Per-connection state. */
+export class ClientSession {
+  entry: RoomEntry | null = null;
+  playerId: string | null = null;
+  closed = false;
+  /** Token bucket (MSG_RATE_PER_SEC refill, MSG_BURST capacity). */
+  tokens = MSG_BURST;
+  lastRefill: number;
+  lastRateNotice = Number.NEGATIVE_INFINITY;
+  /** Times of recent failed join / resume attempts. */
+  joinFailures: number[] = [];
+
+  constructor(
+    readonly id: number,
+    readonly transport: ClientTransport,
+    now: number,
+  ) {
+    this.lastRefill = now;
+  }
+
+  send(msg: ServerMessage): void {
+    if (!this.closed) this.transport.send(JSON.stringify(msg));
+  }
+
+  sendError(code: ErrorCode, message: string): void {
+    this.send({ t: 'error', code, message });
+  }
+}
+
+/** A room plus the sink that maps its player ids to live sessions. */
+class RoomEntry implements RoomSink {
+  readonly sessions = new Map<string, ClientSession>();
+  room!: Room;
+
+  send(playerIds: readonly string[], msg: ServerMessage): void {
+    // Serialize once for all recipients.
+    let data: string | null = null;
+    for (const id of playerIds) {
+      const s = this.sessions.get(id);
+      if (!s || s.closed) continue;
+      data ??= JSON.stringify(msg);
+      s.transport.send(data);
+    }
+  }
+
+  playerRemoved(playerId: string, reason: LeftReason): void {
+    const s = this.sessions.get(playerId);
+    if (!s) return;
+    this.sessions.delete(playerId);
+    s.entry = null;
+    s.playerId = null;
+    s.send({ t: 'left', reason });
+  }
+
+  bind(session: ClientSession, playerId: string): void {
+    session.entry = this;
+    session.playerId = playerId;
+    this.sessions.set(playerId, session);
+  }
+
+  unbind(session: ClientSession): void {
+    if (session.playerId !== null && this.sessions.get(session.playerId) === session) {
+      this.sessions.delete(session.playerId);
+    }
+    session.entry = null;
+    session.playerId = null;
+  }
+}
+
+export interface ManagerStats {
+  rooms: number;
+  players: number;
+  connections: number;
+}
+
+export class RoomManager {
+  private readonly rooms = new Map<string, RoomEntry>();
+  private readonly sessions = new Set<ClientSession>();
+  private readonly clock: () => number;
+  private readonly ids: IdSource;
+  private readonly maxRooms: number;
+  private readonly log: Logger;
+  private nextSessionId = 1;
+  private lastIdleTick = Number.NEGATIVE_INFINITY;
+
+  constructor(opts: RoomManagerOptions = {}) {
+    this.clock = opts.clock ?? Date.now;
+    this.ids = opts.ids ?? cryptoIds;
+    this.maxRooms = opts.maxRooms ?? MAX_ROOMS;
+    this.log = opts.logger ?? silentLogger;
+  }
+
+  // -------------------------------------------------------------------------
+  // Introspection (healthz, tests)
+  // -------------------------------------------------------------------------
+
+  get roomCount(): number {
+    return this.rooms.size;
+  }
+
+  getRoom(code: string): Room | undefined {
+    return this.rooms.get(normalizeRoomCode(code))?.room;
+  }
+
+  roomCodes(): string[] {
+    return [...this.rooms.keys()];
+  }
+
+  stats(): ManagerStats {
+    let players = 0;
+    for (const e of this.rooms.values()) players += e.room.playerCount;
+    return { rooms: this.rooms.size, players, connections: this.sessions.size };
+  }
+
+  // -------------------------------------------------------------------------
+  // Connection lifecycle
+  // -------------------------------------------------------------------------
+
+  connect(transport: ClientTransport): ClientSession {
+    const session = new ClientSession(this.nextSessionId++, transport, this.clock());
+    this.sessions.add(session);
+    return session;
+  }
+
+  /** The socket closed: the player (if any) keeps their slot for the reconnect grace period. */
+  disconnect(session: ClientSession): void {
+    if (session.closed) return;
+    session.closed = true;
+    this.sessions.delete(session);
+    const entry = session.entry;
+    const playerId = session.playerId;
+    if (!entry || playerId === null) return;
+    entry.unbind(session);
+    this.guard(() => entry.room.disconnect(playerId), `disconnect in room ${entry.room.code}`);
+    this.deleteIfDone(entry);
+  }
+
+  /**
+   * One incoming frame. `data` is the text payload, or null for a binary frame.
+   * Rate-limited first (every frame costs a token), then parsed, validated and dispatched.
+   */
+  message(session: ClientSession, data: string | null): void {
+    if (session.closed) return;
+    const now = this.clock();
+    if (!this.takeToken(session, now)) return;
+    if (data === null) {
+      session.sendError('BAD_REQUEST', 'Binary messages are not supported');
+      return;
+    }
+    const parsed = parseClientMessage(data);
+    if (!parsed.ok) {
+      session.sendError(parsed.code, parsed.message);
+      return;
+    }
+    try {
+      this.dispatch(session, parsed.msg, now);
+    } catch (e) {
+      this.log.error(`Error handling "${parsed.msg.t}"`, e);
+      session.sendError('BAD_REQUEST', 'The server could not process this message');
+    }
+  }
+
+  /** Advances all rooms: running rooms every call, idle rooms about once per second. */
+  tick(now: number = this.clock()): void {
+    const idle = now - this.lastIdleTick >= IDLE_TICK_MS;
+    if (idle) this.lastIdleTick = now;
+    for (const entry of [...this.rooms.values()]) {
+      if (entry.room.running || idle) this.guard(() => entry.room.tick(now), `tick of room ${entry.room.code}`);
+      this.deleteIfDone(entry, now);
+    }
+  }
+
+  /** Closes every session (server shutdown). */
+  closeAll(code: number, reason: string): void {
+    for (const s of [...this.sessions]) s.transport.close(code, reason);
+  }
+
+  // -------------------------------------------------------------------------
+  // Dispatch
+  // -------------------------------------------------------------------------
+
+  private dispatch(session: ClientSession, msg: ClientMessage, now: number): void {
+    switch (msg.t) {
+      case 'ping':
+        session.send({ t: 'pong', id: msg.id, clientTime: msg.clientTime, serverTime: now });
+        return;
+      case 'create':
+        this.create(session, msg.name);
+        return;
+      case 'join':
+        this.join(session, msg.code, msg.name, now);
+        return;
+      case 'resume':
+        this.resume(session, msg.code, msg.playerId, msg.token, now);
+        return;
+      case 'leave': {
+        const entry = session.entry;
+        const playerId = session.playerId;
+        if (!entry || playerId === null) {
+          session.sendError('NOT_IN_ROOM', 'You are not in a room');
+          return;
+        }
+        entry.room.leave(playerId); // the sink sends `left{left}` and unbinds the session
+        this.deleteIfDone(entry);
+        return;
+      }
+      default:
+        this.roomCommand(session, msg);
+    }
+  }
+
+  private roomCommand(session: ClientSession, msg: RoomCommand): void {
+    const entry = session.entry;
+    const playerId = session.playerId;
+    if (!entry || playerId === null) {
+      session.sendError('NOT_IN_ROOM', 'You are not in a room');
+      return;
+    }
+    const error = entry.room.handle(playerId, msg);
+    if (error) session.sendError(error.code, error.message);
+    this.deleteIfDone(entry);
+  }
+
+  private create(session: ClientSession, name: string): void {
+    if (session.entry) {
+      session.sendError('INVALID_STATE', 'Already in a room: leave it first');
+      return;
+    }
+    if (this.rooms.size >= this.maxRooms) {
+      session.sendError('SERVER_FULL', 'The server is full, please try again later');
+      return;
+    }
+    const code = this.allocateCode();
+    if (code === null) {
+      session.sendError('SERVER_FULL', 'No free room code, please try again later');
+      return;
+    }
+    const entry = new RoomEntry();
+    entry.room = new Room({ code, clock: this.clock, sink: entry, ids: this.ids });
+    this.rooms.set(code, entry);
+    const added = entry.room.addPlayer(name);
+    if (!added.ok) {
+      // Cannot happen for an empty room; keep the registry clean anyway.
+      this.rooms.delete(code);
+      session.sendError(added.error.code, added.error.message);
+      return;
+    }
+    entry.bind(session, added.playerId);
+    entry.room.sendWelcome(added.playerId);
+    this.log.info(`room ${code} created (${this.rooms.size} rooms)`);
+  }
+
+  private join(session: ClientSession, rawCode: string, name: string, now: number): void {
+    if (session.entry) {
+      session.sendError('INVALID_STATE', 'Already in a room: leave it first');
+      return;
+    }
+    if (this.tooManyJoinFailures(session, now)) {
+      session.sendError('RATE_LIMITED', 'Too many failed attempts. Wait a minute and try again.');
+      return;
+    }
+    const code = normalizeRoomCode(rawCode);
+    const entry = isValidRoomCode(code) ? this.rooms.get(code) : undefined;
+    if (!entry) {
+      session.joinFailures.push(now);
+      session.sendError('ROOM_NOT_FOUND', `Room ${code || '?'} does not exist`);
+      return;
+    }
+    const added = entry.room.addPlayer(name);
+    if (!added.ok) {
+      session.sendError(added.error.code, added.error.message);
+      return;
+    }
+    entry.bind(session, added.playerId);
+    entry.room.sendWelcome(added.playerId);
+  }
+
+  private resume(session: ClientSession, rawCode: string, playerId: string, token: string, now: number): void {
+    const code = normalizeRoomCode(rawCode);
+    if (session.entry) {
+      // Idempotent: a duplicate resume for the slot this connection already holds re-sends `welcome`.
+      if (session.entry.room.code === code && session.playerId === playerId && session.entry.room.checkToken(playerId, token)) {
+        session.entry.room.sendWelcome(playerId);
+      } else {
+        session.sendError('INVALID_STATE', 'Already in a room: leave it first');
+      }
+      return;
+    }
+    if (this.tooManyJoinFailures(session, now)) {
+      session.sendError('RATE_LIMITED', 'Too many failed attempts. Wait a minute and try again.');
+      return;
+    }
+    const entry = isValidRoomCode(code) ? this.rooms.get(code) : undefined;
+    if (!entry || !entry.room.checkToken(playerId, token)) {
+      session.joinFailures.push(now);
+      session.sendError('SESSION_EXPIRED', 'Your session has expired');
+      return;
+    }
+    // The same player still attached through another socket: that socket is replaced.
+    const previous = entry.sessions.get(playerId);
+    if (previous && previous !== session) {
+      entry.unbind(previous);
+      previous.send({ t: 'left', reason: 'replaced' });
+      previous.transport.close(CLOSE_REPLACED, 'Session resumed on another connection');
+    }
+    entry.room.reconnect(playerId);
+    entry.bind(session, playerId);
+    entry.room.sendWelcome(playerId);
+  }
+
+  // -------------------------------------------------------------------------
+  // Helpers
+  // -------------------------------------------------------------------------
+
+  private takeToken(session: ClientSession, now: number): boolean {
+    const elapsedSec = Math.max(0, now - session.lastRefill) / 1000;
+    session.tokens = Math.min(MSG_BURST, session.tokens + elapsedSec * MSG_RATE_PER_SEC);
+    session.lastRefill = now;
+    if (session.tokens >= 1) {
+      session.tokens -= 1;
+      return true;
+    }
+    if (now - session.lastRateNotice >= RATE_NOTICE_INTERVAL_MS) {
+      session.lastRateNotice = now;
+      session.sendError('RATE_LIMITED', 'Too many messages: some were dropped');
+    }
+    return false;
+  }
+
+  private tooManyJoinFailures(session: ClientSession, now: number): boolean {
+    session.joinFailures = session.joinFailures.filter((t) => now - t < JOIN_FAILURE_WINDOW_MS);
+    return session.joinFailures.length >= MAX_JOIN_FAILURES_PER_MIN;
+  }
+
+  private allocateCode(): string | null {
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const code = this.ids.roomCode();
+      if (isValidRoomCode(code) && !this.rooms.has(code)) return code;
+    }
+    return null;
+  }
+
+  private deleteIfDone(entry: RoomEntry, now: number = this.clock()): void {
+    if (this.rooms.get(entry.room.code) !== entry || !entry.room.shouldDelete(now)) return;
+    this.rooms.delete(entry.room.code);
+    // Normally nobody is bound any more (the room is empty or fully disconnected).
+    for (const s of [...entry.sessions.values()]) {
+      entry.unbind(s);
+      s.send({ t: 'left', reason: 'expired' });
+    }
+    this.log.info(`room ${entry.room.code} deleted (${this.rooms.size} rooms)`);
+  }
+
+  private guard(fn: () => void, what: string): void {
+    try {
+      fn();
+    } catch (e) {
+      this.log.error(`Error during ${what}`, e);
+    }
+  }
+}
+
+export type { RoomError };

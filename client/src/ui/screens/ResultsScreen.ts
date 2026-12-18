@@ -1,0 +1,161 @@
+// Results: winner banner, team scores, standings (rank, name, K, D, accuracy, headshots); host: Back to lobby.
+
+import { TEAM_COLORS, TEAM_NAMES } from '../../../../shared/constants';
+import type { MatchResults, Standing } from '../../../../shared/protocol';
+import type { Screen } from '../../types';
+import { Disposer, h, icon, setClass, setText } from '../dom';
+import { accuracyLabel, didIWin, winnerBanner } from '../format';
+import { connectionChip, type ShellContext } from '../shell';
+import { button, setButtonLabel } from '../widgets';
+
+/** Results whose jingle already played (endedAt), so re-opening the screen stays quiet. */
+let jinglePlayedFor: number | null = null;
+
+export function createResultsScreen(ctx: ShellContext): Screen {
+  const d = new Disposer();
+
+  return {
+    mount(root: HTMLElement) {
+      const { store, conn } = ctx;
+      const chip = connectionChip();
+      const header = h('header', { class: 'scr-top' }, h('div', { class: 'scr-top__title', text: 'Match over' }), chip.el);
+
+      const bannerIcon = h('div', { class: 'res-banner__icon' }, icon('trophy'));
+      const title = h('h1', { class: 'res-banner__title', testid: 'results-title' });
+      const subtitle = h('p', { class: 'res-banner__sub' });
+      const banner = h('section', { class: 'res-banner', testid: 'results-banner' }, bannerIcon, title, subtitle);
+
+      const teamScore = (t: 0 | 1): { el: HTMLElement; value: HTMLElement } => {
+        const value = h('span', { class: 'res-team__score' });
+        const el = h('div', { class: `res-team res-team--${t}` }, h('span', { class: 'res-team__name', text: TEAM_NAMES[t] }), value);
+        el.style.setProperty('--tc', TEAM_COLORS[t]);
+        return { el, value };
+      };
+      const red = teamScore(0);
+      const blue = teamScore(1);
+      const teams = h('section', { class: 'res-teams', testid: 'results-teams', hidden: true }, red.el, h('span', { class: 'res-teams__vs', text: 'vs' }), blue.el);
+
+      const tbody = h('tbody');
+      const table = h(
+        'table',
+        { class: 'res-table', testid: 'results-table' },
+        h(
+          'thead',
+          null,
+          h(
+            'tr',
+            null,
+            h('th', { text: '#', attrs: { scope: 'col' } }),
+            h('th', { text: 'Player', attrs: { scope: 'col', class: 'res-table__name' } }),
+            h('th', { text: 'K', attrs: { scope: 'col', title: 'Kills' } }),
+            h('th', { text: 'D', attrs: { scope: 'col', title: 'Deaths' } }),
+            h('th', { text: 'Acc', attrs: { scope: 'col', title: 'Accuracy' } }),
+            h('th', { text: 'HS', attrs: { scope: 'col', title: 'Headshots' } }),
+          ),
+        ),
+        tbody,
+      );
+      const empty = h('p', { class: 'ui-note', text: 'No results to show.', hidden: true });
+      const card = h('section', { class: 'ui-card res-card' }, table, empty);
+
+      const waiting = h('p', { class: 'res-waiting', testid: 'results-waiting' });
+      const backBtn = button('Back to lobby', { variant: 'primary', icon: 'users', testid: 'results-back' });
+      backBtn.addEventListener('click', () => {
+        const room = store.room;
+        if (!room) return;
+        if (room.phase === 'lobby') ctx.navigate({ name: 'lobby' });
+        else if (!conn.send({ t: 'lobby' })) ctx.toast('Not connected — try again in a moment', 'error');
+      });
+      const leaveBtn = button('Leave', { variant: 'ghost', icon: 'exit', testid: 'results-leave', onClick: () => store.leave() });
+      const footer = h('footer', { class: 'scr-actions' }, waiting, backBtn, leaveBtn);
+
+      root.append(h('main', { class: 'scr scr--results', testid: 'screen-results' }, header, banner, teams, card, footer));
+
+      let renderedFor: MatchResults | null = null;
+
+      function renderTable(results: MatchResults): void {
+        const myId = store.myId;
+        const rows = results.standings.map((s: Standing) => {
+          const tr = h(
+            'tr',
+            { class: `res-row${s.playerId === myId ? ' is-me' : ''}${s.rank === 1 ? ' is-first' : ''}`, testid: 'results-row' },
+            h('td', { class: 'res-table__rank', text: String(s.rank) }),
+            h(
+              'td',
+              { class: 'res-table__name' },
+              h('span', { class: 'res-dot', attrs: { 'aria-hidden': 'true' } }),
+              h('span', { class: 'res-name', text: s.name }),
+              s.playerId === myId ? h('span', { class: 'ui-tag', text: 'You' }) : null,
+            ),
+            h('td', { text: String(s.kills) }),
+            h('td', { text: String(s.deaths) }),
+            h('td', { text: accuracyLabel(s.shots, s.hits) }),
+            h('td', { text: String(s.headshots) }),
+          );
+          tr.style.setProperty('--pc', s.team !== null ? TEAM_COLORS[s.team] : s.color);
+          return tr;
+        });
+        tbody.replaceChildren(...rows);
+        empty.hidden = rows.length > 0;
+        table.hidden = rows.length === 0;
+      }
+
+      function render(): void {
+        const room = store.room;
+        const results = room?.results ?? null;
+        chip.update(conn.status);
+        if (!room || !results) {
+          setText(title, 'No results');
+          setText(subtitle, room ? 'The last match has no results yet.' : 'You are not in a room.');
+          table.hidden = true;
+          empty.hidden = false;
+          backBtn.hidden = !room;
+          waiting.hidden = true;
+          return;
+        }
+        const me = store.me();
+        const nameOf = (id: string): string => results.standings.find((s) => s.playerId === id)?.name ?? store.player(id)?.name ?? 'Someone';
+        const b = winnerBanner(results, store.myId, me?.team ?? null, nameOf);
+        setText(title, b.title);
+        setText(subtitle, b.subtitle);
+        banner.dataset.tone = b.tone;
+        if (results.teamScores) {
+          teams.hidden = false;
+          setText(red.value, String(results.teamScores[0]));
+          setText(blue.value, String(results.teamScores[1]));
+          setClass(red.el, 'is-winner', results.winnerTeam === 0);
+          setClass(blue.el, 'is-winner', results.winnerTeam === 1);
+        } else {
+          teams.hidden = true;
+        }
+        if (renderedFor !== results) {
+          renderedFor = results;
+          renderTable(results);
+        }
+
+        const host = store.isHost();
+        const inLobby = room.phase === 'lobby';
+        // Viewing the last results from the lobby: everyone may go back. After a match: the host decides.
+        backBtn.hidden = !inLobby && !host;
+        setButtonLabel(backBtn, 'Back to lobby', inLobby || conn.status === 'open' ? undefined : 'Reconnecting…');
+        backBtn.disabled = !inLobby && conn.status !== 'open';
+        waiting.hidden = inLobby || host;
+        const hostName = store.player(room.hostId)?.name ?? 'the host';
+        setText(waiting, `Waiting for ${hostName} to return to the lobby…`);
+
+        if (room.phase === 'ended' && jinglePlayedFor !== results.endedAt) {
+          jinglePlayedFor = results.endedAt;
+          ctx.sfx.play(didIWin(results, store.myId, me?.team ?? null) ? 'victory' : 'defeat');
+        }
+      }
+
+      render();
+      d.add(store.subscribe(render));
+      d.add(conn.onStatus(render));
+    },
+
+    unmount() {
+      d.dispose();
+    },
+  };
+}

@@ -1,0 +1,11 @@
+node_modules/
+dist/
+client/public/models/*.task
+client/public/mediapipe/
+e2e/fixtures/*.y4m
+e2e/fixtures/*.mjpeg
+test-results/
+playwright-report/
+certs/
+*.log
+.DS_Store

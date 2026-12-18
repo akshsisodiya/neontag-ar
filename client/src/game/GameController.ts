@@ -1,0 +1,1463 @@
+// Orchestrates the game screen (SPEC §7.3): camera + pose pipeline → tracker → identities → bodies →
+// aiming / firing (WeaponState) → authority (network or practice simulation) → effects (FxEngine), sounds,
+// haptics and the DOM HUD.
+//
+// Render loop: one requestAnimationFrame callback per display frame; detection runs asynchronously (worker)
+// and only feeds the tracker, so rendering never waits for it. Exceptions inside a frame are caught (logged
+// once) so the loop keeps running. Everything acquired on mount (listeners, subscriptions, camera, wake lock,
+// rAF) is released on unmount; the shared vision pipeline is stopped, never disposed.
+
+import { WEAPONS } from '../../../shared/constants';
+import type { HitZone, WeaponId } from '../../../shared/constants';
+import type { BodyAnchor, PlayerState, RespawnEvent, RoomSnapshot, ShotEvent } from '../../../shared/protocol';
+import { buildBody } from '../ar/BodyModel';
+import { IdentityResolver } from '../ar/IdentityResolver';
+import { Tracker } from '../ar/Tracker';
+import { Viewport } from '../ar/Viewport';
+import { FxEngine } from '../fx/FxEngine';
+import type {
+  AppContext,
+  BodyShapes,
+  CameraErrorCode,
+  CropRect,
+  DetectionFrame,
+  GameAuthority,
+  HudRenderState,
+  IdentityCandidate,
+  LocalHitInfo,
+  RenderTarget,
+  SfxName,
+  TargetLabel,
+  Track,
+  VisionInitResult,
+  VisionPipelineApi,
+} from '../types';
+import { FULL_FRAME, LM } from '../types';
+import { Disposer, h } from './dom';
+import { Hud, type FireState, type HudView } from './Hud';
+import { cameraHelp, countdownText, detectPlatform, lowHealthIntensity } from './hudFormat';
+import { ConfirmDialog, ErrorOverlay, LoadingOverlay, MenuSheet, type MenuItem } from './overlays';
+import { PracticeAuthority } from './PracticeAuthority';
+import {
+  aimTolerancePx,
+  buildShotClaim,
+  crosshairState,
+  dummyLabel,
+  identityCandidates,
+  pickAimedTarget,
+  playerColor,
+  playerForIdentity,
+  playerLabel,
+  type AimResult,
+} from './targeting';
+import { WeaponState, type WeaponEvent } from './WeaponState';
+
+export type PlayMode = 'online' | 'practice';
+
+/** Debug / test snapshot exposed as `window.__neontag.debug()` while the game screen is mounted (SPEC §3). */
+export interface GameDebugState {
+  phase: string | null;
+  myHealth: number;
+  alive: boolean;
+  weapon: WeaponId;
+  ammo: number;
+  tracks: Array<{ id: number; playerId: string | null; confidence: number; aimed: boolean; x: number; y: number }>;
+  lastShotSeq: number;
+  hitsConfirmed: number;
+  visionFps: number;
+  inferenceMs: number;
+  delegate: 'GPU' | 'CPU' | null;
+  inWorker: boolean | null;
+  // Extras for tests.
+  mode: PlayMode;
+  myId: string | null;
+  magazine: number;
+  reloading: boolean;
+  switching: boolean;
+  zoom: number;
+  shotsFired: number;
+  pendingShots: number;
+  kills: number;
+  deaths: number;
+  countdown: string | null;
+  overlay: 'loading' | 'error' | 'menu' | 'confirm' | null;
+  errorKind: string | null;
+  firingAllowed: boolean;
+  connection: string;
+  frames: number;
+  detections: number;
+  renderErrors: number;
+  screen: { w: number; h: number };
+  targets: Array<{
+    trackId: number;
+    playerId: string;
+    name: string;
+    relation: string;
+    health: number;
+    maxHealth: number;
+    alive: boolean;
+    protected: boolean;
+    confidence: number;
+    aimed: boolean;
+    headTop: { x: number; y: number };
+    origin: { x: number; y: number };
+  }>;
+  practice: { shots: number; hits: number; headshots: number; kills: number } | null;
+}
+
+interface PendingShot {
+  weapon: WeaponId;
+  trackId: number | null;
+  targetId: string | null;
+  zone: HitZone | null;
+  anchor: BodyAnchor | null;
+  at: number;
+}
+
+/** Per-track render data reused across frames (avoids allocating labels / targets every frame). */
+interface TrackSlot {
+  target: RenderTarget;
+  label: TargetLabel;
+  playerId: string | null;
+  confidence: number;
+  frame: number;
+}
+
+type CameraState = 'idle' | 'starting' | 'ok' | 'error';
+type VisionState = 'idle' | 'loading' | 'ok' | 'error';
+
+const PRACTICE_COLOR = '#00E5FF';
+const UNKNOWN_COLOR = '#FF3B5C';
+const HUD_INTERVAL_MS = 100;
+const GO_SHOW_MS = 900;
+const MAX_PENDING = 64;
+const PENDING_TTL_MS = 10_000;
+/** Torso-centre anchor used when the server echoes no anchor. */
+const DEFAULT_ANCHOR: BodyAnchor = { u: 0, v: 0.6 };
+const CAMERA_CODES: readonly CameraErrorCode[] = ['denied', 'not_found', 'insecure_context', 'in_use', 'unsupported', 'unknown'];
+
+/** One overlay canvas + FxEngine shared by every game-screen mount (sprites are expensive to rebuild). */
+let sharedFx: { canvas: HTMLCanvasElement; fx: FxEngine } | null = null;
+
+function getSharedFx(): { canvas: HTMLCanvasElement; fx: FxEngine } {
+  if (!sharedFx) {
+    const canvas = h('canvas', { class: 'nt-game__fx', attrs: { 'aria-hidden': 'true' } });
+    sharedFx = { canvas, fx: new FxEngine(canvas) };
+  }
+  return sharedFx;
+}
+
+interface NeontagHook {
+  debug?: () => GameDebugState;
+  [key: string]: unknown;
+}
+
+function hookHost(): { __neontag?: NeontagHook } {
+  return window as unknown as { __neontag?: NeontagHook };
+}
+
+export class GameController {
+  private readonly ctx: AppContext;
+  private readonly mode: PlayMode;
+  private readonly d = new Disposer();
+  private disposed = false;
+  private mounted = false;
+
+  // DOM.
+  private root!: HTMLElement;
+  private stage!: HTMLElement;
+  private canvas!: HTMLCanvasElement;
+  private fx!: FxEngine;
+  private hud!: Hud;
+  private loading!: LoadingOverlay;
+  private error!: ErrorOverlay;
+  private menu!: MenuSheet;
+  private confirm!: ConfirmDialog;
+
+  // Vision.
+  private readonly tracker = new Tracker();
+  private readonly identity = new IdentityResolver();
+  private readonly viewport = new Viewport();
+  private pipeline: VisionPipelineApi | null = null;
+  private visionInfo: VisionInitResult | null = null;
+  private frameUnsub: (() => void) | null = null;
+  private pipelineRunning = false;
+  private cameraState: CameraState = 'idle';
+  private cameraErrorCode: CameraErrorCode | null = null;
+  private cameraErrorMessage = '';
+  private visionState: VisionState = 'idle';
+  private visionError = '';
+  private visionStage = 'Loading AI';
+  private visionFraction: number | null = null;
+  private cameraCheckAt = 0;
+  private appliedTransform = '';
+  private appliedCrop: CropRect = FULL_FRAME;
+
+  // Game state.
+  private readonly weapon = new WeaponState();
+  private readonly practice: PracticeAuthority | null;
+  private readonly authority: GameAuthority;
+  private candidates: IdentityCandidate[] = [];
+  private readonly slots = new Map<number, TrackSlot>();
+  private targets: RenderTarget[] = [];
+  private bodies: Array<BodyShapes | null> = [];
+  private lastTracks: Track[] = [];
+  private aim: AimResult | null = null;
+  private zoom = 1;
+  private seq = 0;
+  private readonly pending = new Map<number, PendingShot>();
+  private lastShotSeq = 0;
+  private shotsFired = 0;
+  private hitsConfirmed = 0;
+  private dead = false;
+  private killer: { name: string; color: string } | null = null;
+  private prevPhase: string | null = null;
+  private lastCountdown: string | null = null;
+  private goUntil = 0;
+  private reloadId = 0;
+  private reloadStart = 0;
+  private reloadDuration = 0;
+
+  // Loop.
+  private raf = 0;
+  private paused = false;
+  private frames = 0;
+  private detections = 0;
+  private renderErrors = 0;
+  private loggedFrameError = false;
+  private loggedEventError = false;
+  private width = 1;
+  private height = 1;
+  private dpr = 1;
+  private sizeDirty = true;
+  private hudDirty = true;
+  private lastHudAt = 0;
+  private lastHeartbeat = 0;
+  private lastPruneAt = 0;
+  private keyFiring = false;
+  private wakeLock: WakeLockSentinel | null = null;
+  private readonly hudState: HudRenderState = {
+    crosshair: 'idle',
+    weapon: 'blaster',
+    zoom: 1,
+    reloading: null,
+    switching: null,
+    lowHealth: 0,
+    dead: false,
+    protected: false,
+    showSkeleton: false,
+    showWeapon: true,
+    leftHanded: false,
+  };
+  private debugFn: (() => GameDebugState) | null = null;
+
+  constructor(ctx: AppContext, mode: PlayMode) {
+    this.ctx = ctx;
+    this.mode = mode;
+    if (mode === 'practice') {
+      const practice = new PracticeAuthority();
+      this.practice = practice;
+      this.authority = practice;
+    } else {
+      this.practice = null;
+      this.authority = {
+        sendShot: (seq, weapon, hit) => {
+          this.ctx.conn.send({ t: 'shot', seq, weapon, hit });
+        },
+      };
+    }
+  }
+
+  // =========================================================================================================
+  // Lifecycle
+  // =========================================================================================================
+
+  mount(parent: HTMLElement): void {
+    if (this.mounted || this.disposed) return;
+    this.mounted = true;
+    const ctx = this.ctx;
+
+    this.stage = h('div', { class: 'nt-game__stage' });
+    const shared = getSharedFx();
+    this.canvas = shared.canvas;
+    this.fx = shared.fx;
+    this.fx.clear();
+    this.hud = new Hud(this.mode, {
+      fireDown: () => this.fireDown(),
+      fireUp: () => this.fireUp(),
+      reload: () => this.reloadPressed(),
+      switchWeapon: () => this.switchPressed(),
+      scope: () => this.scopePressed(),
+      menu: () => this.openMenu(),
+      exit: () => this.exitPractice(),
+    });
+    const exitLabel = this.mode === 'practice' ? 'Exit practice' : 'Leave match';
+    this.loading = new LoadingOverlay('Starting AR', exitLabel, () => this.exitRequested());
+    this.error = new ErrorOverlay();
+    this.menu = new MenuSheet('Menu', () => this.closeMenu());
+    this.confirm = new ConfirmDialog();
+    this.root = h(
+      'div',
+      { class: `nt-game nt-game--${this.mode}`, attrs: { 'data-testid': 'game-screen' } },
+      this.stage,
+      this.canvas,
+      this.hud.el,
+      this.loading.el,
+      this.error.el,
+      this.menu.el,
+      this.confirm.el,
+    );
+    this.applyHand();
+    parent.append(this.root);
+
+    const video = ctx.camera.video;
+    video.classList.add('nt-game__video');
+    this.stage.append(video);
+
+    this.measure();
+    this.bindInput();
+    this.subscribe();
+    this.installDebug();
+
+    // Reflect the current room state immediately (countdown, death, etc.).
+    this.refreshCandidates();
+    this.prevPhase = null;
+
+    this.d.on(document, 'visibilitychange', () => {
+      if (document.hidden) this.pause();
+      else this.resume();
+    });
+    this.requestWakeLock();
+    this.raf = requestAnimationFrame(this.loop);
+    void this.startCamera();
+    void this.startVision();
+  }
+
+  unmount(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    cancelAnimationFrame(this.raf);
+    this.raf = 0;
+    this.d.dispose();
+    this.weapon.releaseTrigger();
+    this.frameUnsub?.();
+    this.frameUnsub = null;
+    if (this.pipeline && this.pipelineRunning) this.pipeline.stop();
+    this.pipeline?.setCrop(FULL_FRAME);
+    this.pipelineRunning = false;
+    this.ctx.camera.stop();
+    this.releaseWakeLock();
+    this.ctx.sfx.setHeartbeat(0);
+    this.practice?.dispose();
+    this.removeDebug();
+    if (this.mounted) {
+      const video = this.ctx.camera.video;
+      video.classList.remove('nt-game__video');
+      video.style.transform = '';
+      video.remove();
+      this.fx.clear();
+      this.canvas.remove();
+      this.hud.dispose();
+      this.loading.dispose();
+      this.error.dispose();
+      this.menu.dispose();
+      this.confirm.dispose();
+      this.root.remove();
+    }
+    this.slots.clear();
+    this.targets = [];
+    this.pending.clear();
+  }
+
+  // =========================================================================================================
+  // Camera + vision start-up
+  // =========================================================================================================
+
+  private async startCamera(): Promise<void> {
+    if (this.disposed) return;
+    this.cameraState = 'starting';
+    this.cameraErrorCode = null;
+    this.updateOverlays();
+    try {
+      await this.ctx.camera.start('environment');
+      if (this.disposed) return;
+      if (!this.ctx.camera.active) throw Object.assign(new Error('The camera did not start.'), { code: 'unknown' });
+      this.cameraState = 'ok';
+      // New camera stream: old tracks belong to the previous stream.
+      this.tracker.reset();
+      this.identity.reset();
+    } catch (err) {
+      if (this.disposed) return;
+      this.cameraState = 'error';
+      const code = (err as { code?: unknown } | null)?.code;
+      this.cameraErrorCode = CAMERA_CODES.includes(code as CameraErrorCode) ? (code as CameraErrorCode) : 'unknown';
+      this.cameraErrorMessage = err instanceof Error ? err.message : String(err);
+    }
+    this.maybeRun();
+  }
+
+  private async startVision(): Promise<void> {
+    if (this.disposed) return;
+    this.visionState = 'loading';
+    this.visionStage = 'Loading AI';
+    this.visionFraction = null;
+    this.updateOverlays();
+    try {
+      const pipeline = await this.ctx.ensureVision((stage, fraction) => {
+        if (this.disposed) return;
+        this.visionStage = stage;
+        this.visionFraction = fraction;
+        this.updateOverlays();
+      });
+      if (this.disposed) return;
+      this.pipeline = pipeline;
+      this.visionState = 'ok';
+      // init() is idempotent: resolves immediately with the delegate / worker info for the debug view.
+      pipeline
+        .init()
+        .then((r) => {
+          this.visionInfo = r;
+        })
+        .catch(() => undefined);
+    } catch (err) {
+      if (this.disposed) return;
+      this.visionState = 'error';
+      this.visionError = err instanceof Error ? err.message : String(err);
+    }
+    this.maybeRun();
+  }
+
+  /** Starts detection once both the camera and the pipeline are ready; updates the overlays. */
+  private maybeRun(): void {
+    if (this.disposed) return;
+    this.updateOverlays();
+    if (this.paused || this.cameraState !== 'ok' || this.visionState !== 'ok' || !this.pipeline) return;
+    const pipeline = this.pipeline;
+    if (!this.frameUnsub) this.frameUnsub = pipeline.onFrame(this.onDetection);
+    pipeline.start(this.ctx.camera.video);
+    this.pipelineRunning = true;
+    // Force the crop to be re-sent (the shared pipeline may carry a crop from elsewhere).
+    this.appliedCrop = { x: -1, y: -1, w: 0, h: 0 };
+  }
+
+  private readonly onDetection = (frame: DetectionFrame): void => {
+    if (this.disposed || this.paused) return;
+    this.tracker.update(frame);
+    this.detections++;
+  };
+
+  private updateOverlays(): void {
+    if (this.disposed || !this.mounted) return;
+    if (this.cameraState === 'error') {
+      this.loading.hide();
+      const code = this.cameraErrorCode ?? 'unknown';
+      const help = cameraHelp(code, detectPlatform(navigator.userAgent, navigator.maxTouchPoints ?? 0), this.cameraErrorMessage);
+      if (this.error.kind !== `camera:${code}`) {
+        this.error.show({
+          kind: `camera:${code}`,
+          title: help.title,
+          lines: help.lines,
+          retryLabel: 'Retry',
+          onRetry: () => {
+            this.ctx.sfx.unlock().catch(() => undefined);
+            void this.startCamera();
+          },
+          exitLabel: this.mode === 'practice' ? 'Exit practice' : 'Leave match',
+          onExit: () => this.exitRequested(),
+        });
+      }
+      return;
+    }
+    if (this.visionState === 'error') {
+      this.loading.hide();
+      if (this.error.kind !== 'vision') {
+        this.error.show({
+          kind: 'vision',
+          title: 'AR could not start',
+          lines: [this.visionError || 'The pose detector failed to load.', 'Check your connection and tap Retry.'],
+          retryLabel: 'Retry',
+          onRetry: () => void this.startVision(),
+          exitLabel: this.mode === 'practice' ? 'Exit practice' : 'Leave match',
+          onExit: () => this.exitRequested(),
+        });
+      }
+      return;
+    }
+    this.error.hide();
+    if (this.cameraState === 'starting' || this.visionState === 'loading') {
+      const stage =
+        this.visionState === 'loading'
+          ? `${this.visionStage}${this.visionFraction !== null ? ` · ${Math.round(this.visionFraction * 100)}%` : '…'}`
+          : 'Starting camera…';
+      this.loading.set(stage, this.visionState === 'loading' ? this.visionFraction : null);
+      this.loading.show();
+    } else {
+      this.loading.hide();
+    }
+  }
+
+  // =========================================================================================================
+  // Visibility, wake lock, sizing, input
+  // =========================================================================================================
+
+  private pause(): void {
+    if (this.paused || this.disposed) return;
+    this.paused = true;
+    cancelAnimationFrame(this.raf);
+    this.raf = 0;
+    this.releaseTriggers();
+    if (this.pipeline && this.pipelineRunning) this.pipeline.stop();
+    this.pipelineRunning = false;
+    this.ctx.sfx.setHeartbeat(0);
+    this.lastHeartbeat = 0;
+    this.releaseWakeLock();
+  }
+
+  private resume(): void {
+    if (!this.paused || this.disposed) return;
+    this.paused = false;
+    this.tracker.reset();
+    this.identity.reset();
+    // iOS ends the camera track while the page is in the background: restart it.
+    if (this.cameraState === 'ok' && !this.ctx.camera.active) void this.startCamera();
+    else this.maybeRun();
+    this.requestWakeLock();
+    this.hudDirty = true;
+    if (!this.raf) this.raf = requestAnimationFrame(this.loop);
+  }
+
+  private requestWakeLock(): void {
+    if (this.disposed || this.paused || document.hidden) return;
+    if (!('wakeLock' in navigator) || !navigator.wakeLock || this.wakeLock) return;
+    navigator.wakeLock
+      .request('screen')
+      .then((sentinel) => {
+        if (this.disposed || this.paused) {
+          sentinel.release().catch(() => undefined);
+          return;
+        }
+        this.wakeLock = sentinel;
+        sentinel.addEventListener('release', () => {
+          if (this.wakeLock === sentinel) this.wakeLock = null;
+        });
+      })
+      .catch(() => undefined); // Not allowed (battery saver, no gesture yet): the screen may dim.
+  }
+
+  private releaseWakeLock(): void {
+    const s = this.wakeLock;
+    this.wakeLock = null;
+    s?.release().catch(() => undefined);
+  }
+
+  private measure(): void {
+    const r = this.root.getBoundingClientRect();
+    const w = Math.max(1, Math.round(r.width || window.innerWidth));
+    const hgt = Math.max(1, Math.round(r.height || window.innerHeight));
+    if (w !== this.width || hgt !== this.height) {
+      this.width = w;
+      this.height = hgt;
+      this.sizeDirty = true;
+    }
+  }
+
+  private bindInput(): void {
+    const root = this.root;
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(() => this.measure());
+      ro.observe(root);
+      this.d.add(() => ro.disconnect());
+    }
+    this.d.on(window, 'resize', () => this.measure());
+    this.d.on(window, 'orientationchange', () => this.measure());
+    // No context menu, selection, double-tap zoom or pinch on the game screen.
+    this.d.on(root, 'contextmenu', (e) => e.preventDefault());
+    this.d.on(root, 'dblclick', (e) => e.preventDefault());
+    this.d.on(root, 'selectstart', (e) => e.preventDefault());
+    this.d.on(root, 'gesturestart', (e: Event) => e.preventDefault());
+    this.d.on(
+      root,
+      'touchmove',
+      (e: TouchEvent) => {
+        if (e.touches.length > 1) e.preventDefault();
+      },
+      { passive: false },
+    );
+    // The first touch unlocks audio (if the lobby did not already).
+    this.d.on(root, 'pointerdown', () => {
+      this.ctx.sfx.unlock().catch(() => undefined);
+    }, { capture: true });
+    this.d.on(window, 'keydown', (e) => this.onKey(e, true));
+    this.d.on(window, 'keyup', (e) => this.onKey(e, false));
+    this.d.on(window, 'blur', () => this.releaseTriggers());
+  }
+
+  /** Desktop shortcuts: Space/Enter fire, R reload, Q switch, E/Z scope, Esc menu. */
+  private onKey(e: KeyboardEvent, down: boolean): void {
+    const t = e.target as HTMLElement | null;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+    const overlayOpen = this.menu.isOpen || this.confirm.isOpen;
+    if (e.code === 'Space' || e.code === 'Enter') {
+      if (overlayOpen && down) return;
+      e.preventDefault();
+      if (down && !e.repeat && !this.keyFiring) {
+        this.keyFiring = true;
+        this.hud.setFirePressed(true);
+        this.fireDown();
+      } else if (!down && this.keyFiring) {
+        this.keyFiring = false;
+        this.hud.setFirePressed(false);
+        this.fireUp();
+      }
+      return;
+    }
+    if (!down || e.repeat) return;
+    if (e.code === 'Escape') {
+      if (this.confirm.isOpen) return;
+      if (this.menu.isOpen) this.closeMenu();
+      else this.openMenu();
+      return;
+    }
+    if (overlayOpen) return;
+    if (e.code === 'KeyR') this.reloadPressed();
+    else if (e.code === 'KeyQ') this.switchPressed();
+    else if (e.code === 'KeyE' || e.code === 'KeyZ') this.scopePressed();
+  }
+
+  private applyHand(): void {
+    this.root.dataset.hand = this.ctx.settings.leftHanded ? 'left' : 'right';
+  }
+
+  // =========================================================================================================
+  // Subscriptions (server / practice events)
+  // =========================================================================================================
+
+  private subscribe(): void {
+    // Wraps a callback so a throwing handler can neither break the emitter nor spam the console.
+    const guard = <A extends unknown[]>(fn: (...args: A) => void) => (...args: A): void => {
+      if (this.disposed) return;
+      try {
+        fn(...args);
+      } catch (err) {
+        if (!this.loggedEventError) {
+          this.loggedEventError = true;
+          console.error('[game] event handler failed', err);
+        }
+      }
+    };
+    if (this.practice) {
+      this.d.add(this.practice.onShot(guard((e: ShotEvent) => this.onShot(e))));
+      this.d.add(this.practice.onRespawn(guard((e: RespawnEvent) => this.onRespawn(e))));
+      return;
+    }
+    const { store, conn } = this.ctx;
+    this.d.add(store.onShot(guard((e: ShotEvent) => this.onShot(e))));
+    this.d.add(store.onRespawn(guard((e: RespawnEvent) => this.onRespawn(e))));
+    this.d.add(
+      store.subscribe(
+        guard(() => {
+          this.refreshCandidates();
+          this.hudDirty = true;
+        }),
+      ),
+    );
+    this.d.add(
+      conn.onStatus(
+        guard(() => {
+          this.hudDirty = true;
+        }),
+      ),
+    );
+  }
+
+  /** Identity candidates are rebuilt only when the room changes (not per frame). */
+  private refreshCandidates(): void {
+    if (this.mode !== 'online') return;
+    const next = identityCandidates(this.ctx.store.room, this.ctx.store.myId);
+    const prev = this.candidates;
+    const same =
+      next.length === prev.length && next.every((c, i) => c.playerId === prev[i].playerId && c.signature === prev[i].signature);
+    if (!same) this.candidates = next;
+  }
+
+  private myId(): string | null {
+    return this.practice ? this.practice.myId : this.ctx.store.myId;
+  }
+
+  private serverNow(): number {
+    return this.practice ? this.practice.serverNow() : this.ctx.store.serverNow();
+  }
+
+  private room(): RoomSnapshot | null {
+    return this.practice ? null : this.ctx.store.room;
+  }
+
+  private me(): PlayerState | null {
+    return this.practice ? null : this.ctx.store.me();
+  }
+
+  private myColor(): string {
+    const me = this.me();
+    const room = this.room();
+    return me && room ? playerColor(me, room.settings.mode) : PRACTICE_COLOR;
+  }
+
+  /** Display name + colour of a player id (me = "YOU"). */
+  private who(id: string): { name: string; color: string } {
+    if (id === this.myId()) return { name: 'YOU', color: this.myColor() };
+    if (this.practice) {
+      const dmy = this.practice.dummy(id);
+      return dmy ? { name: dmy.name, color: dmy.color } : { name: '?', color: UNKNOWN_COLOR };
+    }
+    const p = this.ctx.store.player(id);
+    const room = this.room();
+    return p && room ? { name: p.name, color: playerColor(p, room.settings.mode) } : { name: '?', color: UNKNOWN_COLOR };
+  }
+
+  /** The visible track showing a player this frame (highest identity confidence), or null. */
+  private trackForPlayer(playerId: string): number | null {
+    let best: number | null = null;
+    let bestConf = -1;
+    for (const t of this.targets) {
+      const slot = this.slots.get(t.trackId);
+      if (!slot || slot.playerId !== playerId) continue;
+      if (slot.confidence > bestConf) {
+        best = t.trackId;
+        bestConf = slot.confidence;
+      }
+    }
+    return best;
+  }
+
+  private onShot(e: ShotEvent): void {
+    const myId = this.myId();
+    if (myId !== null && e.shooterId === myId) this.onOwnShot(e);
+    else this.onOtherShot(e, myId);
+    if (e.hit?.killed) {
+      const killer = this.who(e.shooterId);
+      const victim = this.who(e.hit.targetId);
+      this.hud.addKill(
+        {
+          killer,
+          victim,
+          weapon: e.weapon,
+          headshot: e.hit.zone === 'head',
+          involvesMe: e.shooterId === myId || e.hit.targetId === myId,
+        },
+        performance.now(),
+      );
+    }
+    this.hudDirty = true;
+  }
+
+  private onOwnShot(e: ShotEvent): void {
+    const p = this.pending.get(e.seq);
+    if (p) this.pending.delete(e.seq);
+    if (e.hit) {
+      this.hitsConfirmed++;
+      const trackId = p && p.trackId !== null && p.targetId === e.hit.targetId ? p.trackId : this.trackForPlayer(e.hit.targetId);
+      const anchor = e.hit.anchor ?? p?.anchor ?? DEFAULT_ANCHOR;
+      const hit: LocalHitInfo | null = trackId !== null ? { trackId, anchor, zone: e.hit.zone } : null;
+      this.fx.confirmHit(hit, e.hit.damage, e.hit.killed);
+      if (e.hit.killed) {
+        this.play('kill');
+        this.ctx.haptics.pulse('kill');
+      } else {
+        this.play(e.hit.zone === 'head' ? 'headshot' : 'hit');
+        this.ctx.haptics.pulse('hit');
+      }
+    } else if (e.blocked) {
+      const trackId = p?.trackId ?? this.trackForPlayer(e.blocked.targetId);
+      this.fx.blocked(trackId, e.blocked.anchor ?? p?.anchor ?? null);
+      this.play('blocked');
+    }
+  }
+
+  private onOtherShot(e: ShotEvent, myId: string | null): void {
+    const shooter = this.who(e.shooterId);
+    const shooterTrack = this.trackForPlayer(e.shooterId);
+    let audible = false;
+    if (shooterTrack !== null) {
+      this.fx.remoteFire(shooterTrack, shooter.color);
+      audible = true;
+    }
+    if (e.hit) {
+      if (myId !== null && e.hit.targetId === myId) {
+        audible = true;
+        this.onHurt(shooter, e.hit.damage, e.hit.killed);
+      } else {
+        const tt = this.trackForPlayer(e.hit.targetId);
+        if (tt !== null) {
+          this.fx.remoteImpact(tt, e.hit.anchor, e.hit.zone, shooter.color, e.hit.killed);
+          audible = true;
+        }
+      }
+    }
+    if (audible) this.play('remote_shot', 0.8);
+  }
+
+  private onHurt(shooter: { name: string; color: string }, damage: number, killed: boolean): void {
+    const now = performance.now();
+    this.fx.damageTaken(damage, shooter.color);
+    this.hud.addHitNotice(shooter.name, shooter.color, damage, now);
+    if (killed) {
+      this.play('death');
+      this.ctx.haptics.pulse('death');
+      this.die(shooter);
+    } else {
+      this.play('hurt');
+      this.ctx.haptics.pulse('hurt');
+    }
+  }
+
+  private onRespawn(e: RespawnEvent): void {
+    if (e.playerId === this.myId()) this.respawnLocal();
+    this.hudDirty = true;
+  }
+
+  private die(killer: { name: string; color: string } | null): void {
+    if (killer) this.killer = killer;
+    if (this.dead) return;
+    this.dead = true;
+    this.fx.death();
+    this.handleWeaponEvents(this.weapon.setAlive(false, performance.now()), performance.now());
+    this.setZoom(1);
+    this.releaseTriggers();
+    this.hudDirty = true;
+  }
+
+  private respawnLocal(): void {
+    if (!this.dead) return;
+    this.dead = false;
+    this.killer = null;
+    this.fx.respawn();
+    this.play('respawn');
+    this.handleWeaponEvents(this.weapon.setAlive(true, performance.now()), performance.now());
+    this.hud.setDeath(null);
+    this.hudDirty = true;
+  }
+
+  /** Online: keeps local death state in line with the room snapshot (missed events, reconnects). */
+  private syncSelf(): void {
+    const me = this.me();
+    if (!me) return;
+    if (!me.alive && !this.dead) this.die(null);
+    else if (me.alive && this.dead) this.respawnLocal();
+  }
+
+  private onPhaseChange(prev: string | null, next: string | null, now: number): void {
+    if (next === 'countdown') {
+      // A new match: fresh weapons, no stale shots or effects.
+      this.pending.clear();
+      this.fx.clear();
+      this.weapon.refill();
+      this.setZoom(1);
+      this.hitsConfirmed = 0;
+      this.lastCountdown = null;
+      this.hud.setCenterMessage(null);
+      this.hud.clearTransient();
+    } else if (next === 'playing') {
+      if (prev === 'countdown') {
+        if (this.lastCountdown !== 'GO') this.play('go');
+        this.lastCountdown = 'GO';
+        this.goUntil = now + GO_SHOW_MS;
+      }
+      this.hud.setCenterMessage(null);
+    } else if (next === 'ended') {
+      this.releaseTriggers();
+      this.setZoom(1);
+      this.hud.setCenterMessage('MATCH OVER');
+    } else {
+      this.hud.setCenterMessage(null);
+    }
+  }
+
+  // =========================================================================================================
+  // Controls
+  // =========================================================================================================
+
+  private firingAllowed(): boolean {
+    if (this.dead || this.paused || this.menu.isOpen || this.confirm.isOpen) return false;
+    if (this.practice) return true;
+    const room = this.ctx.store.room;
+    const me = this.ctx.store.me();
+    return !!room && room.phase === 'playing' && this.ctx.conn.status === 'open' && !!me && me.alive;
+  }
+
+  private fireDown(): void {
+    if (this.disposed || this.menu.isOpen || this.confirm.isOpen) return;
+    const now = performance.now();
+    this.weapon.setEnabled(this.firingAllowed());
+    this.handleWeaponEvents(this.weapon.pressTrigger(now), now);
+  }
+
+  private fireUp(): void {
+    this.weapon.releaseTrigger();
+  }
+
+  private releaseTriggers(): void {
+    this.weapon.releaseTrigger();
+    this.hud?.releaseFire();
+    if (this.keyFiring) {
+      this.keyFiring = false;
+      this.hud?.setFirePressed(false);
+    }
+  }
+
+  private reloadPressed(): void {
+    if (this.dead) return;
+    const now = performance.now();
+    this.handleWeaponEvents(this.weapon.reload(now), now);
+  }
+
+  private switchPressed(): void {
+    if (this.dead) return;
+    const now = performance.now();
+    this.handleWeaponEvents(this.weapon.switchTo(undefined, now), now);
+  }
+
+  private scopePressed(): void {
+    if (this.dead) return;
+    const target = this.zoom > 1.001 ? 1 : WEAPONS[this.weapon.weapon].zoom;
+    this.setZoom(target);
+    this.play('ui_tap', 0.6);
+  }
+
+  private setZoom(z: number): void {
+    if (this.zoom === z) return;
+    this.zoom = z;
+    this.hudDirty = true;
+  }
+
+  private handleWeaponEvents(events: WeaponEvent[], now: number): void {
+    for (const e of events) {
+      switch (e.type) {
+        case 'shot':
+          this.fireShot(e.weapon, now);
+          break;
+        case 'empty':
+          this.play('empty');
+          break;
+        case 'reload_start':
+          this.fx.reload(e.weapon, e.durationMs);
+          this.play('reload');
+          this.reloadId++;
+          this.reloadStart = now;
+          this.reloadDuration = e.durationMs;
+          break;
+        case 'switch_start':
+          this.fx.switchWeapon(e.to);
+          this.play('switch');
+          this.setZoom(1);
+          break;
+        case 'reload_done':
+        case 'reload_cancel':
+        case 'switch_done':
+          break;
+      }
+    }
+    if (events.length > 0) this.hudDirty = true;
+  }
+
+  private fireShot(weapon: WeaponId, now: number): void {
+    const aim = this.aim;
+    const target = aim ? this.targets[aim.index] : undefined;
+    const label = target?.label ?? null;
+    const claim = buildShotClaim(aim, label);
+    const seq = ++this.seq;
+    const localHit: LocalHitInfo | null =
+      claim && target && aim ? { trackId: target.trackId, anchor: claim.anchor ?? aim.hit.anchor, zone: claim.zone } : null;
+    this.pending.set(seq, {
+      weapon,
+      trackId: target ? target.trackId : null,
+      targetId: claim ? claim.targetId : null,
+      zone: claim ? claim.zone : null,
+      anchor: localHit ? localHit.anchor : null,
+      at: now,
+    });
+    if (this.pending.size > MAX_PENDING) {
+      const oldest = this.pending.keys().next().value;
+      if (oldest !== undefined) this.pending.delete(oldest);
+    }
+    this.authority.sendShot(seq, weapon, claim);
+    this.fx.fire(weapon, { x: this.width / 2, y: this.height / 2 }, localHit, this.myColor());
+    this.play(`shot_${weapon}` as SfxName);
+    this.ctx.haptics.pulse('shot');
+    this.lastShotSeq = seq;
+    this.shotsFired++;
+    this.hudDirty = true;
+  }
+
+  private play(name: SfxName, volume?: number): void {
+    this.ctx.sfx.play(name, volume !== undefined ? { volume } : undefined);
+  }
+
+  // =========================================================================================================
+  // Menu
+  // =========================================================================================================
+
+  private openMenu(): void {
+    if (this.disposed) return;
+    this.releaseTriggers();
+    this.menu.open(this.menuItems());
+  }
+
+  private closeMenu(): void {
+    this.menu.close();
+  }
+
+  private menuItems(): MenuItem[] {
+    const { ctx } = this;
+    const reopen = (): void => this.menu.open(this.menuItems());
+    const items: MenuItem[] = [
+      { id: 'resume', label: 'Resume', onSelect: () => this.closeMenu() },
+      {
+        id: 'sound',
+        label: 'Sound',
+        toggle: !ctx.sfx.muted,
+        onSelect: () => {
+          const muted = !ctx.sfx.muted;
+          ctx.sfx.setMuted(muted);
+          ctx.saveSettings({ muted });
+          reopen();
+        },
+      },
+      {
+        id: 'haptics',
+        label: 'Vibration',
+        toggle: ctx.settings.haptics,
+        onSelect: () => {
+          const on = !ctx.settings.haptics;
+          ctx.haptics.setEnabled(on);
+          ctx.saveSettings({ haptics: on });
+          reopen();
+        },
+      },
+      {
+        id: 'lefthand',
+        label: 'Left-handed controls',
+        toggle: ctx.settings.leftHanded,
+        onSelect: () => {
+          ctx.saveSettings({ leftHanded: !ctx.settings.leftHanded });
+          this.applyHand();
+          reopen();
+        },
+      },
+      {
+        id: 'skeleton',
+        label: 'Show pose skeletons',
+        toggle: ctx.settings.showSkeleton,
+        onSelect: () => {
+          ctx.saveSettings({ showSkeleton: !ctx.settings.showSkeleton });
+          reopen();
+        },
+      },
+    ];
+    if (this.practice) {
+      items.push({ id: 'exit', label: 'Exit practice', danger: true, onSelect: () => this.exitPractice() });
+      return items;
+    }
+    const phase = ctx.store.room?.phase;
+    if (ctx.store.isHost() && (phase === 'playing' || phase === 'countdown')) {
+      items.push({ id: 'end', label: 'End match for everyone', danger: true, onSelect: () => void this.endMatch() });
+    }
+    items.push({ id: 'leave', label: 'Leave match', danger: true, onSelect: () => void this.leaveMatch() });
+    return items;
+  }
+
+  private exitPractice(): void {
+    this.ctx.navigate({ name: 'home' });
+  }
+
+  /** Exit from the loading / error overlays. */
+  private exitRequested(): void {
+    if (this.practice) this.exitPractice();
+    else void this.leaveMatch();
+  }
+
+  private async endMatch(): Promise<void> {
+    this.closeMenu();
+    const ok = await this.confirm.ask('End the match?', 'The match ends now for everyone and the results are shown.', 'End match');
+    if (ok && !this.disposed) this.ctx.conn.send({ t: 'end' });
+  }
+
+  private async leaveMatch(): Promise<void> {
+    this.closeMenu();
+    const ok = await this.confirm.ask('Leave the match?', 'You will leave the room. You can join again with the room code.', 'Leave', 'Stay');
+    if (!ok || this.disposed) return;
+    this.ctx.conn.send({ t: 'leave' });
+    this.ctx.navigate({ name: 'home' });
+  }
+
+  // =========================================================================================================
+  // Frame loop
+  // =========================================================================================================
+
+  private readonly loop = (now: number): void => {
+    if (this.disposed || this.paused) {
+      this.raf = 0;
+      return;
+    }
+    // Schedule first: an exception in this frame must not stop the loop.
+    this.raf = requestAnimationFrame(this.loop);
+    try {
+      this.step(now);
+    } catch (err) {
+      this.renderErrors++;
+      if (!this.loggedFrameError) {
+        this.loggedFrameError = true;
+        console.error('[game] frame failed (further errors are counted, not logged)', err);
+      }
+    }
+  };
+
+  private step(now: number): void {
+    this.frames++;
+    const cam = this.ctx.camera;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    if (dpr !== this.dpr) {
+      this.dpr = dpr;
+      this.sizeDirty = true;
+    }
+    if (this.sizeDirty) {
+      this.sizeDirty = false;
+      this.fx.resize(this.width, this.height, this.dpr);
+      this.root.dataset.orient = this.width > this.height ? 'landscape' : 'portrait';
+      this.hudDirty = true;
+    }
+    const W = this.width;
+    const H = this.height;
+
+    // Camera health: restart a camera whose track ended while we were visible (e.g. taken by another app).
+    if (this.cameraState === 'ok' && !cam.active && now >= this.cameraCheckAt) {
+      this.cameraCheckAt = now + 2000;
+      void this.startCamera();
+    }
+
+    // Viewport, video zoom / mirror, detection crop.
+    const mirror = cam.facing === 'user';
+    this.viewport.configure({ screenW: W, screenH: H, videoW: cam.videoWidth, videoH: cam.videoHeight, zoom: this.zoom, mirror });
+    const transform = `scale(${this.zoom})${mirror ? ' scaleX(-1)' : ''}`;
+    if (transform !== this.appliedTransform) {
+      cam.video.style.transform = transform;
+      this.appliedTransform = transform;
+    }
+    if (this.pipeline && this.pipelineRunning) {
+      const crop = this.zoom > 1.001 && cam.videoWidth > 0 ? this.viewport.visibleCrop() : FULL_FRAME;
+      if (!sameCrop(crop, this.appliedCrop)) {
+        this.pipeline.setCrop(crop);
+        this.appliedCrop = crop;
+      }
+    }
+
+    // Tracks → identities → bodies + labels.
+    const serverNow = this.serverNow();
+    const tracks = this.tracker.tracks(now);
+    this.lastTracks = tracks;
+    const room = this.room();
+    const me = this.me();
+    const myId = this.myId();
+    if (this.practice) this.practice.syncTracks(tracks);
+    else this.identity.update(tracks, this.candidates, now);
+    this.buildTargets(tracks, room, me, myId, serverNow);
+
+    // Aim.
+    const tol = aimTolerancePx(this.weapon.weapon, W, H);
+    this.aim = pickAimedTarget(this.bodies, { x: W / 2, y: H / 2 }, tol);
+    if (this.aim) this.targets[this.aim.index].aimed = true;
+
+    // Authority + self state.
+    if (this.practice) this.practice.update();
+    else {
+      this.syncSelf();
+      const phase = room ? room.phase : null;
+      if (phase !== this.prevPhase) {
+        const prev = this.prevPhase;
+        this.prevPhase = phase;
+        this.onPhaseChange(prev, phase, now);
+      }
+      this.updateCountdown(room, serverNow, now);
+    }
+
+    // Weapon (automatic fire, buffered presses, timers).
+    const allowed = this.firingAllowed();
+    this.weapon.setEnabled(allowed);
+    this.handleWeaponEvents(this.weapon.update(now), now);
+
+    // Effects.
+    const hs = this.hudState;
+    const aimedLabel = this.aim ? this.targets[this.aim.index].label : null;
+    hs.crosshair = this.dead ? 'idle' : crosshairState(!!this.aim, aimedLabel);
+    hs.weapon = this.weapon.weapon;
+    hs.zoom = this.zoom;
+    hs.reloading = this.weapon.reloadProgress(now);
+    hs.switching = this.weapon.switchProgress(now);
+    const maxHealth = room ? room.settings.maxHealth : 100;
+    const health = me ? me.health : maxHealth;
+    hs.lowHealth = me ? lowHealthIntensity(health, maxHealth, me.alive) : 0;
+    hs.dead = this.dead;
+    hs.protected = !!me && me.alive && me.protectedUntil !== null && me.protectedUntil > serverNow;
+    hs.showSkeleton = this.ctx.settings.showSkeleton;
+    hs.showWeapon = true;
+    hs.leftHanded = this.ctx.settings.leftHanded;
+    this.fx.render(now, this.targets, hs);
+
+    // Low-health heartbeat (only touch the audio graph when the intensity changes noticeably).
+    const lh = hs.lowHealth;
+    if (Math.abs(lh - this.lastHeartbeat) > 0.05 || (lh === 0) !== (this.lastHeartbeat === 0)) {
+      this.ctx.sfx.setHeartbeat(lh);
+      this.lastHeartbeat = lh;
+    }
+
+    // DOM HUD at ≤ 10 Hz (or right after events).
+    if (this.hudDirty || now - this.lastHudAt >= HUD_INTERVAL_MS) {
+      this.hudDirty = false;
+      this.lastHudAt = now;
+      this.hud.update(this.buildHudView(now, serverNow, room, me, allowed));
+      this.hud.tick(now);
+      this.updateDeathOverlay(room, me, serverNow);
+    }
+
+    if (now - this.lastPruneAt > 1000) {
+      this.lastPruneAt = now;
+      for (const [seq, p] of this.pending) if (now - p.at > PENDING_TTL_MS) this.pending.delete(seq);
+    }
+  }
+
+  private buildTargets(
+    tracks: Track[],
+    room: RoomSnapshot | null,
+    me: PlayerState | null,
+    myId: string | null,
+    serverNow: number,
+  ): void {
+    const frame = this.frames;
+    this.targets.length = 0;
+    this.bodies.length = 0;
+    for (const t of tracks) {
+      const body = buildBody(t.landmarks, this.viewport);
+      if (!body) continue;
+      let slot = this.slots.get(t.id);
+      if (!slot) {
+        const label = dummyLabel({ playerId: '', name: '', color: '#FFFFFF', health: 0, maxHealth: 1, alive: true, respawnAt: null }, 0);
+        slot = { target: { trackId: t.id, body, alpha: 1, label: null, aimed: false }, label, playerId: null, confidence: 0, frame };
+        this.slots.set(t.id, slot);
+      }
+      slot.frame = frame;
+      let label: TargetLabel | null = null;
+      if (this.practice) {
+        const dmy = this.practice.dummyForTrack(t.id);
+        if (dmy) label = dummyLabel(dmy, serverNow, slot.label);
+        slot.playerId = dmy ? dmy.playerId : null;
+        slot.confidence = dmy ? 1 : 0;
+      } else {
+        const player = playerForIdentity(t.identity.playerId, myId, room);
+        if (player && room) label = playerLabel(player, room, me, t.identity.confidence, serverNow, slot.label);
+        slot.playerId = player ? player.id : null;
+        slot.confidence = player ? t.identity.confidence : 0;
+      }
+      const target = slot.target;
+      target.body = body;
+      target.alpha = t.alpha;
+      target.label = label;
+      target.aimed = false;
+      this.targets.push(target);
+      this.bodies.push(body);
+    }
+    // Forget slots of tracks that are gone.
+    if (this.slots.size > this.targets.length) {
+      for (const [id, slot] of this.slots) if (slot.frame !== frame) this.slots.delete(id);
+    }
+  }
+
+  private updateCountdown(room: RoomSnapshot | null, serverNow: number, now: number): void {
+    let text: string | null = null;
+    if (room && room.phase === 'countdown' && room.phaseEndsAt !== null) {
+      text = countdownText(room.phaseEndsAt - serverNow);
+      if (text !== this.lastCountdown) {
+        this.play(text === 'GO' ? 'go' : 'countdown');
+        if (text === 'GO') this.goUntil = now + GO_SHOW_MS;
+        this.lastCountdown = text;
+      }
+    } else if (now < this.goUntil) {
+      text = 'GO';
+    }
+    this.hud.setCountdown(text);
+  }
+
+  private updateDeathOverlay(room: RoomSnapshot | null, me: PlayerState | null, serverNow: number): void {
+    if (!this.dead) {
+      this.hud.setDeath(null);
+      return;
+    }
+    const respawnInMs = me && me.respawnAt !== null ? Math.max(0, me.respawnAt - serverNow) : null;
+    const total = (room ? room.settings.respawnSec : 5) * 1000;
+    this.hud.setDeath({
+      killerName: this.killer ? this.killer.name : null,
+      killerColor: this.killer ? this.killer.color : null,
+      respawnInMs,
+      respawnTotalMs: total,
+    });
+  }
+
+  private buildHudView(now: number, serverNow: number, room: RoomSnapshot | null, me: PlayerState | null, allowed: boolean): HudView {
+    const w = this.weapon;
+    const reloading = w.isReloading(now);
+    let fireState: FireState = 'ready';
+    if (this.dead) fireState = 'dead';
+    else if (reloading) fireState = 'reloading';
+    else if (w.isSwitching(now)) fireState = 'switching';
+    else if (!allowed) fireState = 'locked';
+    let timerMs: number | null = null;
+    if (room) {
+      if (room.phase === 'playing' && room.phaseEndsAt !== null) timerMs = room.phaseEndsAt - serverNow;
+      else if (room.phase === 'countdown') timerMs = room.settings.durationSec * 1000;
+      else if (room.phase === 'ended') timerMs = 0;
+    }
+    const teams = room && room.settings.mode === 'teams' ? (room.teamScores ?? [0, 0]) : null;
+    const stats = this.practice ? this.practice.stats : null;
+    return {
+      health: me ? me.health : 100,
+      maxHealth: room ? room.settings.maxHealth : 100,
+      alive: me ? me.alive : true,
+      protectedMs: me && me.alive && me.protectedUntil !== null ? Math.max(0, me.protectedUntil - serverNow) : 0,
+      weapon: w.weapon,
+      ammo: w.ammo(),
+      magazine: w.magazine(),
+      reload: reloading ? { id: this.reloadId, durationMs: this.reloadDuration, elapsedMs: now - this.reloadStart } : null,
+      nextWeapon: w.nextWeapon(),
+      zoom: this.zoom,
+      scopeZoom: WEAPONS[w.weapon].zoom,
+      kills: me ? me.kills : 0,
+      deaths: me ? me.deaths : 0,
+      timerMs,
+      teamScores: teams,
+      myTeam: me ? me.team : null,
+      pingMs: this.practice ? null : this.ctx.conn.rttMs,
+      connectionLost: !this.practice && this.ctx.conn.status !== 'open',
+      practice: stats ? { shots: stats.shots, hits: stats.hits, kills: stats.kills } : null,
+      fireState,
+    };
+  }
+
+  // =========================================================================================================
+  // Debug hook
+  // =========================================================================================================
+
+  private installDebug(): void {
+    const fn = (): GameDebugState => this.debugState();
+    this.debugFn = fn;
+    const host = hookHost();
+    host.__neontag = { ...(host.__neontag ?? {}), debug: fn };
+  }
+
+  private removeDebug(): void {
+    const host = hookHost();
+    if (host.__neontag && host.__neontag.debug === this.debugFn) {
+      const rest = { ...host.__neontag };
+      delete rest.debug;
+      host.__neontag = rest;
+    }
+    this.debugFn = null;
+  }
+
+  private debugState(): GameDebugState {
+    const now = performance.now();
+    const room = this.room();
+    const me = this.me();
+    const stats = this.pipeline ? this.pipeline.stats : { fps: 0, inferenceMs: 0, latencyMs: 0 };
+    const tracks = this.lastTracks.map((t) => {
+      const slot = this.slots.get(t.id);
+      const target = slot && slot.frame === this.frames ? slot.target : null;
+      let x: number;
+      let y: number;
+      if (target) {
+        x = target.body.origin.x;
+        y = target.body.origin.y;
+      } else {
+        const ls = t.landmarks[LM.LEFT_SHOULDER];
+        const rs = t.landmarks[LM.RIGHT_SHOULDER];
+        const p = this.viewport.toScreen({ x: (ls.x + rs.x) / 2, y: (ls.y + rs.y) / 2 });
+        x = p.x;
+        y = p.y;
+      }
+      return {
+        id: t.id,
+        playerId: slot ? slot.playerId : this.practice ? null : t.identity.playerId,
+        confidence: slot ? slot.confidence : t.identity.confidence,
+        aimed: !!target && target.aimed,
+        x: round1(x),
+        y: round1(y),
+      };
+    });
+    const overlay = this.confirm.isOpen
+      ? 'confirm'
+      : this.menu.isOpen
+        ? 'menu'
+        : this.error.kind
+          ? 'error'
+          : this.loading.visible
+            ? 'loading'
+            : null;
+    return {
+      phase: this.practice ? 'practice' : room ? room.phase : null,
+      myHealth: me ? me.health : this.practice ? 100 : 0,
+      alive: this.practice ? true : !!me && me.alive,
+      weapon: this.weapon.weapon,
+      ammo: this.weapon.ammo(),
+      tracks,
+      lastShotSeq: this.lastShotSeq,
+      hitsConfirmed: this.hitsConfirmed,
+      visionFps: round1(stats.fps),
+      inferenceMs: round1(stats.inferenceMs),
+      delegate: this.visionInfo ? this.visionInfo.delegate : null,
+      inWorker: this.visionInfo ? this.visionInfo.inWorker : null,
+      mode: this.mode,
+      myId: this.myId(),
+      magazine: this.weapon.magazine(),
+      reloading: this.weapon.isReloading(now),
+      switching: this.weapon.isSwitching(now),
+      zoom: this.zoom,
+      shotsFired: this.shotsFired,
+      pendingShots: this.pending.size,
+      kills: me ? me.kills : (this.practice?.stats.kills ?? 0),
+      deaths: me ? me.deaths : 0,
+      countdown: this.lastCountdown !== null && room?.phase === 'countdown' ? this.lastCountdown : null,
+      overlay,
+      errorKind: this.error.kind,
+      firingAllowed: this.firingAllowed(),
+      connection: this.practice ? 'practice' : this.ctx.conn.status,
+      frames: this.frames,
+      detections: this.detections,
+      renderErrors: this.renderErrors,
+      screen: { w: this.width, h: this.height },
+      targets: this.targets.map((t) => ({
+        trackId: t.trackId,
+        playerId: t.label ? t.label.playerId : '',
+        name: t.label ? t.label.name : '',
+        relation: t.label ? t.label.relation : 'unknown',
+        health: t.label ? t.label.health : 0,
+        maxHealth: t.label ? t.label.maxHealth : 0,
+        alive: t.label ? t.label.alive : false,
+        protected: t.label ? t.label.protected : false,
+        confidence: t.label ? round2(t.label.confidence) : 0,
+        aimed: t.aimed,
+        headTop: { x: round1(t.body.headTop.x), y: round1(t.body.headTop.y) },
+        origin: { x: round1(t.body.origin.x), y: round1(t.body.origin.y) },
+      })),
+      practice: this.practice ? { ...this.practice.stats } : null,
+    };
+  }
+}
+
+function sameCrop(a: CropRect, b: CropRect): boolean {
+  return Math.abs(a.x - b.x) < 1e-4 && Math.abs(a.y - b.y) < 1e-4 && Math.abs(a.w - b.w) < 1e-4 && Math.abs(a.h - b.h) < 1e-4;
+}
+
+function round1(v: number): number {
+  return Math.round(v * 10) / 10;
+}
+
+function round2(v: number): number {
+  return Math.round(v * 100) / 100;
+}
