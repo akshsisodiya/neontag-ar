@@ -18,6 +18,9 @@
 > every development logic and decisions must be documented so that when this project is picked up in another
 > session or account it knows exactly where to begin
 
+> now, every task should be created as the issue in github, pickedup from there as i use different claude
+> account on the same project it should pick up from there
+
 ## Phase 1 — proof of concept (in progress)
 | ID | Requirement | Implemented in |
 |---|---|---|
@@ -40,6 +43,7 @@
 | ID | Requirement | Implemented in |
 |---|---|---|
 | R11 | Every development logic and decision is documented so a new session or account knows exactly where to begin | `CLAUDE.md`, `docs/` (ADR-0011) |
+| R12 | Every task is a GitHub issue; sessions on any Claude account pick their work up from the issues | Issues on `akshsisodiya/neontag-ar`, `CLAUDE.md` → "Working from GitHub issues" (ADR-0016) |
 
 ## Reference
 Light Wars AR (lightwarsar.com) is a phone-only AR laser-tag app. The site could not be fetched from the

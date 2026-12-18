@@ -2,7 +2,8 @@
 
 One file per significant decision, named `NNNN-short-title.md`. ADRs are never rewritten: when a decision
 changes, add a new ADR and set the old one's status to "Superseded by ADR-XXXX". Proposed ADRs wait for the
-product owner's decision (see the open-decisions table in `docs/STATUS.md`).
+product owner's decision (see the open-decisions table in `docs/STATUS.md` and the GitHub issues labelled
+`decision`).
 
 | ADR | Decision | Status |
 |---|---|---|
@@ -21,6 +22,7 @@ product owner's decision (see the open-decisions table in `docs/STATUS.md`).
 | [0013](0013-accounts-friends-invites.md) | Accounts, friends, direct invites and a database | Proposed |
 | [0014](0014-first-person-gun-placement.md) | Gun scales with orientation, mirrors in left-handed mode | Accepted |
 | [0015](0015-service-worker-versioning.md) | Service worker cache version stamped at build time | Accepted |
+| [0016](0016-github-issues-work-tracking.md) | GitHub issues are the work tracker for every session and account | Accepted |
 
 ## Template
 ```markdown
