@@ -1,8 +1,9 @@
 # Deployment
 
-- Status: **plan** (ADR-0012 proposed). Waiting for decisions D2 hosting, D3 region, D4 domain in
-  `docs/STATUS.md`. A click-by-click runbook will be added here once the platform is chosen.
-- How to run locally and test on phones: see the README ("Testing on phones").
+- Status: **platform chosen** — Oracle Cloud (OCI) Always Free, region India West (Mumbai) `ap-mumbai-1`,
+  served at `https://<a-b-c-d>.sslip.io` of a reserved public IP (decisions D2/D3/D4, [ADR-0025](decisions/0025-oci-always-free-mumbai-sslip.md),
+  which supersedes ADR-0012). Code: [`deploy/oci/`](../deploy/oci). The owner applies it: [runbook](#runbook).
+- How to run locally and test on phones without a server: see the README ("Testing on phones").
 
 ## What is being deployed
 - One Node.js process (`node dist/server/index.mjs`) serves the built PWA (`dist/client`) and the game
@@ -14,66 +15,326 @@
 - Load: phones do the AR work; the server relays small messages. First visit downloads ~10 MB per phone
   (pose model + compressed WASM + app), then the service worker caches it — 100 testers ≈ 1 GB.
 
-## Options
+## The setup on Oracle Cloud
+```
+phones ──HTTPS / WSS (443, HTTP/3 on UDP 443)──▶ reserved public IP  <a-b-c-d>.sslip.io
+                                                   │  OCI security list: 80, 443 (+UDP 443) from anywhere,
+                                                   │  22 only from admin_cidr
+                                                   ▼
+                     VM.Standard.A1.Flex (Arm, 1 OCPU / 6 GB, Ubuntu 24.04), Oracle's iptables opened for 80/443
+                     ┌───────────────────────── docker compose (project "neontag") ─────────────────────────┐
+                     │  caddy (caddy:2): automatic Let's Encrypt certificate, HTTP→HTTPS, HTTP/3, HSTS,      │
+                     │                   X-Forwarded-For, WebSocket proxy ──▶ game:8787                      │
+                     │  game (neontag-ar:<commit>): internal network only, no published port, read-only fs   │
+                     └───────────────────────────────────────────────────────────────────────────────────────┘
+```
+| File | What it does |
+|---|---|
+| `deploy/oci/terraform/` | Terraform stack: VCN, public subnet, internet gateway, route table, security list, the VM, the reserved public IP. `schema.yaml` = the Resource Manager form; `terraform.tfvars.example` = the variables for Cloud Shell. |
+| `deploy/oci/cloud-init.yaml` | First boot: swap, unattended security upgrades, firewall, Docker, clone of the repository to `/opt/neontag`, `/etc/neontag/env`, first deploy, `neontag.service`. Log: `/var/log/neontag-bootstrap.log`. |
+| `deploy/oci/deploy.sh` | On the VM (`sudo neontag-deploy`): build `neontag-ar:<commit>` from git, swap with docker compose, wait for `/healthz`, roll back automatically on failure; `rollback`, `start`, `status`; keeps the last 3 images. |
+| `deploy/oci/compose.yaml`, `deploy/oci/caddy/Caddyfile` | The two containers and the HTTPS proxy. |
+| `deploy/oci/neontag.service` | systemd unit: starts the current release at boot. |
+| `deploy/oci/neontag-refresh.{service,timer}` | Weekly (Monday 21:40 UTC = Tuesday 03:10 IST): pulls the newest `caddy:2` image and recreates Caddy only if it changed. |
+| `/etc/neontag/env` (on the VM) | `SITE_ADDRESS`, `ACME_EMAIL`, `GIT_REF`. Written at first boot; edit by hand to change. |
+
+**How the VM learns its hostname.** The reserved IP can only be attached once the VM exists, so it cannot be
+written into the VM's first-boot script without a dependency cycle. The VM therefore starts without a public
+IP, Terraform attaches the reserved IP right after, and the first-boot script waits for internet access (only
+possible once the IP is attached), asks three IP echo services for its public IPv4 and sets
+`SITE_ADDRESS=<a-b-c-d>.sslip.io` (e.g. 203.0.113.7 → `203-0-113-7.sslip.io`).
+
+**The installed app is tied to the hostname, and the hostname to the reserved IP.** Do not destroy the stack
+(or the reserved IP) while testers use the app. Moving to a custom domain later (`site_address`) is a new
+origin: players reinstall the app.
+
+## Runbook
+Times are rough. "Console" = https://cloud.oracle.com after signing in. Oracle renames menu items from time
+to time: if a label differs, use the console's search bar.
+
+### 1. Create the Oracle Cloud account (once)
+1. Open https://signup.cloud.oracle.com, choose **Free Tier** sign-up, enter the account details.
+2. **Home region: India West (Mumbai).** This cannot be changed later, and Always Free resources exist only
+   in the home region. (If the account already exists with another home region, use that region instead:
+   set `region` accordingly; latency from India will be higher.)
+3. Verify the card (Oracle places a small temporary authorization; Always Free use is not charged).
+4. Wait for the "account is ready" e-mail, then sign in to the Console.
+
+### 2. Upgrade to Pay-As-You-Go and set a budget alert (once, ~10 min)
+Oracle may **reclaim idle Always Free VMs** (CPU, network and memory under 20 % over 7 days — a game server
+idles most of the time). Pay-As-You-Go accounts are not reclaimed, and Always Free resources stay free.
+1. Console → ☰ → **Billing & Cost Management** → **Upgrade and Manage Payment** → **Upgrade to Pay As You
+   Go** → confirm the card. Approval can take minutes to a day.
+2. Console → ☰ → **Billing & Cost Management** → **Budgets** → **Create Budget**: compartment = the root
+   (tenancy), schedule **monthly**, amount **1** (in the account's currency); add an alert rule: type
+   **Actual spend**, threshold **1 %** (or an absolute 0.01), e-mail recipients = your address. Any charge
+   then sends an e-mail.
+
+### 3. Collect what the stack needs (~5 min)
+1. **Tenancy OCID**: Console → profile icon (top right) → **Tenancy: <name>** → **OCID** → Copy.
+   The **compartment** can simply be the root compartment: use the same OCID.
+2. **SSH key** on your computer (macOS / Linux / Windows PowerShell):
+   ```bash
+   ssh-keygen -t ed25519 -f ~/.ssh/neontag -C neontag-admin     # press Enter twice (or set a passphrase)
+   cat ~/.ssh/neontag.pub                                         # the PUBLIC key: one line "ssh-ed25519 AAAA..."
+   ```
+   Keep `~/.ssh/neontag` (the private key) on your computer only.
+3. **Your public IP** (only it may use SSH): open https://checkip.amazonaws.com and write it as
+   `203.0.113.7/32`. Home and mobile connections often change their IP; when SSH stops answering, update
+   `admin_cidr` and apply again (step 4: it only changes the firewall rule).
+
+### 4. Create everything (~5 min of clicking, then 10–20 min of waiting)
+> Until the pull request that adds `deploy/oci/` is merged into `main`, the VM's first deploy needs the branch
+> name: clone with `-b <branch>` in option A and set `git_ref = "<branch>"` (A) / *Branch, tag or commit* (B).
+
+**Option A — Cloud Shell (Terraform, quickest).** Console → top bar **Developer tools** icon (`>_`) →
+**Cloud Shell** (it is already signed in as you and has `git` and `terraform`):
+```bash
+git clone https://github.com/akshsisodiya/neontag-ar.git
+cd neontag-ar/deploy/oci/terraform
+cp terraform.tfvars.example terraform.tfvars
+nano terraform.tfvars          # fill in tenancy_ocid, compartment_ocid, ssh_public_key, admin_cidr; Ctrl+O, Ctrl+X
+                               # (echo $OCI_TENANCY in Cloud Shell usually prints the tenancy OCID)
+terraform init
+terraform apply                # review the plan (about 7 resources), type "yes"
+terraform output               # game_url, healthz_url, public_ip, ssh_command (assumes the key ~/.ssh/neontag)
+```
+The Terraform **state** (which resources exist) is the file `terraform.tfstate` in that folder of your Cloud
+Shell home directory. It is needed to update or delete the stack later: keep the folder, and download a copy
+(Cloud Shell menu ⚙ → **Download** → `neontag-ar/deploy/oci/terraform/terraform.tfstate`). Cloud Shell home
+directories are deleted after 6 months without use. If `terraform plan` fails with an authentication or
+configuration error in Cloud Shell, use option B.
+
+**Option B — Resource Manager (managed Terraform, keeps the state for you).**
+1. On https://github.com/akshsisodiya/neontag-ar: **Code** → **Download ZIP** (or the zip of the branch).
+2. Console → ☰ → **Developer Services** → **Resource Manager** → **Stacks** → **Create stack** →
+   **My configuration** → **.Zip file** → upload the zip → **Working directory**:
+   `neontag-ar-main/deploy/oci/terraform` (the folder name inside the zip) → newest Terraform version offered →
+   **Next**.
+3. Fill in the form: compartment (the root), SSH public key (paste the `.pub` line), *SSH allowed from*
+   (`<your IP>/32`); optional: certificate e-mail. Leave the rest. **Next** → tick **Run apply** → **Create**.
+4. The apply job runs for a few minutes. Afterwards: stack → **Application information** (or the job's
+   **Outputs**) shows the game URL, the IP and the SSH command (it assumes the key from step 3,
+   `~/.ssh/neontag`; change the `-i` path if your key is elsewhere).
+Later changes: stack → **Edit** → **Edit stack** (variables) → **Apply**. Delete: **Destroy**, then delete the stack.
+
+**"Out of capacity" / "Out of host capacity"** (Always Free Arm VMs are often sold out in busy regions):
+- Just retry later (capacity changes during the day; early morning IST often works). The network part is
+  already created; a new apply only retries the VM: run `terraform apply` again (Cloud Shell) or stack →
+  **Apply** (Resource Manager). Cloud Shell ends sessions after about 20 minutes without keyboard input (and
+  after 24 hours at most), even while a command runs, so a retry loop such as
+  `until terraform apply -auto-approve; do sleep 300; done` only keeps going while you keep the tab in use
+  (press a key now and then); do not leave it unattended for hours. Resource Manager's **Apply** keeps no
+  session open: start one, check back later, repeat.
+- Pay-As-You-Go accounts (step 2) are reported to get Arm capacity more easily.
+- Mumbai has a single availability domain; in a region with several, set `availability_domain_number = 2` or `3`.
+- Keep 1 OCPU / 6 GB (the default); asking for less does not help much.
+- **Fallback: `instance_shape = "VM.Standard.E2.1.Micro"`** (x86, 1 GB RAM, Always Free) with
+  `swap_size_gb = 4`. 1 GB is not enough to build the image comfortably: the first-boot build may fail or
+  take very long. Then build the image on your computer (Docker Desktop) and load it on the VM:
+  ```bash
+  git clone https://github.com/akshsisodiya/neontag-ar.git && cd neontag-ar
+  SHA=$(git rev-parse HEAD); TAG=${SHA:0:12}                     # the commit main points to
+  docker buildx build --platform linux/amd64 -t neontag-ar:$TAG --load .
+  docker save neontag-ar:$TAG | gzip | ssh -i ~/.ssh/neontag ubuntu@<public_ip> 'gunzip | sudo docker load'
+  ssh -i ~/.ssh/neontag ubuntu@<public_ip> sudo neontag-deploy deploy $SHA --no-build
+  ```
+  Repeat for every update (`--no-build` refuses to build on the VM and uses the loaded image). When Arm
+  capacity becomes available later, switch: set `instance_shape = "VM.Standard.A1.Flex"` (Cloud Shell: in
+  `terraform.tfvars`; Resource Manager: Edit stack) and apply. The plan must say
+  `oci_core_instance.game must be replaced` (a change between the x86 and the Arm shape always rebuilds the VM;
+  OCI cannot change it in place). The new VM runs a fresh first boot (step 5); the reserved IP — and therefore
+  the URL — moves to it. If A1 is still out of capacity, the apply fails after the old VM is gone: retry as
+  above, or set the shape back to E2.1.Micro and apply to get the fallback again.
+
+### 5. First boot: wait and watch (~10–20 minutes)
+The VM installs updates and Docker, clones the repository and builds the image (the build takes several
+minutes on 1 OCPU). Follow it (the IP is `public_ip` from the outputs):
+```bash
+ssh -i ~/.ssh/neontag ubuntu@<public_ip>
+sudo tail -f /var/log/neontag-bootstrap.log      # ends with "done: https://<a-b-c-d>.sslip.io"
+cloud-init status --long                          # "status: done" when finished; errors are listed here
+sudo less /var/log/cloud-init-output.log          # everything cloud-init printed
+```
+SSH refuses at first? The VM may still be booting (1–2 min), or your IP is not `admin_cidr`.
+If the bootstrap log says "waiting for internet access" for more than a few minutes, check in the Console that
+the reserved public IP is attached to the VM (Compute → Instances → the VM → **Attached VNICs** → the VNIC →
+**IPv4 Addresses**).
+
+**If the first boot failed.** The first-boot script runs once. If its log ends with an `ERROR:` line — e.g.
+"no internet access after 30 minutes" (the reserved IP was attached late or not at all), "could not discover
+the public IP" (the IP echo services did not answer), an apt or git download error, or "the first deploy
+failed" — fix the cause (attach the IP: apply the stack again) and run the script again; it skips the steps
+already done:
+```bash
+sudo /usr/local/sbin/neontag-bootstrap
+```
+If the IP echo services keep failing, write the settings file yourself (the script keeps an existing one) and
+run it again — `public_ip` from the outputs with dashes; add `GIT_REF=<branch>` if you deploy a branch other
+than `main`, and `ACME_EMAIL=<address>` if you want the ZeroSSL fallback:
+```bash
+echo "SITE_ADDRESS=<a-b-c-d>.sslip.io" | sudo tee /etc/neontag/env
+sudo /usr/local/sbin/neontag-bootstrap
+```
+
+### 6. Check it works
+1. `https://<a-b-c-d>.sslip.io/healthz` in a browser (or `curl`) shows `{"ok":true,"rooms":0,...}`.
+2. On a phone: open `https://<a-b-c-d>.sslip.io` in **Chrome** (Android) or **Safari** (iPhone), allow the
+   camera, play a practice round, then **Install app** / **Add to Home Screen** (README → "Testing on phones").
+3. With two phones: create a room on one, join with the code on the other.
+If the browser shows a certificate error in the first minutes: Caddy may still be getting the certificate —
+see "Certificate problems" below.
+
+### 7. Update to a new version
+Every deploy ends running matches (rooms are in memory): deploy between play sessions.
+```bash
+ssh -i ~/.ssh/neontag ubuntu@<public_ip>
+sudo neontag-deploy                         # newest commit of GIT_REF (main); no-op if already deployed
+sudo neontag-deploy deploy <branch|tag|commit>
+```
+It fetches, builds `neontag-ar:<commit>` (a few minutes), swaps the game container, waits until `/healthz`
+answers through Caddy's network and **rolls back automatically** if the new version does not become healthy
+(the command then fails with "still running <old commit>"). Phones pick up the new app version after they
+close and reopen it (service worker). CI can run the same command over SSH later.
+
+### 8. Roll back
+```bash
+sudo neontag-deploy rollback               # back one release (repeat to go further, up to 3 releases)
+sudo neontag-deploy status                 # current release, release history, containers, health
+```
+
+### 9. Logs, status, restarts
+```bash
+sudo neontag-deploy status
+sudo docker compose -p neontag ps
+sudo docker compose -p neontag logs -f --tail 100 game     # game server
+sudo docker compose -p neontag logs -f --tail 100 caddy    # HTTPS / certificates
+systemctl status neontag                                   # boot-time start of the current release
+```
+- Containers restart automatically after a crash and after a reboot (`restart: unless-stopped` +
+  `neontag.service`). Any restart of the game container **ends running matches**; players then see their
+  session expire and create a new room.
+- Security updates install daily — Ubuntu's and Docker Engine's (Docker's apt repository is allowed in
+  unattended-upgrades; Docker runs with live-restore, so a Docker update does not stop the containers). If one
+  needs a reboot (kernel), the VM reboots at 03:00 IST.
+- Caddy (the internet-facing proxy): every deploy pulls the newest `caddy:2` image, and `neontag-refresh.timer`
+  does it weekly (Tuesday ~03:10 IST); Caddy is recreated only when the image changed, which ends running
+  matches. By hand: `sudo neontag-deploy refresh`. Check the timer: `systemctl list-timers neontag-refresh`.
+  The game image's base (Node.js) is refreshed on every deploy (`docker build --pull`): deploy now and then
+  even without code changes, e.g. `sudo neontag-deploy --force`.
+- `sudo reboot` is safe at any time between matches.
+- Caddy does not write access logs (no client IPs stored). To debug, do not edit the Caddyfile in
+  `/opt/neontag` (every deploy, rollback and `start` resets the checkout); add a site snippet on the host:
+  ```bash
+  sudo mkdir -p /etc/neontag/caddy/site
+  echo log | sudo tee /etc/neontag/caddy/site/debug.caddy      # access log to: docker compose -p neontag logs caddy
+  sudo neontag-deploy start                                     # reloads Caddy (no restart, matches keep running)
+  sudo rm /etc/neontag/caddy/site/debug.caddy && sudo neontag-deploy start   # when done
+  ```
+
+### 10. Change settings
+- **Certificate e-mail, hostname, default branch**: `sudo nano /etc/neontag/env` (`ACME_EMAIL`,
+  `SITE_ADDRESS`, `GIT_REF`), then `sudo neontag-deploy start`.
+- **SSH address range** (`admin_cidr`), shape, etc.: change the variable and apply again (Cloud Shell:
+  `terraform apply`; Resource Manager: Edit stack → Apply). A shape change between Arm (A1) and x86 (E2)
+  replaces the VM (step 4, fallback); OCPUs / memory change in place (OCI restarts the VM, ending matches).
+  Changes to `ssh_public_key` or the first-boot
+  script only apply to a new VM: `terraform apply -replace=oci_core_instance.game` (Resource Manager:
+  terminate the VM in the Console — Compute → Instances → the VM → Terminate, boot volume included — then
+  Apply the stack). Replacing the VM keeps the reserved IP and
+  the URL but ends matches and takes a fresh first boot; Caddy then requests a new certificate.
+
+### 11. Certificate problems
+Caddy requests the certificate for `<a-b-c-d>.sslip.io` from **Let's Encrypt** on first start and renews it
+by itself. sslip.io names share Let's Encrypt's limits (sslip.io is not on the Public Suffix List, although
+Let's Encrypt has raised its limits for it). If `sudo docker compose -p neontag logs caddy` shows Let's
+Encrypt refusing (e.g. "too many certificates" / rate limit):
+1. Set `ACME_EMAIL=<your address>` in `/etc/neontag/env` and run `sudo neontag-deploy start`. With an e-mail,
+   Caddy also tries **ZeroSSL**, which needs the e-mail to create its account (it then sends expiry notices).
+2. Wait: Caddy retries with back-off by itself.
+Do not delete the `neontag_caddy_data` Docker volume: it holds the certificate and the ACME account, and
+re-requesting counts against the limits.
+
+### 12. Backups and cost
+- **No backups needed**: the server keeps no data (rooms are in memory; the code is on GitHub). Everything is
+  recreated by the stack + first boot. Only the Caddy volume (certificate) is worth keeping, and it is
+  re-obtained automatically if lost.
+- **Cost**: the A1 VM (Always Free allowance, reported as 2 OCPU / 12 GB per tenancy in 2026; this uses
+  1 / 6; more OCPUs or memory than the allowance are billed), the 50 GB boot volume (200 GB free), the VCN and 10 TB/month of outbound data are Always Free.
+  OCI lists no charge for a reserved public IPv4 address — re-check the OCI price list and keep the budget
+  alert from step 2. Expected bill: 0.
+
+### 13. Tear down
+**This releases the reserved IP: the URL stops working for good and installed apps break.**
+- Cloud Shell: `cd ~/neontag-ar/deploy/oci/terraform && terraform destroy` (needs the state file).
+- Resource Manager: stack → **Destroy** → then **More actions → Delete stack**.
+- Check Console → Compute → Instances and Networking → Reserved public IPs that nothing is left.
+
+### Troubleshooting
+| Symptom | Check |
+|---|---|
+| Page does not load at all | `curl -I http://<public_ip>` from your computer: no answer → security list (stack) or in-VM firewall (`sudo iptables -L INPUT -n --line-numbers` must show ACCEPT for 80/443 before the REJECT); `sudo neontag-deploy status` |
+| Certificate error | Caddy log (section 11); DNS: `nslookup <a-b-c-d>.sslip.io` must return the public IP |
+| `/healthz` fails, page loads | `sudo docker compose -p neontag logs game` |
+| Camera does not start | The URL must be `https://`; on iPhone use Safari; see README → Troubleshooting |
+| Deploy fails while building | Usually a download during `npm ci` (pose models): run it again; the old release keeps running |
+| After running `iptables-restore` by hand the site is down | It flushes Docker's FORWARD rules: `sudo systemctl restart docker` (puts them back; live-restore keeps the containers and matches running). `netfilter-persistent start/restart` (also run by an automatic upgrade of that package) does this restart by itself (`/etc/systemd/system/netfilter-persistent.service.d/neontag-docker.conf`). Never `netfilter-persistent save` while Docker runs |
+| First boot stopped with `ERROR:` in `/var/log/neontag-bootstrap.log` | Runbook step 5, "If the first boot failed": `sudo /usr/local/sbin/neontag-bootstrap` |
+
+## Gotchas
+- **Idle reclamation**: Oracle may reclaim Always Free VMs whose CPU and network (and memory on A1) stay under
+  20% over 7 days — a game server idles most of the time. Upgrade the account to Pay-As-You-Go (Always Free
+  resources stay free). Runbook step 2.
+- **A1 capacity / allowance**: "out of capacity" errors are common in busy regions; reports say the Always
+  Free A1 allowance was cut to 2 OCPU / 12 GB in 2026 (enough here: the default is 1 / 6). The stack accepts up
+  to 4 OCPU / 24 GB, but anything above the tenancy's free allowance is billed on a Pay-As-You-Go account.
+  Fallback: VM.Standard.E2.1.Micro (1 GB RAM) with the image built elsewhere (runbook step 4); switching
+  between the Arm and the x86 shape rebuilds the VM.
+- **Home region**: Always Free resources exist only in the home region chosen at sign-up.
+- **Two firewalls**: the OCI security list (Terraform) and Oracle's iptables rules inside the Ubuntu image
+  (`/etc/iptables/rules.v4`: REJECT in INPUT and FORWARD). The first boot opens 80/443 (+UDP 443) in INPUT.
+  Docker-published ports pass through FORWARD, where Docker inserts its own rules ahead of Oracle's REJECT each
+  time it starts.
+- **Arm64**: the image is built on the VM itself, so it is native `linux/arm64` (the server is plain Node.js;
+  AR runs in the phone's browser). An arm64 build was verified under QEMU in the development sandbox.
+- **No public IP at the very start of first boot**: expected (see "How the VM learns its hostname").
+
+## Access from the development sandbox
+The sandbox cannot reach OCI APIs (network policy), and OCI requires each API request to be signed with the
+owner's private key, which would then have to live inside the sandbox. So engineering writes and validates
+`deploy/oci/` (terraform validate with the oracle/oci provider, cloud-init schema, shellcheck, arm64 image
+build, the compose stack run locally with Caddy), and the owner applies it (runbook). Later, CI can deploy by
+running `sudo neontag-deploy deploy <commit>` over SSH with a deploy key stored as a GitHub secret.
+
+## Other options (for reference; see ADR-0012)
 | Option | Cost (researched 2026-12-18) | Good for |
 |---|---|---|
 | Laptop + Cloudflare quick tunnel (`cloudflared tunnel --url http://localhost:8787`) | Free | Ad-hoc phone tests |
-| **Render Starter** (Docker, `render.yaml`) | ~$7/month | Least effort; always on; auto-deploy from GitHub |
+| Render Starter (Docker, `render.yaml`) | ~$7/month | Least effort; always on; auto-deploy from GitHub |
 | Render free | $0 | Quick check only: sleeps after 15 min idle, ~1 min to wake, restarts wipe rooms |
 | Fly.io | ~$2.19/month smallest machine in base regions | Cheap always-on; no free tier; more setup |
-| **Oracle Cloud (OCI) Always Free VM** | $0 (+ domain) | Free hosting; owner manages a VM |
-Prices mostly from third-party write-ups and provider pages: re-check before committing.
+Not needed on OCI: load balancer (the free one is capped at 10 Mbps — too slow for ~10 MB first loads),
+Functions / API Gateway (no long-lived WebSockets), Kubernetes (overkill), Container Registry (images are built
+on the VM).
 
-## Oracle Cloud (OCI) setup, if chosen
-### Services
-| Service | Purpose | Needed |
-|---|---|---|
-| Compute: VM.Standard.A1.Flex (Arm) 1 OCPU / 6 GB, Ubuntu | Runs the game container + Caddy | Yes (Always Free) |
-| Boot volume ~50 GB | OS + images | Yes (Always Free: 200 GB total) |
-| VCN: public subnet, internet gateway, route table | Lets phones reach the VM | Yes |
-| Security list / NSG: TCP 80 + 443 from anywhere, 22 from the owner's IP | Firewall | Yes |
-| Domain + DNS A record (owner's DNS provider or OCI DNS) | Trusted HTTPS certificate (Let's Encrypt via Caddy) | Yes |
-| Reserved public IP | Keeps the address when the VM is rebuilt | Optional |
-| Resource Manager (managed Terraform) / Cloud Shell | Create everything from code with one Apply / run commands already signed in | Optional, recommended |
-| Container Registry (OCIR) | Store images built by CI (or use GitHub's registry) | Optional |
-| Monitoring + Notifications | Email alert when the VM or `/healthz` is down | Optional |
-| Object Storage (Always Free 20 GB) | Database backups (phase 2) | Optional |
-Not needed: load balancer (the free one is capped at 10 Mbps — too slow for ~10 MB first loads), Functions /
-API Gateway (no long-lived WebSockets), Kubernetes (overkill).
-
-### Gotchas
-- **Idle reclamation**: Oracle may reclaim Always Free VMs whose CPU and network (and memory on A1) stay under
-  20% over 7 days — a game server idles most of the time. Upgrade the account to Pay-As-You-Go (Always Free
-  resources stay free).
-- **A1 capacity / allowance**: "out of capacity" errors are common in busy regions; reports say the Always
-  Free A1 allowance was cut to 2 OCPU / 12 GB in 2026 (enough here). Fallback: VM.Standard.E2.1.Micro (1 GB
-  RAM) with the image built elsewhere.
-- **Home region**: Always Free resources exist only in the home region chosen at sign-up.
-- **Two firewalls**: Oracle's Ubuntu images also block ports with iptables inside the VM — open 80/443 there
-  too (the setup script will).
-- **Arm64**: build the Docker image for `linux/arm64` (fine: the server is plain Node.js; AR runs in the
-  phone's browser).
-
-### Access from the development sandbox
-The sandbox cannot reach OCI APIs (network policy), and OCI requires each API request to be signed with the
-owner's private key, which would then have to live inside the sandbox. So the plan is:
-1. Engineering writes `deploy/oci/`: Terraform stack (VCN, subnet, gateway, security list, reserved IP, VM),
-   cloud-init (Docker, firewall rules, unattended security updates, game + Caddy), and a GitHub Actions
-   workflow (build arm64 image → push → deploy over SSH).
-2. The owner applies it from OCI Cloud Shell (`terraform apply`) or uploads the stack to Resource Manager and
-   clicks Apply, then adds one DNS record.
-3. Updates deploy automatically from GitHub Actions using secrets stored in GitHub (SSH deploy key, host).
-
-## Hardening checklist before a public link (task list)
-- [ ] Code in a GitHub repository (decision D1).
+## Hardening checklist before a public link
+- [x] Code in a GitHub repository (decision D1).
 - [ ] CI: typecheck + unit tests + build on every push; Playwright E2E on pull requests; deploy only after
-      checks pass.
-- [ ] Real client IP behind the proxy (`TRUST_PROXY` → `X-Forwarded-For` / platform header); per-IP limits on
-      WebSocket connections and failed room-code joins (today the join-failure limit is per connection).
+      checks pass (no workflow yet; deploy target: `neontag-deploy` over SSH).
+- [ ] Real client IP behind the proxy (`TRUST_PROXY` → `X-Forwarded-For`, #3); per-IP limits on WebSocket
+      connections and failed room-code joins (today the join-failure limit is per connection). Caddy already
+      sets `X-Forwarded-For`; until #3 every client appears with Caddy's address.
 - [ ] Optional `ALLOWED_ORIGINS` check on the WebSocket upgrade (mandatory once cookies are used, phase 2).
 - [ ] Pin SHA-256 checksums of the pose models downloaded at build time.
-- [ ] On shutdown (deploy/restart) tell connected clients "server updating" so they show a clear message.
-- [ ] Service-worker updates apply between matches, not during one; bump `VERSION` in `sw.js` per release.
-- [ ] Slim runtime image (production dependencies only, no install scripts).
-- [ ] Monitoring: platform logs + uptime check on `/healthz`.
-- [ ] Runbook in this file for the chosen platform.
+- [ ] On shutdown (deploy/restart) tell connected clients "server updating" so they show a clear message
+      (the server closes sockets with code 1001 "Server shutting down"; the client shows no specific message).
+- [x] Service-worker updates apply between matches (no `skipWaiting`), and the cache version is stamped on
+      every build (ADR-0015, ADR-0022).
+- [x] Slim runtime image (production dependencies only, no install scripts, non-root user).
+- [ ] Monitoring: logs (`docker compose logs`) and the container health check exist; no external uptime check
+      on `/healthz` or alert yet (any free uptime monitor can poll `https://<a-b-c-d>.sslip.io/healthz`).
+- [x] Runbook in this file for the chosen platform.
+- [x] HTTPS with automatic certificates, HSTS, SSH only from `admin_cidr` with a key, unattended security
+      updates (Ubuntu + Docker Engine), Caddy image refreshed on every deploy and weekly, legacy instance
+      metadata endpoints off, game container without published port, internet access or write access to its
+      filesystem.

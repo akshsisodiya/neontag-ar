@@ -18,7 +18,7 @@ product owner's decision (see the open-decisions table in `docs/STATUS.md` and t
 | [0009](0009-build-process.md) | Contracts first, parallel module engineers, resumable agents | Accepted |
 | [0010](0010-accepted-contract-deviations.md) | Deviations from the original contracts accepted during the build | Accepted |
 | [0011](0011-documentation-and-handoff.md) | Documentation and handoff process | Accepted |
-| [0012](0012-hosting-and-deployment.md) | Hosting and deployment | Proposed |
+| [0012](0012-hosting-and-deployment.md) | Hosting and deployment | Superseded by 0025 |
 | [0013](0013-accounts-friends-invites.md) | Accounts, friends, direct invites and a database | Proposed |
 | [0014](0014-first-person-gun-placement.md) | Gun scales with orientation, mirrors in left-handed mode | Accepted |
 | [0015](0015-service-worker-versioning.md) | Service worker cache version stamped at build time | Accepted (model-cache part superseded by 0022) |
@@ -30,6 +30,7 @@ product owner's decision (see the open-decisions table in `docs/STATUS.md` and t
 | [0022](0022-model-cache-versioned-by-content-and-full-precache.md) | Model/WASM cache named after a content hash; every built chunk precached | Accepted |
 | [0023](0023-vision-pipeline-failure-recovery.md) | Vision pipeline: frame deadline, crash budget per time window, failures reported to the UI | Accepted |
 | [0024](0024-body-anchors-on-the-wire-in-camera-frame-orientation.md) | Body anchors cross devices in camera-frame orientation | Accepted |
+| [0025](0025-oci-always-free-mumbai-sslip.md) | Oracle Cloud Always Free in Mumbai, `https://<a-b-c-d>.sslip.io` of a reserved IP, image built on the VM, Caddy | Accepted |
 
 ## Template
 ```markdown

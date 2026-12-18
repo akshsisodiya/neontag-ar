@@ -81,8 +81,11 @@ stops working when your laptop sleeps, so it is for test sessions, not for shari
 - Run **exactly one instance**: rooms live in the server's memory. The WebSocket is at `/ws` on the same
   origin, so the proxy must allow WebSocket upgrades.
 
-Hosting options and costs (Render, Fly.io, Railway, Oracle Cloud Always Free) are compared in
-[ADR-0012](docs/decisions/0012-hosting-and-deployment.md).
+**The project's own server** runs on Oracle Cloud Always Free (Mumbai) at `https://<a-b-c-d>.sslip.io` of a
+reserved IP ([ADR-0025](docs/decisions/0025-oci-always-free-mumbai-sslip.md)): Terraform, cloud-init, Caddy and
+the deploy script are in [`deploy/oci/`](deploy/oci); the step-by-step runbook (set-up, update, rollback, logs,
+tear-down) is in [docs/deployment.md](docs/deployment.md#runbook). Other hosting options and costs (Render,
+Fly.io, Railway) are compared in [ADR-0012](docs/decisions/0012-hosting-and-deployment.md).
 
 ### (c) Same Wi-Fi, no internet hosting: `npm run lan`
 ```bash

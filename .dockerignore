@@ -5,6 +5,8 @@
 .dockerignore
 Dockerfile
 render.yaml
+# Deployment code (Terraform, cloud-init, compose, Caddy) is not part of the image.
+deploy
 node_modules
 dist
 certs

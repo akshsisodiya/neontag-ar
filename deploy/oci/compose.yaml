@@ -1,0 +1,72 @@
+# NeonTag AR on the OCI VM: the game container behind Caddy (automatic HTTPS). Started by deploy.sh:
+#   TAG=<commit> docker compose --env-file /etc/neontag/env -f deploy/oci/compose.yaml up -d --wait
+# Variables: TAG (image tag = commit, set by deploy.sh), SITE_ADDRESS (hostname Caddy serves),
+# NEONTAG_CADDY_GLOBAL_DIR (optional Caddy global-option snippets, default /etc/neontag/caddy).
+# Rooms live in the game server's memory: exactly ONE game container (no scaling, no replicas).
+name: neontag
+
+services:
+  game:
+    image: neontag-ar:${TAG:?TAG must be set (deploy.sh sets it)}
+    restart: unless-stopped
+    # Reachable only from Caddy over the internal network: no published ports, no internet access.
+    networks: [backend]
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      NODE_ENV: production
+      PORT: "8787"
+      HOST: 0.0.0.0
+      NO_QR: "1"
+    healthcheck:
+      # Same check as the Dockerfile's HEALTHCHECK, polled every 2 s while starting so deploys finish fast.
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/healthz').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+      start_interval: 2s
+    # The server closes WebSockets and exits on SIGTERM; give it time before SIGKILL.
+    stop_grace_period: 10s
+    mem_limit: 1g
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [game]
+    networks: [edge, backend]
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp" # HTTP/3
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?SITE_ADDRESS must be set in /etc/neontag/env}
+    volumes:
+      - ./caddy:/etc/caddy:ro
+      - ${NEONTAG_CADDY_GLOBAL_DIR:-/etc/neontag/caddy}:/etc/neontag-caddy:ro
+      - caddy_data:/data # certificates and ACME account: keep (rate limits)
+      - caddy_config:/config
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }
+
+networks:
+  edge: {}
+  backend:
+    internal: true
+
+volumes:
+  caddy_data: {}
+  caddy_config: {}

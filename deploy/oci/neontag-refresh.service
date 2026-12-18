@@ -1,0 +1,12 @@
+# NeonTag AR: pull the newest caddy:2 image and restart Caddy if it changed (security updates for the
+# internet-facing proxy). Started weekly by neontag-refresh.timer; installed by the first-boot setup.
+[Unit]
+Description=NeonTag AR: update the Caddy image
+Requires=docker.service
+After=docker.service network-online.target neontag.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/neontag/deploy/oci/deploy.sh refresh
+TimeoutStartSec=900

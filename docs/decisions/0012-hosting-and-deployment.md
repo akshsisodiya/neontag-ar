@@ -1,5 +1,5 @@
 # ADR-0012: Hosting and deployment
-- Status: Proposed — waiting for decisions D2 (hosting), D3 (region), D4 (domain) in `docs/STATUS.md`
+- Status: Superseded by ADR-0025
 - Date: 2026-12-18
 - Decided by: product owner (pending)
 

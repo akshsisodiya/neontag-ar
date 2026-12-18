@@ -1,0 +1,18 @@
+# NeonTag AR: start the current release (game + Caddy, docker compose) at boot.
+# Installed by the first-boot setup (cloud-init) as /etc/systemd/system/neontag.service.
+# Docker's restart policy already restarts both containers; this unit makes sure the current release is up
+# even if a container was removed, and gives "systemctl status neontag" as a quick check.
+[Unit]
+Description=NeonTag AR game server (docker compose: game + Caddy)
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/opt/neontag/deploy/oci/deploy.sh start
+TimeoutStartSec=900
+
+[Install]
+WantedBy=multi-user.target

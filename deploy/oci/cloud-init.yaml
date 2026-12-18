@@ -1,0 +1,280 @@
+#cloud-config
+# NeonTag AR game server: first-boot setup (Terraform templatefile; rendered into the VM's user_data).
+# Template variables: repo_url, git_ref, acme_email, site_address, swap_size_gb, instance_name.
+# Template syntax: a dollar or percent sign followed by an opening brace is interpolated; double the sign
+# to write one literally (the shell parameter expansion in write_env below is written that way).
+#
+# What it does (log: /var/log/neontag-bootstrap.log; cloud-init's own: /var/log/cloud-init-output.log):
+#   1. swap file, unattended security upgrades (cloud-config modules, no network needed);
+#   2. /usr/local/sbin/neontag-bootstrap (runcmd), which needs the internet and therefore first waits for the
+#      reserved public IP that Terraform attaches a minute or two after the VM starts, then:
+#      discovers the public IP -> SITE_ADDRESS=<a-b-c-d>.sslip.io; opens TCP 80/443 (+ UDP 443) in Oracle's
+#      iptables rules; installs Docker Engine + compose plugin from Docker's apt repository; clones the
+#      repository to /opt/neontag; writes /etc/neontag/env; builds and starts the game + Caddy with
+#      deploy/oci/deploy.sh; enables neontag.service (starts the current release at boot) and
+#      neontag-refresh.timer (weekly Caddy image update).
+
+timezone: Etc/UTC
+
+%{ if swap_size_gb > 0 ~}
+swap:
+  filename: /swapfile
+  size: ${swap_size_gb * 1024 * 1024 * 1024}
+  maxsize: ${swap_size_gb * 1024 * 1024 * 1024}
+%{ endif ~}
+
+write_files:
+  - path: /etc/neontag/bootstrap.env
+    permissions: "0644"
+    content: |
+      # Values from the Terraform stack (used once, at first boot, by /usr/local/sbin/neontag-bootstrap).
+      REPO_URL='${repo_url}'
+      GIT_REF='${git_ref}'
+      ACME_EMAIL='${acme_email}'
+      SITE_ADDRESS_OVERRIDE='${site_address}'
+      INSTANCE_NAME='${instance_name}'
+
+  # Security updates every day; when an update needs a reboot (kernel), reboot at 21:30 UTC = 03:00 IST.
+  # A reboot restarts the game server, which ends running matches; it happens only when an update needs it.
+  # Docker Engine, containerd and the compose / buildx plugins come from Docker's own apt repository, which
+  # Ubuntu's defaults do not update: allow that origin too (live-restore keeps the containers running while
+  # the Docker daemon restarts for an update).
+  - path: /etc/apt/apt.conf.d/52neontag-unattended-upgrades
+    permissions: "0644"
+    content: |
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+      APT::Periodic::AutocleanInterval "7";
+      Unattended-Upgrade::Origins-Pattern { "origin=Docker,label=Docker CE"; };
+      Unattended-Upgrade::Remove-Unused-Kernel-Packages "true";
+      Unattended-Upgrade::Remove-Unused-Dependencies "true";
+      Unattended-Upgrade::Automatic-Reboot "true";
+      Unattended-Upgrade::Automatic-Reboot-Time "21:30";
+
+  # Docker: rotate container logs; keep containers running while the Docker daemon itself restarts.
+  - path: /etc/docker/daemon.json
+    permissions: "0644"
+    content: |
+      {
+        "log-driver": "json-file",
+        "log-opts": { "max-size": "10m", "max-file": "5" },
+        "live-restore": true
+      }
+
+  # Oracle's rules.v4 ends FORWARD with a REJECT; Docker-published ports work only because Docker inserts its
+  # own FORWARD rules ahead of it when it starts. Reloading rules.v4 (netfilter-persistent start/restart, which
+  # an automatic upgrade of that package runs) wipes Docker's rules, so restart Docker right after: it puts
+  # them back, and live-restore keeps the containers (and matches) running. No-op while Docker is stopped.
+  - path: /etc/systemd/system/netfilter-persistent.service.d/neontag-docker.conf
+    permissions: "0644"
+    content: |
+      [Service]
+      ExecStartPost=-/bin/systemctl --no-block try-restart docker.service
+
+  - path: /usr/local/sbin/neontag-bootstrap
+    permissions: "0755"
+    content: |
+      #!/usr/bin/env bash
+      # First-boot setup of the NeonTag AR server (written by cloud-init). Safe to re-run (e.g. after a failed
+      # first boot, see docs/deployment.md, runbook step 5):
+      #   sudo /usr/local/sbin/neontag-bootstrap
+      set -euo pipefail
+      exec > >(tee -a /var/log/neontag-bootstrap.log) 2>&1
+
+      # shellcheck source=/dev/null
+      . /etc/neontag/bootstrap.env
+      export DEBIAN_FRONTEND=noninteractive
+      APP_DIR=/opt/neontag
+      ENV_FILE=/etc/neontag/env
+
+      log() { printf '%s neontag-bootstrap: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
+
+      # apt-get, waiting for the dpkg / apt lists locks instead of failing at once: on a fresh VM apt-daily
+      # or unattended-upgrades often runs at the same time as this script. Retries a few times as well.
+      apt_get() {
+        local i
+        for i in 1 2 3 4 5; do
+          if apt-get -o DPkg::Lock::Timeout=600 -q "$@"; then return 0; fi
+          log "apt-get $1 failed (attempt $i of 5); retrying in 30 s"
+          sleep 30
+        done
+        return 1
+      }
+
+      # The VM starts without a public IP; Terraform attaches the reserved one shortly after. Until then
+      # there is no route to the internet, so wait for it (up to 30 minutes).
+      wait_for_internet() {
+        local i
+        for i in $(seq 1 180); do
+          if curl -fsS --max-time 5 -o /dev/null https://download.docker.com/; then
+            log "internet reachable"
+            return 0
+          fi
+          [ $((i % 6)) -eq 1 ] && log "waiting for internet access (reserved public IP not attached yet?)"
+          sleep 10
+        done
+        log "ERROR: no internet access after 30 minutes"
+        return 1
+      }
+
+      # Public IPv4 as seen from the internet: ask several echo services; every answer must agree.
+      discover_public_ip() {
+        local i url ip answer
+        for i in $(seq 1 30); do
+          answer=""
+          for url in https://checkip.amazonaws.com https://api.ipify.org https://ipv4.icanhazip.com; do
+            ip=$(curl -4fsS --max-time 5 "$url" 2>/dev/null | tr -d '[:space:]') || ip=""
+            [[ $ip =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || continue
+            if [ -z "$answer" ]; then
+              answer=$ip
+            elif [ "$answer" != "$ip" ]; then
+              answer="MISMATCH"
+            fi
+          done
+          if [ -n "$answer" ] && [ "$answer" != "MISMATCH" ]; then
+            printf '%s\n' "$answer"
+            return 0
+          fi
+          sleep 10
+        done
+        return 1
+      }
+
+      # Oracle's Ubuntu images ship iptables rules (/etc/iptables/rules.v4) that REJECT everything but SSH in
+      # INPUT and everything in FORWARD. Open 80/443 (+ UDP 443) in INPUT before the REJECT rule. Docker-
+      # published ports go through FORWARD instead: Docker inserts its own rules at the top of FORWARD, ahead
+      # of Oracle's REJECT, every time it starts, so nothing else is needed there. Only the file is edited and
+      # reloaded (before Docker is installed), so Docker's rules are never saved into it.
+      open_firewall() {
+        local rules=/etc/iptables/rules.v4 tmp
+        if [ ! -f "$rules" ]; then
+          log "no $rules: no in-VM firewall rules to change"
+          return 0
+        fi
+        if grep -q 'neontag' "$rules"; then
+          log "firewall rules already open"
+          return 0
+        fi
+        tmp=$(mktemp)
+        awk '
+          !done && /^-A INPUT .*-j REJECT/ {
+            print "-A INPUT -p tcp -m state --state NEW -m tcp --dport 80 -m comment --comment neontag -j ACCEPT"
+            print "-A INPUT -p tcp -m state --state NEW -m tcp --dport 443 -m comment --comment neontag -j ACCEPT"
+            print "-A INPUT -p udp -m udp --dport 443 -m comment --comment neontag -j ACCEPT"
+            done = 1
+          }
+          { print }
+        ' "$rules" > "$tmp"
+        cat "$tmp" > "$rules"
+        rm -f "$tmp"
+        if command -v docker >/dev/null 2>&1 && systemctl is-active --quiet docker; then
+          # Re-run after Docker was installed: add the rules live instead of reloading the whole file.
+          iptables -I INPUT 1 -p tcp -m state --state NEW -m tcp --dport 80 -m comment --comment neontag -j ACCEPT
+          iptables -I INPUT 1 -p tcp -m state --state NEW -m tcp --dport 443 -m comment --comment neontag -j ACCEPT
+          iptables -I INPUT 1 -p udp -m udp --dport 443 -m comment --comment neontag -j ACCEPT
+        else
+          iptables-restore < "$rules"
+        fi
+        log "opened TCP 80/443 and UDP 443 in $rules"
+      }
+
+      install_packages() {
+        log "installing base packages"
+        echo 'iptables-persistent iptables-persistent/autosave_v4 boolean false' | debconf-set-selections
+        echo 'iptables-persistent iptables-persistent/autosave_v6 boolean false' | debconf-set-selections
+        apt_get update
+        apt_get install -y ca-certificates curl git unattended-upgrades iptables-persistent
+      }
+
+      install_docker() {
+        if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then
+          log "Docker already installed"
+        else
+          log "installing Docker Engine + compose plugin from Docker's apt repository"
+          install -m 0755 -d /etc/apt/keyrings
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 https://download.docker.com/linux/ubuntu/gpg \
+            -o /etc/apt/keyrings/docker.asc
+          chmod a+r /etc/apt/keyrings/docker.asc
+          # shellcheck source=/dev/null
+          codename=$(. /etc/os-release && echo "$VERSION_CODENAME")
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $codename stable" \
+            > /etc/apt/sources.list.d/docker.list
+          apt_get update
+          apt_get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+        fi
+        systemctl enable --now docker
+      }
+
+      write_env() {
+        local ip site
+        if [ -f "$ENV_FILE" ]; then
+          log "$ENV_FILE exists: kept as is"
+          return 0
+        fi
+        if [ -n "$SITE_ADDRESS_OVERRIDE" ]; then
+          site=$SITE_ADDRESS_OVERRIDE
+        else
+          ip=$(discover_public_ip) || { log "ERROR: could not discover the public IP"; return 1; }
+          site="$${ip//./-}.sslip.io"
+        fi
+        log "site address: $site"
+        install -d -m 0755 /etc/neontag
+        cat > "$ENV_FILE" <<EOF
+      # NeonTag AR deployment settings, read by deploy/oci/deploy.sh and docker compose (KEY=value, no quotes).
+      # Hostname Caddy serves and gets the certificate for (default: the reserved public IP as <a-b-c-d>.sslip.io).
+      SITE_ADDRESS=$site
+      # Optional e-mail for the certificate authority; when set, Caddy can fall back to ZeroSSL.
+      ACME_EMAIL=$ACME_EMAIL
+      # Branch (or tag) "deploy.sh deploy" builds when no ref is given.
+      GIT_REF=$GIT_REF
+      EOF
+        chmod 0644 "$ENV_FILE"
+      }
+
+      clone_repo() {
+        if [ -d "$APP_DIR/.git" ]; then
+          log "repository already cloned in $APP_DIR"
+          return 0
+        fi
+        log "cloning $REPO_URL into $APP_DIR"
+        local i
+        for i in 1 2 3 4 5; do
+          if git clone --quiet "$REPO_URL" "$APP_DIR"; then return 0; fi
+          rm -rf "$APP_DIR"
+          log "git clone failed (attempt $i of 5); retrying in 20 s"
+          sleep 20
+        done
+        return 1
+      }
+
+      main() {
+        log "first-boot setup of $INSTANCE_NAME started"
+        wait_for_internet
+        open_firewall
+        install_packages
+        install_docker
+        clone_repo
+        write_env
+        local unit
+        for unit in neontag.service neontag-refresh.service neontag-refresh.timer; do
+          install -m 0644 "$APP_DIR/deploy/oci/$unit" "/etc/systemd/system/$unit"
+        done
+        ln -sf "$APP_DIR/deploy/oci/deploy.sh" /usr/local/bin/neontag-deploy
+        systemctl daemon-reload
+        systemctl enable neontag.service
+        systemctl enable --now neontag-refresh.timer
+        log "building and starting the game (this takes several minutes on 1 OCPU)"
+        if ! "$APP_DIR/deploy/oci/deploy.sh" deploy; then
+          log "ERROR: the first deploy failed; fix the cause, then run: sudo neontag-deploy"
+          return 1
+        fi
+        touch /var/lib/neontag/bootstrap-done
+        log "done: https://$(sed -n 's/^SITE_ADDRESS=//p' "$ENV_FILE")"
+      }
+
+      main "$@"
+
+runcmd:
+  - [/usr/local/sbin/neontag-bootstrap]
+
+final_message: "NeonTag AR first boot finished after $UPTIME seconds (details: /var/log/neontag-bootstrap.log)"

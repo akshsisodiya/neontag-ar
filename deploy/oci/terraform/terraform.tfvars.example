@@ -1,0 +1,17 @@
+# Copy to terraform.tfvars (git-ignored) and fill in, or export TF_VAR_<name> variables instead.
+# Nothing here is secret, but keep your own values out of the repository.
+
+tenancy_ocid     = "ocid1.tenancy.oc1..aaaaexample"
+compartment_ocid = "ocid1.tenancy.oc1..aaaaexample" # the root compartment (= tenancy) is fine
+region           = "ap-mumbai-1"                    # must be the tenancy's HOME region for Always Free
+
+ssh_public_key = "ssh-ed25519 AAAAexample neontag-admin"
+admin_cidr     = "203.0.113.7/32" # your public IP + /32 (SSH is allowed only from here)
+
+# Optional
+# acme_email                 = ""            # certificate-authority e-mail; enables the ZeroSSL fallback
+# availability_domain_number = 1
+# instance_ocpus             = 1
+# instance_memory_gb         = 6
+# git_ref                    = "main"
+# site_address               = ""            # a custom domain instead of <a-b-c-d>.sslip.io
