@@ -3,6 +3,17 @@
 Newest first. One entry per working session: what was done, why, and what is next. Keep it short and link
 to ADRs / designs for details.
 
+## 2026-12-19 (landscape, match length)
+- Pull request #51 merged by the owner's request (#45–#47, #49, #50).
+- #52 landscape-only app (owner): iPhone gets a rotate prompt (owner chose it over software rotation),
+  Android locks. Every screen re-laid out for 568×320 and up; E2E moved to landscape viewports and fixtures.
+  Three-lens review (layout, orientation, AR/tests): 11 findings, all fixed. ADR-0033.
+- #53 match length (owner): the existing 2/3/5/10-min setting was hidden behind Edit; the owner chose
+  "show it up front". It is now a one-tap picker on the host's lobby (first on narrow screens), and guests see
+  it. Deviation for the owner to confirm: it was removed from the Edit panel and the settings chips, so it
+  is not shown twice.
+- Result: 55 test files / 746 tests, E2E 20/20.
+
 ## 2026-12-19 (continued)
 - Hosting: the Render service was first created in Oregon, because `main`'s `render.yaml` had no region, then
   recreated in Singapore after pull request #48. Live. Account issue #18 closed; #20 waits for a phone check.

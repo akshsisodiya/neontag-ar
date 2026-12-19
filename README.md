@@ -122,8 +122,8 @@ do not**, so use (a) or (b) to test installation.
 5. Players tap **Ready** (optional); the host taps **Start match** (needs at least 2 connected players).
 
 <p>
-  <img src="docs/screenshots/lobby-host.png" width="400" alt="Lobby as seen by the host: room code, QR code, players, start button">
-  <img src="docs/screenshots/lobby-guest.png" width="400" alt="Lobby as seen by a guest: ready button">
+  <img src="docs/screenshots/lobby-host.png" width="400" alt="Lobby as seen by the host: room code, QR code, match length picker, players, start button">
+  <img src="docs/screenshots/lobby-guest.png" width="400" alt="Lobby as seen by a guest: the match length chosen by the host, ready button">
   <img src="docs/screenshots/practice.png" width="400" alt="Practice mode: a training dummy with a nameplate">
   <img src="docs/screenshots/practice-drones.png" width="400" alt="Practice drones in an empty room: a headshot on DRONE 1">
   <img src="docs/screenshots/results.png" width="400" alt="Results: winner banner and standings">

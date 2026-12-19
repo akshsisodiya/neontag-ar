@@ -18,8 +18,12 @@ This document is the contract between modules. Type-level contracts live in
    pre-fill the join code.
 2. **Lobby** — shows the big room code (tap to copy), Share button (Web Share API / copy link), a QR code of
    the join link, the player list (colour, name, host crown, ready tick, outfit swatch, team, connection),
-   **Scan my outfit** (calibration), **Ready** toggle, host-only match settings (mode FFA/Teams, duration,
-   kill limit, max health, respawn time), host-only **Start** (needs ≥ 2 connected players) and kick buttons.
+   **Scan my outfit** (calibration), **Ready** toggle, the **match length** up front (issue #53: the host picks
+   2 / 3 / 5 / 10 min — `SETTINGS_OPTIONS.durationSec`, default 5 — in one tap on a segmented picker, no Edit
+   needed, sent as the existing `settings` message; guests see the chosen length in large type, read-only), the
+   other host-only match settings behind **Edit** (mode FFA/Teams, kill limit, max health, respawn time; a
+   read-only chip summary otherwise), host-only **Start** (needs ≥ 2 connected players) and kick buttons. The
+   in-game HUD clock starts at the chosen length.
    Tip text: *"Wear different coloured tops. With 3+ players everyone should scan their outfit so the game
    can tell you apart."*
 3. **Outfit scan (calibration)** — selfie camera by default (toggle: back camera, "let a friend scan you").
@@ -484,6 +488,16 @@ sheet is open, one guard history entry keeps back inside the app (`ui/historyGua
 sheet, else calls the screen's optional `Screen.onBack()`: lobby / results → "Leave the room?" sheet (results go
 to the lobby when it is open again); game → close confirm / menu, else "Leave the match?" (practice exits);
 calibrate → back to where it came from. On Home with nothing open, back leaves the app as usual.
+Lobby match length (issue #53, `LobbyScreen`): a `lobby-length` card shows the length up front. Host: a segmented
+picker (`lobby-length-picker`, one option per `SETTINGS_OPTIONS.durationSec`, `durationLabel` text) that sends
+`{t:'settings', settings:{durationSec}}` on one tap, disabled while offline. Host taps on any lobby setting show at
+once, rule note included (`withPendingSettings` in `ui/format.ts`): an older snapshot does not flip a newer tap back,
+a snapshot carrying the tapped value confirms it, and after 2.5 s without one (refused / ignored) the room's value is
+shown again; a tap that cannot be sent (offline) is not shown. Arrow keys move the selection and focus with it.
+Guests: the value in large type (`lobby-length-value`, a polite live region) + "Set by the host". The length is not
+repeated in the Edit panel or in the settings chips (`settingsSummary` omits it); the rule note ("… or best after
+N min") still names it. No protocol change; the HUD clock shows `durationSec` during the countdown and counts down
+from `phaseEndsAt` once playing.
 
 ### 7.3 GameController (game screen)
 - Mount: start back camera, `ensureVision` (progress overlay), `pipeline.start(video)`, wake lock, rAF loop.
@@ -623,7 +637,9 @@ radius 14px; buttons ≥ 48 px tall with neon border + glow on press; safe-area 
 ### 7.7 Landscape only (ADR-0033, `ui/orientation.ts`)
 The whole app (Home, Lobby, Results, outfit scan, game) is laid out for a phone held sideways; landscape is the main
 layout (`@media (orientation: landscape)`: two-column Home / Lobby (≥ 640 px wide: invite, outfit, settings, tips |
-players; one column: players right after the invite) / Results, sheets ≤ 640 px wide; ≤ 500 px tall: compact
+match length, players — the length card in view without scrolling; one column: landscape phones (< 640 px) put the
+length card first, compact in one row, above the invite so it is tapped without scrolling, then the players;
+portrait desktop windows: match length and players right after the invite) / Results, sheets ≤ 640 px wide; ≤ 500 px tall: compact
 headers, buttons, banners, toasts, sheet actions kept at the bottom of the panel, a two-column in-game menu, the scan
 panel in the bottom-right corner — narrower below 720 px wide, clear of the framing guide; the canvas "ELIMINATED"
 title sized by min(10 % of the width, 12 % of the height)). Portrait rules remain for desktop windows. Checked at 568×320, 667×375, 740×360, 844×390.

@@ -95,6 +95,9 @@ export function segmented<T extends string | number>(opts: {
     const next = opts.options[(idx + (ev.key === 'ArrowRight' ? 1 : opts.options.length - 1)) % opts.options.length];
     ev.preventDefault();
     opts.onChange(next.value);
+    // Focus follows the selection (set() moved tabIndex 0 to it), or stays put if onChange did not select it.
+    const sel = opts.options.findIndex((o) => o.value === current);
+    if (sel >= 0 && document.activeElement !== buttons[sel]) buttons[sel].focus();
   });
   const el = h('div', { class: 'ui-seg', testid: opts.testid }, h('div', { class: 'ui-seg__label', text: opts.label }), group);
   const set = (value: T): void => {

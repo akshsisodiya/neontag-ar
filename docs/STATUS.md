@@ -46,6 +46,9 @@ The tasks themselves are GitHub issues #2–#44 (ADR-0016); this is only the out
 | D8 ([#31](https://github.com/akshsisodiya/neontag-ar/issues/31)) | Profile data | Name/colour/friend code · plus match history and stats | — |
 
 ## Known issues and limitations
+- Landscape-only (#52, ADR-0033): Android locks (manifest; fullscreen + lock in a tab); iPhone shows a
+  turn-sideways prompt (no lock API), with a hint to turn off Portrait Orientation Lock. Not yet verified on real
+  devices. Match length is now picked up front in the lobby (#53); it is no longer in the Edit panel.
 - New on 2026-12-19 (#45–#47, #49, #50; ADRs 0027–0031), not yet verified on a real phone:
   - iPhone "Add to Home Screen" sheet (ADR-0029). Browser detection reads the user agent, so a new in-app
     browser can be misclassified. The steps follow current Safari, which hides Share behind "•••".
