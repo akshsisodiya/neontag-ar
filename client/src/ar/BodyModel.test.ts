@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { BodyShapes, Landmark } from '../types';
 import { LM } from '../types';
-import { anchorToScreen, buildBody, distToPolygon, distToSegment, hitTestBody, pointInPolygon, screenToAnchor } from './BodyModel';
+import { anchorToScreen, buildBody, distToPolygon, distToSegment, hitTestBody, pointInPolygon, screenToAnchor, wireAnchor } from './BodyModel';
 import { Viewport } from './Viewport';
 import { rng, uprightPose } from './test-helpers';
 
@@ -246,5 +246,43 @@ describe('geometry helpers', () => {
     expect(distToPolygon({ x: 5, y: 5 }, sq)).toBe(0);
     expect(distToPolygon({ x: 13, y: 14 }, sq)).toBeCloseTo(5);
     expect(distToPolygon({ x: 0, y: 0 }, [])).toBe(Number.POSITIVE_INFINITY);
+  });
+});
+
+describe('anchors across devices (wire orientation, ADR-0024)', () => {
+  // An asymmetric pose: the LEFT arm is raised sideways, the right arm hangs down.
+  function pose(): Landmark[] {
+    const lms = uprightPose(SPEC).map((l) => ({ ...l }));
+    const ls = lms[LM.LEFT_SHOULDER];
+    lms[LM.LEFT_ELBOW] = { ...lms[LM.LEFT_ELBOW], x: ls.x + 0.12 * Math.sign(ls.x - 0.5), y: ls.y };
+    lms[LM.LEFT_WRIST] = { ...lms[LM.LEFT_WRIST], x: ls.x + 0.22 * Math.sign(ls.x - 0.5), y: ls.y };
+    return lms;
+  }
+  const MIRRORED = new Viewport({ screenW: 1000, screenH: 1000, videoW: 1000, videoH: 1000, zoom: 1, mirror: true });
+
+  it('a hit by a mirrored shooter on the left elbow lands on the left elbow of an unmirrored observer', () => {
+    const lms = pose();
+    const shooterBody = body(lms, MIRRORED);
+    const observerBody = body(lms, VIEW);
+    const elbowShooter = MIRRORED.toScreen(lms[LM.LEFT_ELBOW]);
+    const elbowObserver = VIEW.toScreen(lms[LM.LEFT_ELBOW]);
+    const hit = hitTestBody(shooterBody, elbowShooter, 5);
+    expect(hit?.zone).toBe('limb');
+    if (!hit) return;
+    // Over the wire in camera-frame orientation, back to the observer's screen orientation.
+    const onWire = wireAnchor(hit.anchor, true);
+    const rendered = anchorToScreen(observerBody, wireAnchor(onWire, false));
+    expect(Math.hypot(rendered.x - elbowObserver.x, rendered.y - elbowObserver.y)).toBeLessThan(1e-6);
+    expect(hitTestBody(observerBody, rendered, 5)?.zone).toBe('limb');
+    // ...and on another mirrored phone too.
+    const mirroredObserver = anchorToScreen(shooterBody, wireAnchor(onWire, true));
+    expect(Math.hypot(mirroredObserver.x - elbowShooter.x, mirroredObserver.y - elbowShooter.y)).toBeLessThan(1e-6);
+  });
+
+  it('is its own inverse and the identity for unmirrored views', () => {
+    const a = { u: -0.625, v: 1.11 };
+    expect(wireAnchor(a, false)).toEqual(a);
+    expect(wireAnchor(a, true)).toEqual({ u: 0.625, v: 1.11 });
+    expect(wireAnchor(wireAnchor(a, true), true)).toEqual(a);
   });
 });

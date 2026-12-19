@@ -35,9 +35,16 @@ export class MainThreadBackend implements DetectorBackend {
       // The grab canvas is the detector input; its pixels feed the outfit descriptor (same image).
       return this.engine.detect({
         source: frame.canvas,
+        width: frame.width,
+        height: frame.height,
         timestamp,
         crop,
-        readPixels: () => frame.ctx.getImageData(0, 0, frame.width, frame.height),
+        resetTracking: frame.resetTracking === true,
+        // Only the rectangle the descriptors sample (a full-frame read allocates ~1 MB per frame).
+        readPixels: (rect) => {
+          const img = frame.ctx.getImageData(rect.x, rect.y, rect.w, rect.h);
+          return { data: img.data, width: rect.w, height: rect.h, x: rect.x, y: rect.y, frameWidth: frame.width, frameHeight: frame.height };
+        },
       });
     });
   }

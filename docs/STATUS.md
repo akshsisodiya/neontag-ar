@@ -5,8 +5,10 @@ _Last updated: 2026-12-18. Update this file at every milestone (see `CLAUDE.md` 
 ## Where we are
 **Phase 1 — core proof of concept (PWA)** is functionally complete (see ADR-0009 for how it was built).
 All five modules are written, unit-tested and checked in a browser; integration is done (all four
-end-to-end specs pass repeatedly, Docker image verified, README and `render.yaml` written). The review +
-fix pass is running.
+end-to-end specs pass repeatedly, Docker image verified, README and `render.yaml` written). The code is on
+GitHub: https://github.com/akshsisodiya/neontag-ar (`main`). The review + fix pass is done (22 confirmed
+findings fixed or partly fixed, plus the shot-rate fix); its work is on branch `claude/busy-ramanujan-m61i7w`
+until the owner merges it into `main`.
 
 | Module | State | Evidence |
 |---|---|---|
@@ -16,16 +18,18 @@ fix pass is running.
 | Gameplay — `client/src/game`, Game/Calibrate screens | Done | 48 unit tests; practice, online and outfit-scan flows checked in the browser |
 | App shell — `main.ts`, `net`, `state`, `ui` | Done | 54 unit tests; two-browser create/join/settings/ready/kick/resume/start/end/results flow passed on the production build |
 | Integration — E2E, Docker, README | Done | E2E: multiplayer, identity (3 players), practice, PWA — 4/4 passed in three full runs (last two on 2026-12-18 after the restart: 34.5 s, 34.0 s); Docker image built and smoke-tested (non-root, health check, vision works from the container); README, `render.yaml`, screenshots in `docs/screenshots/`; SPEC updated. Log: `docs/process/reports/integration.md` |
-| Review + fix pass | In progress | 4 areas (server/security, vision, gameplay/app flow, mobile/PWA/effects): find → adversarial verify → fix |
+| Review + fix pass | Done | 4 areas (server/security, vision, gameplay/app flow, mobile/PWA/effects): 22 findings, all confirmed by adversarial verifiers; all fixed (SRV-1 and SRV-5 only partly: their per-IP halves need the real client IP). GAME-3 (rifle shots dropped under jitter) fixed with a shot token bucket and reviewed adversarially. ADRs 0017–0019, 0021–0024. Script: `docs/process/briefs/review.workflow.js` |
 
-Checked 2026-12-18 after the restart: typecheck clean, 39 test files / 562 unit tests passing.
+Checked 2026-12-18 after the review + fix pass: typecheck clean, 43 test files / 613 unit tests passing,
+production build OK, E2E 4/4 (35.8 s).
 
 ## Next steps (in order)
-1. Review + fix pass: server/netcode/security, vision/geometry, gameplay/app flow, mobile/PWA/performance.
-2. Push to GitHub `sisodiyaaksh/neontag-ar` — **blocked**: GitHub is not yet linked to the owner's Claude
-   account (claude.ai GitHub connector, or `/web-setup` in the Claude Code CLI). Workaround in use: a git
-   bundle of the local repository is handed to the owner, who pushes it from their own computer.
-3. Deployment preparation — `docs/deployment.md`, ADR-0012 (**blocked on D2–D4**).
+The tasks themselves are GitHub issues #2–#44 (ADR-0016); this is only the outline.
+1. Owner: merge pull request #1 (branch `claude/busy-ramanujan-m61i7w`) into `main` — issue #2.
+2. Phase 1 hardening left over from the review: TRUST_PROXY #3, per-IP limits #5, kick ban across reloads
+   #6, PWA relaunch resume #4.
+3. Deployment: `deploy/oci/` and the runbook in `docs/deployment.md` are ready (#19, ADR-0025); the owner
+   applies it (#18 account, #20 go live). Then CI (#17) and automatic deploys (#24).
 4. Phase 2: accounts, friends and direct invites — `docs/design/accounts-friends-invites.md`, ADR-0013
    (**blocked on D5–D8**).
 5. Real-device playtest on Android and iPhone; tune detection / identity thresholds from the findings.
@@ -33,19 +37,20 @@ Checked 2026-12-18 after the restart: typecheck clean, 39 test files / 562 unit 
 ## Open decisions (product owner)
 | # | Decision | Options | Recommendation |
 |---|---|---|---|
-| D1 | Code repository | **Decided: `sisodiyaaksh/neontag-ar`** (GitHub) | Push pending — see next step 3 |
-| D2 | Hosting | Render Starter (~$7/month) · Oracle Cloud Always Free VM + Caddy ($0, more setup) · Fly.io | See ADR-0012 |
-| D3 | Region | Closest to the testers | — |
-| D4 | Domain | Platform subdomain · custom domain (e.g. `play.company.com`) | Decide before sharing install links: an installed PWA is tied to its domain |
-| D5 | Sign-in | Automatic guest accounts (+ optional Google/email later) · sign-in required | Guest accounts |
-| D6 | Database | PostgreSQL on the game VM · Oracle-managed MySQL HeatWave Always Free | PostgreSQL on the VM |
-| D7 | Push notifications for invites when the app is closed | Now · later | Now |
-| D8 | Profile data | Name/colour/friend code · plus match history and stats | — |
+| D1 | Code repository | **Decided: `akshsisodiya/neontag-ar`** (GitHub, public) | Done — pushed 2026-12-18 (`sisodiyaaksh/neontag-ar`, recorded earlier, was a typo) |
+| D2 ([#14](https://github.com/akshsisodiya/neontag-ar/issues/14)) | Hosting | **Decided: Oracle Cloud Always Free VM** (ADR-0025) | Runbook in `docs/deployment.md` |
+| D3 ([#15](https://github.com/akshsisodiya/neontag-ar/issues/15)) | Region | **Decided: India West (Mumbai), `ap-mumbai-1`** (ADR-0025) | Must be the tenancy's home region |
+| D4 ([#16](https://github.com/akshsisodiya/neontag-ar/issues/16)) | Domain | **Decided: free `<a-b-c-d>.sslip.io` from a reserved IP** (ADR-0025) | The installed PWA is tied to it; a custom domain later means reinstalling |
+| D5 ([#28](https://github.com/akshsisodiya/neontag-ar/issues/28)) | Sign-in | Automatic guest accounts (+ optional Google/email later) · sign-in required | Guest accounts |
+| D6 ([#29](https://github.com/akshsisodiya/neontag-ar/issues/29)) | Database | PostgreSQL on the game VM · Oracle-managed MySQL HeatWave Always Free | PostgreSQL on the VM |
+| D7 ([#30](https://github.com/akshsisodiya/neontag-ar/issues/30)) | Push notifications for invites when the app is closed | Now · later | Now |
+| D8 ([#31](https://github.com/akshsisodiya/neontag-ar/issues/31)) | Profile data | Name/colour/friend code · plus match history and stats | — |
 
 ## Known issues and limitations
 - Not yet tested on real phones (only headless Chromium with software rendering). Unverified: iOS Safari
   (incl. the main-thread fallback on Safari 16), wake lock, vibration, safe areas, the camera track ending in
-  the background, the real Android install prompt, phone GPU speed.
+  the background, the real Android install prompt, phone GPU speed; also the review fixes for background
+  audio suspension, the back gesture in an installed WebAPK and the 320-px layouts.
 - Rooms live in server memory: one server instance only; a restart or deploy ends all matches.
 - Fonts (Rajdhani / Orbitron) are not bundled; system fallback fonts are used.
 - Fixed during integration: the gun is smaller in landscape and mirrors to the left in left-handed mode
@@ -57,11 +62,30 @@ Checked 2026-12-18 after the restart: typecheck clean, 39 test files / 562 unit 
 - Kill-feed rows can briefly cover a nameplate when a head is at the very top of the frame.
 - On localhost the lobby QR / invite link points to localhost; use the server's Network URL on a LAN.
 - No real client IP behind hosting proxies yet, and the failed-join limiter is per connection (reconnecting
-  resets it) — hardening planned in `docs/deployment.md`.
+  resets it) — hardening planned in `docs/deployment.md`. Until then (ADR-0017) an attacker holding many idle
+  sockets can still fill MAX_ROOMS at the global create rate (10 rooms/s), and a kicked player can rejoin
+  after a reload.
+- Fixed in the review + fix pass (2026-12-18): room-creation flood (lonely-room TTL, global create bucket,
+  ADR-0017); snapshot amplification (ADR-0018); rifle shots dropped under jitter (token bucket, ADR-0019);
+  Leave during a failed resume leaving Home stuck; reconnect backoff not reset after pong timeouts; kick ban
+  per connection; LAN certificate re-issued on IPv6 rotation; back button closing the PWA (ADR-0021); stale
+  model/WASM cache and missing chunk precache (ADR-0022); vision hangs / crash loops / tracking after
+  rotation / duplicate poses in the outfit scan / full-frame read-back (ADR-0023); hit marks on the wrong
+  body side for mirrored shooters (ADR-0024); FIRE off-screen at 320 px; sounds in the background; Results
+  double-tap error; missing code prefill after an expired session.
+- Behaviour changes to know: a host alone in a lobby who is offline for more than 30 s loses the room; a
+  second ready/name/signature change within 1 s reaches the others up to about 1.1 s later; the first release
+  with ADR-0022 makes every player re-download the pose model + WASM once.
+- Rifle shots can still be dropped silently when the one-way delay varies by more than about 190 ms within a
+  continuous spray (e.g. a TCP retransmit on cellular); `SHOT_BURST` can be raised (ADR-0019).
+- Resume after an installed PWA is closed and relaunched does not work: the resume token lives in
+  sessionStorage only (back no longer closes the app, so this is less likely).
 - Contract deviations accepted during the build: ADR-0010.
 
 ## How to resume
-- This repository (code + `docs/`) is the source of truth. Agent scratch notes lived in an ephemeral sandbox
-  and are not needed.
+- This repository (code + `docs/`) is the source of truth: https://github.com/akshsisodiya/neontag-ar,
+  default branch `main`. A cloud session can attach it once GitHub is linked to that Claude account (done for
+  the owner's account on 2026-12-18). Commit new work on a branch and push it. Agent scratch notes lived in
+  an ephemeral sandbox and are not needed.
 - What each module engineer built, verified and flagged: `docs/process/reports/`. The briefs they worked
   from: `docs/process/briefs/`.

@@ -1,0 +1,32 @@
+# NeonTag AR: Caddy in front of the game server (automatic HTTPS + WebSocket proxy).
+# SITE_ADDRESS comes from /etc/neontag/env, e.g. 203-0-113-7.sslip.io. Caddy gets a certificate from
+# Let's Encrypt; when an ACME e-mail is configured it can also fall back to ZeroSSL (see below).
+{
+	# Optional global options written by deploy.sh into /etc/neontag/caddy/*.caddy, today only
+	# "email <ACME_EMAIL>" when ACME_EMAIL is set. With an e-mail, Caddy's default issuers are Let's Encrypt
+	# and then ZeroSSL (ZeroSSL needs the e-mail to create its account); without one, Let's Encrypt only.
+	# A glob that matches no file is fine.
+	import /etc/neontag-caddy/*.caddy
+}
+
+{$SITE_ADDRESS} {
+	# The game server answers everything: the PWA (precompressed .br/.gz, its own Cache-Control and
+	# security headers, including Permissions-Policy: camera=(self)), /healthz and the WebSocket at /ws.
+	# reverse_proxy passes WebSocket upgrades through and sets X-Forwarded-For / -Proto / -Host to the real
+	# client (incoming X-Forwarded-* headers are replaced: no trusted proxies in front of Caddy), ready for
+	# TRUST_PROXY (issue #3). Matches survive a Caddy config reload for up to 10 minutes.
+	reverse_proxy game:8787 {
+		stream_close_delay 10m
+	}
+
+	header {
+		# HTTPS only for this hostname from now on (no includeSubDomains / preload: sslip.io is shared).
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+
+	# Optional site directives kept on the VM, outside the git checkout (deploys reset the checkout), e.g.
+	# /etc/neontag/caddy/site/debug.caddy containing "log" to turn access logs on while debugging
+	# (runbook section 9). A glob that matches no file is fine.
+	import /etc/neontag-caddy/site/*.caddy
+}

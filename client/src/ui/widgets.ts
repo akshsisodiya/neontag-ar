@@ -154,6 +154,56 @@ export interface SheetHandle {
   close(): void;
 }
 
+/** Close functions of the open sheets, newest last (the system back button closes the newest, ADR-0021). */
+const openSheets: (() => void)[] = [];
+let sheetsListener: (() => void) | null = null;
+
+/** Number of sheets currently open. */
+export function openSheetCount(): number {
+  return openSheets.length;
+}
+
+/** Closes the newest open sheet; false when none is open. */
+export function closeTopSheet(): boolean {
+  const close = openSheets[openSheets.length - 1];
+  if (!close) return false;
+  close();
+  return true;
+}
+
+/** Called whenever a sheet opens or closes (main.ts re-syncs its history guard). One listener. */
+export function onSheetsChange(cb: (() => void) | null): void {
+  sheetsListener = cb;
+}
+
+/**
+ * A yes / no sheet. `result` resolves true on OK; false on cancel, close, Escape, backdrop, system back or close()
+ * (screens close it when they unmount).
+ */
+export function confirmSheet(opts: { title: string; text: string; okLabel: string; cancelLabel?: string; testid?: string }): SheetHandle & { result: Promise<boolean> } {
+  let handle: SheetHandle | null = null;
+  const result = new Promise<boolean>((resolve) => {
+    let answer = false;
+    const ok = button(opts.okLabel, { variant: 'danger', testid: 'confirm-sheet-ok' });
+    const cancel = button(opts.cancelLabel ?? 'Cancel', { variant: 'ghost', testid: 'confirm-sheet-cancel' });
+    const sheet = openSheet({
+      title: opts.title,
+      testid: opts.testid ?? 'confirm-sheet',
+      body: [h('p', { class: 'ui-note', text: opts.text }), h('div', { class: 'scr-actions' }, ok, cancel)],
+      onClose: () => resolve(answer),
+    });
+    ok.addEventListener('click', () => {
+      answer = true;
+      sheet.close();
+    });
+    cancel.addEventListener('click', () => sheet.close());
+    handle = sheet;
+  });
+  // The executor ran synchronously, so the sheet exists.
+  const sheet = handle as unknown as SheetHandle;
+  return { el: sheet.el, close: sheet.close, result };
+}
+
 /** Opens a modal bottom sheet over the whole app. Escape / backdrop / close button dismiss it. */
 export function openSheet(opts: { title: string; body: Child[]; testid?: string; onClose?: () => void }): SheetHandle {
   const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -178,6 +228,8 @@ export function openSheet(opts: { title: string; body: Child[]; testid?: string;
   const close = (): void => {
     if (closed) return;
     closed = true;
+    const i = openSheets.indexOf(close);
+    if (i >= 0) openSheets.splice(i, 1);
     document.removeEventListener('keydown', onKey, true);
     root.classList.add('is-closing');
     // Let the exit animation play (it is disabled with prefers-reduced-motion).
@@ -186,11 +238,14 @@ export function openSheet(opts: { title: string; body: Child[]; testid?: string;
     else setTimeout(remove, 180);
     previousFocus?.focus({ preventScroll: true });
     opts.onClose?.();
+    sheetsListener?.();
   };
   closeBtn.addEventListener('click', close);
   backdrop.addEventListener('click', close);
   document.addEventListener('keydown', onKey, true);
   document.body.append(root);
   panel.focus({ preventScroll: true });
+  openSheets.push(close);
+  sheetsListener?.();
   return { el: root, close };
 }

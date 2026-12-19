@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { SHOT_RATE_TOLERANCE, WEAPONS } from '../../../shared/constants';
+import { SHOT_BURST, WEAPONS, type WeaponId } from '../../../shared/constants';
 import type { RespawnEvent, ShotEvent } from '../../../shared/protocol';
+import { createShotBucket, takeShotToken } from '../../../shared/rules';
 import { DUMMY_ADOPT_MS, PRACTICE_RESPAWN_MS, PracticeAuthority } from './PracticeAuthority';
 import { clampAnchor } from './targeting';
 
@@ -133,15 +134,60 @@ describe('PracticeAuthority shots', () => {
   it('reports unknown targets as blocked and drops shots that come too fast', () => {
     const s = setup();
     s.auth.sendShot(1, 'blaster', { targetId: 'player-x', zone: 'torso', anchor: { u: 0, v: 0 } });
-    s.auth.sendShot(2, 'blaster', null); // same instant: dropped
-    s.advance(WEAPONS.blaster.fireIntervalMs * SHOT_RATE_TOLERANCE - 1);
-    s.auth.sendShot(3, 'blaster', null); // still too fast: dropped
-    s.advance(10);
-    s.auth.sendShot(4, 'blaster', null);
+    // The bucket starts full: SHOT_BURST shots at the same instant, the rest dropped.
+    for (let i = 2; i <= SHOT_BURST + 2; i++) s.auth.sendShot(i, 'blaster', null);
+    s.advance(WEAPONS.blaster.fireIntervalMs - 1);
+    s.auth.sendShot(100, 'blaster', null); // still too fast: dropped
+    s.advance(1);
+    s.auth.sendShot(101, 'blaster', null);
     s.advance(0);
-    expect(s.shots.map((e) => e.seq)).toEqual([1, 4]);
+    const burst = Array.from({ length: SHOT_BURST - 1 }, (_, i) => i + 2);
+    expect(s.shots.map((e) => e.seq)).toEqual([1, ...burst, 101]);
     expect(s.shots[0].blocked).toMatchObject({ targetId: 'player-x', reason: 'unknown_target' });
-    expect(s.auth.stats.shots).toBe(2);
+    expect(s.auth.stats.shots).toBe(SHOT_BURST + 1);
+    // reset() refills the bucket.
+    s.auth.reset();
+    for (let i = 0; i < SHOT_BURST + 1; i++) s.auth.sendShot(200 + i, 'rail', null);
+    s.advance(0);
+    expect(s.auth.stats.shots).toBe(SHOT_BURST);
+  });
+
+  it('applies the same shot rate rule as the server (shared token bucket)', () => {
+    let x = 12345;
+    const rnd = () => {
+      x = (Math.imul(x, 1664525) + 1013904223) >>> 0;
+      return x / 2 ** 32;
+    };
+    const weapons: WeaponId[] = ['rifle', 'rifle', 'rifle', 'blaster', 'rail'];
+    const s = setup();
+    const bucket = createShotBucket();
+    const expected: number[] = [];
+    for (let seq = 1; seq <= 1000; seq++) {
+      s.advance(Math.floor(rnd() * 150));
+      const w = weapons[Math.floor(rnd() * weapons.length)]!;
+      if (takeShotToken(bucket, w, s.now)) expected.push(seq);
+      s.auth.sendShot(seq, w, null);
+    }
+    s.advance(0);
+    expect(expected.length).toBeGreaterThan(100);
+    expect(expected.length).toBeLessThan(1000);
+    expect(s.shots.map((e) => e.seq)).toEqual(expected);
+  });
+
+  it('accepts Pulse Rifle shots fired at the nominal rate even when frames bunch them (GAME-3)', () => {
+    const s = setup();
+    const iv = WEAPONS.rifle.fireIntervalMs;
+    const jitter = [0, 90, 10, 0, 150, 0, 40, 200, 0, 0];
+    const t0 = s.now;
+    let last = t0;
+    for (let k = 0; k < 100; k++) {
+      const at = Math.max(last, t0 + k * iv + jitter[k % jitter.length]!);
+      s.advance(at - s.now);
+      last = at;
+      s.auth.sendShot(k + 1, 'rifle', null);
+    }
+    s.advance(0);
+    expect(s.shots).toHaveLength(100);
   });
 
   it('clamps anchors like the server and keeps delivering to other listeners when one throws', () => {

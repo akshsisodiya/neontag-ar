@@ -44,6 +44,9 @@ class FakePipeline implements VisionPipelineApi {
     return Promise.resolve();
   }
   dispose(): void {}
+  onError(_cb: (err: Error) => void): () => void {
+    return () => undefined;
+  }
   onFrame(cb: (f: DetectionFrame) => void): () => void {
     this.cbs.add(cb);
     return () => {
@@ -73,6 +76,16 @@ describe('evaluateCalibrationFrame', () => {
     expect(ev.pose).toBe(pose);
     expect(ev.descriptor).toBe(RED);
     expect(ev.mid?.x).toBeCloseTo((0.5 * 1280) / 720, 6);
+  });
+
+  it('does not count a near-duplicate pose of the same person as a second person', () => {
+    // MediaPipe artefact: a second, slightly shifted / scaled copy of the scanned person.
+    const dup = transformPose(PERSON, 0.01, 0.005, 0.95);
+    const ev = evaluateCalibrationFrame(frame([makeDetected(dup, RED), makeDetected(PERSON, RED)]), null);
+    expect(ev.status).toBe('capturing');
+    // Two clearly separate people of similar width are still reported.
+    const other = transformPose(PERSON, 0.3, 0, 0.95);
+    expect(evaluateCalibrationFrame(frame([makeDetected(other, RED), makeDetected(PERSON, RED)]), null).status).toBe('multiple_people');
   });
 
   it('reports multiple_people when a second person is wider than 60 % of the main one', () => {

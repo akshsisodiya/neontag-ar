@@ -232,6 +232,11 @@ export class ConfirmDialog {
     });
   }
 
+  /** Closes the dialog as if cancelled (system back button). */
+  dismiss(): void {
+    this.finish(false);
+  }
+
   dispose(): void {
     this.finish(false);
     this.d.dispose();

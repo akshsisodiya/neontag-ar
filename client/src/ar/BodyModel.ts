@@ -229,6 +229,17 @@ export function anchorToScreen(body: BodyShapes, anchor: BodyAnchor): Vec2 {
   };
 }
 
+/**
+ * Anchors cross devices (shot claims, server echoes) in CAMERA-FRAME orientation: +u points towards camera-frame
+ * +x, i.e. screen right in an unmirrored view (ADR-0024). Locally, anchors are screen-relative (+u = screen right,
+ * BodyShapes.right), which in a mirrored (selfie) view is camera-frame -x: negate u at the network boundary.
+ * Without this, a hit by a mirrored shooter on the target's left arm is drawn on the right side on other phones.
+ * The conversion is its own inverse (use it for both directions).
+ */
+export function wireAnchor(anchor: BodyAnchor, mirrored: boolean): BodyAnchor {
+  return mirrored ? { u: anchor.u === 0 ? 0 : -anchor.u, v: anchor.v } : anchor;
+}
+
 /** Screen point → body-relative anchor (u along +right, v along +down, in shoulder widths). */
 export function screenToAnchor(body: BodyShapes, p: Vec2): BodyAnchor {
   const dx = p.x - body.origin.x;

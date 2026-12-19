@@ -1,5 +1,5 @@
 # ADR-0005: Shooter's phone detects hits; server is authoritative for damage and rules
-- Status: Accepted
+- Status: Accepted (the fire-rate check is a token bucket since ADR-0019)
 - Date: 2026-12-17
 - Decided by: engineering
 

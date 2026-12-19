@@ -7,11 +7,14 @@ import {
   blendDescriptors,
   computeDescriptor,
   descriptorDistance,
+  descriptorSampleBounds,
   descriptorSwatch,
   isDescriptor,
   rgbToHsv,
   SHIRT_OFFSET,
   TROUSERS_OFFSET,
+  unionRect,
+  type PixelRect,
 } from './descriptor';
 import { addNoise, makeImage, paintPerson, type RGB, syntheticDescriptor, uprightPose } from './test-helpers';
 
@@ -356,5 +359,40 @@ describe('descriptorSwatch', () => {
   it('returns a neutral colour for unusable descriptors', () => {
     expect(descriptorSwatch(null)).toMatch(/^#[0-9a-f]{6}$/);
     expect(descriptorSwatch(new Array<number>(56).fill(0))).toMatch(/^#[0-9a-f]{6}$/);
+  });
+});
+
+describe('descriptor from a window of the frame (only the sampled pixels are read back)', () => {
+  /** Copies `r` out of `img` as a window ImageDataLike (what readPixels(rect) returns). */
+  function crop(img: { data: Uint8ClampedArray; width: number; height: number }, r: PixelRect) {
+    const data = new Uint8ClampedArray(r.w * r.h * 4);
+    for (let y = 0; y < r.h; y++) {
+      const src = ((r.y + y) * img.width + r.x) * 4;
+      data.set(img.data.subarray(src, src + r.w * 4), y * r.w * 4);
+    }
+    return { data, width: r.w, height: r.h, x: r.x, y: r.y, frameWidth: img.width, frameHeight: img.height };
+  }
+
+  it('gives exactly the full-frame descriptor, from a rectangle much smaller than the frame', () => {
+    for (const pose of [POSE, uprightPose({ cx: 0.15, shoulderY: 0.7, shoulderW: 0.3, torsoH: 0.25, thighH: 0.18 })]) {
+      const img = makeImage(240, 400, WALL);
+      paintPerson(img, pose, RED, JEANS);
+      addNoise(img, 12, 3);
+      const full = computeDescriptor(img, pose);
+      const r = descriptorSampleBounds(pose, img.width, img.height);
+      expect(r).not.toBeNull();
+      if (!r) continue;
+      expect(r.x).toBeGreaterThanOrEqual(0);
+      expect(r.y + r.h).toBeLessThanOrEqual(img.height);
+      expect(r.w * r.h).toBeLessThan(img.width * img.height * 0.5);
+      expect(computeDescriptor(crop(img, r), pose)).toEqual(full);
+    }
+  });
+
+  it('has no bounds when no descriptor is possible, and unions rectangles', () => {
+    const hidden = POSE.map((l, i) => (i === LM.LEFT_SHOULDER ? { ...l, v: 0.1 } : l));
+    expect(descriptorSampleBounds(hidden, 240, 400)).toBeNull();
+    expect(unionRect(null, { x: 1, y: 2, w: 3, h: 4 })).toEqual({ x: 1, y: 2, w: 3, h: 4 });
+    expect(unionRect({ x: 0, y: 0, w: 2, h: 2 }, { x: 5, y: 1, w: 1, h: 4 })).toEqual({ x: 0, y: 0, w: 6, h: 5 });
   });
 });

@@ -179,6 +179,12 @@ class FakeAudioContext {
     this.state = 'running';
     return Promise.resolve();
   }
+  suspendCalls = 0;
+  suspend(): Promise<void> {
+    this.suspendCalls++;
+    this.state = 'suspended';
+    return Promise.resolve();
+  }
   close(): Promise<void> {
     this.state = 'closed';
     return Promise.resolve();
@@ -343,6 +349,31 @@ describe('Sfx with a (fake) AudioContext', () => {
     sfx.play('kill');
     expect(fake.nodes.length).toBe(before);
     expect(fake.resumeCalls).toBe(2);
+  });
+
+  it('is silent in the background: suspends the context, stops the heartbeat, resumes on return', async () => {
+    vi.useFakeTimers();
+    const { fake, sfx } = setup();
+    await sfx.unlock();
+    sfx.setHeartbeat(0.5);
+    expect(vi.getTimerCount()).toBe(1);
+    sfx.setBackground(true);
+    expect(fake.suspendCalls).toBe(1);
+    expect(vi.getTimerCount()).toBe(0);
+    const before = fake.nodes.length;
+    fake.state = 'running'; // even if the browser kept it running, nothing may start
+    sfx.play('hurt');
+    sfx.play('death');
+    expect(fake.nodes.length).toBe(before);
+    fake.state = 'suspended';
+    const resumes = fake.resumeCalls;
+    sfx.setBackground(false);
+    expect(fake.resumeCalls).toBe(resumes + 1);
+    expect(vi.getTimerCount()).toBe(1);
+    sfx.play('hurt');
+    expect(fake.nodes.length).toBeGreaterThan(before);
+    sfx.setHeartbeat(0);
+    expect(fake.errors).toEqual([]);
   });
 
   it('runs a heartbeat loop that speeds up with intensity and stops at 0', async () => {

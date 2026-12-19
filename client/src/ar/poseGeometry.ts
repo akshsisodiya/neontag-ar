@@ -53,6 +53,34 @@ export function measurePose(lms: readonly Landmark[], videoW: number, videoH: nu
   return { cx, cy, shoulderW, size, quality };
 }
 
+/** A measured detection, in the same aspect-corrected units for every item of one frame. */
+export interface MeasuredDetection {
+  cx: number;
+  cy: number;
+  size: number;
+  quality: number;
+}
+
+/**
+ * MediaPipe (numPoses > 1) sometimes returns near-duplicate poses of one person. Two detections are duplicates
+ * when their centres are closer than 0.3 × the larger size and their sizes differ by less than 40 %. Returns the
+ * kept items, best first (higher quality, then larger size); of each duplicate group the best one is kept.
+ * Used by the Tracker and by the outfit scan (which must not see one person as "multiple people").
+ */
+export function suppressNearDuplicates<T extends MeasuredDetection>(items: readonly T[]): T[] {
+  const sorted = [...items].sort((a, b) => b.quality - a.quality || b.size - a.size);
+  if (sorted.length < 2) return sorted;
+  const kept: T[] = [];
+  for (const d of sorted) {
+    const dup = kept.some((k) => {
+      const big = Math.max(k.size, d.size);
+      return Math.hypot(k.cx - d.cx, k.cy - d.cy) < 0.3 * big && Math.min(k.size, d.size) / big > 0.6;
+    });
+    if (!dup) kept.push(d);
+  }
+  return kept;
+}
+
 function vis(l: Landmark): number {
   return Number.isFinite(l.v) ? l.v : 0;
 }

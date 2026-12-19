@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { SHOT_RATE_TOLERANCE, WEAPON_SWITCH_MS, WEAPONS } from '../../../shared/constants';
+import { WEAPON_SWITCH_MS, WEAPONS } from '../../../shared/constants';
 import type { WeaponId } from '../../../shared/constants';
+import { createShotBucket, takeShotToken } from '../../../shared/rules';
 import { PRESS_BUFFER_MS, WeaponState, type WeaponEvent } from './WeaponState';
 
 function shots(events: WeaponEvent[]): number {
@@ -12,6 +13,25 @@ function types(events: WeaponEvent[]): string[] {
 }
 
 /** Simulates holding the trigger from `t0` for `ms` at a given frame time; returns shot timestamps. */
+/**
+ * How many of these shots the server's shot rate check (shared token bucket, ADR-0019) accepts when each one
+ * reaches it `delays[i % delays.length]` ms late (in order: a late shot holds up the ones behind it).
+ */
+function serverAccepted(times: readonly number[], weapon: WeaponId, delays: readonly number[] = [0]): number {
+  const bucket = createShotBucket();
+  let last = Number.NEGATIVE_INFINITY;
+  let n = 0;
+  for (let i = 0; i < times.length; i++) {
+    const at = Math.max(last, times[i]! + delays[i % delays.length]!);
+    last = at;
+    if (takeShotToken(bucket, weapon, at)) n++;
+  }
+  return n;
+}
+
+/** Network delays of up to 200 ms. */
+const JITTER = [0, 180, 20, 0, 200, 5, 90, 0, 150, 150, 0, 60, 200, 0, 0, 110, 30, 190, 0, 70];
+
 function hold(w: WeaponState, t0: number, ms: number, frameMs = 1000 / 60): number[] {
   const times: number[] = [];
   const first = w.pressTrigger(t0);
@@ -73,10 +93,9 @@ describe('WeaponState basics', () => {
     // 0..2000 ms at 110 ms → 19 shots (0, 110, ..., 1980) when the schedule is kept exactly.
     expect(times.length).toBeGreaterThanOrEqual(18);
     expect(times.length).toBeLessThanOrEqual(Math.floor(2000 / iv) + 1);
-    // Never faster than the server's tolerance.
-    for (let i = 1; i < times.length; i++) {
-      expect(times[i] - times[i - 1]).toBeGreaterThanOrEqual(iv * SHOT_RATE_TOLERANCE);
-    }
+    // The server accepts every shot, even with network jitter on the way.
+    expect(serverAccepted(times, 'rifle')).toBe(times.length);
+    expect(serverAccepted(times, 'rifle', JITTER)).toBe(times.length);
     expect(w.ammo()).toBe(WEAPONS.rifle.magazine - times.length);
   });
 
@@ -84,7 +103,7 @@ describe('WeaponState basics', () => {
     const w = new WeaponState({ weapon: 'rifle' });
     const iv = WEAPONS.rifle.fireIntervalMs;
     const times = hold(w, 0, 2000, 100); // 10 fps
-    for (let i = 1; i < times.length; i++) expect(times[i] - times[i - 1]).toBeGreaterThanOrEqual(iv * SHOT_RATE_TOLERANCE);
+    expect(serverAccepted(times, 'rifle', JITTER)).toBe(times.length);
     // Average rate does not exceed the nominal rate by more than the catch-up allowance.
     const avg = (times[times.length - 1] - times[0]) / (times.length - 1);
     expect(avg).toBeGreaterThanOrEqual(iv - 30);
@@ -234,5 +253,48 @@ describe('WeaponState death, respawn and enabling', () => {
     w.releaseTrigger();
     w.setEnabled(true);
     expect(shots(w.update(16))).toBe(0);
+  });
+});
+
+describe('WeaponState and the server shot rate check (ADR-0019)', () => {
+  it('every shot of a mixed session with weapon switches passes the shared token bucket despite 0-180 ms jitter', () => {
+    for (let seed = 1; seed <= 100; seed++) {
+      let x = (seed * 2654435761) >>> 0;
+      const rnd = () => {
+        x = (Math.imul(x, 1664525) + 1013904223) >>> 0;
+        return x / 2 ** 32;
+      };
+      const w = new WeaponState({ weapon: 'rifle' });
+      const fired: { t: number; w: WeaponId }[] = [];
+      let t = 0;
+      for (const weapon of ['rifle', 'rail', 'blaster', 'rifle', 'blaster', 'rail', 'rifle'] as WeaponId[]) {
+        if (weapon !== w.weapon) w.switchTo(weapon, t);
+        w.refill();
+        const end = t + 400 + rnd() * 2500;
+        let held = false;
+        // Irregular frames (10-40 ms); semi-automatic weapons are tapped every frame.
+        for (; t < end; t += 10 + rnd() * 30) {
+          const events = held ? w.update(t) : w.pressTrigger(t);
+          held = true;
+          if (!WEAPONS[weapon].automatic) {
+            w.releaseTrigger();
+            held = false;
+          }
+          for (const e of events) if (e.type === 'shot') fired.push({ t, w: e.weapon });
+        }
+        w.releaseTrigger();
+      }
+      const bucket = createShotBucket();
+      let last = Number.NEGATIVE_INFINITY;
+      let accepted = 0;
+      for (const s of fired) {
+        // Jitter tolerance for the rifle: (SHOT_BURST - 1) * 110 = 220 ms minus the client's catch-up (<= 30 ms).
+        const at = Math.max(last, s.t + rnd() * 180);
+        last = at;
+        if (takeShotToken(bucket, s.w, at)) accepted++;
+      }
+      expect(fired.length).toBeGreaterThan(20);
+      expect(accepted).toBe(fired.length);
+    }
   });
 });

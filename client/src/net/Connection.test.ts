@@ -282,6 +282,47 @@ describe('Connection', () => {
     expect(sockets).toHaveLength(2);
   });
 
+  it('restarts the backoff after a pong timeout on a socket that had been healthy (SRV-4)', () => {
+    const { conn, sockets, last } = setup();
+    conn.connect();
+    // Four failed attempts: the next delay would be backoffDelay(4) = 8 s.
+    for (let i = 0; i < 4; i++) {
+      last().serverClose();
+      vi.advanceTimersByTime(8000);
+    }
+    expect(sockets).toHaveLength(5);
+    last().open();
+    // Healthy for an hour: pongs keep arriving.
+    for (let i = 0; i < 1800; i++) {
+      vi.advanceTimersByTime(2000);
+      last().receive({ t: 'pong', id: i, clientTime: Date.now() - 20, serverTime: Date.now() });
+    }
+    // Then silence (dead zone / handover): dropped by the pong timeout, reconnect after the minimum delay.
+    vi.advanceTimersByTime(10_000);
+    expect(sockets[4].closedWith?.code).toBe(4002);
+    expect(conn.status).toBe('reconnecting');
+    vi.advanceTimersByTime(499);
+    expect(sockets).toHaveLength(5);
+    vi.advanceTimersByTime(1);
+    expect(sockets).toHaveLength(6);
+  });
+
+  it('keeps backing off when a socket goes silent right after opening', () => {
+    const { conn, sockets, last } = setup();
+    conn.connect();
+    last().serverClose(); // attempt 0 failed -> 500 ms
+    vi.advanceTimersByTime(500);
+    last().serverClose(); // attempt 1 failed -> 1000 ms
+    vi.advanceTimersByTime(1000);
+    last().open(); // opens but never answers: dropped at 8 s although "open" for longer than 4 s
+    vi.advanceTimersByTime(8000);
+    expect(sockets[2].closedWith?.code).toBe(4002);
+    vi.advanceTimersByTime(1999);
+    expect(sockets).toHaveLength(3);
+    vi.advanceTimersByTime(1); // attempt 2 -> 2000 ms
+    expect(sockets).toHaveLength(4);
+  });
+
   it('keeps a socket alive while messages arrive', () => {
     const { conn, last } = setup();
     conn.connect();

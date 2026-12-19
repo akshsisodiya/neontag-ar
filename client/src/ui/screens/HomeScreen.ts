@@ -16,6 +16,7 @@ const REQUEST_TIMEOUT_MS = 12_000;
 export function createHomeScreen(ctx: ShellContext): Screen {
   const d = new Disposer();
   let sheet: SheetHandle | null = null;
+  let disposedHome = false;
   let requestTimer: ReturnType<typeof setTimeout> | null = null;
 
   const clearRequestTimer = (): void => {
@@ -25,6 +26,7 @@ export function createHomeScreen(ctx: ShellContext): Screen {
 
   return {
     mount(root: HTMLElement) {
+      disposedHome = false;
       const { store, conn } = ctx;
 
       // --- header -------------------------------------------------------------------------------------------
@@ -328,6 +330,19 @@ export function createHomeScreen(ctx: ShellContext): Screen {
       }));
       d.add(store.subscribe(renderBusy));
       d.add(store.onError(() => clearRequestTimer()));
+      // Leaving / losing the room while Home is already shown (e.g. the automatic resume at start-up answers
+      // SESSION_EXPIRED, or "Forget"): main.ts sets shell.joinCode, but Home only read it at mount. Pick it up
+      // after main.ts's listener ran, unless the player is typing a code.
+      d.add(store.onLeft(() => {
+        queueMicrotask(() => {
+          if (disposedHome || codeInput.value !== '' || document.activeElement === codeInput) return;
+          const code = normalizeRoomCode(ctx.shell.joinCode);
+          if (!code) return;
+          codeInput.value = code;
+          renderCode();
+          renderBusy();
+        });
+      }));
       d.add(ctx.install.onChange(renderInstall));
       d.add(clearRequestTimer);
 
@@ -342,6 +357,7 @@ export function createHomeScreen(ctx: ShellContext): Screen {
     },
 
     unmount() {
+      disposedHome = true;
       d.dispose();
       sheet?.close();
       sheet = null;

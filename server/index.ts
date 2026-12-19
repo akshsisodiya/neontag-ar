@@ -10,7 +10,7 @@ import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createGameServer, type GameServer } from './app';
 import { findProjectRoot, parseConfig, USAGE, type ServerConfig } from './config';
-import { getLanAddresses, lanUrls, localHostnames, type LanAddress } from './lan';
+import { certificateIps, getLanAddresses, lanUrls, localHostnames, type LanAddress } from './lan';
 import { renderTerminalQr } from './qr';
 import type { Logger } from './RoomManager';
 import { getSelfSignedCertificate, loadTlsFiles, type TlsCredentials } from './tls';
@@ -136,7 +136,7 @@ async function main(): Promise<void> {
         : await getSelfSignedCertificate({
             dir: join(root, 'certs'),
             hostnames: localHostnames(),
-            ips: lan.map((a) => a.address),
+            ips: certificateIps(lan),
           });
   }
 

@@ -3,8 +3,10 @@ import {
   MAX_JOIN_FAILURES_PER_MIN,
   MSG_BURST,
   MSG_RATE_PER_SEC,
+  LONELY_ROOM_TTL_MS,
   PROTOCOL_VERSION,
   RECONNECT_GRACE_MS,
+  ROOM_CODE_ALPHABET,
 } from '../shared/constants';
 import type { ServerMessage } from '../shared/protocol';
 import type { IdSource } from './ids';
@@ -244,7 +246,7 @@ describe('RoomManager', () => {
     expect(a.t.last('welcome').room.code).toBe('EFGH');
   });
 
-  it('kick -> kicked connection gets left{kicked} and may join again', () => {
+  it('kick -> kicked connection gets left{kicked} and may not join that room again (SRV-5)', () => {
     const a = env.client();
     a.send({ t: 'create', v, name: 'A' });
     const b = env.client();
@@ -252,8 +254,16 @@ describe('RoomManager', () => {
     a.send({ t: 'kick', playerId: b.t.last('welcome').playerId });
     expect(b.t.last('left').reason).toBe('kicked');
     expect(a.t.last('room').room.players.map((p) => p.name)).toEqual(['A']);
+    b.t.clear();
     b.send({ t: 'join', v, code: 'ABCD', name: 'B' });
-    expect(b.t.all('welcome')).toHaveLength(2);
+    expect(b.t.all('welcome')).toHaveLength(0);
+    expect(b.t.last('error')).toMatchObject({ code: 'INVALID_STATE', message: 'The host removed you from this room' });
+    expect(env.mgr.getRoom('ABCD')?.playerCount).toBe(1);
+    // Other rooms are still open to that connection.
+    const c = env.client();
+    c.send({ t: 'create', v, name: 'C' });
+    b.send({ t: 'join', v, code: c.t.last('welcome').room.code, name: 'B' });
+    expect(b.t.all('welcome')).toHaveLength(1);
   });
 
   it('room errors go only to the sender', () => {
@@ -340,5 +350,94 @@ describe('RoomManager', () => {
     env.mgr.closeAll(1001, 'bye');
     expect(a.t.closedWith).toEqual({ code: 1001, reason: 'bye' });
     expect(b.t.closedWith).toEqual({ code: 1001, reason: 'bye' });
+  });
+});
+
+describe('RoomManager: room-creation flood (SRV-1, ADR-0017)', () => {
+  function floodSetup(opts: { maxRooms: number; createRatePerSec?: number; createBurst?: number }) {
+    const clock = { now: 1_700_000_000_000 };
+    let n = 0;
+    const A = ROOM_CODE_ALPHABET;
+    const ids: IdSource = {
+      playerId: () => `player${++n}`,
+      token: () => `tok${n}`,
+      // Sequential valid codes: never collide.
+      roomCode: () => {
+        const i = n++;
+        return A[i % 32]! + A[Math.floor(i / 32) % 32]! + A[Math.floor(i / 1024) % 32]! + A[Math.floor(i / 32768) % 32]!;
+      },
+    };
+    const mgr = new RoomManager({ clock: () => clock.now, ids, ...opts });
+    const client = (): Client => {
+      const t = new FakeTransport();
+      const s = mgr.connect(t);
+      return { t, s, send: (msg: unknown) => mgr.message(s, JSON.stringify(msg)) };
+    };
+    return { mgr, clock, client };
+  }
+
+  it('create-then-close rooms expire after LONELY_ROOM_TTL_MS, so a legitimate create succeeds again', () => {
+    const { mgr, clock, client } = floodSetup({ maxRooms: 50, createRatePerSec: 1000, createBurst: 1000 });
+    for (let i = 0; i < 50; i++) {
+      const c = client();
+      c.send({ t: 'create', v, name: 'x' });
+      mgr.disconnect(c.s);
+    }
+    expect(mgr.roomCount).toBe(50);
+    const early = client();
+    early.send({ t: 'create', v, name: 'Real' });
+    expect(early.t.errors()).toEqual(['SERVER_FULL']);
+    clock.now += LONELY_ROOM_TTL_MS;
+    mgr.tick(clock.now);
+    expect(mgr.roomCount).toBe(0);
+    early.send({ t: 'create', v, name: 'Real' });
+    expect(early.t.all('welcome')).toHaveLength(1);
+  });
+
+  it('a server-wide token bucket refuses a burst of creates with RATE_LIMITED, then refills', () => {
+    const clock = { now: 1_700_000_000_000 };
+    const warn = vi.fn();
+    const mgr = new RoomManager({
+      clock: () => clock.now,
+      maxRooms: 1000,
+      createRatePerSec: 10,
+      createBurst: 50,
+      logger: { info() {}, warn, error() {} },
+    });
+    const createOnce = (): string => {
+      const t = new FakeTransport();
+      const s = mgr.connect(t);
+      mgr.message(s, JSON.stringify({ t: 'create', v, name: 'x' }));
+      mgr.disconnect(s);
+      return t.inbox[0]?.t === 'welcome' ? 'ok' : (t.inbox[0] as Msg<'error'>).code;
+    };
+    const results = Array.from({ length: 60 }, createOnce);
+    expect(results.filter((r) => r === 'ok')).toHaveLength(50);
+    expect(results.slice(50)).toEqual(Array(10).fill('RATE_LIMITED'));
+    expect(warn).toHaveBeenCalledTimes(1); // throttled log line
+    clock.now += 1000; // 10 tokens back
+    expect(Array.from({ length: 11 }, createOnce)).toEqual([...Array(10).fill('ok'), 'RATE_LIMITED']);
+  });
+
+  it('a throttled lobby snapshot goes out on the next fast tick after the interval (not the 1 s idle tick)', () => {
+    const { mgr, clock, client } = floodSetup({ maxRooms: 10 });
+    const a = client();
+    a.send({ t: 'create', v, name: 'A' });
+    const b = client();
+    b.send({ t: 'join', v, code: a.t.last('welcome').room.code, name: 'B' });
+    mgr.tick(clock.now); // idle tick at T
+    clock.now += 500;
+    a.t.clear();
+    b.send({ t: 'ready', ready: true }); // T+500: immediate
+    clock.now += 300;
+    b.send({ t: 'ready', ready: false }); // T+800: throttled
+    expect(a.t.all('room')).toHaveLength(1);
+    clock.now += 200;
+    mgr.tick(clock.now); // T+1000: idle tick, interval not over yet
+    expect(a.t.all('room')).toHaveLength(1);
+    clock.now += 500;
+    mgr.tick(clock.now); // T+1500: interval over, idle tick not due: the fast tick flushes it
+    expect(a.t.all('room')).toHaveLength(2);
+    expect(a.t.last('room').room.players.find((p) => p.name === 'B')?.ready).toBe(false);
   });
 });

@@ -1,6 +1,6 @@
 import type { NetworkInterfaceInfo } from 'node:os';
 import { describe, expect, it } from 'vitest';
-import { getLanAddresses, lanUrls, localHostnames, urlHost } from './lan';
+import { certificateIps, getLanAddresses, lanUrls, localHostnames, urlHost } from './lan';
 
 const v4 = (address: string, internal = false): NetworkInterfaceInfo => ({
   address,
@@ -67,5 +67,15 @@ describe('URL helpers', () => {
     expect(localHostnames('studio.local')).toEqual(['localhost', 'studio.local']);
     expect(localHostnames('bad_name!')).toEqual(['localhost']);
     expect(localHostnames('localhost')).toEqual(['localhost']);
+  });
+
+  it('puts only the advertised IPv4 addresses into the certificate (rotating IPv6 must not re-issue it)', () => {
+    const lan = [
+      { address: '192.168.1.5', family: 4 as const, iface: 'en0', rank: 0 },
+      { address: '2001:db8::aaaa', family: 6 as const, iface: 'en0', rank: 20 },
+      { address: 'fd00::1', family: 6 as const, iface: 'en0', rank: 20 },
+    ];
+    expect(certificateIps(lan)).toEqual(['192.168.1.5']);
+    expect(lanUrls('https', 8787, lan)).toEqual(['https://192.168.1.5:8787']);
   });
 });

@@ -3,6 +3,35 @@
 Newest first. One entry per working session: what was done, why, and what is next. Keep it short and link
 to ADRs / designs for details.
 
+## 2026-12-18 (later session)
+- Picked up from branch `claude/record-github-repo` (GitHub repository recorded, issue process ADR-0016);
+  found that the issue backlog had not been created yet (labels and milestones existed, 0 issues).
+- Baseline in a fresh sandbox: typecheck clean, 562 tests, build OK; E2E fixtures regenerated.
+- Review + fix pass resumed and completed (`docs/process/briefs/review.workflow.js`, now taking its paths from
+  `args`): 4 reviewers → 4 adversarial verifiers → server-side and client-side fixers. 22 findings, all
+  confirmed; all fixed with regression tests, two only partly (per-IP halves need TRUST_PROXY). Decisions:
+  ADR-0017 (room abuse limits without client IPs), 0018 (snapshot throttle), 0021 (back-button history
+  guard), 0022 (content-hashed model cache + full precache; supersedes part of 0015), 0023 (vision pipeline
+  failure recovery), 0024 (camera-frame wire anchors).
+- GAME-3 (Pulse Rifle shots dropped by the server's arrival-gap check) fixed separately with a per-shooter
+  token bucket shared by server and practice mode (ADR-0019), then reviewed adversarially (no abuse path
+  found). Small follow-ups: no join-code prefill after a kick, BodyAnchor comment, ADR index.
+- Result: typecheck clean, 43 test files / 613 tests, build OK, E2E 4/4; screenshots refreshed.
+- GitHub backlog created with the owner's approval: issues #2–#44 (12 phase-1, 14 deployment, 17 phase-2),
+  drafted from the docs and checked by a completeness critic. Tasks are `blocked` until #2 (merge pull
+  request #1 into `main`); the decision issues D2–D8 are open for the owner.
+- Hosting decided by the owner: Oracle Cloud Always Free, Mumbai, free sslip.io hostname (D2–D4, ADR-0025;
+  ADR-0012 superseded). Built `deploy/oci/`: Terraform stack (VCN, security list, reserved IP, A1.Flex VM;
+  also a Resource Manager schema), cloud-init bootstrap (security updates, Docker, Oracle iptables, build on
+  the VM, no registry), compose with Caddy (automatic HTTPS, Let's Encrypt then ZeroSSL), `deploy.sh`
+  (health-checked deploy, automatic and manual rollback, weekly Caddy refresh), owner runbook. Reviewed from
+  three lenses (OCI, security, runtime), repaired, then a final check found 7 more issues (incl. a branch
+  deploy failing at first boot), all fixed and verified. Validated here: terraform fmt/validate with the
+  real oracle/oci provider, cloud-init schema, shellcheck, arm64 image build, local compose through Caddy
+  (WebSocket create → welcome, /healthz, br assets, rollback). Not possible here: a real `terraform apply`.
+- Next: owner applies the stack (#18, #20) and merges #1 and answers the decision issues; then #3 TRUST_PROXY, #4 relaunch resume, #5 per-IP
+  limits; deployment (D2–D4); phase 2 (D5–D8); real-device playtest (#8).
+
 ## 2026-12-18
 - Usage limit lifted; resumed the build (attempt 3). The server engineer had been stopped with only manual
   checks left: the lead ran them (production bundle, HTTP + HTTPS smoke tests, precompression) instead of
@@ -33,6 +62,13 @@ to ADRs / designs for details.
 - Repository chosen: `sisodiyaaksh/neontag-ar`. Linking GitHub to Claude failed for now, and attaching the
   owner's computer is not available for this account, so the local repository was committed and handed over
   as a git bundle for a manual push. After the restart: typecheck clean, 562 unit tests passing.
+- GitHub: the repository is `akshsisodiya/neontag-ar` (public); `sisodiyaaksh/neontag-ar` above was a typo.
+  The owner pushed the bundle from their computer (`main` = `02b311a`), then linked GitHub to Claude; the
+  cloud session attached the repository and connected its existing checkout to it as `origin` (same commits,
+  so no re-clone).
+- Review + fix pass: restarted after the usage limit reset, then stopped before it returned anything; paused
+  until the owner resumes it. Its script is now kept in `docs/process/briefs/review.workflow.js`.
+- Next: review/fix pass (when resumed) → deployment (D2–D4) → phase 2 (D5–D8).
 
 ## 2026-12-17
 - Requirements received (`docs/REQUIREMENTS.md`); clarified that the first proof of concept is a PWA

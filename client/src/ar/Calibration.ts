@@ -16,7 +16,7 @@ import type {
 } from '../types';
 import { LM } from '../types';
 import { averageDescriptors, descriptorDistance, descriptorSwatch } from './descriptor';
-import { measurePose } from './poseGeometry';
+import { measurePose, suppressNearDuplicates } from './poseGeometry';
 
 export interface CalibrationOptions {
   /** Good frames to collect. */
@@ -63,10 +63,15 @@ export function evaluateCalibrationFrame(
   let best: DetectedPose | null = null;
   let bestW = -1;
   let bestMid: { x: number; y: number } | null = null;
-  const widths: number[] = [];
+  const measured: { pose: DetectedPose; cx: number; cy: number; size: number; quality: number; shoulderW: number }[] = [];
   for (const pose of frame.poses) {
     const m = pose?.landmarks ? measurePose(pose.landmarks, W, H, unit) : null;
-    if (!m) continue;
+    if (m) measured.push({ pose, cx: m.cx, cy: m.cy, size: m.size, quality: m.quality, shoulderW: m.shoulderW });
+  }
+  // A near-duplicate pose of the scanned person (MediaPipe artefact) is not a second person.
+  const widths: number[] = [];
+  for (const { pose, cx, cy, shoulderW } of suppressNearDuplicates(measured)) {
+    const m = { cx, cy, shoulderW };
     widths.push(m.shoulderW);
     if (m.shoulderW > bestW) {
       bestW = m.shoulderW;

@@ -2,7 +2,8 @@
 
 One file per significant decision, named `NNNN-short-title.md`. ADRs are never rewritten: when a decision
 changes, add a new ADR and set the old one's status to "Superseded by ADR-XXXX". Proposed ADRs wait for the
-product owner's decision (see the open-decisions table in `docs/STATUS.md`).
+product owner's decision (see the open-decisions table in `docs/STATUS.md` and the GitHub issues labelled
+`decision`).
 
 | ADR | Decision | Status |
 |---|---|---|
@@ -17,10 +18,19 @@ product owner's decision (see the open-decisions table in `docs/STATUS.md`).
 | [0009](0009-build-process.md) | Contracts first, parallel module engineers, resumable agents | Accepted |
 | [0010](0010-accepted-contract-deviations.md) | Deviations from the original contracts accepted during the build | Accepted |
 | [0011](0011-documentation-and-handoff.md) | Documentation and handoff process | Accepted |
-| [0012](0012-hosting-and-deployment.md) | Hosting and deployment | Proposed |
+| [0012](0012-hosting-and-deployment.md) | Hosting and deployment | Superseded by 0025 |
 | [0013](0013-accounts-friends-invites.md) | Accounts, friends, direct invites and a database | Proposed |
 | [0014](0014-first-person-gun-placement.md) | Gun scales with orientation, mirrors in left-handed mode | Accepted |
-| [0015](0015-service-worker-versioning.md) | Service worker cache version stamped at build time | Accepted |
+| [0015](0015-service-worker-versioning.md) | Service worker cache version stamped at build time | Accepted (model-cache part superseded by 0022) |
+| [0016](0016-github-issues-work-tracking.md) | GitHub issues are the work tracker for every session and account | Accepted |
+| [0017](0017-room-abuse-limits-without-client-ips.md) | Room abuse limits without client IPs: lonely-room TTL, global create bucket, per-connection kick ban | Accepted |
+| [0018](0018-throttle-player-triggered-snapshots.md) | Throttle the room snapshots a single player can trigger | Accepted |
+| [0019](0019-shot-rate-token-bucket.md) | Per-shooter token bucket for the shot rate limit | Accepted |
+| [0021](0021-system-back-button-history-guard.md) | System back button handled in-app with one history guard entry | Accepted |
+| [0022](0022-model-cache-versioned-by-content-and-full-precache.md) | Model/WASM cache named after a content hash; every built chunk precached | Accepted |
+| [0023](0023-vision-pipeline-failure-recovery.md) | Vision pipeline: frame deadline, crash budget per time window, failures reported to the UI | Accepted |
+| [0024](0024-body-anchors-on-the-wire-in-camera-frame-orientation.md) | Body anchors cross devices in camera-frame orientation | Accepted |
+| [0025](0025-oci-always-free-mumbai-sslip.md) | Oracle Cloud Always Free in Mumbai, `https://<a-b-c-d>.sslip.io` of a reserved IP, image built on the VM, Caddy | Accepted |
 
 ## Template
 ```markdown

@@ -128,7 +128,8 @@ and the outfit-scan screen provides `calibration()` (`{ status, fraction, done, 
 ### 4.1 Process
 - `server/index.ts`: env `PORT` (default 8787), `HOST` (0.0.0.0), `STATIC_DIR` (default `dist/client`
   relative to the project root), flag `--https` (or env `HTTPS=1`) → HTTPS using `TLS_CERT`/`TLS_KEY` files if set,
-  otherwise an auto-generated self-signed cert (`selfsigned`, cached in `certs/`), and print LAN URLs
+  otherwise an auto-generated self-signed cert (`selfsigned`, cached in `certs/`; SANs = localhost names,
+  127.0.0.1, ::1 and the LAN **IPv4** addresses only — rotating IPv6 addresses would re-issue it), and print LAN URLs
   (`https://<lan-ip>:<port>`). Graceful shutdown on SIGINT/SIGTERM.
 - Routes: `GET /healthz` → `{ ok: true, rooms, players, uptimeSec }`; `/ws` → WebSocket upgrade
   (`ws` `noServer`, `maxPayload: MAX_MESSAGE_BYTES`); everything else → static files from `STATIC_DIR`:
@@ -146,7 +147,10 @@ and the outfit-scan screen provides `calibration()` (`{ status, fraction, done, 
   crypto RNG), creator = host. `join` → code is normalized (uppercase, trimmed); errors `ROOM_NOT_FOUND`,
   `ROOM_FULL` (`MAX_PLAYERS`). Joining is allowed in any phase; a player joining during `playing` spawns alive
   with full health and spawn protection. Protocol version mismatch (`v`) → `VERSION_MISMATCH`.
-  Too many failed joins per connection → `RATE_LIMITED`.
+  Too many failed joins per connection → `RATE_LIMITED`. `create` also takes a token from one server-wide
+  bucket (`ROOM_CREATE_RATE_PER_SEC`, `ROOM_CREATE_BURST`): empty → `RATE_LIMITED` (ADR-0017). A connection
+  whose player was kicked from a room cannot `join` that room again → `INVALID_STATE` ("The host removed you
+  from this room").
 - Player ids and tokens: crypto-random (ids 10+ chars url-safe, tokens ≥ 128 bits). `welcome` carries them.
 - Names: `sanitizeName` — strip control chars / zero-width chars, collapse whitespace, trim, max
   `MAX_NAME_LENGTH` code points; empty → `Player N`. Duplicate names in a room get a ` 2`, ` 3` suffix.
@@ -156,9 +160,13 @@ and the outfit-scan screen provides `calibration()` (`{ status, fraction, done, 
 - Disconnect → `connected=false`, `ready=false`; the slot is kept `RECONNECT_GRACE_MS`, then the player is
   removed. `resume` with matching id+token re-attaches (old socket, if still open, gets `left{replaced}` and is
   closed). `leave` removes immediately. Host leaves/disconnects → host passes to the earliest-joined connected
-  player (or earliest-joined at all). Room with no connected players for `EMPTY_ROOM_TTL_MS` → deleted.
-  `MAX_ROOMS` → `SERVER_FULL`.
-- Every structural change broadcasts a `room` snapshot (to all connected players of that room).
+  player (or earliest-joined at all). Room with no connected players for `EMPTY_ROOM_TTL_MS` → deleted; a room
+  that never had a second player already after `LONELY_ROOM_TTL_MS` (ADR-0017).
+  `MAX_ROOMS` → `SERVER_FULL` (logged as a warning, at most every 10 s).
+- Every structural change broadcasts a `room` snapshot (to all connected players of that room). A player's own
+  name / ready / team / signature change and the host's settings change broadcast only when something changed,
+  and at most once per `PLAYER_UPDATE_INTERVAL_MS` per player right away; further changes are applied at once and
+  sent in one coalesced snapshot by the next tick after that interval (ADR-0018).
 
 ### 4.3 Match
 - `start` (host, lobby, ≥ `MIN_PLAYERS_TO_START` connected): teams auto-balanced if one team is empty;
@@ -168,9 +176,14 @@ and the outfit-scan screen provides `calibration()` (`{ status, fraction, done, 
   `phaseEndsAt = now + durationSec*1000`; respawns due → alive, health = max, `protectedUntil = now +
   SPAWN_PROTECTION_MS`, broadcast `respawn` then `room`; playing time up → end(`time`).
   Remove expired disconnected players; if fewer than 2 players remain while playing → end(`not_enough_players`).
-- `shot` handling (phase `playing` only, else ignored): shooter must be alive. Rate check per shooter:
-  accept only if `now - lastAcceptedShotAt >= WEAPONS[weapon].fireIntervalMs * SHOT_RATE_TOLERANCE`; rejected
-  shots are dropped silently. Accepted → `shots++`. If `hit` given: validate target (exists, not the shooter)
+- `shot` handling (phase `playing` only, else ignored): shooter must be alive. Rate check per shooter
+  (ADR-0019): token bucket `takeShotToken(bucket, weapon, now)` from `shared/rules.ts`, capacity `SHOT_BURST`
+  shots of the weapon being fired, refilled with one shot per `WEAPONS[weapon].fireIntervalMs`. The bucket is
+  kept in milliseconds of fire time (grows 1 ms per ms, capped at `SHOT_BURST * fireIntervalMs` of the weapon
+  being fired; an accepted shot costs one `fireIntervalMs`), so switching weapons cannot raise the rate. Full
+  when the player joins and at every match start; death / respawn do not touch it (it refills meanwhile).
+  Rejected shots are dropped silently. Practice mode (`PracticeAuthority`) uses the same function.
+  Accepted → `shots++`. If `hit` given: validate target (exists, not the shooter)
   — invalid → `blocked{unknown_target}`; target dead → `blocked{dead}`; disconnected → `blocked{disconnected}`;
   same team in teams mode → `blocked{friendly}`; `protectedUntil > now` → `blocked{protected}`. Otherwise
   `damage = WEAPONS[weapon].damage[zone]`, `health = max(0, health - damage)`, shooter `hits++`
@@ -197,6 +210,11 @@ export function sanitizeName(raw: unknown, fallback: string): string
 export function normalizeRoomCode(raw: string): string         // uppercase, strip non-alphabet chars, max length
 export function isValidRoomCode(code: string): boolean
 export function computeDamage(weapon: WeaponId, zone: HitZone): number
+export interface ShotBucket { credit: number; at: number }      // banked fire time (ms) as of clock time `at`
+export function createShotBucket(): ShotBucket                   // full bucket
+export function resetShotBucket(bucket: ShotBucket): void        // refill to full (match start)
+export function takeShotToken(bucket: ShotBucket, weapon: WeaponId, now: number, burst = SHOT_BURST): boolean
+                                                                 // shot rate check (ADR-0019), mutates bucket
 export function isValidSignature(sig: unknown): sig is number[]
 export function isValidSettingsPatch(patch: unknown): patch is Partial<GameSettings>
 export function rankStandings(players: PlayerState[]): Standing[]  // sort + ranks (ties share rank)
@@ -235,11 +253,18 @@ backgrounding) — `active` becomes false.
   else rAF + `currentTime` check), grab the current crop (`setCrop`, default full frame) into a canvas
   ≤ `detectMaxSize`, transfer an ImageBitmap with `captureTime`. One frame in flight at a time.
 - Worker: run `detectForVideo(bitmap, ts)`; for each pose compute the outfit descriptor on the same bitmap
-  (draw it into an `OffscreenCanvas` 2D, `getImageData`); map landmarks from crop coords to full-frame
+  (draw only the union rectangle of the regions the descriptors sample — `descriptorSampleBounds` — into an
+  `OffscreenCanvas` 2D and `getImageData` it; ADR-0023); map landmarks from crop coords to full-frame
   normalized coords (`x = crop.x + x' * crop.w`, `y = crop.y + y' * crop.h`); `v = min(visibility, presence)`
   (missing → 1); close the bitmap; post results.
 - `stats`: rolling fps, inferenceMs, latencyMs (now − captureTime at delivery).
 - `stop()` stops the loop but keeps the model; `dispose()` terminates the worker.
+- Tracking reset (ADR-0023): MediaPipe's tracking state is dropped (one blank frame) when the crop, the detector
+  input size (rotation) or the scene changes; the pipeline flags the first frame after `start()` and any frame
+  whose video `srcObject` or size changed (`resetTracking` in the frame message).
+- Failures (ADR-0023): a frame not answered within `max(10 s, 20 × smoothed inference time)` marks the backend
+  dead; dead backends (crashed / hung worker) are replaced at most 3 times per 60 s. Beyond that, or when a
+  restart fails, `onError(cb)` listeners fire; screens show their "AR could not start" overlay (Retry → `init()`).
 
 ### 5.3 Outfit descriptor (`descriptor.ts`, pure, runs in worker and in unit tests)
 - Sampling regions (landmarks in normalized coords of the image passed in; pixel = x*width, y*height):
@@ -319,10 +344,14 @@ Built from smoothed landmarks mapped with the viewport. Requires both shoulders 
 - `hands` = wrists with v ≥ 0.3, else `[origin + down·0.9·scale]`.
 - `hitTestBody(body, p, tol)`: inside-distance 0 / outside-distance to each shape; candidates with d ≤ tol;
   pick min d; ties (inside several) → head > torso > limb. Returns `{zone, point: p, anchor, distance}`.
-- Anchor: `u = (p−origin)·right / scale`, `v = (p−origin)·down / scale`; inverse `anchorToScreen`.
+- Anchor: `u = (p−origin)·right / scale`, `v = (p−origin)·down / scale`; inverse `anchorToScreen`. These are
+  screen-relative. On the wire (shot claims, server echoes) anchors use camera-frame orientation (+u towards
+  camera-frame +x = screen right when unmirrored): `wireAnchor(anchor, mirrored)` negates `u` for a mirrored
+  (selfie) view, in both directions (ADR-0024).
 
 ### 5.8 Calibration
-Consumes pipeline frames. Picks the pose with the largest shoulder width. Status: no pose → `no_person`;
+Consumes pipeline frames. Near-duplicate poses of one person are suppressed first (`suppressNearDuplicates`,
+the Tracker's rule). Picks the pose with the largest shoulder width. Status: no pose → `no_person`;
 a second pose with shoulder width > 60 % of the largest → `multiple_people`; shoulders v < 0.5 → `no_person`;
 shoulder width (in units of the frame's shorter side) < 0.1 → `too_far`, > 0.75 → `too_close`; shoulder-mid moved > 0.04 since the previous
 frame → `hold_still`; else `capturing` and the frame's descriptor is collected. 12 samples → `done`; result =
@@ -405,6 +434,11 @@ with buttons/auto-play; verified by Playwright screenshots.
 setting), mounts screens into `#app`, follows room phase changes globally: entering `countdown`/`playing` →
 `game(online)`; `ended` → `results`; back to `lobby` → `lobby`; `left` → `home` with a toast. Registers the
 service worker (production only). Sets `window.__neontag.route`.
+System back button / gesture (ADR-0021): while a room screen (lobby, game, results, calibrate) is shown or a
+sheet is open, one guard history entry keeps back inside the app (`ui/historyGuard.ts`). Back closes the newest
+sheet, else calls the screen's optional `Screen.onBack()`: lobby / results → "Leave the room?" sheet (results go
+to the lobby when it is open again); game → close confirm / menu, else "Leave the match?" (practice exits);
+calibrate → back to where it came from. On Home with nothing open, back leaves the app as usual.
 
 ### 7.3 GameController (game screen)
 - Mount: start back camera, `ensureVision` (progress overlay), `pipeline.start(video)`, wake lock, rAF loop.
@@ -423,11 +457,16 @@ service worker (production only). Sets `window.__neontag.route`.
   Kill feed (last 4, 5 s). Respawn of me → `fx.respawn()`.
 - Scope: toggles zoom 1 ↔ `WEAPONS[w].zoom` (also resets on weapon switch / death), sets CSS transform,
   viewport zoom and `pipeline.setCrop(viewport.visibleCrop())` (full frame when zoom = 1).
-- Practice mode (`PracticeAuthority`): local simulation with the same damage rules; each visible track is a
+- Practice mode (`PracticeAuthority`): local simulation with the same damage rules and the same shot rate
+  token bucket (`takeShotToken`, ADR-0019; `reset()` refills it); each visible track is a
   dummy (`playerId = 'dummy-<trackId>'`, name `DUMMY <n>`, 100 HP, respawn 3 s, no protection); emits the same
   ShotEvent/RespawnEvent shapes; HUD shows hits/kills instead of a timer.
-- Lifecycle: on `visibilitychange` hidden → pause loop and pipeline; visible → restart camera if its track ended,
-  resume. Unmount stops everything except the shared pipeline model.
+- Lifecycle: on `visibilitychange` hidden → pause loop and pipeline; no sounds / haptics while paused (main.ts
+  also calls `Sfx.setBackground(hidden)`, which suspends the AudioContext on every screen); visible → clear
+  queued effects, restart camera if its track ended, resume. Unmount stops everything except the shared pipeline
+  model.
+- Shot anchors are converted with `wireAnchor` when sending a claim and when reading echoed / remote anchors
+  (ADR-0024).
 
 ### 7.4 Calibrate screen
 Front camera (toggle back), mirrored preview, guide skeleton (own small canvas drawing), status text per
@@ -438,7 +477,11 @@ Front camera (toggle back), mirrored preview, guide skeleton (own small canvas d
 `manifest.webmanifest` (name "NeonTag AR", display fullscreen, orientation any, theme `#070B14`, icons 192,
 512, maskable 512, apple-touch-icon 180), `sw.js` (cache-first for `/models/`, `/mediapipe/`, `/assets/`, icons;
 network-first for navigations; versioned cache name — the production build stamps a hash of the build output into
-`VERSION`, so each release installs a new worker and drops the previous shell cache; skip `/ws`). iOS meta tags (`apple-mobile-web-app-capable`,
+`VERSION`, so each release installs a new worker and drops the previous shell cache; skip `/ws`). The model cache
+is `neontag-models-${MODEL_VERSION}`, where the build stamps `MODEL_VERSION` = hash of the tasks-vision version and
+the shipped `/mediapipe/` + `/models/` bytes: it survives ordinary releases and is replaced when the runtime or a
+model changes. Install also precaches `PRECACHE` = every built JS/CSS file, including the lazily loaded vision
+chunks (ADR-0022; helpers in `client/src/ui/swBuild.ts`). iOS meta tags (`apple-mobile-web-app-capable`,
 status bar style). Viewport meta `width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no`.
 
 ### 7.6 Design tokens (CSS variables)

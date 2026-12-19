@@ -36,8 +36,8 @@ export interface WeaponStateOptions {
 export const PRESS_BUFFER_MS = 120;
 /**
  * Continuous automatic fire may run this much (ms) behind its ideal schedule and catch up, so frame
- * quantisation does not lower the fire rate (capped at 30 % of the interval to stay well within the server's
- * SHOT_RATE_TOLERANCE).
+ * quantisation does not lower the fire rate (capped at 30 % of the interval). The schedule never runs ahead of
+ * one shot per fireIntervalMs, so the server's shot token bucket (ADR-0019) accepts every shot.
  */
 const MAX_CATCHUP_MS = 30;
 

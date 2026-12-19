@@ -1,6 +1,6 @@
 // Practice mode authority (SPEC §7.3): a local stand-in for the game server. Every visible person (track) is a
 // training dummy (`dummy-<trackId>`, "DUMMY n", 100 HP, respawn after 3 s, no spawn protection). Shots are
-// resolved with the server's rules (rate check, blocked when dead / unknown, WEAPONS damage table) and come
+// resolved with the server's rules (shared shot rate token bucket, blocked when dead / unknown, WEAPONS damage table) and come
 // back as the same ShotEvent / RespawnEvent shapes the online game receives, so the GameController handles
 // both modes with one code path.
 //
@@ -8,9 +8,10 @@
 // delivered by update() (called every frame), never synchronously from sendShot(), so callers can register
 // the shot as pending before its result arrives — exactly like a network round trip.
 
-import { HIT_ZONES, SHOT_RATE_TOLERANCE, WEAPONS } from '../../../shared/constants';
+import { HIT_ZONES, WEAPONS } from '../../../shared/constants';
 import type { HitZone, WeaponId } from '../../../shared/constants';
 import type { RespawnEvent, ShotClaim, ShotEvent } from '../../../shared/protocol';
+import { createShotBucket, resetShotBucket, takeShotToken } from '../../../shared/rules';
 import type { GameAuthority } from '../types';
 import { clampAnchor } from './targeting';
 
@@ -79,7 +80,8 @@ export class PracticeAuthority implements GameAuthority {
   private readonly outbox: Queued[] = [];
   private readonly shotListeners = new Set<(e: ShotEvent) => void>();
   private readonly respawnListeners = new Set<(e: RespawnEvent) => void>();
-  private lastAcceptedAt = Number.NEGATIVE_INFINITY;
+  /** Shot rate limit, the same token bucket as the server's (ADR-0019). */
+  private readonly shotBucket = createShotBucket();
   private readonly totals: PracticeStats = { shots: 0, hits: 0, headshots: 0, kills: 0 };
   /** Track ids seen in the current syncTracks() call (reused). */
   private readonly seen = new Set<number>();
@@ -141,8 +143,7 @@ export class PracticeAuthority implements GameAuthority {
     if (!def) return;
     const now = this.now();
     // Same rate rule as the server: shots arriving too fast are dropped silently.
-    if (now - this.lastAcceptedAt < def.fireIntervalMs * SHOT_RATE_TOLERANCE) return;
-    this.lastAcceptedAt = now;
+    if (!takeShotToken(this.shotBucket, weapon, now)) return;
     this.totals.shots++;
     const event: ShotEvent = { t: 'shot', shooterId: this.myId, weapon, seq, at: now, hit: null, blocked: null };
     if (hit) {
@@ -210,7 +211,7 @@ export class PracticeAuthority implements GameAuthority {
     this.byTrack.clear();
     this.byPlayer.clear();
     this.outbox.length = 0;
-    this.lastAcceptedAt = Number.NEGATIVE_INFINITY;
+    resetShotBucket(this.shotBucket);
     this.totals.shots = this.totals.hits = this.totals.headshots = this.totals.kills = 0;
   }
 

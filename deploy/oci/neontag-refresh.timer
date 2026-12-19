@@ -1,0 +1,12 @@
+# NeonTag AR: weekly Caddy image update, Monday 21:40 UTC = Tuesday 03:10 IST (the quiet hours, next to the
+# unattended-upgrades reboot window). Restarting Caddy ends matches running at that moment.
+[Unit]
+Description=Weekly NeonTag AR Caddy image update
+
+[Timer]
+OnCalendar=Mon *-*-* 21:40:00 UTC
+RandomizedDelaySec=10m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

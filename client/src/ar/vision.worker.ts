@@ -4,7 +4,7 @@
 // Messages are handled strictly one after another (promise queue): a model switch finishes before the
 // next frame is analysed, and the pipeline keeps exactly one frame in flight anyway.
 
-import type { ImageDataLike } from './descriptor';
+import type { ImageDataLike, PixelRect } from './descriptor';
 import { PoseEngine } from './poseEngine';
 import { AssetError, errorMessage, type MainToWorker, type WorkerToMain } from './visionProtocol';
 
@@ -23,10 +23,12 @@ let queue: Promise<void> = Promise.resolve();
 let pixelCanvas: OffscreenCanvas | null = null;
 let pixelCtx: OffscreenCanvasRenderingContext2D | null = null;
 
-function readPixels(bitmap: ImageBitmap): ImageDataLike | null {
+/** Pixels of `rect` only (the regions the descriptors sample), not the whole bitmap. */
+function readPixels(bitmap: ImageBitmap, rect: PixelRect): ImageDataLike | null {
   if (typeof OffscreenCanvas === 'undefined') return null;
-  const w = bitmap.width;
-  const h = bitmap.height;
+  const w = rect.w;
+  const h = rect.h;
+  if (!(w > 0 && h > 0)) return null;
   if (!pixelCanvas) {
     pixelCanvas = new OffscreenCanvas(w, h);
     pixelCtx = pixelCanvas.getContext('2d', { willReadFrequently: true });
@@ -36,8 +38,9 @@ function readPixels(bitmap: ImageBitmap): ImageDataLike | null {
     pixelCanvas.width = w;
     pixelCanvas.height = h;
   }
-  pixelCtx.drawImage(bitmap, 0, 0);
-  return pixelCtx.getImageData(0, 0, w, h);
+  pixelCtx.drawImage(bitmap, rect.x, rect.y, w, h, 0, 0, w, h);
+  const img = pixelCtx.getImageData(0, 0, w, h);
+  return { data: img.data, width: w, height: h, x: rect.x, y: rect.y, frameWidth: bitmap.width, frameHeight: bitmap.height };
 }
 
 async function handle(msg: MainToWorker): Promise<void> {
@@ -58,9 +61,12 @@ async function handle(msg: MainToWorker): Promise<void> {
     try {
       const out = await engine.detect({
         source: bitmap,
+        width: bitmap.width,
+        height: bitmap.height,
         timestamp: msg.timestamp,
         crop: msg.crop,
-        readPixels: () => readPixels(bitmap),
+        resetTracking: msg.resetTracking === true,
+        readPixels: (rect) => readPixels(bitmap, rect),
       });
       scope.postMessage({ type: 'result', reqId, poses: out.poses, inferenceMs: out.inferenceMs, delegate: out.delegate });
     } catch (err) {

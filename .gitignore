@@ -9,3 +9,12 @@ playwright-report/
 certs/
 *.log
 .DS_Store
+# Terraform (deploy/oci/terraform): provider cache, state, plans and filled-in variables stay local.
+# The lock file is not committed either: Cloud Shell / Resource Manager pick a matching oracle/oci provider.
+.terraform/
+.terraform.lock.hcl
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfvars
+crash.log
