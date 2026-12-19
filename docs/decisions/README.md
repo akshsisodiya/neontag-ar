@@ -30,7 +30,8 @@ product owner's decision (see the open-decisions table in `docs/STATUS.md` and t
 | [0022](0022-model-cache-versioned-by-content-and-full-precache.md) | Model/WASM cache named after a content hash; every built chunk precached | Accepted |
 | [0023](0023-vision-pipeline-failure-recovery.md) | Vision pipeline: frame deadline, crash budget per time window, failures reported to the UI | Accepted |
 | [0024](0024-body-anchors-on-the-wire-in-camera-frame-orientation.md) | Body anchors cross devices in camera-frame orientation | Accepted |
-| [0025](0025-oci-always-free-mumbai-sslip.md) | Oracle Cloud Always Free in Mumbai, `https://<a-b-c-d>.sslip.io` of a reserved IP, image built on the VM, Caddy | Accepted |
+| [0025](0025-oci-always-free-mumbai-sslip.md) | Oracle Cloud Always Free in Mumbai, `https://<a-b-c-d>.sslip.io` of a reserved IP, image built on the VM, Caddy | Superseded by 0026 |
+| [0026](0026-render-free-singapore.md) | Host on Render's free plan in Singapore, at an onrender.com address | Accepted |
 
 ## Template
 ```markdown

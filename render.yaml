@@ -1,15 +1,19 @@
 # Render Blueprint (https://render.com/docs/blueprint-spec): one Docker web service running the game server,
 # which also serves the built PWA. Render provides the HTTPS URL (needed for phone cameras) and WebSockets.
+# Chosen platform: Render free plan in Singapore (ADR-0026). Set-up steps: docs/deployment.md → "Render".
 #
-# Deploy: push this repository to GitHub/GitLab, then in Render: New > Blueprint > pick the repository.
+# Deploy: in Render, New > Blueprint > pick this GitHub repository (branch main). Every push to main redeploys.
 #
 # Rooms live in the server's memory, so keep exactly ONE instance (no autoscaling). On the free plan the
-# service sleeps after ~15 minutes without traffic; the first request then takes about a minute to wake it.
+# service sleeps after 15 minutes without traffic; the next visit wakes it (about 30-60 s). Every sleep,
+# deploy or restart ends running matches. `plan: starter` (paid) keeps it awake.
+# The region cannot be changed later without recreating the service (and so its URL).
 services:
   - type: web
-    name: neontag-ar
+    name: neontag-ar            # URL: https://neontag-ar.onrender.com (Render adds a suffix if it is taken)
     runtime: docker
     plan: free
+    region: singapore           # closest Render region to India
     dockerfilePath: ./Dockerfile
     dockerContext: .
     healthCheckPath: /healthz

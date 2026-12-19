@@ -1,8 +1,11 @@
 # Deployment
 
-- Status: **platform chosen** — Oracle Cloud (OCI) Always Free, region India West (Mumbai) `ap-mumbai-1`,
-  served at `https://<a-b-c-d>.sslip.io` of a reserved public IP (decisions D2/D3/D4, [ADR-0025](decisions/0025-oci-always-free-mumbai-sslip.md),
-  which supersedes ADR-0012). Code: [`deploy/oci/`](../deploy/oci). The owner applies it: [runbook](#runbook).
+- Status: **platform chosen — Render, free plan, Singapore**, at `https://<name>.onrender.com` (decisions
+  D2/D3/D4, [ADR-0026](decisions/0026-render-free-singapore.md), which supersedes ADR-0025). Config:
+  [`render.yaml`](../render.yaml). The owner connects it once: [Render runbook](#render-runbook).
+- Alternative, built and validated but not used (Oracle had no free capacity): Oracle Cloud Always Free in
+  Mumbai ([ADR-0025](decisions/0025-oci-always-free-mumbai-sslip.md), [`deploy/oci/`](../deploy/oci),
+  [Oracle runbook](#runbook-oracle-cloud-alternative)).
 - How to run locally and test on phones without a server: see the README ("Testing on phones").
 
 ## What is being deployed
@@ -15,7 +18,55 @@
 - Load: phones do the AR work; the server relays small messages. First visit downloads ~10 MB per phone
   (pose model + compressed WASM + app), then the service worker caches it — 100 testers ≈ 1 GB.
 
-## The setup on Oracle Cloud
+## Render runbook
+About 10 minutes, then 5–10 minutes for the first build. Render's menus change from time to time: if a label
+differs, look for the closest match.
+
+### 1. Create the Render account (once)
+Open https://dashboard.render.com/register and sign up **with GitHub** (simplest: Render can then see the
+repository). The free plan needs no payment card.
+
+### 2. Create the service from the Blueprint
+1. Dashboard → **New** → **Blueprint**.
+2. Connect GitHub if asked, and give Render access to the repository `akshsisodiya/neontag-ar` (all
+   repositories, or only this one).
+3. Pick `akshsisodiya/neontag-ar`, branch **main**. Render reads `render.yaml` and shows one web service,
+   `neontag-ar` (Docker, **Free**, **Singapore**). Give the Blueprint a name (e.g. `neontag`) → **Apply** /
+   **Deploy Blueprint**.
+4. Open the service → **Logs** (or **Events**): the first build installs, downloads the pose models, builds
+   the app and starts the server (5–10 min). It is live when the log shows the server listening and the
+   status turns **Live**.
+5. The address is at the top of the service page: `https://neontag-ar.onrender.com` (or with a suffix if the
+   name was taken). **This address is what players install**: keep the service (do not delete it), or the
+   installed app breaks.
+
+### 3. Check it works
+1. `https://<name>.onrender.com/healthz` shows `{"ok":true,...}`.
+2. On a phone: open the address in **Chrome** (Android) or **Safari** (iPhone), allow the camera, play a
+   practice round, then **Install app** / **Add to Home Screen**.
+3. With two phones: create a room on one, join it with the code on the other.
+
+### 4. Living with the free plan
+- **Sleep**: after 15 minutes without visitors the service sleeps. The next visit wakes it in about 30–60 s:
+  the app opens at once from the phone's cache, and it connects as soon as the server is up. Open the address
+  a minute before a play session.
+- **Matches end** on every sleep, deploy or restart (rooms are in memory): players create a new room.
+- **Updates**: every push or merge to `main` redeploys automatically (and ends running matches). To deploy by
+  hand: service → **Manual Deploy** → **Deploy latest commit**.
+- **Rollback**: service → **Events** → pick an earlier successful deploy → **Rollback**.
+- **Logs**: service → **Logs**.
+- **Limits**: 512 MB RAM, 0.1 CPU, 750 free instance hours per month for the workspace (enough for one
+  service). One service only: do not create a second copy of the Blueprint.
+- **Always on**: change `plan: free` to `plan: starter` (about $7/month) in `render.yaml` and push, or change
+  the instance type in the service's **Settings**. The address stays the same.
+- **Custom domain** (optional, avoids reinstalling if you ever move hosts): service → **Settings** → **Custom
+  Domains** → add it and create the DNS record Render shows.
+
+### 5. Tear down
+Service → **Settings** → **Delete Web Service** (and delete the Blueprint). **The address stops working and
+installed apps break.**
+
+## The setup on Oracle Cloud (alternative)
 ```
 phones ──HTTPS / WSS (443, HTTP/3 on UDP 443)──▶ reserved public IP  <a-b-c-d>.sslip.io
                                                    │  OCI security list: 80, 443 (+UDP 443) from anywhere,
@@ -48,7 +99,7 @@ possible once the IP is attached), asks three IP echo services for its public IP
 (or the reserved IP) while testers use the app. Moving to a custom domain later (`site_address`) is a new
 origin: players reinstall the app.
 
-## Runbook
+## Runbook: Oracle Cloud (alternative)
 Times are rough. "Console" = https://cloud.oracle.com after signing in. Oracle renames menu items from time
 to time: if a label differs, use the console's search bar.
 
@@ -333,12 +384,12 @@ owner's private key, which would then have to live inside the sandbox. So engine
 build, the compose stack run locally with Caddy), and the owner applies it (runbook). Later, CI can deploy by
 running `sudo neontag-deploy deploy <commit>` over SSH with a deploy key stored as a GitHub secret.
 
-## Other options (for reference; see ADR-0012)
+## Other options (for reference; see ADR-0012 and ADR-0026)
 | Option | Cost (researched 2026-12-18) | Good for |
 |---|---|---|
 | Laptop + Cloudflare quick tunnel (`cloudflared tunnel --url http://localhost:8787`) | Free | Ad-hoc phone tests |
 | Render Starter (Docker, `render.yaml`) | ~$7/month | Least effort; always on; auto-deploy from GitHub |
-| Render free | $0 | Quick check only: sleeps after 15 min idle, ~1 min to wake, restarts wipe rooms |
+| Render free (**chosen**, ADR-0026) | $0 | Sleeps after 15 min idle, ~30–60 s to wake, restarts wipe rooms |
 | Fly.io | ~$2.19/month smallest machine in base regions | Cheap always-on; no free tier; more setup |
 Not needed on OCI: load balancer (the free one is capped at 10 Mbps — too slow for ~10 MB first loads),
 Functions / API Gateway (no long-lived WebSockets), Kubernetes (overkill), Container Registry (images are built
