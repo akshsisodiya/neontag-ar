@@ -3,6 +3,13 @@
 Newest first. One entry per working session: what was done, why, and what is next. Keep it short and link
 to ADRs / designs for details.
 
+## 2026-12-19
+- Owner asked to merge pull request #1: merged into `main` (closes #2, #14, #15, #16, #19). Issues blocked
+  only by those moved to `ready` (#3, #4, #7, #8, #10–#13, #17, #18, #21–#23, #27). `main` now has
+  `deploy/oci/`, so the OCI runbook can deploy `main` directly (no branch needed).
+- Next: owner creates the OCI account and applies the stack (#18, #20); sessions take #3 TRUST_PROXY, #4
+  relaunch resume, #17 CI.
+
 ## 2026-12-18 (later session)
 - Picked up from branch `claude/record-github-repo` (GitHub repository recorded, issue process ADR-0016);
   found that the issue backlog had not been created yet (labels and milestones existed, 0 issues).

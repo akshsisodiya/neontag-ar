@@ -7,8 +7,7 @@ _Last updated: 2026-12-18. Update this file at every milestone (see `CLAUDE.md` 
 All five modules are written, unit-tested and checked in a browser; integration is done (all four
 end-to-end specs pass repeatedly, Docker image verified, README and `render.yaml` written). The code is on
 GitHub: https://github.com/akshsisodiya/neontag-ar (`main`). The review + fix pass is done (22 confirmed
-findings fixed or partly fixed, plus the shot-rate fix); its work is on branch `claude/busy-ramanujan-m61i7w`
-until the owner merges it into `main`.
+findings fixed or partly fixed, plus the shot-rate fix); it is on `main` (pull request #1, merged 2026-12-19).
 
 | Module | State | Evidence |
 |---|---|---|
@@ -25,7 +24,7 @@ production build OK, E2E 4/4 (35.8 s).
 
 ## Next steps (in order)
 The tasks themselves are GitHub issues #2–#44 (ADR-0016); this is only the outline.
-1. Owner: merge pull request #1 (branch `claude/busy-ramanujan-m61i7w`) into `main` — issue #2.
+1. Done 2026-12-19: pull request #1 merged into `main` (#2); unblocked issues moved to `ready`.
 2. Phase 1 hardening left over from the review: TRUST_PROXY #3, per-IP limits #5, kick ban across reloads
    #6, PWA relaunch resume #4.
 3. Deployment: `deploy/oci/` and the runbook in `docs/deployment.md` are ready (#19, ADR-0025); the owner
