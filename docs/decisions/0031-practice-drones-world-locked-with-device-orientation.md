@@ -39,21 +39,32 @@ API.
    69° (iPhone) / 68° (others) along the long side; overridable with `?fov=` and
    `window.__neontag.setPracticeFov(deg)` for tuning on real phones.
 4. **Sensor state from events, not from the permission answer.** Desktop Chromium also has `requestPermission()`
-   (it answers 'denied' or 'prompt' and delivers no usable events), so: active = ≥ 3 valid samples, the latest
-   within 1 s; no valid sample within 1.2 s, or a stall → fallback; a later valid sample switches to world mode
-   again. A 'denied' answer is shown to the player ("MOTION BLOCKED · …close and reopen the app", iOS remembers a
+   (it answers 'denied' or 'prompt' and delivers no usable events), so: active = ≥ 3 valid samples; no valid
+   sample within 1.2 s, or a stall → fallback; a later valid sample switches to world mode again. Browsers may send
+   `deviceorientation` only when an angle changes (Chromium: by ≥ 0.1°), so a phone at rest is silent and silence
+   alone is not a stall: `devicemotion` (a steady stream) is the heartbeat, and the stream has stalled only after
+   1 s with neither event; a browser that sends no `devicemotion` data keeps the last pose (a frozen pose leaves
+   the drones where they are, a needless fallback would move them). A 'denied' answer is shown to the player ("MOTION BLOCKED · …close and reopen the app", iOS remembers a
    denial until the app is relaunched) only on touch devices.
 5. **Permission request in the Practice tap.** `ctx.motion.request()` is the first statement of Home's Practice
    click handler (it calls `requestPermission()` synchronously); when that did not work (no gesture, error), an
    in-game chip "MOTION OFF · TAP TO ENABLE" asks again inside its own tap. The game never waits for the sensor.
 6. **Fallback = the same drones on a fixed basis.** Without sensors (or with the front camera) the camera basis is
    fixed (looking north, level): drones patrol and dash inside the inner 80 % of the view. Switching between the
-   two frames re-expresses each drone's current position, so nothing jumps (also after the app returns from the
-   background: samples are dropped on resume and the drones are re-anchored to the new sensor frame).
+   two frames keeps each drone at its screen point: its direction goes through the previous camera basis to the
+   screen and back through the new basis (`reframe()`; a yaw / pitch offset alone would move drones by 20–60 px on
+   a phone rolled 15–30° or pitched 30–40°), and its patrol keeps its amplitudes (no new random patrol). A drone
+   then outside the on-screen area glides back in with a dash. This holds also after the app returns from the
+   background: samples are dropped on resume and the drones are re-anchored to the new sensor frame.
+   Drones are spaced by their size (bases ≥ 1.1 × the sum of both hit-shape half widths apart, ≈ 14° at 4.5 m, at
+   the start too); patrols may still cross, so drones are drawn in size order (nearest on top) and an aim tie
+   between a drone and a person goes to the drone, which is drawn over the camera image. A drone is hittable only
+   from 60 % of its warp-in (before that its sprite is still tiny).
 7. **Drone 1 starts at the crosshair** with a tiny patrol (an instant target, deterministic E2E); the others start
    to the sides (±35° with sensors). A destroyed drone respawns elsewhere (±70° around the view with sensors,
    ≥ 14° from the others) with a warp-in, faster with every kill (×1.08 per kill, capped at ×2).
-8. **Rendering** (`fx/drone.ts`): hull, rotor and chevron sprites drawn once per colour; per drone about seven
+8. **Rendering** (`fx/drone.ts`): hull, rotor and chevron sprites drawn once per colour (the hull in two sizes,
+   192 px and 512 px, so a close drone or one in the scope is not a blurry magnified sprite); per drone about seven
    `drawImage` calls placed with `setTransform` numbers; no `shadowBlur`, no gradients per frame. Each drone life
    has its own positive track id (`2^30 + slot·4096 + life`), so scorches and flashes of a destroyed drone never
    appear on its successor; FxEngine shows "DESTROYED" instead of "ELIMINATED". Drones outside the view get an

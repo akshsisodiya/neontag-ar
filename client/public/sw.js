@@ -7,6 +7,11 @@
 //   the hashed /assets/) never runs against an old cached WASM.
 // - Install precaches the shell plus every built JS/CSS file (PRECACHE), including the lazily loaded vision
 //   worker / main-thread backend: a page that outlives a deploy can still start AR (old chunks 404 on the server).
+//   Install FAILS when the shell or any of those files cannot be stored (only the icons / manifest are optional):
+//   the browser then discards this worker and retries at its next update check, instead of installing a version
+//   whose cache-first shell would later need a chunk the server no longer has.
+// - A release that crashes before the app boots cannot show the update prompt; the boot-rescue script inline in
+//   index.html (ADR-0032) then activates a newer waiting worker through the same SKIP_WAITING message.
 // - Navigations to app routes (extension-less paths): this worker's own cached shell (SHELL_CACHE '/'), cache-first.
 //   A page therefore always runs the build that matches the worker controlling it and that worker's caches, also on
 //   the first open after a deploy (the old worker answers that navigation; the new worker is only found and
@@ -89,17 +94,24 @@ self.addEventListener('fetch', (event) => {
 /**
  * Caches the app shell, the build assets index.html references and every other built JS/CSS file (PRECACHE),
  * so the next start works offline and AR can start after a deploy removed this release's chunks from the server.
+ * Rejects (install fails, the browser retries later) when the shell or any of those files cannot be stored; a
+ * failed install leaves no half-filled cache behind.
  */
 async function precache() {
   const cache = await caches.open(SHELL_CACHE);
-  await cache.add(new Request(SHELL_URL, { cache: 'reload' }));
-  await Promise.all(SHELL_EXTRAS.map((u) => cache.add(u).catch(() => undefined)));
-  const shell = await cache.match(SHELL_URL);
-  if (!shell) return;
-  const html = await shell.text();
-  const assets = new Set(PRECACHE);
-  for (const m of html.matchAll(/(?:src|href)="(\/assets\/[^"?#]+)"/g)) assets.add(m[1]);
-  await Promise.all([...assets].map((u) => cache.add(u).catch(() => undefined)));
+  try {
+    await cache.add(new Request(SHELL_URL, { cache: 'reload' }));
+    await Promise.all(SHELL_EXTRAS.map((u) => cache.add(u).catch(() => undefined)));
+    const shell = await cache.match(SHELL_URL);
+    if (!shell) throw new Error('app shell missing after precache');
+    const html = await shell.text();
+    const assets = new Set(PRECACHE);
+    for (const m of html.matchAll(/(?:src|href)="(\/assets\/[^"?#]+)"/g)) assets.add(m[1]);
+    await Promise.all([...assets].map((u) => cache.add(u)));
+  } catch (err) {
+    await caches.delete(SHELL_CACHE).catch(() => undefined);
+    throw err;
+  }
 }
 
 /** A response worth keeping: complete, successful, same-origin. */

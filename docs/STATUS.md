@@ -46,6 +46,18 @@ The tasks themselves are GitHub issues #2–#44 (ADR-0016); this is only the out
 | D8 ([#31](https://github.com/akshsisodiya/neontag-ar/issues/31)) | Profile data | Name/colour/friend code · plus match history and stats | — |
 
 ## Known issues and limitations
+- New on 2026-12-19 (#45–#47, #49, #50; ADRs 0027–0031), not yet verified on a real phone:
+  - iPhone "Add to Home Screen" sheet (ADR-0029). Browser detection reads the user agent, so a new in-app
+    browser can be misclassified. The steps follow current Safari, which hides Share behind "•••".
+  - AR data downloads at first load (ADR-0027). In an iPhone browser tab it waits for a Download tap, by owner
+    decision, because the Home Screen app has its own storage. The backup runtime (~15 MB) is not downloaded
+    ahead.
+  - Update prompt (ADR-0028). Pages load from the app's saved copy, and a new version applies only when the
+    player taps Update. The first deploy of this rule is still served by the old worker once.
+  - Fresh `<video>` per camera stream against the iPhone Safari black-border bug (ADR-0030). The paint
+    defect cannot be reproduced in Chromium, so this needs an iPhone check.
+  - Practice drones (ADR-0031). The camera's field of view (69° iPhone, 68° elsewhere) and the 50 ms
+    sensor-to-camera delay are estimates, to be tuned on devices with `?fov=`.
 - Hosting on Render's free plan: the server sleeps after 15 minutes without visitors and takes about 30–60 s
   to wake; every sleep, deploy or restart ends running matches (ADR-0026). `plan: starter` keeps it awake.
 - Not yet tested on real phones (only headless Chromium with software rendering). Unverified: iOS Safari

@@ -136,6 +136,14 @@ export function droneSeparationDeg(distA: number, distB: number): number {
   return SEPARATION_FACTOR * (droneHalfSpanDeg(distA) + droneHalfSpanDeg(distB));
 }
 
+/** A warping-in drone becomes hittable from this warp progress on (its sprite grows from ~1 % until then). */
+export const DRONE_HITTABLE_WARP = 0.6;
+
+/** May shots hit this drone pose? (drawn from the start of the warp-in, hittable once it is mostly there) */
+export function isDroneHittable(pose: DronePose): boolean {
+  return pose.warp >= DRONE_HITTABLE_WARP;
+}
+
 export function createPose(): DronePose {
   return { az: 0, el: 0, bank: 0, dist: 4.5, warp: 1 };
 }
@@ -256,10 +264,8 @@ export class DroneField {
             const need = Math.sqrt(Math.max(0, min * min - daz * daz));
             d.baseEl = clamp(o.baseEl + (side > 0 ? need : -need), -maxEl, maxEl);
           }
-          continueSetup(this, d, view);
-          continue;
         }
-        this.patrolAmplitude(d, view);
+        if (view.world) this.patrolAmplitude(d, view);
       }
       this.resetMotion(d, view);
     }
@@ -449,18 +455,32 @@ export class DroneField {
     d.omega = rng.range(0.35, 0.7);
     let az = 0;
     let el = 0;
-    for (let attempt = 0; attempt < 16; attempt++) {
+    // Fallback when no spot passes both filters: the first one that does not cover a person (people stay
+    // shootable; drones overlapping for a while is the lesser evil), else the last candidate.
+    let freeAz = NaN;
+    let freeEl = NaN;
+    let found = false;
+    for (let attempt = 0; attempt < 24; attempt++) {
       if (this.world) {
         az = wrapDeg(view.headingAz + rng.range(-RELOCATE_RANGE_DEG, RELOCATE_RANGE_DEG));
         el = clamp(view.headingEl, -15, 20) + rng.range(-3, 8);
       } else {
-        az = rng.range(-0.6, 0.6) * view.halfX;
-        el = rng.range(-0.45, 0.45) * view.halfY;
+        az = rng.range(-0.65, 0.65) * view.halfX;
+        el = rng.range(-0.5, 0.5) * view.halfY;
       }
-      if (attempt === 15) break; // give up filtering: a target is better than none
+      const covers = !!this.rejectSpawn && this.rejectSpawn(az, el, this.world);
+      if (covers) continue;
+      if (Number.isNaN(freeAz)) {
+        freeAz = az;
+        freeEl = el;
+      }
       if (this.tooClose(d, az, el)) continue;
-      if (this.rejectSpawn && this.rejectSpawn(az, el, this.world)) continue;
+      found = true;
       break;
+    }
+    if (!found && !Number.isNaN(freeAz)) {
+      az = freeAz;
+      el = freeEl;
     }
     d.baseAz = az;
     d.baseEl = el;

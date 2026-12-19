@@ -395,6 +395,8 @@ function boot(): void {
 
   navigate({ name: 'home' });
   conn.connect();
+  // The app is up: the boot-rescue script in index.html (ADR-0032) stands down.
+  (window as Window & { __neontagBooted?: boolean }).__neontagBooted = true;
 }
 
 boot();

@@ -53,7 +53,11 @@ repository). The free plan needs no payment card.
 - **Matches end** on every sleep, deploy or restart (rooms are in memory): players create a new room.
 - **Updates**: every push or merge to `main` redeploys automatically (and ends running matches). To deploy by
   hand: service → **Manual Deploy** → **Deploy latest commit**.
-- **Rollback**: service → **Events** → pick an earlier successful deploy → **Rollback**.
+- **Rollback**: service → **Events** → pick an earlier successful deploy → **Rollback**. A rollback is just
+  another deploy: players get it through "Update available", like any release. A release that crashes before the
+  app starts cannot show that prompt; the boot-rescue script in `index.html` (ADR-0032) then switches to the newer
+  deploy by itself at the player's next open (a few seconds on the splash screen). Players whose page is still
+  open on the broken build reload or reopen the app once.
 - **Logs**: service → **Logs**.
 - **Limits**: 512 MB RAM, 0.1 CPU, 750 free instance hours per month for the workspace (enough for one
   service). One service only: do not create a second copy of the Blueprint.

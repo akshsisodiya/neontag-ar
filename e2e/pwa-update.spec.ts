@@ -4,10 +4,12 @@
 // - a new deploy shows "Update available" (not in a game; after it); until Update, every page load (the first open
 //   after the deploy, a reload after Later) still runs the OLD build; Update reloads once into the new version, a
 //   second tab follows, and a changed MODEL_VERSION downloads the AR data again;
+// - a release that crashes before the app boots (no update prompt possible) is replaced by the next deploy through
+//   the boot-rescue script in index.html (ADR-0032);
 // - iPhone: the "Add to Home Screen" sheet opens by itself in Safari, not again right after it was dismissed, never
 //   in the installed app, and tells in-app browsers to open Safari.
 import { chromium, devices, expect, test, type Browser, type Page } from '@playwright/test';
-import { existsSync, readFileSync, renameSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { BASE_URL, PORTRAIT, ROOT, closePlayers, launchPlayer, waitForDebug, waitRoute, type Player } from './helpers';
 
@@ -153,6 +155,67 @@ test('PWA: update prompt after a deploy, not during a game; old build until Upda
       if (!existsSync(`${f}.e2e-bak`)) continue;
       renameSync(`${f}.e2e-bak`, f);
       // The server ignores a precompressed copy older than its original (rewritten above): mark it fresh again.
+      const now = new Date();
+      utimesSync(f, now, now);
+    }
+    await closePlayers([player]);
+  }
+});
+
+test('PWA: a broken release (crashes before boot) is replaced by the next deploy without the update prompt', async () => {
+  const swFile = join(ROOT, 'dist', 'client', 'sw.js');
+  const htmlFile = join(ROOT, 'dist', 'client', 'index.html');
+  const brokenJs = join(ROOT, 'dist', 'client', 'assets', 'e2e-broken-build.js');
+  const original = readFileSync(swFile, 'utf8');
+  const originalHtml = readFileSync(htmlFile, 'utf8');
+  const compressed = [swFile, htmlFile].flatMap((file) => ['.br', '.gz'].map((ext) => file + ext)).filter((f) => existsSync(f));
+  const deploy = (version: string, html: string): void => {
+    writeFileSync(htmlFile, html);
+    writeFileSync(swFile, original.replace(/const VERSION = '[^']*';/, `const VERSION = '${version}';`));
+  };
+  let player: Player | undefined;
+  try {
+    player = await launchPlayer('rescued', 'solo_portrait', PORTRAIT);
+    const page = player.page;
+    const pageErrors: string[] = [];
+    page.on('pageerror', (e) => pageErrors.push(e.message));
+    await page.goto('/');
+    await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+    await page.getByTestId('screen-home').waitFor();
+
+    // Deploy a broken release: its app bundle throws before boot() completes (the page stays on the boot splash).
+    for (const f of compressed) renameSync(f, `${f}.e2e-bak`);
+    writeFileSync(brokenJs, "throw new Error('e2e broken build');\n");
+    const moduleTag = /<script type="module"[^>]*src="\/assets\/[^"]+"[^>]*><\/script>/;
+    expect(originalHtml).toMatch(moduleTag);
+    deploy('e2e-broken', originalHtml.replace(moduleTag, '<script type="module" crossorigin src="/assets/e2e-broken-build.js"></script>'));
+    // The player reopens the app (still the good build): its start-up check finds the broken release; Update.
+    await page.reload();
+    await page.getByTestId('screen-home').waitFor();
+    await expect(page.getByTestId('update-banner')).toBeVisible({ timeout: 30_000 });
+    await page.getByTestId('update-apply').click();
+    // The broken build now runs: no Home screen, no update prompt possible.
+    await expect.poll(() => pageErrors.some((m) => m.includes('e2e broken build')), { timeout: 30_000 }).toBe(true);
+    await expect(page.getByTestId('screen-home')).toHaveCount(0);
+    expect(await page.evaluate(() => caches.has('neontag-shell-e2e-broken'))).toBe(true);
+
+    // The owner deploys the fix. A plain reload still gets the broken shell from the broken worker, but the
+    // boot-rescue script finds the new worker and activates it: the page reloads into the fixed build.
+    deploy('e2e-fixed', originalHtml.replace('<head>', `<head>${NEXT_BUILD}`));
+    await page.reload();
+    await page.getByTestId('screen-home').waitFor({ timeout: 45_000 });
+    expect(await runsNextBuild(page)).toBe(true);
+    expect(await page.evaluate(() => (window as Window & { __neontagBooted?: boolean }).__neontagBooted)).toBe(true);
+    const names = await page.evaluate(() => caches.keys());
+    expect(names).toContain('neontag-shell-e2e-fixed');
+    expect(names).not.toContain('neontag-shell-e2e-broken');
+  } finally {
+    writeFileSync(swFile, original);
+    writeFileSync(htmlFile, originalHtml);
+    rmSync(brokenJs, { force: true });
+    for (const f of compressed) {
+      if (!existsSync(`${f}.e2e-bak`)) continue;
+      renameSync(`${f}.e2e-bak`, f);
       const now = new Date();
       utimesSync(f, now, now);
     }

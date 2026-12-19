@@ -1,6 +1,7 @@
 // Camera element lifecycle (ADR-0030, issue #49): WebKit paints a camera preview small, with black borders, when a
 // second getUserMedia stream is given to a <video> that already had one. Every camera start must therefore use a
-// fresh element: outfit scan → practice → exit → practice, the restart after the app returns from the background
+// fresh element: outfit scan (with a selfie → back → selfie camera flip) → practice → exit → practice, the restart
+// after the app returns from the background
 // (iOS ends the track there) and the restart when the track ends while visible. Each time the game's video must sit
 // in the stage, fill it (object-fit: cover) and feed detection.
 import { expect, test, type Page } from '@playwright/test';
@@ -70,6 +71,33 @@ function tagVideo(page: Page, tag: string): Promise<string | null> {
   }, tag);
 }
 
+/** The outfit scan's current <video>: tag it (null: only look), read its previous tag, its mirroring and whether it is the only one. */
+function calVideo(page: Page, tag: string | null): Promise<{ before: string | null; count: number; inStage: boolean; transform: string; streaming: boolean }> {
+  return page.evaluate((t) => {
+    const v = document.querySelector('.nt-cal__stage video') as (HTMLVideoElement & { __tag?: string }) | null;
+    if (!v) return { before: '(no video)', count: document.querySelectorAll('video').length, inStage: false, transform: '', streaming: false };
+    const before = v.__tag ?? null;
+    if (t !== null) v.__tag = t;
+    return {
+      before,
+      count: document.querySelectorAll('video').length,
+      inStage: v.parentElement?.classList.contains('nt-cal__stage') ?? false,
+      transform: getComputedStyle(v).transform,
+      streaming: v.srcObject instanceof MediaStream && v.srcObject.active && v.videoWidth > 0,
+    };
+  }, tag);
+}
+
+/** The scan analyses frames: it has seen a person (any status past 'no_person'), or finished. */
+async function waitScanSeesPerson(page: Page, message: string): Promise<void> {
+  await expect
+    .poll(async () => {
+      const s = await calibrationState(page);
+      return !!s && s.status !== 'starting' && s.status !== 'no_person' && s.status !== 'error';
+    }, { message, timeout: 90_000 })
+    .toBe(true);
+}
+
 /** The game's video is the only one, sits in the stage, covers it and fills the screen. */
 async function expectVideoFillsStage(page: Page): Promise<void> {
   const box = await page.evaluate(() => {
@@ -98,6 +126,23 @@ async function expectVideoFillsStage(page: Page): Promise<void> {
   expect(box!.r).toEqual([0, 0, ...box!.screen]);
 }
 
+/**
+ * The game's (fresh) video has its stream and frames. After a restart the new element is in the DOM before
+ * getUserMedia resolves, and the debug targets may still show the previous stream's dummy for a moment.
+ */
+async function waitGameVideoStreams(page: Page, message: string): Promise<void> {
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() => {
+          const v = document.querySelector('.nt-game__stage video') as HTMLVideoElement | null;
+          return !!v && v.srcObject instanceof MediaStream && v.srcObject.active && v.videoWidth > 0;
+        }),
+      { message, timeout: 20_000 },
+    )
+    .toBe(true);
+}
+
 /** Detection runs: a person dummy ("DUMMY n") is seen. Practice drones (ADR-0031) are dummies too but need no camera. */
 const seesPerson = (s: GameDebugState): boolean => s.targets.some((t) => t.relation === 'dummy' && /^DUMMY \d+$/.test(t.name));
 
@@ -122,9 +167,39 @@ test('camera: every stream gets a fresh <video> that fills the stage', async () 
     await page.addInitScript(installHooks);
     await openHome(player, 'Solo');
 
-    // Outfit scan (selfie camera), cancelled once it analyses frames.
+    // Outfit scan (selfie camera, mirrored).
     await page.getByTestId('home-scan').click();
     await waitRoute(page, 'calibrate');
+    await waitScanSeesPerson(page, 'the outfit scan sees the person (selfie camera)');
+    const selfie = await calVideo(page, 'selfie');
+    expect(selfie).toMatchObject({ count: 1, inStage: true, streaming: true });
+    expect(selfie.transform).not.toBe('none'); // scaleX(-1)
+
+    // Flip to the back camera: a fresh element in the stage, not mirrored, and the scan keeps detecting on it.
+    await page.getByTestId('cal-flip').click();
+    await expect.poll(async () => (await calibrationState(page))?.facing).toBe('environment');
+    await expect
+      .poll(async () => {
+        const v = await calVideo(page, null);
+        return v.before === null && v.streaming;
+      }, { message: 'a fresh, streaming element for the back camera', timeout: 20_000 })
+      .toBe(true);
+    await waitScanSeesPerson(page, 'the outfit scan sees the person (back camera)');
+    const back = await calVideo(page, 'back');
+    expect(back).toMatchObject({ count: 1, inStage: true, streaming: true, transform: 'none' });
+
+    // And back to the selfie camera: fresh again, mirrored again.
+    await page.getByTestId('cal-flip').click();
+    await expect.poll(async () => (await calibrationState(page))?.facing).toBe('user');
+    await expect
+      .poll(async () => {
+        const v = await calVideo(page, null);
+        return v.before === null && v.streaming && v.transform !== 'none';
+      }, { message: 'a fresh, mirrored element for the selfie camera', timeout: 20_000 })
+      .toBe(true);
+    expect((await calVideo(page, 'selfie-2')).count).toBe(1);
+
+    // Cancelled once it analyses frames.
     await expect
       .poll(async () => (await calibrationState(page))?.samples ?? 0, { message: 'the outfit scan sees the person', timeout: 90_000 })
       .toBeGreaterThan(0);
@@ -150,19 +225,21 @@ test('camera: every stream gets a fresh <video> that fills the stage', async () 
     await page.evaluate(() => (window as unknown as { __setHidden: (h: boolean) => void }).__setHidden(false));
     await expect.poll(() => tagVideo(page, 'probe'), { message: 'a fresh element after the foreground restart', timeout: 20_000 }).toBeNull();
     await tagVideo(page, 'resumed');
+    await waitGameVideoStreams(page, 'the foreground restart attached its stream');
     await waitForDebug(page, (s) => seesPerson(s), 'detection runs on the new element', 60_000);
     await expectVideoFillsStage(page);
 
     // The track ends while visible (camera taken by another app): the health check restarts it, again fresh.
     await page.evaluate(() => (window as unknown as { __endCamera: () => void }).__endCamera());
     await expect.poll(() => tagVideo(page, 'probe'), { message: 'a fresh element after the health-check restart', timeout: 20_000 }).toBeNull();
+    await waitGameVideoStreams(page, 'the health-check restart attached its stream');
     await waitForDebug(page, (s) => seesPerson(s), 'detection runs after the health-check restart', 60_000);
     await expectVideoFillsStage(page);
 
     const log = await camLog(page);
     expect(log.violations).toEqual([]);
-    // Scan + two practice runs + two restarts.
-    expect(log.assigns).toBeGreaterThanOrEqual(5);
+    // Scan (three facings) + two practice runs + two restarts.
+    expect(log.assigns).toBeGreaterThanOrEqual(7);
     await exitPractice(page);
     expectNoErrors([player]);
   } finally {

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildDroneBody, createDroneBody } from '../game/droneBody';
 import type { DroneVisual, HudRenderState, RenderTarget, ScreenPointer, TargetLabel } from '../types';
 import { ColorTable } from './color';
-import { DRONE_SPRITE, DroneRenderer } from './drone';
+import { DRONE_LARGE_FROM, DRONE_SPRITE, DRONE_SPRITE_LARGE, DroneRenderer } from './drone';
 import { FxEngine } from './FxEngine';
 import { SpriteCache } from './sprites';
 import { MockCanvas, mockCanvasFactory } from './test-helpers';
@@ -70,6 +70,22 @@ describe('DroneRenderer', () => {
     expect(ctx.globalAlpha).toBe(1);
     expect(ctx.globalCompositeOperation).toBe('source-over');
     expect(ctx.shadowBlur).toBe(0);
+  });
+
+  it('uses the large hull sprite for drones drawn big (built once), the small one otherwise', () => {
+    const colors = new ColorTable();
+    const canvas = new MockCanvas(400, 800);
+    const ctx = canvas.getContext('2d') as MockContext2D;
+    const r = new DroneRenderer(mockCanvasFactory, colors, new SpriteCache(mockCanvasFactory));
+    const big: RenderTarget = { ...droneTarget(1, 200, 400), body: buildDroneBody(200, 400, 300, 0, createDroneBody()) };
+    const small = droneTarget(2, 100, 200);
+    ctx.setTransform(2, 0, 0, 2, 0, 0);
+    for (let i = 0; i < 5; i++) r.draw(ctx as unknown as CanvasRenderingContext2D, [small, big], 1000 + i * FRAME, 2, 0, 0);
+    expect(ctx.images.filter((c) => c.srcW === DRONE_SPRITE)).toHaveLength(5);
+    expect(ctx.images.filter((c) => c.srcW === DRONE_SPRITE_LARGE)).toHaveLength(5);
+    expect(r.created).toBe(3); // small hull + large hull + rotor
+    // The large sprite is never magnified much: 300 CSS px hull × 1.9 span × dpr 2 = 1140 device px from 512.
+    expect(DRONE_SPRITE_LARGE).toBeGreaterThan(DRONE_LARGE_FROM);
   });
 
   it('skips people (targets without a drone) and inactive pointers', () => {

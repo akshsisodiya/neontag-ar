@@ -30,6 +30,66 @@
   <body>
     <div id="app"><div class="boot" aria-hidden="true">NEONTAG</div></div>
     <noscript>NeonTag AR needs JavaScript to run.</noscript>
+    <script>
+      // Boot rescue (ADR-0032): a release that crashes before the app has booted cannot show "Update available", and
+      // its service worker keeps serving it (cache-first shell). If the app has not booted (main.ts sets
+      // __neontagBooted at the end of boot()) after an error or a few seconds, activate a newer waiting worker
+      // (checking for one first): the page then reloads into the fixed release. Independent of the app bundle.
+      (function () {
+        var sw = navigator.serviceWorker;
+        if (!sw || !sw.controller) return;
+        var applied = false;
+        var listening = false;
+        var booted = function () {
+          return window.__neontagBooted === true;
+        };
+        var apply = function (w) {
+          if (applied || booted()) return;
+          applied = true;
+          sw.addEventListener('controllerchange', function () {
+            location.reload();
+          });
+          w.postMessage({ type: 'SKIP_WAITING' });
+        };
+        var watch = function (w) {
+          if (!w) return;
+          if (w.state === 'installed') return apply(w);
+          w.addEventListener('statechange', function () {
+            if (w.state === 'installed') apply(w);
+          });
+        };
+        var rescue = function () {
+          if (applied || booted()) return;
+          sw.getRegistration().then(function (reg) {
+            if (!reg || booted()) return;
+            if (reg.waiting) return apply(reg.waiting);
+            if (!listening) {
+              listening = true;
+              reg.addEventListener('updatefound', function () {
+                watch(reg.installing);
+              });
+              watch(reg.installing);
+            }
+            return reg.update();
+          }).catch(function () {});
+        };
+        var timer = 0;
+        var later = function (ms) {
+          clearTimeout(timer);
+          timer = setTimeout(function () {
+            rescue();
+            if (!booted() && !applied) later(30000);
+          }, ms);
+        };
+        window.addEventListener('error', function () {
+          if (!booted()) later(1500);
+        });
+        window.addEventListener('unhandledrejection', function () {
+          if (!booted()) later(1500);
+        });
+        later(6000);
+      })();
+    </script>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

@@ -13,6 +13,10 @@ import type { SpriteCache } from './sprites';
 
 /** Hull sprite size (px) and the span it covers in hull widths (arms + rotor discs included). */
 export const DRONE_SPRITE = 192;
+/** Larger hull sprite for drones drawn big (close to the camera, in the scope): built on first need. */
+export const DRONE_SPRITE_LARGE = 512;
+/** Above this drawn size (device px of the sprite span, i.e. the small sprite magnified 2×) the large one is used. */
+export const DRONE_LARGE_FROM = DRONE_SPRITE * 2;
 export const DRONE_SPAN = 1.9;
 const ROTOR_W = 128;
 const ROTOR_H = 40;
@@ -26,6 +30,7 @@ type Slot = Array<HTMLCanvasElement | undefined>;
 
 export class DroneRenderer {
   private readonly hulls: Slot = [];
+  private readonly hullsLarge: Slot = [];
   private readonly chevrons: Slot = [];
   private rotor: HTMLCanvasElement | undefined;
   private readonly lock: ColorEntry;
@@ -77,7 +82,7 @@ export class DroneRenderer {
       ctx.globalAlpha = alpha;
       ctx.setTransform(k * cos, k * sin, -k * sin, k * cos, ex, ey);
       const half = DRONE_SPAN / 2;
-      ctx.drawImage(this.hull(col), -half, -half, DRONE_SPAN, DRONE_SPAN);
+      ctx.drawImage(this.hull(col, k * DRONE_SPAN > DRONE_LARGE_FROM), -half, -half, DRONE_SPAN, DRONE_SPAN);
 
       // Rotor blur discs at the arm tips (flicker with the spin).
       const rotor = this.rotorSprite();
@@ -132,22 +137,25 @@ export class DroneRenderer {
 
   clear(): void {
     this.hulls.length = 0;
+    this.hullsLarge.length = 0;
     this.chevrons.length = 0;
     this.rotor = undefined;
   }
 
   // ---------------------------------------------------------------------------------------------------------
-  // Sprites (created once per colour)
+  // Sprites (created once per colour and size bucket)
   // ---------------------------------------------------------------------------------------------------------
 
-  private hull(c: ColorEntry): HTMLCanvasElement {
-    let s = this.hulls[c.id];
+  private hull(c: ColorEntry, large: boolean): HTMLCanvasElement {
+    const slot = large ? this.hullsLarge : this.hulls;
+    let s = slot[c.id];
     if (s) return s;
-    s = this.create(DRONE_SPRITE, DRONE_SPRITE);
+    const size = large ? DRONE_SPRITE_LARGE : DRONE_SPRITE;
+    s = this.create(size, size);
     this.created++;
     const g = get2d(s);
-    const px = DRONE_SPRITE / DRONE_SPAN; // sprite px per hull width
-    g.translate(DRONE_SPRITE / 2, DRONE_SPRITE / 2);
+    const px = size / DRONE_SPAN; // sprite px per hull width
+    g.translate(size / 2, size / 2);
     g.scale(px, px);
     g.lineCap = 'round';
     g.lineJoin = 'round';
@@ -220,7 +228,7 @@ export class DroneRenderer {
     g.beginPath();
     g.arc(0, 0, 0.215, 0, Math.PI * 2);
     g.stroke();
-    this.hulls[c.id] = s;
+    slot[c.id] = s;
     return s;
   }
 

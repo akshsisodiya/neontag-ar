@@ -1,7 +1,7 @@
 # ADR-0027: AR data downloads on the first app load, page-driven through the service worker cache
 - Status: Accepted
 - Date: 2026-12-19
-- Decided by: product owner (request, issue #46) + engineering (how)
+- Decided by: product owner (request, issue #46) + engineering (how); the iPhone-tab behaviour (no automatic download, Download button, install first) was confirmed by the product owner on 2026-12-19
 
 ## Context
 The pose model and the MediaPipe WASM runtime (~21 MB with the Lite model) were fetched only when AR first

@@ -1,5 +1,5 @@
 # ADR-0028: "Update available" prompt; the new service worker activates when the player taps Update
-- Status: Accepted
+- Status: Accepted; amended by ADR-0032 (boot rescue for a release that cannot show the prompt)
 - Date: 2026-12-19
 - Decided by: product owner (request, issue #47) + engineering (how)
 - Supersedes: the rule "no `skipWaiting()`: an updated worker takes over once every tab of the old version is
@@ -60,7 +60,9 @@ lazily loaded chunks and model files are deleted from the caches when the new ve
   reload (after the 6 s fallback) and the banner come back until every tab is closed; see
   `docs/deployment.md`.
 - The page never shows a newer `index.html` than its worker: a release only reaches a player through the update
-  prompt (or once every tab of the old version was closed and the waiting worker activated by itself). The
+  prompt (or once every tab of the old version was closed and the waiting worker activated by itself). A release
+  that crashes before it can show the prompt would therefore never be replaced by a redeploy; ADR-0032 adds a boot
+  rescue for that case. The
   first deploy of this rule is the exception: the worker live before it is network-first, so that one update may
   still load the new `index.html` under the old worker once.
 - Tests: `client/src/ui/update.test.ts` (unit), `e2e/pwa-update.spec.ts` (simulated deploy with a new `sw.js` and

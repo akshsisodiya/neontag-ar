@@ -18,7 +18,9 @@ import {
 import {
   createPose,
   DroneField,
+  DRONE_HITTABLE_WARP,
   droneSeparationDeg,
+  isDroneHittable,
   MAX_SPEED,
   MIN_SEPARATION_DEG,
   RELOCATE_RANGE_DEG,
@@ -100,6 +102,16 @@ describe('DroneField', () => {
   it('separation covers the hit shapes: about 14° at 4.5 m, more when closer', () => {
     expect(droneSeparationDeg(4.5, 4.5)).toBeGreaterThan(13);
     expect(droneSeparationDeg(3.5, 3.5)).toBeGreaterThan(droneSeparationDeg(5.5, 5.5));
+  });
+
+  it('a warping-in drone is not hittable until it is mostly there', () => {
+    const field = new DroneField({ seed: 3 });
+    field.update(1000, SCREEN, ALL_ALIVE);
+    expect(isDroneHittable(field.poseAt(0, 1000, createPose()))).toBe(false);
+    expect(isDroneHittable(field.poseAt(0, 1000 + WARP_IN_MS * (DRONE_HITTABLE_WARP - 0.05), createPose()))).toBe(false);
+    expect(isDroneHittable(field.poseAt(0, 1000 + WARP_IN_MS * DRONE_HITTABLE_WARP + 1, createPose()))).toBe(true);
+    run(field, 1000, 1000 + WARP_IN_MS + 20, SCREEN);
+    expect(isDroneHittable(field.poseAt(0, 2000, createPose()))).toBe(true);
   });
 
   it('screen mode: patrols (dashes included) stay inside the inner part of the view for a minute', () => {

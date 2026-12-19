@@ -54,7 +54,7 @@ import type {
 import { FULL_FRAME, LM } from '../types';
 import { Disposer, h } from './dom';
 import { createDroneBody, buildDroneBody } from './droneBody';
-import { createPose, DRONE_COLOR, DRONE_COUNT, DRONE_MAX_HEALTH, DRONE_RADIUS_M, DroneField, type DroneView } from './drones';
+import { createPose, isDroneHittable, DRONE_COLOR, DRONE_COUNT, DRONE_MAX_HEALTH, DRONE_RADIUS_M, DroneField, type DroneView } from './drones';
 import { Hud, type FireState, type HudView, type MotionHudView } from './Hud';
 import { cameraHelp, countdownText, detectPlatform, lowHealthIntensity } from './hudFormat';
 import { ConfirmDialog, ErrorOverlay, LoadingOverlay, MenuSheet, type MenuItem } from './overlays';
@@ -205,9 +205,6 @@ const MAX_PENDING = 64;
 const PENDING_TTL_MS = 10_000;
 /** Torso-centre anchor used when the server echoes no anchor. */
 const DEFAULT_ANCHOR: BodyAnchor = { u: 0, v: 0.6 };
-/** A warping-in drone becomes hittable from this warp progress on (0..1). */
-const DRONE_HITTABLE_WARP = 0.6;
-
 /** Size used to order drones for drawing: the drone body's scale (hull width, CSS px). */
 function sizeOf(t: RenderTarget): number {
   return t.body.scale;
@@ -1579,7 +1576,7 @@ export class GameController {
       // Drawn from the start of the warp-in, hittable only once it is mostly there (the sprite grows from ~1 %).
       const first = this.targets.length;
       this.targets.push(t);
-      this.bodies.push(pose.warp >= DRONE_HITTABLE_WARP ? slot.body : null);
+      this.bodies.push(isDroneHittable(pose) ? slot.body : null);
       this.layers.push(1);
       // Keep the drones in ascending size order: the renderer draws them in target order, so the nearest (largest)
       // is drawn on top, as pickAimedTarget's tie-break assumes. Insertion step, no allocation (≤ 8 drones).
@@ -1587,7 +1584,7 @@ export class GameController {
         this.targets[j] = this.targets[j - 1];
         this.bodies[j] = this.bodies[j - 1];
         this.targets[j - 1] = t;
-        this.bodies[j - 1] = pose.warp >= DRONE_HITTABLE_WARP ? slot.body : null;
+        this.bodies[j - 1] = isDroneHittable(pose) ? slot.body : null;
       }
     }
     if (anyOnScreen || !world) this.lastDroneSeenAt = now;

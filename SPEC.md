@@ -392,9 +392,13 @@ singularity).
 `DeviceOrientationEvent.requestPermission()` synchronously when it exists (call it as the first statement of a click
 handler) and starts listening; `start()` / `stop()` / `clearSamples()`; `readPose(at, out)`; `screenAngle()`.
 Listens to `deviceorientation` (relative; preferred) and uses `deviceorientationabsolute` only when relative events
-have no α. State from the events: `active` (≥ 3 valid samples, last ≤ 1 s ago), `pending` (listening, < 1.2 s or
-< 3 samples), `denied` (answer 'denied' and no samples), `unavailable` (no valid samples — desktop / headless
-Chromium sends one all-null event — or a stall), `idle`. The permission answer is advisory: events win.
+have no α. State from the events: `active` (≥ 3 valid samples since listening (re)started, not stalled),
+`pending` (listening, < 1.2 s or < 3 samples), `denied` (answer 'denied' and no samples), `unavailable` (no valid
+samples — desktop / headless Chromium sends one all-null event — or a stall), `idle`. Browsers may send
+`deviceorientation` only when an angle changes (Chromium: by ≥ 0.1°), so a still phone is silent: `devicemotion`
+(a steady stream) is the heartbeat, and the stream counts as stalled only after 1 s with neither event; without any
+`devicemotion` data since listening started, the last pose is kept (no stall from silence). `clearSamples()` /
+`stop()` reset samples and heartbeat. The permission answer is advisory: events win.
 
 ---
 
@@ -406,7 +410,8 @@ radial-gradient sprites, crisp 1–2 px cores, colours from the player/team/weap
 
 `FxEngine` draws, in order, every frame:
 1. Debug skeletons (if `showSkeleton`), then practice drones (`fx/drone.ts`, targets with `drone` set, ADR-0031):
-   cached hull sprite per colour (gunmetal hexagon, neon edge strips, glowing core ring, four arms), four rotor blur
+   cached hull sprite per colour in two sizes (192 px; 512 px, built on first need, once the small one would be
+   magnified more than 2×) (gunmetal hexagon, neon edge strips, glowing core ring, four arms), four rotor blur
    discs (flickering), engine glow under the hull and a pulsing core glow (red while aimed), all placed with
    `setTransform` (bank = tilt towards the direction of motion); warp-in = easeOutBack scale + ring; above 50 %
    damage a spark or smoke puff every 120 ms.
@@ -505,12 +510,20 @@ calibrate → back to where it came from. On Home with nothing open, back leaves
   forgotten; same damage, bucket, respawn and stats). Each frame after the person targets: camera basis = motion
   sensor pose 50 ms ago (`motion.state === 'active'`, back camera) else the fixed basis; `DroneField.update` follows
   the authority (dead → destroyed and removed; revived → relocated, `life + 1`, 450 ms warp-in) and switches frames
-  keeping on-screen positions; each live drone is projected (size = 2·f·0.3 m / (distance 3.5–5.5 m · depth),
+  keeping on-screen positions (`DroneView.basis`: each drone's direction goes through the previous camera basis to
+  its screen point and back through the new one, `reframe()`, so roll and pitch do not move it; the patrol keeps
+  its amplitudes, only clamped; a drone outside the on-screen area glides back in with a dash); each live drone is projected (size = 2·f·0.3 m / (distance 3.5–5.5 m · depth),
   clamped 16–480 px) and, when on screen, built into a synthetic body (core = head r 0.24 s, hull quad ±0.5 s ×
   ±0.28 s = torso, arms = limbs) with `trackId = 2^30 + slot·4096 + life` and `RenderTarget.drone` = {bank, warp,
-  damage}; otherwise its `ScreenPointer` is placed on the screen edge (`edgePointer`). Drone 1 starts at the
-  crosshair; with sensors the others start at ±35° and respawn within ±70° of the view (≥ 14° apart); without
-  sensors all patrol / dash inside 80 % of the view. Speed ×(1 + 0.08 · kills), max ×2. Respawns avoid people in
+  damage}; otherwise its `ScreenPointer` is placed on the screen edge (`edgePointer`). A drone is drawn from the
+  start of its warp-in but hittable only from warp ≥ 0.6 (`isDroneHittable`; its body slot is null before). Drones
+  are drawn in ascending size (nearest on top) and get aim layer 1 vs 0 for people, so on an inside-tie
+  `pickAimedTarget(bodies, point, tol, layers)` gives the shot to the drone drawn over a person. Drone 1 starts at
+  the crosshair; with sensors the others start at ±35° and respawn within ±70° of the view (≥ 14° apart); without
+  sensors all patrol / dash inside 80 % of the view. Drone bases are spaced at least
+  `droneSeparationDeg` = 1.1 × the sum of both drones' hit-shape half widths (≈ 14° at 4.5 m), at the start too
+  (side drones move up / down on a narrow portrait view); patrols may still cross. A respawn that finds no spot
+  clear of both people and drones prefers one clear of people. Speed ×(1 + 0.08 · kills), max ×2. Respawns avoid people in
   view. Hidden 250 ms after a screen rotation. Home's Practice button calls `ctx.motion.request()` first; the
   practice header shows `hud-motion` ("MOTION OFF · TAP TO ENABLE" when the permission still needs a tap, after
   1.5 s; "MOTION BLOCKED · …" when denied on a touch device; "TARGETS ARE AROUND YOU · TAP TO BRING THEM BACK" when
@@ -540,7 +553,9 @@ navigations to app routes — extension-less paths and `/index.html` — answere
 is `neontag-models-${MODEL_VERSION}`, where the build stamps `MODEL_VERSION` = hash of the tasks-vision version and
 the shipped `/mediapipe/` + `/models/` bytes: it survives ordinary releases and is replaced when the runtime or a
 model changes. Install also precaches `PRECACHE` = every built JS/CSS file, including the lazily loaded vision
-chunks (ADR-0022; helpers in `client/src/ui/swBuild.ts`). iOS meta tags (`apple-mobile-web-app-capable`,
+chunks (ADR-0022; helpers in `client/src/ui/swBuild.ts`); install fails (and the half-filled shell cache is
+deleted) when `/`, a file it references or a `PRECACHE` file cannot be stored, so the browser retries at its next
+update check (icons and the manifest are optional). iOS meta tags (`apple-mobile-web-app-capable`,
 status bar style). Viewport meta `width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no`.
 
 **First-load AR data (ADR-0027, `ar/assetPrefetch.ts`, `ar/visionAssets.ts`).** As soon as a service worker
@@ -580,6 +595,12 @@ matches the old worker's caches, until Update. The network serves a navigation o
 (first visit before install finished, eviction) and is then stored under `/` only if still empty; offline with no
 shell → an offline page. New versions are still found: `registration.update()` fetches `sw.js` itself (served
 `Cache-Control: no-cache`, never through the fetch handler).
+**Boot rescue (ADR-0032).** A small classic script inline in `index.html` (independent of the app bundle) watches a
+page controlled by a worker: if the app has not booted (`window.__neontagBooted`, set by `main.ts` at the end of
+`boot()`) 1.5 s after an `error` / `unhandledrejection`, or 6 s after the script ran (then every 30 s), it activates
+a waiting worker (or calls `registration.update()` and activates the worker it installs) with the same
+`SKIP_WAITING` message and reloads on `controllerchange`. A release that crashes before the update prompt can show
+is therefore replaced by the next deploy at the player's next open (`pwa-update.spec.ts`).
 
 **iPhone / iPad install sheet (ADR-0029, `ui/install.ts`, `ui/installSheet.ts`).** In a browser tab (not
 standalone), Home shows an "Add to Home Screen" button and, on the first visit, opens an illustrated sheet by
@@ -610,7 +631,8 @@ radius 14px; buttons ≥ 48 px tall with neon border + glow on press; safe-area 
   opponent's nameplate over the fake-camera person, fires, the guest's health drops, kill + respawn; practice
   mode smoke test; practice drones in an empty room (`practice-drones.spec.ts`, fixture `empty_room.y4m`, simulated
   iOS permission + synthetic `deviceorientation` events: fallback, granted / world lock / scope / landscape, denied,
-  late grant via the chip, people next to drones, ADR-0031); camera element lifecycle — a fresh `<video>` per stream across scan → practice → practice →
-  background / health-check restarts, filling the stage (`camera.spec.ts`, ADR-0030); PWA: manifest / offline
-  shell (`pwa.spec.ts`), and AR data on first load, the update prompt after a simulated deploy (the old build keeps
-  running until Update) and the iPhone install sheet (`pwa-update.spec.ts`).
+  late grant via the chip, people next to drones, ADR-0031); camera element lifecycle — a fresh `<video>` per stream across scan (selfie → back → selfie flip:
+  mirrored only for the selfie camera) → practice → practice → background / health-check restarts, filling the stage
+  (`camera.spec.ts`, ADR-0030); PWA: manifest / offline shell (`pwa.spec.ts`), and AR data on first load, the update
+  prompt after a simulated deploy (the old build keeps running until Update), the boot rescue of a release that
+  crashes on start (ADR-0032) and the iPhone install sheet (`pwa-update.spec.ts`).

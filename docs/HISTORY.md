@@ -3,6 +3,26 @@
 Newest first. One entry per working session: what was done, why, and what is next. Keep it short and link
 to ADRs / designs for details.
 
+## 2026-12-19 (continued)
+- Hosting: the Render service was first created in Oregon, because `main`'s `render.yaml` had no region, then
+  recreated in Singapore after pull request #48. Live. Account issue #18 closed; #20 waits for a phone check.
+- Owner requests, built by a workflow (implementer → three reviewers: iOS, service worker, prefetch → repair →
+  final check):
+  - #45: iPhone Add-to-Home-Screen sheet (ADR-0029).
+  - #46: AR data downloaded on first load (ADR-0027). The owner confirmed that iPhone tabs wait for a tap.
+  - #47: update prompt (ADR-0028; supersedes the no-skipWaiting part of ADR-0015). Pages now load from the
+    worker's own saved copy, so "Later" really keeps the old version.
+- Owner reports from an iPhone:
+  - #49: the camera view sometimes small with black borders. Diagnosed read-only from two angles plus a
+    judge: a WebKit paint defect when one `<video>` gets a second stream. Fixed with a fresh element per
+    stream (ADR-0030).
+  - #50: practice in an empty room shows no targets. Added three drones that stay put in the room using the
+    motion sensors, with an on-screen fallback (ADR-0031).
+  - Both were reviewed, all 8 findings were repaired, and an independent final check passed.
+- Result: typecheck clean, 54 test files / 730 tests, E2E 14/14.
+- Next: owner merges the pull request and checks on an iPhone (black borders, drones, install sheet, update
+  prompt); tune the drone field of view if they slide.
+
 ## 2026-12-19
 - Owner asked to merge pull request #1: merged into `main` (closes #2, #14, #15, #16, #19). Issues blocked
   only by those moved to `ready` (#3, #4, #7, #8, #10–#13, #17, #18, #21–#23, #27). `main` now has
