@@ -1,10 +1,11 @@
-// Lobby: room code (copy / share / QR), player list, outfit scan, ready, team switch, host settings and start.
+// Lobby: room code (copy / share / QR), match length (host picks up front, guests see it), player list, outfit scan,
+// ready, team switch, the other host settings and start.
 
 import { MAX_PLAYERS, SETTINGS_OPTIONS, TEAM_COLORS, TEAM_NAMES, type GameSettings, type TeamId } from '../../../../shared/constants';
 import type { PlayerState, RoomSnapshot } from '../../../../shared/protocol';
 import type { Screen } from '../../types';
 import { Disposer, copyText, h, icon, setClass, setText } from '../dom';
-import { durationLabel, inviteUrl, killLimitLabel, outfitScanMatters, settingsSummary, startBlockReason, unscannedWarning } from '../format';
+import { durationLabel, inviteUrl, killLimitLabel, outfitScanMatters, settingsSummary, startBlockReason, unscannedWarning, withPendingSettings, type PendingSettings } from '../format';
 import { qrSvg } from '../qr';
 import { connectionChip, type ShellContext } from '../shell';
 import { button, confirmSheet, segmented, setButtonLabel, type Segmented, type SheetHandle } from '../widgets';
@@ -13,6 +14,8 @@ import { button, confirmSheet, segmented, setButtonLabel, type Segmented, type S
 const KICK_ARM_MS = 3000;
 /** Start stays disabled this long after a tap (a double tap would otherwise earn an INVALID_STATE error). */
 const START_LOCK_MS = 2000;
+/** A host's settings tap is shown this long while its snapshot is on the way (then the room's value wins again). */
+const SETTING_PENDING_MS = 2500;
 
 interface Row {
   el: HTMLLIElement;
@@ -79,7 +82,7 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
       // --- me: outfit + team --------------------------------------------------------------------------------
       const mySwatch = h('span', { class: 'ui-swatch ui-swatch--lg', attrs: { 'aria-hidden': 'true' } });
       const myOutfitText = h('span', { class: 'lobby-me__status' });
-      const scanBtn = button('Scan', { variant: 'accent', small: true, icon: 'shirt', testid: 'lobby-scan', onClick: () => ctx.navigate({ name: 'calibrate', returnTo: 'lobby' }) });
+      const scanBtn = button('Scan', { variant: 'accent', small: true, icon: 'shirt', testid: 'lobby-scan', lockLandscape: true, onClick: () => ctx.navigate({ name: 'calibrate', returnTo: 'lobby' }) });
       const teamSeg = segmented<TeamId>({
         label: 'Your team',
         options: [
@@ -101,10 +104,20 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
       );
 
       // --- settings -----------------------------------------------------------------------------------------
+      // Taps show at once (and in the rule note), and an older snapshot cannot flip them back while the newer one is on
+      // the way; a tap the server refuses or ignores (no snapshot) falls back to the room's value after a moment.
+      const pending: PendingSettings = {};
       const sendSetting = <K extends SettingKey>(key: K, value: GameSettings[K]): void => {
         const patch: Partial<GameSettings> = {};
         patch[key] = value;
-        if (!conn.send({ t: 'settings', settings: patch })) ctx.toast('Not connected — try again in a moment', 'error');
+        if (!conn.send({ t: 'settings', settings: patch })) {
+          ctx.toast('Not connected — try again in a moment', 'error');
+          render(); // nothing was sent: show the room's value again
+          return;
+        }
+        (pending as Record<SettingKey, { value: GameSettings[K]; until: number }>)[key] = { value, until: Date.now() + SETTING_PENDING_MS };
+        render();
+        d.timeout(render, SETTING_PENDING_MS + 50);
       };
       const seg = <K extends SettingKey>(key: K, label: string, options: readonly GameSettings[K][], fmt: (v: GameSettings[K]) => string): Segmented<GameSettings[K] & (string | number)> => {
         const s = segmented<GameSettings[K] & (string | number)>({
@@ -112,16 +125,13 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
           options: options.map((v) => ({ value: v as GameSettings[K] & (string | number), label: fmt(v) })),
           value: options[0] as GameSettings[K] & (string | number),
           testid: `lobby-setting-${key}`,
-          onChange: (v) => {
-            s.set(v); // optimistic; the next snapshot confirms (or reverts) it
-            sendSetting(key, v);
-          },
+          onChange: (v) => sendSetting(key, v),
         });
         return s;
       };
+      // The match length is not in the Edit panel: it has its own card up front (issue #53).
       const segs = {
         mode: seg('mode', 'Mode', SETTINGS_OPTIONS.mode, (v) => (v === 'teams' ? 'Teams' : 'Free for all')),
-        durationSec: seg('durationSec', 'Duration', SETTINGS_OPTIONS.durationSec, durationLabel),
         killLimit: seg('killLimit', 'Kill limit', SETTINGS_OPTIONS.killLimit, (v) => (v === 0 ? 'None' : String(v))),
         maxHealth: seg('maxHealth', 'Health', SETTINGS_OPTIONS.maxHealth, (v) => `${v}`),
         respawnSec: seg('respawnSec', 'Respawn', SETTINGS_OPTIONS.respawnSec, (v) => `${v}s`),
@@ -146,8 +156,24 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
         settingsNote,
       );
 
+      // --- match length (issue #53): one tap for the host, read-only for guests ----------------------------------
+      const lengthSeg = seg('durationSec', 'Match length', SETTINGS_OPTIONS.durationSec, durationLabel);
+      lengthSeg.el.classList.add('lobby-length__picker');
+      lengthSeg.el.dataset.testid = 'lobby-length-picker';
+      const lengthValue = h('span', { class: 'lobby-length__value', testid: 'lobby-length-value' });
+      // Guests: a polite live region, so a screen reader announces it when the host changes the length.
+      const lengthFixed = h('div', { class: 'lobby-length__fixed', attrs: { 'aria-live': 'polite' } }, lengthValue, h('span', { class: 'lobby-length__note', text: 'Set by the host' }));
+      const lengthCard = h(
+        'section',
+        { class: 'ui-card lobby-length', testid: 'lobby-length', attrs: { 'aria-labelledby': 'lobby-length-title' } },
+        h('div', { class: 'lobby-length__head' }, icon('timer', 'lobby-length__icon'), h('h2', { class: 'lobby-section__title', text: 'Match length', attrs: { id: 'lobby-length-title' } })),
+        lengthSeg.el,
+        lengthFixed,
+      );
+
       // --- tip ----------------------------------------------------------------------------------------------
       const resultsBtn = button('Last match results', { variant: 'ghost', small: true, icon: 'trophy', testid: 'lobby-results', onClick: () => ctx.navigate({ name: 'results' }) });
+      resultsBtn.classList.add('lobby-results-btn');
       const tip = h(
         'section',
         { class: 'lobby-tip' },
@@ -161,12 +187,12 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
       );
 
       // --- footer -------------------------------------------------------------------------------------------
-      const readyBtn = button('Ready', { variant: 'good', icon: 'check', testid: 'lobby-ready' });
+      const readyBtn = button('Ready', { variant: 'good', icon: 'check', testid: 'lobby-ready', lockLandscape: true });
       readyBtn.addEventListener('click', () => {
         const me = store.me();
         if (me && !conn.send({ t: 'ready', ready: !me.ready })) ctx.toast('Not connected — try again in a moment', 'error');
       });
-      const startBtn = button('Start match', { variant: 'primary', icon: 'play', testid: 'lobby-start' });
+      const startBtn = button('Start match', { variant: 'primary', icon: 'play', testid: 'lobby-start', lockLandscape: true });
       let startLockedUntil = 0;
       startBtn.addEventListener('click', () => {
         if (Date.now() < startLockedUntil) return;
@@ -185,7 +211,12 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
         { class: 'scr scr--lobby', testid: 'screen-lobby' },
         header,
         offlineBanner,
-        h('div', { class: 'lobby-grid' }, h('div', { class: 'lobby-col' }, invite, players, resultsBtn), h('div', { class: 'lobby-col' }, meCard, settingsCard, tip)),
+        // Landscape (ADR-0033): two columns — the invite code, your outfit, the settings and the tip on the left, the
+        // match length above the players on the right (in view without scrolling), so the columns stay balanced as
+        // people join. One column: the columns dissolve and CSS `order` puts the match length and then the players right
+        // after the invite (desktop portrait windows); on the narrowest landscape phones the compact length card goes
+        // first, so the host can tap it without scrolling.
+        h('div', { class: 'lobby-grid' }, h('div', { class: 'lobby-col' }, invite, meCard, settingsCard, tip), h('div', { class: 'lobby-col' }, lengthCard, players, resultsBtn)),
         footer,
       );
       root.append(view);
@@ -268,19 +299,27 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
         editBtn.setAttribute('aria-expanded', editing ? 'true' : 'false');
         hostControls.hidden = !editing;
         summary.hidden = editing;
-        for (const key of Object.keys(segs) as SettingKey[]) {
+        // The host's unconfirmed taps overlay the room's settings (guests have none).
+        const settings = withPendingSettings(room.settings, pending, Date.now());
+        for (const key of Object.keys(segs) as (keyof typeof segs)[]) {
           const s = segs[key] as Segmented<string | number>;
-          s.set(room.settings[key]);
+          s.set(settings[key]);
           s.setDisabled(!host || !online);
         }
-        const chips = settingsSummary(room.settings).join('|');
+        // Match length: the host's picker works without Edit; guests get the value in large type.
+        lengthSeg.el.hidden = !host;
+        lengthSeg.set(settings.durationSec);
+        lengthSeg.setDisabled(!host || !online);
+        lengthFixed.hidden = host;
+        setText(lengthValue, durationLabel(settings.durationSec));
+        const chips = settingsSummary(settings).join('|');
         if (summary.dataset.value !== chips) {
           summary.dataset.value = chips;
-          summary.replaceChildren(...settingsSummary(room.settings).map((t) => h('li', { class: 'ui-chip', text: t })));
+          summary.replaceChildren(...settingsSummary(settings).map((t) => h('li', { class: 'ui-chip', text: t })));
         }
-        const rule = room.settings.killLimit === 0
-          ? `Time limit only: ${durationLabel(room.settings.durationSec)}.`
-          : `First to ${killLimitLabel(room.settings.killLimit)}${teams ? ' (team total)' : ''} or best after ${durationLabel(room.settings.durationSec)}.`;
+        const rule = settings.killLimit === 0
+          ? `Time limit only: ${durationLabel(settings.durationSec)}.`
+          : `First to ${killLimitLabel(settings.killLimit)}${teams ? ' (team total)' : ''} or best after ${durationLabel(settings.durationSec)}.`;
         setText(settingsNote, host ? rule : `${rule} Only the host (${store.player(room.hostId)?.name ?? '—'}) can change the settings.`);
 
         // Footer

@@ -87,7 +87,7 @@ export function createHomeScreen(ctx: ShellContext): Screen {
       );
 
       // --- create / join ------------------------------------------------------------------------------------
-      const createBtn = button('Create room', { variant: 'primary', icon: 'plus', testid: 'home-create', onClick: () => submit('create') });
+      const createBtn = button('Create room', { variant: 'primary', icon: 'plus', testid: 'home-create', lockLandscape: true, onClick: () => submit('create') });
 
       const codeInput = h('input', {
         class: 'codebox__input',
@@ -106,7 +106,7 @@ export function createHomeScreen(ctx: ShellContext): Screen {
       });
       const cells = Array.from({ length: ROOM_CODE_LENGTH }, () => h('span', { class: 'codebox__cell', attrs: { 'aria-hidden': 'true' } }));
       const codeBox = h('div', { class: 'codebox' }, h('div', { class: 'codebox__cells' }, ...cells), codeInput);
-      const joinBtn = button('Join room', { variant: 'accent', icon: 'users', testid: 'home-join', onClick: () => submit('join') });
+      const joinBtn = button('Join room', { variant: 'accent', icon: 'users', testid: 'home-join', lockLandscape: true, onClick: () => submit('join') });
       const joinSection = h('div', { class: 'home-join' }, h('div', { class: 'ui-divider' }, h('span', { text: 'or join with a code' })), codeBox, joinBtn);
 
       const renderCode = (): void => {
@@ -144,6 +144,9 @@ export function createHomeScreen(ctx: ShellContext): Screen {
       codeInput.addEventListener('keydown', (ev) => {
         if (ev.key === 'Enter') {
           ev.preventDefault();
+          // The keyboard's Go key joins without a tap on Join: request the landscape lock here too (a keydown is a
+          // user activation), like the capture-phase click listener in main.ts does for [data-lock-landscape].
+          void ctx.orientation.requestLandscape();
           submit('join');
         }
       });
@@ -152,7 +155,7 @@ export function createHomeScreen(ctx: ShellContext): Screen {
 
       // --- rejoin / in-room notice --------------------------------------------------------------------------
       const noticeText = h('span', { class: 'home-notice__text' });
-      const returnBtn = button('Return', { variant: 'primary', small: true, testid: 'home-return' });
+      const returnBtn = button('Return', { variant: 'primary', small: true, testid: 'home-return', lockLandscape: true });
       const notice = h('div', { class: 'home-notice', hidden: true, attrs: { role: 'status' } }, h('span', { class: 'ui-spinner', attrs: { 'aria-hidden': 'true' } }), noticeText, returnBtn);
       returnBtn.addEventListener('click', () => {
         const room = store.room;
@@ -167,7 +170,7 @@ export function createHomeScreen(ctx: ShellContext): Screen {
         variant: 'ghost',
         icon: 'crosshair',
         sub: 'Solo · drones + people as targets',
-        testid: 'home-practice',
+        testid: 'home-practice', lockLandscape: true,
         onClick: () => {
           // FIRST statement: iOS grants motion sensors (world-locked practice drones, ADR-0031) only inside a tap.
           void ctx.motion.request().catch(() => undefined);
@@ -178,7 +181,7 @@ export function createHomeScreen(ctx: ShellContext): Screen {
         variant: 'ghost',
         icon: 'shirt',
         sub: saved ? 'Saved on this phone' : 'Helps the game spot you',
-        testid: 'home-scan',
+        testid: 'home-scan', lockLandscape: true,
         onClick: () => ctx.navigate({ name: 'calibrate', returnTo: 'home' }),
       });
       if (saved) {

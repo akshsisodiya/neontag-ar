@@ -158,6 +158,7 @@ const ICONS = {
   addbox: ['M4.5 4.5h15v15h-15z', 'M12 8v8', 'M8 12h8'],
   more: ['M5.5 12h.5', 'M11.75 12h.5', 'M18 12h.5'],
   phone: ['M7 2.5h10v19H7z', 'M11 18.5h2'],
+  timer: [circle(12, 13.5, 7.5), 'M12 9.5v4l2.5 2', 'M9.5 3h5', 'M18.5 6.5l1.5-1.5'],
 } as const;
 
 export type IconName = keyof typeof ICONS;

@@ -1,9 +1,11 @@
-// Two players against the real game server: create + join by code, lobby, start, countdown, the host sees the
-// guest's nameplate over the fake-camera person, fires until the guest is eliminated, the guest respawns, both
+// Two players against the real game server: create + join by code, lobby (the host picks the match length up front,
+// the guest sees it; layout at three landscape phone sizes), start, countdown (the HUD clock starts at the chosen
+// length), the host sees the guest's nameplate over the fake-camera person, fires until the guest is eliminated, the guest respawns, both
 // kill feeds show the kill, the host ends the match and both see the results.
 import { expect, test, type Page } from '@playwright/test';
 import {
-  PORTRAIT,
+  LANDSCAPE,
+  SMALL_LANDSCAPE,
   closePlayers,
   createRoom,
   debug,
@@ -23,6 +25,21 @@ import {
 const HOST = 'Alice';
 const GUEST = 'Bob';
 
+/** Lobby screenshots at the landscape phone sizes the layout is checked at (ADR-0033); 844×390 keeps the old name. */
+const LOBBY_SIZES = [
+  { width: 568, height: 320, suffix: '-568x320' },
+  { width: 667, height: 375, suffix: '-667x375' },
+  { width: LANDSCAPE.width, height: LANDSCAPE.height, suffix: '' },
+] as const;
+
+/** The HUD match clock "m:ss" in seconds. */
+async function hudClockSec(page: Page): Promise<number> {
+  const text = (await page.getByTestId('hud-timer').textContent()) ?? '';
+  const m = /^(\d+):(\d\d)$/.exec(text.trim());
+  if (!m) throw new Error(`unexpected HUD clock "${text}"`);
+  return Number(m[1]) * 60 + Number(m[2]);
+}
+
 async function guestHealth(page: Page): Promise<number> {
   const s = await debug(page);
   if (!s) throw new Error('guest game screen not mounted');
@@ -33,8 +50,8 @@ test('host shoots the guest: hit, kill, respawn, kill feed and results', async (
   let host: Player | undefined;
   let guest: Player | undefined;
   try {
-    host = await launchPlayer('host', 'solo_portrait', PORTRAIT);
-    guest = await launchPlayer('guest', 'solo_portrait', PORTRAIT);
+    host = await launchPlayer('host', 'solo_landscape', LANDSCAPE);
+    guest = await launchPlayer('guest', 'solo_landscape', LANDSCAPE);
     const h = host.page;
     const g = guest.page;
 
@@ -48,9 +65,69 @@ test('host shoots the guest: hit, kill, respawn, kill feed and results', async (
     expect(hostId).not.toBe(guestId);
     await expect(g.getByTestId('lobby-start')).toBeHidden();
     await expect(h.getByTestId('lobby-start')).toBeEnabled();
-    await h.waitForTimeout(400); // screen entrance animation
-    await screenshot(h, 'lobby-host.png');
-    await screenshot(g, 'lobby-guest.png');
+
+    // ---- Match length (issue #53): the host picks it up front in one tap, the guest sees it ---------------------
+    const picker = h.getByTestId('lobby-length-picker');
+    await expect(picker).toBeVisible(); // no Edit tap needed
+    await expect(picker.getByRole('radio', { name: '5 min' })).toHaveAttribute('aria-checked', 'true'); // default
+    await expect(g.getByTestId('lobby-length-picker')).toBeHidden();
+    await expect(g.getByTestId('lobby-length-value')).toHaveText('5 min');
+    await expect(h.getByTestId('lobby-length-value')).toBeHidden();
+    await picker.getByRole('radio', { name: '10 min' }).click();
+    await expect(g.getByTestId('lobby-length-value')).toHaveText('10 min');
+    await expect(picker.getByRole('radio', { name: '10 min' })).toHaveAttribute('aria-checked', 'true');
+    await expect(h.getByTestId('lobby-settings')).toContainText('best after 10 min'); // the rule note follows at once
+    // Keyboard (radio-group pattern): arrow keys change the length and focus follows the selection.
+    await h.keyboard.press('ArrowLeft');
+    await expect(picker.getByRole('radio', { name: '5 min' })).toBeFocused();
+    await expect(g.getByTestId('lobby-length-value')).toHaveText('5 min');
+    await h.keyboard.press('ArrowRight');
+    await expect(picker.getByRole('radio', { name: '10 min' })).toBeFocused();
+    await expect(picker.getByRole('radio', { name: '10 min' })).toHaveAttribute('aria-checked', 'true');
+    await expect(g.getByTestId('lobby-length-value')).toHaveText('10 min');
+    // The other settings stay behind Edit; the length is not repeated there.
+    await h.getByTestId('lobby-settings-edit').click();
+    await expect(h.getByTestId('lobby-setting-killLimit')).toBeVisible();
+    await expect(h.getByTestId('lobby-setting-durationSec')).toHaveCount(0);
+    await h.getByTestId('lobby-settings-edit').click();
+    await expect(h.getByTestId('lobby-setting-killLimit')).toBeHidden();
+
+    // ---- Lobby layout at the landscape phone sizes: the length card and Start fit, nothing sideways ----------------
+    for (const size of LOBBY_SIZES) {
+      for (const p of [h, g]) {
+        await p.setViewportSize({ width: size.width, height: size.height });
+        await p.evaluate(() => window.scrollTo(0, 0));
+      }
+      await h.waitForTimeout(400); // screen entrance animation / relayout
+      for (const p of [h, g]) {
+        const [scrollW, innerW] = await p.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
+        expect(scrollW, `no sideways overflow at ${size.width}×${size.height}`).toBeLessThanOrEqual(innerW);
+        const card = await p.getByTestId('lobby-length').boundingBox();
+        expect(card, 'match length card').not.toBeNull();
+        expect(card!.x + card!.width).toBeLessThanOrEqual(size.width);
+      }
+      // Every option is a full-size tap target inside the card.
+      for (const opt of await picker.getByRole('radio').all()) {
+        const b = await opt.boundingBox();
+        expect(b!.height).toBeGreaterThanOrEqual(44);
+        expect(b!.x + b!.width).toBeLessThanOrEqual(size.width);
+      }
+      const start = await h.getByTestId('lobby-start').boundingBox();
+      expect(start!.y + start!.height).toBeLessThanOrEqual(size.height); // sticky Start stays on screen
+      // Up front at every size, without scrolling: above the players (two columns, >= 640 px) or first, compact,
+      // above the room code (one column, 568 px) — and clear of the sticky Start / Ready footer.
+      for (const p of [h, g]) {
+        const card = p.getByTestId('lobby-length');
+        await expect(card).toBeInViewport({ ratio: 1 });
+        const box = (await card.boundingBox())!;
+        const foot = (await p.locator('.scr--lobby .scr-actions').boundingBox())!;
+        expect(box.y + box.height, `length card above the footer at ${size.width}×${size.height}`).toBeLessThanOrEqual(foot.y);
+        expect(await p.evaluate(() => window.scrollY)).toBe(0);
+      }
+      await h.waitForTimeout(150);
+      await screenshot(h, `lobby-host${size.suffix}.png`);
+      await screenshot(g, `lobby-guest${size.suffix}.png`);
+    }
 
     // ---- Start + countdown ---------------------------------------------------------------------------------
     await h.getByTestId('lobby-start').click();
@@ -59,6 +136,13 @@ test('host shoots the guest: hit, kill, respawn, kill feed and results', async (
     await waitForDebug(h, (s) => s.phase === 'countdown' || s.phase === 'playing', 'host game screen sees the match');
     await waitForDebug(h, (s) => s.phase === 'playing', 'countdown ends on the host', 15_000);
     await waitForDebug(g, (s) => s.phase === 'playing', 'countdown ends on the guest', 15_000);
+    // The HUD clock starts at the length the host picked (10 min), on both phones.
+    for (const p of [h, g]) {
+      await expect(p.getByTestId('hud-timer')).toBeVisible();
+      const sec = await hudClockSec(p);
+      expect(sec).toBeLessThanOrEqual(600);
+      expect(sec).toBeGreaterThan(600 - 20);
+    }
 
     // ---- The host's camera person is labelled as the guest, under the crosshair ------------------------------
     const aimed = (s: GameDebugState): boolean => s.firingAllowed && s.tracks.some((t) => t.playerId === guestId && t.aimed);
@@ -140,6 +224,37 @@ test('host shoots the guest: hit, kill, respawn, kill feed and results', async (
     await expect(g.getByTestId('results-waiting')).toBeVisible();
     await h.waitForTimeout(400);
     await screenshot(h, 'results.png');
+
+    expectNoErrors([host, guest]);
+  } finally {
+    await closePlayers([host, guest]);
+  }
+});
+
+test('host handover: the new host gets the match-length picker', async () => {
+  let host: Player | undefined;
+  let guest: Player | undefined;
+  try {
+    host = await launchPlayer('host', 'empty_room', SMALL_LANDSCAPE);
+    guest = await launchPlayer('guest', 'empty_room', SMALL_LANDSCAPE);
+    const h = host.page;
+    const g = guest.page;
+    const code = await createRoom(host, HOST);
+    await joinRoom(guest, GUEST, code);
+    await h.getByTestId('lobby-length-picker').getByRole('radio', { name: '3 min' }).click();
+    await expect(g.getByTestId('lobby-length-value')).toHaveText('3 min');
+    await expect(g.getByTestId('lobby-length-picker')).toBeHidden();
+
+    await h.getByTestId('lobby-leave').click();
+    await waitRoute(h, 'home');
+    // Bob is the host now: the picker (keeping the chosen length) replaces the read-only value.
+    const picker = g.getByTestId('lobby-length-picker');
+    await expect(picker).toBeVisible();
+    await expect(g.getByTestId('lobby-length-value')).toBeHidden();
+    await expect(picker.getByRole('radio', { name: '3 min' })).toHaveAttribute('aria-checked', 'true');
+    await picker.getByRole('radio', { name: '2 min' }).click();
+    await expect(picker.getByRole('radio', { name: '2 min' })).toHaveAttribute('aria-checked', 'true');
+    await expect(g.getByTestId('lobby-settings')).toContainText('best after 2 min');
 
     expectNoErrors([host, guest]);
   } finally {

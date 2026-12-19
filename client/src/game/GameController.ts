@@ -105,6 +105,8 @@ export interface GameDebugState {
   overlay: 'loading' | 'error' | 'menu' | 'confirm' | null;
   errorKind: string | null;
   firingAllowed: boolean;
+  /** The rotate prompt covers the game (portrait phone, ADR-0033): no input; the match and session go on. */
+  inputBlocked: boolean;
   connection: string;
   frames: number;
   detections: number;
@@ -733,12 +735,20 @@ export class GameController {
     this.d.on(window, 'keydown', (e) => this.onKey(e, true));
     this.d.on(window, 'keyup', (e) => this.onKey(e, false));
     this.d.on(window, 'blur', () => this.releaseTriggers());
+    // Portrait phone (ADR-0033): the rotate prompt covers the game. A finger holding FIRE while the phone turns gets
+    // no pointerup under the prompt: release the trigger now. The match, camera and detection keep running.
+    this.d.add(
+      this.ctx.orientation.onChange((blocked) => {
+        if (blocked) this.releaseTriggers();
+      }),
+    );
   }
 
   /** Desktop shortcuts: Space/Enter fire, R reload, Q switch, E/Z scope, Esc menu. */
   private onKey(e: KeyboardEvent, down: boolean): void {
     const t = e.target as HTMLElement | null;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+    if (down && this.ctx.orientation.blocked) return;
     const overlayOpen = this.menu.isOpen || this.confirm.isOpen;
     if (e.code === 'Space' || e.code === 'Enter') {
       if (overlayOpen && down) return;
@@ -1023,7 +1033,7 @@ export class GameController {
   // =========================================================================================================
 
   private firingAllowed(): boolean {
-    if (this.dead || this.paused || this.menu.isOpen || this.confirm.isOpen) return false;
+    if (this.dead || this.paused || this.menu.isOpen || this.confirm.isOpen || this.ctx.orientation.blocked) return false;
     if (this.practice) return true;
     const room = this.ctx.store.room;
     const me = this.ctx.store.me();
@@ -1031,7 +1041,7 @@ export class GameController {
   }
 
   private fireDown(): void {
-    if (this.disposed || this.menu.isOpen || this.confirm.isOpen) return;
+    if (this.disposed || this.menu.isOpen || this.confirm.isOpen || this.ctx.orientation.blocked) return;
     const now = performance.now();
     this.weapon.setEnabled(this.firingAllowed());
     this.handleWeaponEvents(this.weapon.pressTrigger(now), now);
@@ -1828,6 +1838,7 @@ export class GameController {
       overlay,
       errorKind: this.error.kind,
       firingAllowed: this.firingAllowed(),
+      inputBlocked: this.ctx.orientation.blocked,
       connection: this.practice ? 'practice' : this.ctx.conn.status,
       frames: this.frames,
       detections: this.detections,

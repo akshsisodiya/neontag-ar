@@ -13,6 +13,8 @@ import {
   settingsSummary,
   startBlockReason,
   unscannedWarning,
+  withPendingSettings,
+  type PendingSettings,
   winnerBanner,
 } from './format';
 import { isIosDevice } from './install';
@@ -67,7 +69,7 @@ describe('labels', () => {
     expect(durationLabel(90)).toBe('1:30');
     expect(killLimitLabel(0)).toBe('No limit');
     expect(killLimitLabel(10)).toBe('10 kills');
-    expect(settingsSummary(DEFAULT_SETTINGS)).toEqual(['Free for all', '5 min', '10 kills', '100 HP', '5s respawn']);
+    expect(settingsSummary(DEFAULT_SETTINGS)).toEqual(['Free for all', '10 kills', '100 HP', '5s respawn']);
   });
 
   it('builds invite links', () => {
@@ -85,6 +87,27 @@ describe('labels', () => {
     expect(friendlyError('ROOM_FULL')).toContain('full');
     expect(leftMessage('kicked', 'ABCD')).toEqual({ text: 'The host removed you from room ABCD', kind: 'error' });
     expect(leftMessage('left', null).kind).toBe('info');
+  });
+});
+
+describe('pending host taps', () => {
+  it('keeps the newest tap over older snapshots until a snapshot confirms it', () => {
+    const pending: PendingSettings = { durationSec: { value: 600, until: 2000 } };
+    // The snapshot for an earlier tap (3 min) arrives first: the picker keeps showing 10 min.
+    expect(withPendingSettings({ ...DEFAULT_SETTINGS, durationSec: 180 }, pending, 1000).durationSec).toBe(600);
+    expect(pending.durationSec).toBeDefined();
+    // The snapshot for 10 min confirms the tap.
+    expect(withPendingSettings({ ...DEFAULT_SETTINGS, durationSec: 600 }, pending, 1100).durationSec).toBe(600);
+    expect(pending).toEqual({});
+  });
+
+  it('drops a tap the server never confirmed once it expires (refused or ignored)', () => {
+    const pending: PendingSettings = { durationSec: { value: 600, until: 2000 }, killLimit: { value: 0, until: 5000 } };
+    const shown = withPendingSettings(DEFAULT_SETTINGS, pending, 2000);
+    expect(shown.durationSec).toBe(DEFAULT_SETTINGS.durationSec);
+    expect(shown.killLimit).toBe(0);
+    expect(Object.keys(pending)).toEqual(['killLimit']);
+    expect(DEFAULT_SETTINGS.killLimit).toBe(10); // the snapshot itself is not modified
   });
 });
 

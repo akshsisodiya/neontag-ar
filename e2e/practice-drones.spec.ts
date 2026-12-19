@@ -5,14 +5,14 @@
 //
 //  1. no sensor events (desktop / headless)  → drones move on screen; hit, destroyed, respawn with a new track id
 //  2. iOS-style permission granted            → asked inside the Practice tap; drones stay put in the room as the
-//                                               phone turns, scale with the scope, follow a landscape rotation
+//                                               phone turns, scale with the scope, follow a flip to the other
+//                                               landscape orientation (the app is landscape-only, ADR-0033)
 //  3. iOS-style permission denied             → fallback + the "motion blocked" chip; drones still hittable
 //  4. first ask fails, the chip asks again    → motion starts without the drones jumping
 //  5. a person in view                        → people stay dummies next to the drones
 import { expect, test, type Page } from '@playwright/test';
 import {
   LANDSCAPE,
-  PORTRAIT,
   closePlayers,
   debug,
   expectNoErrors,
@@ -49,9 +49,10 @@ async function installSensor(page: Page, mode: PermissionMode, touch = false): P
     w.__permCalls = 0;
     w.__permActive = [];
     w.__oriOn = false;
-    w.__fakeOri = { alpha: 0, beta: 90, gamma: 0 }; // upright portrait, looking "north"
-    w.__angle = 0;
-    // Screen orientation angle under test control (landscape check).
+    // Held sideways (landscape-primary: screen angle 90), upright, looking "north".
+    w.__fakeOri = { alpha: 90, beta: 0, gamma: -90 };
+    w.__angle = 90;
+    // Screen orientation angle under test control (rotation check).
     Object.defineProperty(ScreenOrientation.prototype, 'angle', { configurable: true, get: () => w.__angle });
     if (m === 'none') return;
     const ctor = DeviceOrientationEvent as unknown as { requestPermission?: () => Promise<string> };
@@ -71,7 +72,8 @@ async function installSensor(page: Page, mode: PermissionMode, touch = false): P
   }, [mode, touch] as const);
 }
 
-async function setOrientation(page: Page, alpha: number, beta = 90, gamma = 0): Promise<void> {
+/** Device angles; the defaults are an upright phone in landscape-primary (α 90 = heading 0, α 100 = 10° left). */
+async function setOrientation(page: Page, alpha: number, beta = 0, gamma = -90): Promise<void> {
   await page.evaluate(([a, b, g]) => {
     (window as unknown as FakeSensorWindow).__fakeOri = { alpha: a, beta: b, gamma: g };
   }, [alpha, beta, gamma] as const);
@@ -120,7 +122,7 @@ async function shootDown(page: Page, playerId: string, maxPresses = 8): Promise<
 test('practice drones: empty room, no motion sensors → moving on-screen targets that can be destroyed and respawn', async () => {
   let player: Player | undefined;
   try {
-    player = await launchPlayer('drones', 'empty_room', PORTRAIT);
+    player = await launchPlayer('drones', 'empty_room', LANDSCAPE);
     const page = player.page;
     await installSensor(page, 'none');
     await startPractice(page, player);
@@ -184,7 +186,7 @@ test('practice drones: empty room, no motion sensors → moving on-screen target
 test('practice drones: iOS-style permission granted in the Practice tap → drones stay put in the room', async () => {
   let player: Player | undefined;
   try {
-    player = await launchPlayer('drones-ios', 'empty_room', PORTRAIT);
+    player = await launchPlayer('drones-ios', 'empty_room', LANDSCAPE);
     const page = player.page;
     await installSensor(page, 'granted');
     await startPractice(page, player);
@@ -208,7 +210,7 @@ test('practice drones: iOS-style permission granted in the Practice tap → dron
     expect(Math.abs(x0 - cx)).toBeLessThan(15);
 
     // Turn the phone 10° to the left: the drone stays in the room, so it moves right by f·tan(10°).
-    await setOrientation(page, 10);
+    await setOrientation(page, 100);
     await page.waitForTimeout(400);
     const s1 = (await debug(page))!;
     expect(s1.heading.az).toBeCloseTo(-10, 0);
@@ -231,7 +233,7 @@ test('practice drones: iOS-style permission granted in the Practice tap → dron
     await waitForDebug(page, (s) => s.zoom === 1, 'unscoped');
 
     // Turn far away (behind): drone 1 leaves the view and an edge pointer shows where it is.
-    await setOrientation(page, 180);
+    await setOrientation(page, 270);
     await waitForDebug(page, (s) => !drone(s, 'drone-1').onScreen && drone(s, 'drone-1').pointer, 'drone 1 behind → pointer', 5_000);
 
     // Recenter brings the group in front again.
@@ -239,7 +241,7 @@ test('practice drones: iOS-style permission granted in the Practice tap → dron
     await waitForDebug(page, (s) => s.drones.some((d) => d.onScreen), 'drones back in view after recenter', 5_000);
 
     // Face the group again and destroy a drone with the sensor running.
-    await setOrientation(page, 0);
+    await setOrientation(page, 90);
     await waitForDebug(page, (s) => Math.abs(s.heading.az) < 0.5, 'heading back to 0', 5_000);
     await page.getByTestId('hud-recenter').click();
     await waitForDebug(page, (s) => !!aimedDrone(s), 'a drone under the crosshair', 10_000);
@@ -247,20 +249,20 @@ test('practice drones: iOS-style permission granted in the Practice tap → dron
     if (aimed) await shootDown(page, aimed.playerId);
     await waitForDebug(page, (s) => (s.practice?.kills ?? 0) >= 1, 'a drone destroyed');
 
-    // Landscape: rotate the screen (angle 90) and the device with it (upright landscape = α 90, β 0, γ -90).
+    // Turn the phone over to the other landscape (screen angle 270; upright = α 270, β 0, γ 90): same heading.
     await page.evaluate(() => {
-      (window as unknown as FakeSensorWindow).__angle = 90;
+      (window as unknown as FakeSensorWindow).__angle = 270;
+      window.dispatchEvent(new Event('orientationchange'));
     });
-    await setOrientation(page, 90, 0, -90);
-    await page.setViewportSize(LANDSCAPE);
+    await setOrientation(page, 270, 0, 90);
     await page.waitForTimeout(500);
-    const l0 = await waitForDebug(page, (s) => s.screen.w > s.screen.h && s.practiceMotion === 'motion', 'landscape');
+    const l0 = await waitForDebug(page, (s) => s.screen.w > s.screen.h && s.practiceMotion === 'motion' && Math.abs(s.heading.az) < 1, 'landscape-secondary');
     expect(l0.heading.az).toBeCloseTo(0, 0);
     expect(l0.heading.el).toBeCloseTo(0, 0);
-    // Turning left in landscape moves the drones right, as in portrait.
+    // Turning left moves the drones right, as in the first landscape.
     const before = l0.drones.filter((d) => d.onScreen).map((d) => [d.playerId, d.x] as const);
     expect(before.length).toBeGreaterThan(0);
-    await setOrientation(page, 100, 0, -90);
+    await setOrientation(page, 280, 0, 90);
     await page.waitForTimeout(400);
     const l1 = (await debug(page))!;
     expect(l1.heading.az).toBeCloseTo(-10, 0);
@@ -268,6 +270,48 @@ test('practice drones: iOS-style permission granted in the Practice tap → dron
       const d = drone(l1, id);
       if (d.onScreen) expect(d.x - x).toBeGreaterThan(l1.focal * Math.tan((10 * Math.PI) / 180) * 0.7);
     }
+
+    // A portrait moment and back (an iPhone with the rotation lock off, or an Android tab without the lock: the
+    // rotate prompt covers it on a phone): the viewport resizes twice, and the drones keep their place in the room —
+    // no recenter needed.
+    const setScreen = async (angle: number, size: { width: number; height: number }, ori: readonly [number, number, number]): Promise<void> => {
+      await page.evaluate((a) => {
+        (window as unknown as FakeSensorWindow).__angle = a;
+      }, angle);
+      await setOrientation(page, ...ori);
+      await page.setViewportSize(size);
+      await page.evaluate(() => window.dispatchEvent(new Event('orientationchange')));
+    };
+    await setOrientation(page, 270, 0, 90);
+    const r0 = await waitForDebug(page, (s) => Math.abs(s.heading.az) < 0.5 && s.drones.some((d) => d.onScreen), 'facing the drones before the round trip', 5_000);
+    const placed = r0.drones.filter((d) => d.state === 'alive').map((d) => [d.playerId, d.az, d.life] as const);
+    await setScreen(0, { width: LANDSCAPE.height, height: LANDSCAPE.width }, [0, 90, 0]);
+    await waitForDebug(page, (s) => s.screen.h > s.screen.w, 'portrait for a moment', 5_000);
+    await page.waitForTimeout(600);
+    await setScreen(90, LANDSCAPE, [90, 0, -90]);
+    await waitForDebug(
+      page,
+      (s) => s.screen.w === LANDSCAPE.width && s.screen.h === LANDSCAPE.height && Math.abs(s.heading.az) < 0.5 && s.drones.some((d) => d.onScreen),
+      'sideways again, drones in view',
+      5_000,
+    );
+    await page.waitForTimeout(400); // a few rendered frames at the new size
+    const r1 = (await debug(page))!;
+    expect(r1.heading.az).toBeCloseTo(0, 0);
+    let compared = 0;
+    for (const [id, az, life] of placed) {
+      const d = drone(r1, id);
+      if (d.life !== life || d.state !== 'alive') continue; // shot down / respawned meanwhile
+      // Same place in the room (only its slow patrol moved it), not re-placed around the new view.
+      expect(Math.abs(d.az - az), `${id} azimuth after the round trip`).toBeLessThan(12);
+      // Drawn where that room direction is on the resized screen (level camera: x = w/2 + f·tan(Δaz)).
+      if (d.onScreen) {
+        const expected = r1.screen.w / 2 + r1.focal * Math.tan(((d.az - r1.heading.az) * Math.PI) / 180);
+        expect(Math.abs(d.x - expected), `${id} drawn at its room direction`).toBeLessThan(8);
+        compared++;
+      }
+    }
+    expect(compared).toBeGreaterThan(0);
     expect(l1.renderErrors).toBe(0);
     expectNoErrors([player]);
   } finally {
@@ -278,7 +322,7 @@ test('practice drones: iOS-style permission granted in the Practice tap → dron
 test('practice drones: iOS-style permission denied → on-screen drones and the "motion blocked" chip', async () => {
   let player: Player | undefined;
   try {
-    player = await launchPlayer('drones-denied', 'empty_room', PORTRAIT);
+    player = await launchPlayer('drones-denied', 'empty_room', LANDSCAPE);
     const page = player.page;
     await installSensor(page, 'denied', true);
     await startPractice(page, player);
@@ -297,7 +341,7 @@ test('practice drones: iOS-style permission denied → on-screen drones and the 
 test('practice drones: the first permission request fails, the in-game chip asks again and motion starts', async () => {
   let player: Player | undefined;
   try {
-    player = await launchPlayer('drones-chip', 'empty_room', PORTRAIT);
+    player = await launchPlayer('drones-chip', 'empty_room', LANDSCAPE);
     const page = player.page;
     await installSensor(page, 'throw-then-grant');
     await startPractice(page, player);
@@ -326,7 +370,7 @@ test('practice drones: the first permission request fails, the in-game chip asks
 test('practice drones: a person in view is still a dummy next to the drones', async () => {
   let player: Player | undefined;
   try {
-    player = await launchPlayer('drones-person', 'solo_portrait', PORTRAIT);
+    player = await launchPlayer('drones-person', 'solo_landscape', LANDSCAPE);
     const page = player.page;
     await installSensor(page, 'none');
     await startPractice(page, player);

@@ -1,7 +1,7 @@
 // Installable PWA checks on the production build: valid web app manifest with real icons, a service worker that
 // controls the page, and an offline reload of the home screen after the first visit.
 import { chromium, expect, test, type Browser } from '@playwright/test';
-import { BASE_URL, PORTRAIT } from './helpers';
+import { BASE_URL, LANDSCAPE } from './helpers';
 
 interface ManifestIcon {
   src: string;
@@ -31,7 +31,7 @@ test('PWA: manifest, service worker and offline start', async () => {
   let browser: Browser | undefined;
   try {
     browser = await chromium.launch();
-    const context = await browser.newContext({ baseURL: BASE_URL, viewport: PORTRAIT, deviceScaleFactor: 1 });
+    const context = await browser.newContext({ baseURL: BASE_URL, viewport: LANDSCAPE, deviceScaleFactor: 1 });
     const page = await context.newPage();
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));

@@ -11,7 +11,7 @@
 import { chromium, devices, expect, test, type Browser, type Page } from '@playwright/test';
 import { existsSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { BASE_URL, PORTRAIT, ROOT, closePlayers, launchPlayer, waitForDebug, waitRoute, type Player } from './helpers';
+import { BASE_URL, LANDSCAPE, ROOT, closePlayers, launchPlayer, waitForDebug, waitRoute, type Player } from './helpers';
 
 const AR_FILES = ['/mediapipe/wasm/vision_wasm_module_internal.js', '/mediapipe/wasm/vision_wasm_module_internal.wasm', '/models/pose_landmarker_lite.task'];
 
@@ -35,7 +35,7 @@ async function waitAssetsReady(page: Page): Promise<void> {
 test('PWA: AR data downloads on the first load; practice then starts offline', async () => {
   let player: Player | undefined;
   try {
-    player = await launchPlayer('solo', 'solo_portrait', PORTRAIT);
+    player = await launchPlayer('solo', 'solo_landscape', LANDSCAPE);
     const { page, context } = player;
     const pageErrors: string[] = [];
     page.on('pageerror', (e) => pageErrors.push(e.message));
@@ -75,7 +75,7 @@ test('PWA: update prompt after a deploy, not during a game; old build until Upda
   const compressed = [swFile, htmlFile].flatMap((file) => ['.br', '.gz'].map((ext) => file + ext)).filter((f) => existsSync(f));
   let player: Player | undefined;
   try {
-    player = await launchPlayer('updater', 'solo_portrait', PORTRAIT);
+    player = await launchPlayer('updater', 'solo_landscape', LANDSCAPE);
     const a = player.page;
     let loadsA = 0;
     a.on('load', () => loadsA++);
@@ -175,7 +175,7 @@ test('PWA: a broken release (crashes before boot) is replaced by the next deploy
   };
   let player: Player | undefined;
   try {
-    player = await launchPlayer('rescued', 'solo_portrait', PORTRAIT);
+    player = await launchPlayer('rescued', 'solo_landscape', LANDSCAPE);
     const page = player.page;
     const pageErrors: string[] = [];
     page.on('pageerror', (e) => pageErrors.push(e.message));
@@ -227,7 +227,8 @@ test('PWA: iPhone "Add to Home Screen" sheet', async () => {
   let browser: Browser | undefined;
   try {
     browser = await chromium.launch();
-    const iphone = { ...devices['iPhone 13'], baseURL: BASE_URL };
+    // Held sideways: the app is landscape-only (ADR-0033); upright, the rotate prompt would cover the sheet.
+    const iphone = { ...devices['iPhone 13 landscape'], baseURL: BASE_URL };
 
     // Safari: opens by itself on the first visit; dismissed → not again on the next start; Home keeps an entry.
     const ctx = await browser.newContext(iphone);
@@ -265,15 +266,15 @@ test('PWA: iPhone "Add to Home Screen" sheet', async () => {
     await expect(app.getByTestId('home-assets')).toHaveAttribute('data-state', /checking|downloading|ready/, { timeout: 30_000 });
     await installed.close();
 
-    // iPhone SE (1st gen) Safari viewport: the first step is readable without scrolling, above the actions.
-    const small = await browser.newContext({ ...iphone, viewport: { width: 320, height: 460 } });
+    // iPhone SE (1st gen) sideways: the first step is readable without scrolling, above the actions.
+    const small = await browser.newContext({ ...iphone, viewport: { width: 568, height: 320 } });
     const se = await small.newPage();
     await se.goto('/');
     await expect(se.getByTestId('ios-install-sheet')).toBeVisible({ timeout: 10_000 });
     const firstStep = await se.locator('[data-testid=ios-install-steps] li').first().boundingBox();
     const done = await se.getByTestId('ios-install-done').boundingBox();
     expect(firstStep).not.toBeNull();
-    expect(firstStep!.y + firstStep!.height).toBeLessThanOrEqual(460);
+    expect(firstStep!.y + firstStep!.height).toBeLessThanOrEqual(320);
     if (done) expect(done.y).toBeGreaterThanOrEqual(firstStep!.y + firstStep!.height);
     await small.close();
 

@@ -103,6 +103,7 @@ export function openIosInstallSheet(guide: IosInstallGuide, opts: { onClose?: ()
     onClose: opts.onClose,
     // Steps first, then the illustration and the reasons (hidden on short screens), then the actions in normal
     // flow: on a small iPhone the first screenful must show the instructions, not a sticky "Got it" bar over them.
+    // (Sideways, where the sheet rarely fits, styles.css keeps the actions at the bottom of the panel instead.)
     body: [
       h('p', { class: 'ui-note install-lead', text: leadFor(guide) }),
       h('ol', { class: 'install-steps', testid: 'ios-install-steps', attrs: { 'data-method': guide.method } }, ...steps),

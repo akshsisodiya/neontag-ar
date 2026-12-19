@@ -67,7 +67,7 @@ export function createResultsScreen(ctx: ShellContext): Screen {
       const card = h('section', { class: 'ui-card res-card' }, table, empty);
 
       const waiting = h('p', { class: 'res-waiting', testid: 'results-waiting' });
-      const backBtn = button('Back to lobby', { variant: 'primary', icon: 'users', testid: 'results-back' });
+      const backBtn = button('Back to lobby', { variant: 'primary', icon: 'users', testid: 'results-back', lockLandscape: true });
       let lobbyLockedUntil = 0;
       backBtn.addEventListener('click', () => {
         const room = store.room;

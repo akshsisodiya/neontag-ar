@@ -18,8 +18,12 @@ This document is the contract between modules. Type-level contracts live in
    pre-fill the join code.
 2. **Lobby** — shows the big room code (tap to copy), Share button (Web Share API / copy link), a QR code of
    the join link, the player list (colour, name, host crown, ready tick, outfit swatch, team, connection),
-   **Scan my outfit** (calibration), **Ready** toggle, host-only match settings (mode FFA/Teams, duration,
-   kill limit, max health, respawn time), host-only **Start** (needs ≥ 2 connected players) and kick buttons.
+   **Scan my outfit** (calibration), **Ready** toggle, the **match length** up front (issue #53: the host picks
+   2 / 3 / 5 / 10 min — `SETTINGS_OPTIONS.durationSec`, default 5 — in one tap on a segmented picker, no Edit
+   needed, sent as the existing `settings` message; guests see the chosen length in large type, read-only), the
+   other host-only match settings behind **Edit** (mode FFA/Teams, kill limit, max health, respawn time; a
+   read-only chip summary otherwise), host-only **Start** (needs ≥ 2 connected players) and kick buttons. The
+   in-game HUD clock starts at the chosen length.
    Tip text: *"Wear different coloured tops. With 3+ players everyone should scan their outfit so the game
    can tell you apart."*
 3. **Outfit scan (calibration)** — selfie camera by default (toggle: back camera, "let a friend scan you").
@@ -89,7 +93,7 @@ client/src/ui/screens/CalibrateScreen.ts  game agent
 client/src/game/**       game agent     GameController, WeaponState, PracticeAuthority, HUD
 client/src/main.ts, client/index.html, client/public/(manifest, sw.js, icons)   app agent
 client/dev/**            each agent its own harness page: vision.html, fx.html (dev only, not shipped)
-scripts/make-test-video.py  fixtures: e2e/fixtures/{solo_portrait,duo_landscape}.{png,y4m}, person.png
+scripts/make-test-video.py  fixtures: e2e/fixtures/{solo_landscape,solo_red_landscape,duo_landscape,empty_room}.{png,y4m}, person.png
 e2e/**                   integration (Playwright)
 ```
 
@@ -453,7 +457,7 @@ Master gain + compressor; `unlock()` resumes the AudioContext (iOS). Haptics via
 where unsupported).
 
 Tests/harness: unit tests for pure helpers (colour ramps, easing, particle integration); dev harness
-`client/dev/fx.html` rendering every effect over `e2e/fixtures/solo_portrait.png` with synthetic body shapes,
+`client/dev/fx.html` rendering every effect over `client/dev/assets/solo_portrait.png` with synthetic body shapes,
 with buttons/auto-play; verified by Playwright screenshots.
 
 ---
@@ -473,7 +477,8 @@ with buttons/auto-play; verified by Playwright screenshots.
 ### 7.2 Screens & routing
 `main.ts` builds `AppContext` (lazy `ensureVision` creating one shared `VisionPipeline` with the user's model
 setting), mounts screens into `#app`, follows room phase changes globally: entering `countdown`/`playing` →
-`game(online)`; `ended` → `results`; back to `lobby` → `lobby`; `left` → `home` with a toast. Registers the
+`game(online)`; `ended` → `results`; back to `lobby` → `lobby`; `left` → `home` with a toast. Creates the
+`OrientationGate` (rotate prompt + landscape lock, §7.7) before any screen and passes it as `ctx.orientation`. Registers the
 service worker (production only) and, with it, the update check / banner and the first-load AR data download
 (§7.5). `ensureVision` first waits for a running AR data download (forwarding its progress, never backwards) instead
 of fetching the same files, and the download waits while the pipeline loads or switches models. Sets
@@ -483,6 +488,16 @@ sheet is open, one guard history entry keeps back inside the app (`ui/historyGua
 sheet, else calls the screen's optional `Screen.onBack()`: lobby / results → "Leave the room?" sheet (results go
 to the lobby when it is open again); game → close confirm / menu, else "Leave the match?" (practice exits);
 calibrate → back to where it came from. On Home with nothing open, back leaves the app as usual.
+Lobby match length (issue #53, `LobbyScreen`): a `lobby-length` card shows the length up front. Host: a segmented
+picker (`lobby-length-picker`, one option per `SETTINGS_OPTIONS.durationSec`, `durationLabel` text) that sends
+`{t:'settings', settings:{durationSec}}` on one tap, disabled while offline. Host taps on any lobby setting show at
+once, rule note included (`withPendingSettings` in `ui/format.ts`): an older snapshot does not flip a newer tap back,
+a snapshot carrying the tapped value confirms it, and after 2.5 s without one (refused / ignored) the room's value is
+shown again; a tap that cannot be sent (offline) is not shown. Arrow keys move the selection and focus with it.
+Guests: the value in large type (`lobby-length-value`, a polite live region) + "Set by the host". The length is not
+repeated in the Edit panel or in the settings chips (`settingsSummary` omits it); the rule note ("… or best after
+N min") still names it. No protocol change; the HUD clock shows `durationSec` during the countdown and counts down
+from `phaseEndsAt` once playing.
 
 ### 7.3 GameController (game screen)
 - Mount: start back camera, `ensureVision` (progress overlay), `pipeline.start(video)`, wake lock, rAF loop.
@@ -545,7 +560,7 @@ Front camera (toggle back), mirrored preview, guide skeleton (own small canvas d
 (`signature` message, or local storage only when not in a room) → navigate back; Retry; Cancel.
 
 ### 7.5 PWA
-`manifest.webmanifest` (name "NeonTag AR", display fullscreen, orientation any, theme `#070B14`, icons 192,
+`manifest.webmanifest` (name "NeonTag AR", display fullscreen, orientation landscape (ADR-0033), theme `#070B14`, icons 192,
 512, maskable 512, apple-touch-icon 180), `sw.js` (cache-first for `/models/`, `/mediapipe/`, `/assets/`, icons;
 navigations to app routes — extension-less paths and `/index.html` — answered from the worker's own shell cache
 `/`, see Updates below; versioned cache name — the production build stamps a hash of the build output into
@@ -619,6 +634,36 @@ stays. Android / desktop Chrome keep the `beforeinstallprompt` "Install app" but
 `--accent-2 #FF2BD6`, `--good #3DFF8B`, `--warn #FFB300`, `--bad #FF3B5C`, `--text #E8F6FF`, `--muted #7F90AD`;
 radius 14px; buttons ≥ 48 px tall with neon border + glow on press; safe-area insets respected.
 
+### 7.7 Landscape only (ADR-0033, `ui/orientation.ts`)
+The whole app (Home, Lobby, Results, outfit scan, game) is laid out for a phone held sideways; landscape is the main
+layout (`@media (orientation: landscape)`: two-column Home / Lobby (≥ 640 px wide: invite, outfit, settings, tips |
+match length, players — the length card in view without scrolling; one column: landscape phones (< 640 px) put the
+length card first, compact in one row, above the invite so it is tapped without scrolling, then the players;
+portrait desktop windows: match length and players right after the invite) / Results, sheets ≤ 640 px wide; ≤ 500 px tall: compact
+headers, buttons, banners, toasts, sheet actions kept at the bottom of the panel, a two-column in-game menu, the scan
+panel in the bottom-right corner — narrower below 720 px wide, clear of the framing guide; the canvas "ELIMINATED"
+title sized by min(10 % of the width, 12 % of the height)). Portrait rules remain for desktop windows. Checked at 568×320, 667×375, 740×360, 844×390.
+- **Lock (Android).** The manifest locks the installed app (`orientation: landscape`). In a tab, a click on a
+  button with `data-lock-landscape` (`button(…, { lockLandscape: true })`: Create, Join, Return, Practice, Scan,
+  Ready, Start, Back to lobby) runs `OrientationGate.requestLandscape()` in the capture phase of the gesture:
+  `landscapeLockPlan()` → `'fullscreen-lock'` (`requestFullscreen({ navigationUI: 'hide' })`, then
+  `screen.orientation.lock('landscape')`), `'lock'` (already fullscreen / installed) or `'none'` (desktop, iOS, no
+  lock API, no fullscreen). The room-code field's Enter / Go key calls it too before joining. Failures are ignored.
+- **Rotate prompt.** `needsRotatePrompt()`: a handheld device (`isHandheld`: iOS / iPadOS, Android, or touch with
+  a coarse, non-hovering primary pointer) whose viewport is portrait (height > width), unless
+  `screen.orientation.type` is landscape (split screen / Slide Over). While a text field has focus (soft keyboard:
+  the viewport can be wider than tall in portrait), a screen type that was landscape when typing started and is
+  portrait now also counts as portrait (`ViewState.editingFrom`). Then `rotate-prompt` (z-index above sheets,
+  toasts and the update banner; opaque) shows "Turn your phone sideways" — on iOS plus `rotate-ios-hint` (turn off
+  Portrait Orientation Lock in Control Center), on Android with a usable lock plus `rotate-lock` ("Play in
+  landscape", hidden after a refusal). Re-evaluated on `resize`, `orientationchange`, `screen.orientation` change,
+  the portrait media query and `fullscreenchange`. Never on desktop.
+- **While shown** (`AppContext.orientation.blocked`, `<html data-rotate="prompt">`): `#app` is `inert`, the focused
+  element is blurred; the game releases its triggers and ignores fire input (`firingAllowed` false, debug
+  `inputBlocked`), but nothing else stops: camera, detection, match clock, connection and room session continue.
+  The outfit scan holds (pipeline and sampling stopped, debug `calibration().paused`) and starts a fresh scan once
+  the prompt hides.
+
 ---
 
 ## 8. Testing
@@ -630,9 +675,17 @@ radius 14px; buttons ≥ 48 px tall with neon border + glow on press; safe-area 
 - E2E (`e2e/*.spec.ts`, Playwright Test): host + guest browsers, create/join by code, start, the shooter sees the
   opponent's nameplate over the fake-camera person, fires, the guest's health drops, kill + respawn; practice
   mode smoke test; practice drones in an empty room (`practice-drones.spec.ts`, fixture `empty_room.y4m`, simulated
-  iOS permission + synthetic `deviceorientation` events: fallback, granted / world lock / scope / landscape, denied,
+  iOS permission + synthetic `deviceorientation` events: fallback, granted / world lock / scope / the other landscape / a portrait round trip, denied,
   late grant via the chip, people next to drones, ADR-0031); camera element lifecycle — a fresh `<video>` per stream across scan (selfie → back → selfie flip:
   mirrored only for the selfie camera) → practice → practice → background / health-check restarts, filling the stage
   (`camera.spec.ts`, ADR-0030); PWA: manifest / offline shell (`pwa.spec.ts`), and AR data on first load, the update
   prompt after a simulated deploy (the old build keeps running until Update), the boot rescue of a release that
-  crashes on start (ADR-0032) and the iPhone install sheet (`pwa-update.spec.ts`).
+  crashes on start (ADR-0032) and the iPhone install sheet (`pwa-update.spec.ts`); landscape only (ADR-0033,
+  `rotate.spec.ts`): the rotate prompt on a portrait Android phone (with the lock button) and iPhone (with the
+  Control Center hint), none in landscape or in a portrait desktop window, a portrait moment in a lobby (room and
+  session kept), in practice (the automatic rifle's held trigger released and not resuming by itself, no input, the
+  game keeps running, input back afterwards), in a running online match (same player, socket open, health kept,
+  the host hits the guest afterwards) and during the outfit scan (held, then a fresh scan), joining with the
+  keyboard's Go key (fullscreen requested), and the 568×320 layout (no sideways overflow, main actions on screen). All flows run in landscape phone viewports
+  (844×390) with landscape camera fixtures (1280×720: `solo_landscape`, `solo_red_landscape`, `duo_landscape`,
+  `empty_room`).

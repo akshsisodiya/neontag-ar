@@ -17,9 +17,37 @@ export function modeLabel(mode: GameSettings['mode']): string {
   return mode === 'teams' ? 'Teams' : 'Free for all';
 }
 
-/** Short read-only summary of the match settings (lobby, non-host view). */
+/**
+ * Short read-only summary of the lobby's "Match settings" card. The match length is not in it: the lobby shows it
+ * up front in its own card (issue #53).
+ */
 export function settingsSummary(s: GameSettings): string[] {
-  return [modeLabel(s.mode), durationLabel(s.durationSec), killLimitLabel(s.killLimit), `${s.maxHealth} HP`, `${s.respawnSec}s respawn`];
+  return [modeLabel(s.mode), killLimitLabel(s.killLimit), `${s.maxHealth} HP`, `${s.respawnSec}s respawn`];
+}
+
+/** Host taps the lobby shows before the server's snapshot confirms them: the value and until when (ms) to trust it. */
+export type PendingSettings = { [K in keyof GameSettings]?: { value: GameSettings[K]; until: number } };
+
+function put<K extends keyof GameSettings>(s: GameSettings, key: K, value: GameSettings[K]): void {
+  s[key] = value;
+}
+
+/**
+ * The settings the lobby shows: the snapshot's, overlaid with the host's unconfirmed taps, so an older snapshot
+ * that arrives after a newer tap does not flip the picker back for a moment. A tap is dropped from `pending` (which
+ * is updated in place) once a snapshot carries its value, or once it expires — the server ignored or refused it.
+ */
+export function withPendingSettings(s: GameSettings, pending: PendingSettings, now: number): GameSettings {
+  const out: GameSettings = { ...s };
+  for (const key of Object.keys(pending) as (keyof GameSettings)[]) {
+    const p = pending[key];
+    if (!p || now >= p.until || s[key] === p.value) {
+      delete pending[key];
+      continue;
+    }
+    put(out, key, p.value);
+  }
+  return out;
 }
 
 export function inviteUrl(origin: string, code: string): string {

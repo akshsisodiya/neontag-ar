@@ -38,6 +38,7 @@ product owner's decision (see the open-decisions table in `docs/STATUS.md` and t
 | [0030](0030-fresh-video-element-per-camera-stream.md) | A fresh `<video>` element for every camera stream (the camera element is not stable for the app's lifetime) | Accepted |
 | [0031](0031-practice-drones-world-locked-with-device-orientation.md) | Practice drones: virtual dummies locked to the room with device orientation, moving on screen without it | Accepted |
 | [0032](0032-boot-rescue-and-strict-precache.md) | Boot rescue for a broken release (inline script activates a waiting worker); install fails when the precache is incomplete | Accepted |
+| [0033](0033-landscape-only-app-with-rotate-prompt.md) | Landscape-only app: manifest + fullscreen lock on Android, "Turn your phone sideways" prompt on phones elsewhere, no software rotation | Accepted |
 
 ## Template
 ```markdown

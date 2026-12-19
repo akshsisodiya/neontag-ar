@@ -13,6 +13,8 @@ export interface ButtonOptions {
   sub?: string;
   ariaLabel?: string;
   onClick?: (ev: MouseEvent) => void;
+  /** The tap starts something: on Android it also enters fullscreen + locks landscape (ADR-0033, main.ts). */
+  lockLandscape?: boolean;
 }
 
 /** A neon button. Its label lives in `.ui-btn__label` so it can be updated with setButtonLabel(). */
@@ -26,6 +28,7 @@ export function button(label: string, opts: ButtonOptions = {}): HTMLButtonEleme
     h('span', { class: 'ui-btn__text' }, h('span', { class: 'ui-btn__label', text: label }), h('span', { class: 'ui-btn__sub', text: opts.sub ?? '', hidden: !opts.sub })),
   );
   if (opts.ariaLabel) b.setAttribute('aria-label', opts.ariaLabel);
+  if (opts.lockLandscape) b.dataset.lockLandscape = '';
   if (opts.onClick) b.addEventListener('click', opts.onClick);
   return b;
 }
@@ -92,6 +95,9 @@ export function segmented<T extends string | number>(opts: {
     const next = opts.options[(idx + (ev.key === 'ArrowRight' ? 1 : opts.options.length - 1)) % opts.options.length];
     ev.preventDefault();
     opts.onChange(next.value);
+    // Focus follows the selection (set() moved tabIndex 0 to it), or stays put if onChange did not select it.
+    const sel = opts.options.findIndex((o) => o.value === current);
+    if (sel >= 0 && document.activeElement !== buttons[sel]) buttons[sel].focus();
   });
   const el = h('div', { class: 'ui-seg', testid: opts.testid }, h('div', { class: 'ui-seg__label', text: opts.label }), group);
   const set = (value: T): void => {

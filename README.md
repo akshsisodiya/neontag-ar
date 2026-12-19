@@ -7,10 +7,10 @@ Players join a match with a 4-character **room code** (or link / QR code). No ap
 Progressive Web App (PWA). This is the first proof of concept.
 
 <p>
-  <img src="docs/screenshots/game-host-aim.png" width="200" alt="Aiming at an opponent: nameplate and health bar above the head, crosshair locked">
-  <img src="docs/screenshots/game-host-hit.png" width="200" alt="Hit: impact on the body, damage number, health bar drops">
-  <img src="docs/screenshots/game-host-kill.png" width="200" alt="Elimination: de-rez particle burst">
-  <img src="docs/screenshots/game-guest-hurt.png" width="200" alt="The opponent's phone: hit notice and damage vignette">
+  <img src="docs/screenshots/game-host-aim.png" width="400" alt="Aiming at an opponent: nameplate and health bar above the head, crosshair locked">
+  <img src="docs/screenshots/game-host-hit.png" width="400" alt="Hit: impact on the body, damage number, health bar drops">
+  <img src="docs/screenshots/game-host-kill.png" width="400" alt="Elimination: de-rez particle burst">
+  <img src="docs/screenshots/game-guest-hurt.png" width="400" alt="The opponent's phone: hit notice and damage vignette">
 </p>
 
 ## Contents
@@ -51,6 +51,11 @@ Progressive Web App (PWA). This is the first proof of concept.
   is replaced automatically when the MediaPipe runtime or a model changes. A new version shows **Update available** (never
   during a match); it applies when the player taps Update. The system back button / gesture asks before leaving a
   room instead of closing the app.
+- **Landscape only**: the whole game (home, lobby, results, outfit scan, match) is played with the phone held
+  sideways. Android locks the screen (the installed app always; in Chrome the game goes full screen and locks
+  when you start something); on iPhone, and whenever the lock is not possible, a **"Turn your phone sideways"**
+  screen covers the game while the phone is upright (with a hint to switch off Portrait Orientation Lock in
+  Control Center). A running match survives a moment upright. Desktop browsers never show it.
 
 ## Testing on phones
 Phones only give a web page the camera (and service workers / installation) over **trusted HTTPS**. Pick one:
@@ -106,7 +111,8 @@ website*). The camera then works, but with an untrusted certificate the **servic
 do not**, so use (a) or (b) to test installation.
 
 ### Then, on every phone
-1. Open the URL in **Chrome** (Android) or **Safari** (iPhone) and allow the camera when asked.
+1. Open the URL in **Chrome** (Android) or **Safari** (iPhone), **hold the phone sideways** and allow the camera
+   when asked. iPhone: if the page stays upright, switch off *Portrait Orientation Lock* in Control Center.
 2. Optional, recommended: install it. Android: tap **Install app** on the home screen of the game (or
    Chrome menu → *Install app*). iPhone: **Share → Add to Home Screen** (the game opens a sheet that shows
    how). Start it from the new icon: it runs full screen.
@@ -116,11 +122,12 @@ do not**, so use (a) or (b) to test installation.
 5. Players tap **Ready** (optional); the host taps **Start match** (needs at least 2 connected players).
 
 <p>
-  <img src="docs/screenshots/lobby-host.png" width="200" alt="Lobby as seen by the host: room code, QR code, players, start button">
-  <img src="docs/screenshots/lobby-guest.png" width="200" alt="Lobby as seen by a guest: ready button">
-  <img src="docs/screenshots/practice.png" width="200" alt="Practice mode: a training dummy with a nameplate">
-  <img src="docs/screenshots/practice-drones.png" width="200" alt="Practice drones in an empty room: a headshot on DRONE 1">
-  <img src="docs/screenshots/results.png" width="200" alt="Results: winner banner and standings">
+  <img src="docs/screenshots/lobby-host.png" width="400" alt="Lobby as seen by the host: room code, QR code, match length picker, players, start button">
+  <img src="docs/screenshots/lobby-guest.png" width="400" alt="Lobby as seen by a guest: the match length chosen by the host, ready button">
+  <img src="docs/screenshots/practice.png" width="400" alt="Practice mode: a training dummy with a nameplate">
+  <img src="docs/screenshots/practice-drones.png" width="400" alt="Practice drones in an empty room: a headshot on DRONE 1">
+  <img src="docs/screenshots/results.png" width="400" alt="Results: winner banner and standings">
+  <img src="docs/screenshots/rotate-prompt.png" width="171" alt="Phone held upright: Turn your phone sideways">
 </p>
 
 ## How to play
@@ -141,8 +148,8 @@ do not**, so use (a) or (b) to test installation.
 - Desktop keys (for testing): Space / Enter fire, R reload, Q switch weapon, E or Z scope, Esc menu.
 
 <p>
-  <img src="docs/screenshots/game-guest-dead.png" width="200" alt="Eliminated: respawn countdown">
-  <img src="docs/screenshots/game-host-identity.png" width="412" alt="Landscape view with two players identified by their outfits">
+  <img src="docs/screenshots/game-guest-dead.png" width="400" alt="Eliminated: respawn countdown">
+  <img src="docs/screenshots/game-host-identity.png" width="400" alt="Landscape view with two players identified by their outfits">
 </p>
 
 ## Outfit scan and player identification
@@ -243,7 +250,8 @@ npm run e2e              # production build + Playwright
 - **Unit tests** are colocated `*.test.ts` files (node, no DOM); the server tests also start the real
   server on a random port and drive WebSocket clients.
 - **End-to-end tests** (`e2e/*.spec.ts`) run the production build on the real server (port 8795) and launch
-  one Chromium per player, each with its own fake camera video:
+  one Chromium per player, each with its own fake camera video, in landscape phone viewports (the app is
+  landscape-only, ADR-0033):
   - `multiplayer` — host and guest: create + join by code, lobby, start, countdown; the host's camera person
     is labelled as the guest; the host fires until the guest is eliminated; respawn; kill feeds; host ends
     the match; both see the right results.
@@ -251,15 +259,18 @@ npm run e2e              # production build + Playwright
     host's landscape camera shows both people and must label left = black guest, right = red guest.
   - `practice` — dummy nameplate, hits reduce its health, elimination and respawn.
   - `practice-drones` — practice drones in an empty room: on-screen fallback without sensors (hit, destroyed,
-    respawn), simulated iPhone permission granted (the drones stay put while the phone turns, scope, landscape),
-    denied, a late grant from the in-game chip, and drones next to a real person.
+    respawn), simulated iPhone permission granted (the drones stay put while the phone turns, scope, a flip to the
+    other landscape side), denied, a late grant from the in-game chip, and drones next to a real person.
+  - `rotate` — the "Turn your phone sideways" screen on an upright Android phone and iPhone (not on desktop, not
+    sideways), a lobby and a practice game that survive a moment upright, and the smallest landscape layout.
   - `pwa` — manifest and icons, service worker, offline reload of the app.
   - `pwa-update` — AR data downloaded on the first load (practice then starts offline), the update prompt
     after a simulated deploy (hidden in a game, shown after it, Update reloads once, a second tab follows), and
     the iPhone install sheet (Safari, dismissed, installed, in-app browser).
 - **Fixtures**: `scripts/make-test-video.py` composites MediaPipe's public sample photo into
-  `e2e/fixtures/solo_portrait` (black shirt), `solo_red_portrait` and `duo_landscape` (both) `.png`/`.y4m`, and
-  draws `empty_room` (nobody in it, for the practice drones);
+  landscape (1280×720, as a phone held sideways delivers) `e2e/fixtures/solo_landscape` (black shirt),
+  `solo_red_landscape` and `duo_landscape` (both) `.png`/`.y4m`, and draws `empty_room` (nobody in it, for the
+  practice drones);
   the `.y4m` videos (~41 MB each) are generated, not committed.
 - The tests read game state through `window.__neontag.debug()` (see SPEC §3) and save the screenshots used in
   this README to `docs/screenshots/`.
