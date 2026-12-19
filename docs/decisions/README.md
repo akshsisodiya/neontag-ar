@@ -35,6 +35,8 @@ product owner's decision (see the open-decisions table in `docs/STATUS.md` and t
 | [0027](0027-ar-data-downloaded-on-first-load.md) | AR data (WASM + pose model) downloads on the first app load, page-driven through the service worker cache, with progress on Home | Accepted |
 | [0028](0028-update-prompt-skip-waiting-on-request.md) | "Update available" prompt outside matches; the new worker activates (skipWaiting) when the player taps Update | Accepted |
 | [0029](0029-iphone-add-to-home-screen-sheet.md) | iPhone / iPad "Add to Home Screen" sheet chosen by browser, re-shown after a few days | Accepted |
+| [0030](0030-fresh-video-element-per-camera-stream.md) | A fresh `<video>` element for every camera stream (the camera element is not stable for the app's lifetime) | Accepted |
+| [0031](0031-practice-drones-world-locked-with-device-orientation.md) | Practice drones: virtual dummies locked to the room with device orientation, moving on screen without it | Accepted |
 
 ## Template
 ```markdown

@@ -1,5 +1,7 @@
 // Practice mode authority (SPEC §7.3): a local stand-in for the game server. Every visible person (track) is a
-// training dummy (`dummy-<trackId>`, "DUMMY n", 100 HP, respawn after 3 s, no spawn protection). Shots are
+// training dummy (`dummy-<trackId>`, "DUMMY n", 100 HP, respawn after 3 s, no spawn protection). Virtual dummies
+// (practice drones, ADR-0031) are registered with addVirtual(): they have no track, are never forgotten and share
+// every rule below (damage, kills, respawn, statistics). Shots are
 // resolved with the server's rules (shared shot rate token bucket, blocked when dead / unknown, WEAPONS damage table) and come
 // back as the same ShotEvent / RespawnEvent shapes the online game receives, so the GameController handles
 // both modes with one code path.
@@ -44,6 +46,8 @@ export interface PracticeDummy {
   /** Clock time when its track was last reported visible. */
   lastSeen: number;
   visible: boolean;
+  /** A practice drone (no person behind it): not bound to tracks, never forgotten, always visible. */
+  virtual: boolean;
 }
 
 export interface PracticeStats {
@@ -111,7 +115,7 @@ export class PracticeAuthority implements GameAuthority {
     return this.byPlayer.get(playerId);
   }
 
-  /** All dummies (visible ones and recently lost ones), ordered by number. */
+  /** All dummies (visible ones, recently lost ones and virtual ones), ordered by number. */
   dummies(): PracticeDummy[] {
     return [...this.byPlayer.values()].sort((a, b) => a.number - b.number);
   }
@@ -128,14 +132,44 @@ export class PracticeAuthority implements GameAuthority {
     // Unbind tracks that disappeared (deleting while iterating a Map is safe).
     for (const id of this.byTrack.keys()) if (!seen.has(id)) this.byTrack.delete(id);
     for (const d of this.byPlayer.values()) {
+      if (d.virtual) continue;
       d.visible = this.byTrack.get(d.trackId) === d;
       if (d.visible) d.lastSeen = now;
     }
     // New tracks (after the pass above, so "lost" really means out of view this frame).
     for (const id of seen) if (!this.byTrack.has(id)) this.bind(id, now);
     for (const d of this.byPlayer.values()) {
-      if (!d.visible && now - d.lastSeen > this.adoptMs) this.byPlayer.delete(d.playerId);
+      if (!d.virtual && !d.visible && now - d.lastSeen > this.adoptMs) this.byPlayer.delete(d.playerId);
     }
+  }
+
+  /**
+   * Registers a virtual dummy (a practice drone) with its own player id, name, colour and health. Re-registering
+   * an existing id resets it to full health.
+   */
+  addVirtual(playerId: string, name: string, color: string, maxHealth: number): PracticeDummy {
+    const hp = Math.max(1, Math.round(maxHealth));
+    const d: PracticeDummy = {
+      playerId,
+      trackId: -1,
+      number: 0,
+      name,
+      color,
+      health: hp,
+      maxHealth: hp,
+      alive: true,
+      respawnAt: null,
+      lastSeen: this.now(),
+      visible: true,
+      virtual: true,
+    };
+    this.byPlayer.set(playerId, d);
+    return d;
+  }
+
+  removeVirtual(playerId: string): void {
+    const d = this.byPlayer.get(playerId);
+    if (d && d.virtual) this.byPlayer.delete(playerId);
   }
 
   sendShot(seq: number, weapon: WeaponId, hit: ShotClaim | null): void {
@@ -206,7 +240,7 @@ export class PracticeAuthority implements GameAuthority {
     };
   }
 
-  /** Forgets every dummy, queued result and statistic. */
+  /** Forgets every dummy (virtual ones included), queued result and statistic. */
   reset(): void {
     this.byTrack.clear();
     this.byPlayer.clear();
@@ -227,7 +261,7 @@ export class PracticeAuthority implements GameAuthority {
     // its number and health). Its playerId stays the same so results of shots already sent still apply.
     let dummy: PracticeDummy | null = null;
     for (const d of this.byPlayer.values()) {
-      if (!d.visible && now - d.lastSeen <= this.adoptMs && (!dummy || d.lastSeen > dummy.lastSeen)) dummy = d;
+      if (!d.virtual && !d.visible && now - d.lastSeen <= this.adoptMs && (!dummy || d.lastSeen > dummy.lastSeen)) dummy = d;
     }
     if (!dummy) {
       const number = this.freeNumber();
@@ -243,6 +277,7 @@ export class PracticeAuthority implements GameAuthority {
         respawnAt: null,
         lastSeen: now,
         visible: true,
+        virtual: false,
       };
       this.byPlayer.set(dummy.playerId, dummy);
     }
@@ -255,7 +290,7 @@ export class PracticeAuthority implements GameAuthority {
   /** Smallest positive number not used by a current dummy. */
   private freeNumber(): number {
     const used = new Set<number>();
-    for (const d of this.byPlayer.values()) used.add(d.number);
+    for (const d of this.byPlayer.values()) if (!d.virtual) used.add(d.number);
     let n = 1;
     while (used.has(n)) n++;
     return n;

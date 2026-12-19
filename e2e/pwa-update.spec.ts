@@ -1,12 +1,13 @@
 // PWA lifecycle on the production build (ADR-0027, ADR-0028, ADR-0029):
 // - the AR data (WASM runtime + pose model) downloads on the first load, with progress on Home, so practice then
 //   starts with the network off;
-// - a new deploy shows "Update available" (not in a game; after it), Update reloads once into the new version, a
+// - a new deploy shows "Update available" (not in a game; after it); until Update, every page load (the first open
+//   after the deploy, a reload after Later) still runs the OLD build; Update reloads once into the new version, a
 //   second tab follows, and a changed MODEL_VERSION downloads the AR data again;
 // - iPhone: the "Add to Home Screen" sheet opens by itself in Safari, not again right after it was dismissed, never
 //   in the installed app, and tells in-app browsers to open Safari.
 import { chromium, devices, expect, test, type Browser, type Page } from '@playwright/test';
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { BASE_URL, PORTRAIT, ROOT, closePlayers, launchPlayer, waitForDebug, waitRoute, type Player } from './helpers';
 
@@ -60,10 +61,16 @@ test('PWA: AR data downloads on the first load; practice then starts offline', a
   }
 });
 
-test('PWA: update prompt after a deploy, not during a game; Update reloads once', async () => {
+/** Marker the simulated deploy puts into the new index.html: present ⇔ the page runs the NEW build. */
+const NEXT_BUILD = '<meta name="neontag-e2e-build" content="next">';
+const runsNextBuild = (page: Page): Promise<boolean> => page.evaluate(() => document.querySelector('meta[name="neontag-e2e-build"]') !== null);
+
+test('PWA: update prompt after a deploy, not during a game; old build until Update; Update reloads once', async () => {
   const swFile = join(ROOT, 'dist', 'client', 'sw.js');
+  const htmlFile = join(ROOT, 'dist', 'client', 'index.html');
   const original = readFileSync(swFile, 'utf8');
-  const compressed = ['.br', '.gz'].map((ext) => swFile + ext).filter((f) => existsSync(f));
+  const originalHtml = readFileSync(htmlFile, 'utf8');
+  const compressed = [swFile, htmlFile].flatMap((file) => ['.br', '.gz'].map((ext) => file + ext)).filter((f) => existsSync(f));
   let player: Player | undefined;
   try {
     player = await launchPlayer('updater', 'solo_portrait', PORTRAIT);
@@ -81,9 +88,11 @@ test('PWA: update prompt after a deploy, not during a game; Update reloads once'
     await a.getByTestId('home-practice').click();
     await waitRoute(a, 'game');
 
-    // "Deploy": a new build stamps a new VERSION; this one also changes the AR runtime (MODEL_VERSION). The server
-    // prefers the precompressed copies, so move them aside.
+    // "Deploy": a new build stamps a new VERSION and ships a new index.html; this one also changes the AR runtime
+    // (MODEL_VERSION). The server prefers the precompressed copies, so move them aside.
     for (const f of compressed) renameSync(f, `${f}.e2e-bak`);
+    expect(originalHtml).toContain('<head>');
+    writeFileSync(htmlFile, originalHtml.replace('<head>', `<head>${NEXT_BUILD}`));
     writeFileSync(
       swFile,
       original.replace(/const VERSION = '[^']*';/, "const VERSION = 'e2e-next-version';").replace(/const MODEL_VERSION = '[^']*';/, "const MODEL_VERSION = 'e2e-next-model';"),
@@ -95,6 +104,17 @@ test('PWA: update prompt after a deploy, not during a game; Update reloads once'
     b.on('load', () => loadsB++);
     await b.goto('/');
     await expect(b.getByTestId('update-banner')).toBeVisible({ timeout: 30_000 });
+    // The first open after the deploy is answered by the OLD worker from its own shell: the old build runs, matching
+    // the old worker's caches (a network-first answer would run the new index.html under the old worker).
+    expect(await runsNextBuild(b)).toBe(false);
+    // Later, then a plain reload: still the old build, and the update still waits.
+    await b.getByTestId('update-later').click();
+    await expect(b.getByTestId('update-banner')).toBeHidden();
+    await b.reload();
+    await b.getByTestId('screen-home').waitFor();
+    expect(await runsNextBuild(b)).toBe(false);
+    expect(await b.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.waiting?.state ?? null)).toBe('installed');
+    expect(await b.evaluate(() => caches.has('neontag-shell-e2e-next-version'))).toBe(true);
     // Never during a game...
     await expect(a.getByTestId('update-banner')).toBeHidden();
     expect(await a.evaluate(() => navigator.serviceWorker.controller?.state)).toBe('activated');
@@ -112,6 +132,10 @@ test('PWA: update prompt after a deploy, not during a game; Update reloads once'
     await expect.poll(() => loadsA - loadsBefore.a, { timeout: 30_000 }).toBe(1);
     await expect.poll(() => loadsB - loadsBefore.b, { timeout: 30_000 }).toBe(1);
     await a.getByTestId('screen-home').waitFor();
+    // Both pages now run the new build, from the new worker's shell.
+    expect(await runsNextBuild(a)).toBe(true);
+    await b.getByTestId('screen-home').waitFor();
+    expect(await runsNextBuild(b)).toBe(true);
     const cacheNames = await a.evaluate(() => caches.keys());
     expect(cacheNames).toContain('neontag-shell-e2e-next-version');
     expect(cacheNames).not.toContain(oldModelCache);
@@ -124,7 +148,14 @@ test('PWA: update prompt after a deploy, not during a game; Update reloads once'
     expect((await modelCaches(a))['neontag-models-e2e-next-model']).toEqual([...AR_FILES].sort());
   } finally {
     writeFileSync(swFile, original);
-    for (const f of compressed) if (existsSync(`${f}.e2e-bak`)) renameSync(`${f}.e2e-bak`, f);
+    writeFileSync(htmlFile, originalHtml);
+    for (const f of compressed) {
+      if (!existsSync(`${f}.e2e-bak`)) continue;
+      renameSync(`${f}.e2e-bak`, f);
+      // The server ignores a precompressed copy older than its original (rewritten above): mark it fresh again.
+      const now = new Date();
+      utimesSync(f, now, now);
+    }
     await closePlayers([player]);
   }
 });

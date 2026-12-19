@@ -49,6 +49,18 @@ export interface HudCallbacks {
   scope(): void;
   menu(): void;
   exit(): void;
+  /** Practice: the motion chip was tapped (ask for motion sensor permission / recenter hint). */
+  motion?(): void;
+  /** Practice: the recenter button was tapped (bring the drones back in front of the camera). */
+  recenter?(): void;
+}
+
+/** Practice motion-sensor chip and recenter button (ADR-0031). chip = null hides the chip. */
+export interface MotionHudView {
+  chip: string | null;
+  /** The chip shows a problem the player cannot fix by tapping (dimmed). */
+  chipMuted: boolean;
+  recenter: boolean;
 }
 
 export interface KillFeedEntry {
@@ -122,6 +134,8 @@ export class Hud {
   private readonly pracHits: HTMLElement;
   private readonly pracKills: HTMLElement;
   private readonly pracAcc: HTMLElement;
+  private readonly motionChip: HTMLButtonElement;
+  private readonly recenterBtn: HTMLButtonElement;
   private readonly banner: HTMLElement;
   private readonly feed: HTMLElement;
   private readonly notices: HTMLElement;
@@ -188,6 +202,22 @@ export class Hud {
       h('div', { class: 'nt-practice__stats' }, 'HITS ', this.pracHits, '  KILLS ', this.pracKills, '  ACC ', this.pracAcc),
     );
 
+    this.motionChip = h('button', {
+      class: 'nt-motion-chip',
+      text: '',
+      hidden: true,
+      attrs: { type: 'button', 'data-testid': 'hud-motion' },
+    });
+    d.on(this.motionChip, 'click', () => cb.motion?.());
+    this.recenterBtn = h('button', {
+      class: 'nt-recenter',
+      text: '⟳ RECENTER',
+      hidden: true,
+      attrs: { type: 'button', 'aria-label': 'Bring the targets back in front of you', 'data-testid': 'hud-recenter' },
+    });
+    d.on(this.recenterBtn, 'click', () => cb.recenter?.());
+    const practiceCol = h('div', { class: 'nt-top__left' }, practice, h('div', { class: 'nt-motion' }, this.motionChip, this.recenterBtn));
+
     this.timer = h('div', { class: 'nt-timer nt-panel', text: '0:00', hidden: true, attrs: { 'data-testid': 'hud-timer' } });
     this.teamScoreEls = [h('b', { text: '0' }), h('b', { text: '0' })];
     this.teams = h(
@@ -210,7 +240,7 @@ export class Hud {
     }
     right.append(menuBtn);
 
-    const top = h('div', { class: 'nt-top' }, mode === 'practice' ? practice : vitals, centre, right);
+    const top = h('div', { class: 'nt-top' }, mode === 'practice' ? practiceCol : vitals, centre, right);
 
     this.banner = h('div', { class: 'nt-banner', text: 'CONNECTION LOST · RECONNECTING…', hidden: true, attrs: { role: 'status', 'data-testid': 'hud-connection' } });
     this.feed = h('div', { class: 'nt-feed', attrs: { 'aria-live': 'polite', 'data-testid': 'hud-killfeed' } });
@@ -530,6 +560,17 @@ export class Hud {
     if (this.last[key] === value) return false;
     this.last[key] = value;
     return true;
+  }
+
+  /** Practice: motion chip text and recenter button (changes only touch the DOM when something differs). */
+  setMotion(v: MotionHudView): void {
+    if (this.mode !== 'practice') return;
+    if (this.changed('motionChip', v.chip ?? '')) {
+      setHidden(this.motionChip, v.chip === null);
+      setText(this.motionChip, v.chip ?? '');
+    }
+    if (this.changed('motionMuted', v.chipMuted)) toggleClass(this.motionChip, 'is-muted', v.chipMuted);
+    if (this.changed('recenter', v.recenter)) setHidden(this.recenterBtn, !v.recenter);
   }
 
   private coloredName(name: string, color: string): HTMLElement {

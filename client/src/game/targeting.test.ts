@@ -102,6 +102,21 @@ describe('pickAimedTarget', () => {
     expect(pickAimedTarget([near, far], p, 5)?.index).toBe(0);
   });
 
+  it('on an inside-tie, a higher layer (a drone drawn over a person) wins before size', () => {
+    const far = body(0.5, 0.12, 0.33);
+    const near = body(0.52, 0.3, 0.25);
+    const p = { x: 505, y: 420 };
+    // "far" is the smaller shape but drawn on top (layer 1): it takes the shot.
+    expect(pickAimedTarget([far, near], p, 5, [1, 0])?.index).toBe(0);
+    expect(pickAimedTarget([near, far], p, 5, [0, 1])?.index).toBe(1);
+    // Same layer: size decides again. A strictly closer body still wins regardless of the layer.
+    expect(pickAimedTarget([far, near], p, 5, [1, 1])?.index).toBe(1);
+    const off = { x: 800, y: 380 };
+    const b = body(0.5);
+    const other = body(0.85, 0.1);
+    expect(pickAimedTarget([b, other], off, 1000, [1, 0])?.index).toBe(1);
+  });
+
   it('computes the aim-assist tolerance from the weapon and the short screen side', () => {
     expect(aimTolerancePx('blaster', 390, 844)).toBeCloseTo(WEAPONS.blaster.aimAssist * 390);
     expect(aimTolerancePx('rail', 844, 390)).toBeCloseTo(WEAPONS.rail.aimAssist * 390);

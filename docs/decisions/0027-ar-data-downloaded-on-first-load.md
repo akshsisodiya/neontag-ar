@@ -87,9 +87,9 @@ visible progress, and not when the game starts. Constraints:
   metered data with data saver on are asked first. iPhone players in Safari download once, in the installed app
   (or at their first game in the tab, if they never install).
 - The page and the worker cooperate through the shared Cache Storage: the check uses `caches.match()` over all
-  caches, which during an update window may still find the old version's model cache. Since a worker with a
-  newer version waiting serves its own cached shell to navigations (ADR-0028), the page then runs the old
-  version too, so this is correct.
+  caches, which during an update window may still find the old version's model cache. Since the worker always
+  answers navigations from its own cached shell (ADR-0028), the page then runs the old version too, so this is
+  correct.
 - Storage can still be evicted (non-installed iOS sites, storage pressure); every start re-checks and refills.
 - Unit tests: `visionAssets.test.ts` (runtime choice), `assetPrefetch.test.ts` (stalls, storage errors, recheck); E2E: `e2e/pwa-update.spec.ts` (data cached after
   the first load; practice starts with the network off).

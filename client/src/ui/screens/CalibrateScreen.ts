@@ -243,6 +243,8 @@ class CalibrateController {
     );
     parent.append(this.root);
 
+    // Camera.start() swaps in a fresh element in its place for each new stream (ADR-0030): read ctx.camera.video
+    // again wherever it is used.
     const video = this.ctx.camera.video;
     video.classList.add('nt-cal__video');
     this.stage.append(video);

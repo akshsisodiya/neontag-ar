@@ -102,7 +102,11 @@ export type CameraErrorCode =
   | 'unknown';
 
 export interface CameraController {
-  /** The <video> element showing the stream (playsinline, muted, autoplay). Owned by the controller. */
+  /**
+   * The <video> element showing the stream (playsinline, muted, autoplay). Owned by the controller. Not stable: each
+   * new stream gets a fresh element, swapped into the old one's DOM position with its class and inline style
+   * (ADR-0030); read it after start() resolves.
+   */
   readonly video: HTMLVideoElement;
   /** Starts (or switches to) the given camera. Must be called from a user gesture the first time on iOS. Throws CameraError. */
   start(facing: FacingMode): Promise<void>;
@@ -162,6 +166,36 @@ export interface VisionPipelineApi {
    */
   onError(cb: (err: Error) => void): () => void;
   dispose(): void;
+}
+
+/**
+ * Motion sensor state (client/src/ar/MotionSensor.ts, ADR-0031): decided from the events that arrive, not from the
+ * permission answer. 'pending' = listening and waiting; 'unavailable' = no valid events (or they stalled).
+ */
+export type MotionState = 'idle' | 'pending' | 'active' | 'denied' | 'unavailable';
+export type MotionPermission = 'unknown' | 'requesting' | 'granted' | 'denied' | 'prompt' | 'error' | 'not_needed';
+
+/** Device orientation for world-locked practice drones (SPEC §5.10). */
+export interface MotionSensorApi {
+  readonly state: MotionState;
+  readonly permission: MotionPermission;
+  /** The browser has an iOS-style permission API that has not been answered from a user gesture yet. */
+  readonly needsGesture: boolean;
+  /**
+   * Asks for permission (when the browser has the API) and starts listening. Call it synchronously as the first
+   * statement of a user-gesture handler. Resolves with the state after the permission answer.
+   */
+  request(): Promise<MotionState>;
+  /** Starts listening without asking (idempotent). */
+  start(): void;
+  /** Stops listening and forgets samples (the permission answer is kept). */
+  stop(): void;
+  /** Forgets buffered samples (after the page was hidden the sensor's yaw reference may have changed). */
+  clearSamples(): void;
+  /** Device → earth rotation (unit quaternion) at time `at` (performance.now() ms) into out; false when no sample. */
+  readPose(at: number, out: { x: number; y: number; z: number; w: number }): boolean;
+  /** Current screen orientation angle (0 / 90 / 180 / 270). */
+  screenAngle(): number;
 }
 
 export interface TrackIdentity {
@@ -352,6 +386,34 @@ export interface RenderTarget {
   label: TargetLabel | null;
   /** The crosshair is on this person. */
   aimed: boolean;
+  /**
+   * Set for a virtual practice drone (ADR-0031): its body is synthetic (core = head, hull = torso, rotor arms =
+   * limbs) and the renderer draws the drone itself instead of relying on the camera image. Absent / null = a person.
+   */
+  drone?: DroneVisual | null;
+}
+
+/** Per-frame drawing state of a practice drone. */
+export interface DroneVisual {
+  /** Visual tilt (radians) towards the direction of motion. */
+  bank: number;
+  /** Warp-in progress 0..1 (1 = fully materialised). */
+  warp: number;
+  /** 0 = undamaged, 1 = about to be destroyed (sparks and smoke above 0.5). */
+  damage: number;
+}
+
+/** An edge-of-screen chevron pointing at a practice drone outside the view. */
+export interface ScreenPointer {
+  /** Draw this pointer (pool entries are reused; inactive ones are skipped). */
+  active: boolean;
+  /** Position on screen (CSS px). */
+  x: number;
+  y: number;
+  /** Direction it points (radians, screen coordinates: 0 = right, π/2 = down). */
+  angle: number;
+  color: string;
+  alpha: number;
 }
 
 export type CrosshairState = 'idle' | 'enemy' | 'ally' | 'unknown' | 'blocked';
@@ -376,6 +438,8 @@ export interface HudRenderState {
   showWeapon: boolean;
   /** Left-handed HUD layout: the first-person weapon is mirrored to the bottom-left corner (default false). */
   leftHanded?: boolean;
+  /** Practice: pointers towards drones outside the view (inactive entries are skipped). */
+  pointers?: readonly ScreenPointer[];
 }
 
 export interface LocalHitInfo {
@@ -539,6 +603,11 @@ export interface AppContext {
   conn: ConnectionApi;
   store: RoomStoreApi;
   camera: CameraController;
+  /**
+   * Device motion sensors for world-locked practice drones (ADR-0031). Home's Practice button calls
+   * `motion.request()` as the first statement of its click handler (iOS asks for permission only in a user gesture).
+   */
+  motion: MotionSensorApi;
   /** Lazily initialises the vision pipeline (shows progress via the callback). */
   ensureVision(onProgress?: (stage: string, fraction: number) => void): Promise<VisionPipelineApi>;
   sfx: SfxEngineApi;

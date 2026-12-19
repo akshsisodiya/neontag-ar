@@ -6,6 +6,7 @@ import type { Phase } from '../../shared/protocol';
 import { normalizeRoomCode } from '../../shared/rules';
 import { AssetPrefetcher } from './ar/assetPrefetch';
 import { Camera } from './ar/Camera';
+import { createBrowserMotionSensor } from './ar/MotionSensor';
 import { VISION_RUNTIME_KEY, chooseVisionRuntime, prefetchAssets, type VisionRuntime } from './ar/visionAssets';
 import { STAGE_RUNTIME } from './ar/visionProtocol';
 import { VisionPipeline } from './ar/VisionPipeline';
@@ -183,10 +184,14 @@ function boot(): void {
     router?.navigate(needsRoom && !store.room ? { name: 'home' } : route);
   };
 
+  // Motion sensors for practice drones (ADR-0031): listening starts with practice, never before.
+  const motion = createBrowserMotionSensor();
+
   const ctx: ShellContext = {
     conn: appConn,
     store,
     camera,
+    motion,
     ensureVision,
     sfx,
     haptics,

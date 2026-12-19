@@ -1,5 +1,6 @@
 // Practice mode (offline, no server room): every detected person is a training dummy with a nameplate;
-// firing at it reduces its health, five pistol torso hits eliminate it and it respawns.
+// firing at it reduces its health, five pistol torso hits eliminate it and it respawns. Practice drones are switched
+// off here (practice-drones.spec.ts covers them).
 import { expect, test } from '@playwright/test';
 import { PORTRAIT, closePlayers, debug, expectNoErrors, launchPlayer, openHome, pressFire, screenshot, waitForDebug, waitRoute, type Player } from './helpers';
 
@@ -8,6 +9,11 @@ test('practice: dummy nameplate, hits reduce its HP', async () => {
   try {
     player = await launchPlayer('solo', 'solo_portrait', PORTRAIT);
     const page = player.page;
+    // People only: no practice drones (drone 1 starts at the crosshair and would take the aim). See practice-drones.spec.ts.
+    await page.addInitScript(() => {
+      const w = window as unknown as { __neontag?: Record<string, unknown> };
+      w.__neontag = { ...(w.__neontag ?? {}), practiceOptions: { drones: 0 } };
+    });
     await openHome(player, 'Solo');
     await page.getByTestId('home-practice').click();
     await waitRoute(page, 'game');

@@ -237,6 +237,14 @@ static file serving (precompressed + MIME + SPA fallback + traversal).
 frameRate: { ideal: 30 }, resizeMode: { ideal: 'none' } }, audio: false })` (`resizeMode: 'none'` stops Chrome from
 cropping a portrait camera to the requested landscape aspect). The `<video>` has `playsinline`, `muted`, `autoplay`
 attributes; `start()` resolves after `loadeddata` + `play()`. Switching facing stops the old tracks first.
+**Fresh element per stream (ADR-0030, #49):** `video` is a getter and NOT stable for the app's lifetime. An element
+that ever had a stream never gets a second one: `start()` first swaps it for a new `<video>` (same attributes,
+`className` and inline style, put in the old one's place with `replaceWith` when it is in the DOM), then attaches
+the stream. Screens append `camera.video` on mount and read it again wherever they use it after a `start()`
+(GameController re-applies its zoom / mirror transform and moves VisionPipeline onto the new element — `start()`
+with a different element restarts the loop; CalibrateScreen likewise). On `loadeddata` and the video `resize`
+event the element sets an inline `object-fit: fill` for one animation frame, so Safari re-applies the stylesheet's
+`cover` (it may paint a fresh stream as `contain` at first).
 Maps DOMException names to `CameraErrorCode` (`NotAllowedError`→denied, `NotFoundError`/
 `OverconstrainedError`→not_found, `NotReadableError`→in_use, missing `mediaDevices` / insecure context →
 insecure_context / unsupported). Exposes intrinsic `videoWidth/Height`. Listens for track `ended` (iOS
@@ -369,6 +377,25 @@ identity → draws skeletons, track ids, identity labels on a canvas; verified w
 fake camera fixtures (`duo_landscape.y4m` must yield 2 stable tracks; black-shirt vs red-shirt signatures
 from `solo`/`duo` frames must be told apart).
 
+### 5.10 Device pose & motion sensor (practice drones, ADR-0031)
+`ar/devicePose.ts` (pure, allocation-free per frame, unit-tested): earth frame X = east, Y = north (arbitrary yaw for
+the relative stream), Z = up; device frame x = right, y = top, z = out of the screen. `deviceorientation` α/β/γ →
+`quatFromEuler` (R = Rz(α)·Rx(β)·Ry(γ)); `cameraBasis(q, screenAngle)` = back camera looking along device −z, screen
+right = R·(cos θ, −sin θ, 0), screen up = R·(sin θ, cos θ, 0) for θ = `screen.orientation.angle` normalised to
+0/90/180/270; `fixedBasis` = looking north, level. `focalPx(videoW, videoH, pxPerVideoPx, fov)` = (long side / 2) /
+tan(fov / 2) × `Viewport.pxPerVideoPx` (cover scale × zoom); fov estimates along the frame's long side: 69° iPhone,
+68° others (`?fov=` / `__neontag.setPracticeFov(deg)` override). `project` (pinhole; behind the camera when the
+direction's forward component ≤ 0.05) / `unproject`, `dirFromAzEl` (az clockwise from north), `PoseBuffer` (32
+timestamped quaternions, `sampleAt(t)` = nlerp of the neighbours; never smooth Euler angles: β ≈ 90° is their
+singularity).
+`ar/MotionSensor.ts` (`MotionSensorApi`, created once in `main.ts` as `ctx.motion`): `request()` calls
+`DeviceOrientationEvent.requestPermission()` synchronously when it exists (call it as the first statement of a click
+handler) and starts listening; `start()` / `stop()` / `clearSamples()`; `readPose(at, out)`; `screenAngle()`.
+Listens to `deviceorientation` (relative; preferred) and uses `deviceorientationabsolute` only when relative events
+have no α. State from the events: `active` (≥ 3 valid samples, last ≤ 1 s ago), `pending` (listening, < 1.2 s or
+< 3 samples), `denied` (answer 'denied' and no samples), `unavailable` (no valid samples — desktop / headless
+Chromium sends one all-null event — or a stall), `idle`. The permission answer is advisory: events win.
+
 ---
 
 ## 6. Effects & audio (`client/src/fx/**`, `client/src/audio/**`)
@@ -378,7 +405,11 @@ radial-gradient sprites, crisp 1–2 px cores, colours from the player/team/weap
 `"Rajdhani", "Orbitron", "Segoe UI", system-ui, sans-serif`, uppercase, letter-spaced; numbers tabular.
 
 `FxEngine` draws, in order, every frame:
-1. Debug skeletons (if `showSkeleton`).
+1. Debug skeletons (if `showSkeleton`), then practice drones (`fx/drone.ts`, targets with `drone` set, ADR-0031):
+   cached hull sprite per colour (gunmetal hexagon, neon edge strips, glowing core ring, four arms), four rotor blur
+   discs (flickering), engine glow under the hull and a pulsing core glow (red while aimed), all placed with
+   `setTransform` (bank = tilt towards the direction of motion); warp-in = easeOutBack scale + ring; above 50 %
+   damage a spark or smoke puff every 120 ms.
 2. Per target: body hit flash (thick translucent glowing capsules along the limbs/torso in the attacker's colour,
    150 ms) ; scorch marks (glowing embers attached by anchor, fade 1.5 s); shield bubble when
    `label.protected` (hex-pattern translucent ellipse around head+torso, ripple when blocked).
@@ -386,10 +417,13 @@ radial-gradient sprites, crisp 1–2 px cores, colours from the player/team/weap
    fill colour green→yellow→red by %, a white "damage ghost" segment that drains ~400 ms after a hit,
    segment ticks every 25 HP), small identity-confidence dots; size scaled by `clamp(body.scale/90, 0.6, 1.35)`;
    position smoothed. Dead: grey bar + "ELIMINATED · Ns". Unidentified: small grey "?" pill.
-   Aimed target: brackets around the nameplate. Allies: green-tinted, no bracket. Dummies (practice): "DUMMY n".
+   Aimed target: brackets around the nameplate. Allies: green-tinted, no bracket. Dummies (practice): "DUMMY n";
+   drones: "DRONE n".
 4. Particles (sparks with gravity + drag, embers, ring shockwaves, de-rez pixels for kills), tracers
    (core line + glow, 90–160 ms, slight taper; rail = thick beam with spiral), floating damage numbers
-   (rise + fade 800 ms; headshot = bigger, gold, "HEADSHOT"), opponent muzzle flashes at `body.hands`.
+   (rise + fade 800 ms; headshot = bigger, gold, "HEADSHOT"), opponent muzzle flashes at `body.hands`; kill stamp
+   "ELIMINATED" ("DESTROYED" + an extra white ring for a drone). Then `hud.pointers`: an edge chevron (cached sprite
+   per colour + glow, pulsing) for each active pointer to an off-screen drone.
 5. Crosshair at screen centre (state colours: idle white, enemy red + "LOCKED", ally green, unknown grey,
    blocked blue), expanding on fire, hit marker "X" (white; red + larger on kill).
 6. First-person weapon in the bottom-right corner (mirrored to the bottom-left when `hud.leftHanded`, matching the
@@ -466,6 +500,25 @@ calibrate → back to where it came from. On Home with nothing open, back leaves
   token bucket (`takeShotToken`, ADR-0019; `reset()` refills it); each visible track is a
   dummy (`playerId = 'dummy-<trackId>'`, name `DUMMY <n>`, 100 HP, respawn 3 s, no protection); emits the same
   ShotEvent/RespawnEvent shapes; HUD shows hits/kills instead of a timer.
+- Practice drones (ADR-0031, `game/drones.ts`, `game/droneBody.ts`, `game/pointers.ts`): `DRONE_COUNT` = 3 virtual
+  dummies (`PracticeAuthority.addVirtual`: `drone-<n>`, "DRONE n", 60 HP, `#FF7A1A`; never bound to tracks or
+  forgotten; same damage, bucket, respawn and stats). Each frame after the person targets: camera basis = motion
+  sensor pose 50 ms ago (`motion.state === 'active'`, back camera) else the fixed basis; `DroneField.update` follows
+  the authority (dead → destroyed and removed; revived → relocated, `life + 1`, 450 ms warp-in) and switches frames
+  keeping on-screen positions; each live drone is projected (size = 2·f·0.3 m / (distance 3.5–5.5 m · depth),
+  clamped 16–480 px) and, when on screen, built into a synthetic body (core = head r 0.24 s, hull quad ±0.5 s ×
+  ±0.28 s = torso, arms = limbs) with `trackId = 2^30 + slot·4096 + life` and `RenderTarget.drone` = {bank, warp,
+  damage}; otherwise its `ScreenPointer` is placed on the screen edge (`edgePointer`). Drone 1 starts at the
+  crosshair; with sensors the others start at ±35° and respawn within ±70° of the view (≥ 14° apart); without
+  sensors all patrol / dash inside 80 % of the view. Speed ×(1 + 0.08 · kills), max ×2. Respawns avoid people in
+  view. Hidden 250 ms after a screen rotation. Home's Practice button calls `ctx.motion.request()` first; the
+  practice header shows `hud-motion` ("MOTION OFF · TAP TO ENABLE" when the permission still needs a tap, after
+  1.5 s; "MOTION BLOCKED · …" when denied on a touch device; "TARGETS ARE AROUND YOU · TAP TO BRING THEM BACK" when
+  every drone was off screen for 8 s with sensors) and `hud-recenter` (with sensors; also a menu item) which turns
+  the group to the camera heading. Resume drops the sensor samples (the drones re-anchor when samples flow again).
+  Tests: `window.__neontag.practiceOptions = { drones?, seed?, fov? }` before load (`drones: 0` = people only);
+  debug adds `practiceMotion` ('pending' | 'motion' | 'fallback' | 'denied'), `motionState`, `fov`, `focal`,
+  `heading`, `drones[]` (state, life, trackId, onScreen, pointer, x, y, size, az, el).
 - Lifecycle: on `visibilitychange` hidden → pause loop and pipeline; no sounds / haptics while paused (main.ts
   also calls `Sfx.setBackground(hidden)`, which suspends the AudioContext on every screen); visible → clear
   queued effects, restart camera if its track ended, resume. Unmount stops everything except the shared pipeline
@@ -481,7 +534,8 @@ Front camera (toggle back), mirrored preview, guide skeleton (own small canvas d
 ### 7.5 PWA
 `manifest.webmanifest` (name "NeonTag AR", display fullscreen, orientation any, theme `#070B14`, icons 192,
 512, maskable 512, apple-touch-icon 180), `sw.js` (cache-first for `/models/`, `/mediapipe/`, `/assets/`, icons;
-network-first for navigations; versioned cache name — the production build stamps a hash of the build output into
+navigations to app routes — extension-less paths and `/index.html` — answered from the worker's own shell cache
+`/`, see Updates below; versioned cache name — the production build stamps a hash of the build output into
 `VERSION`, so each release installs a new worker and drops the previous shell cache; skip `/ws`). The model cache
 is `neontag-models-${MODEL_VERSION}`, where the build stamps `MODEL_VERSION` = hash of the tasks-vision version and
 the shipped `/mediapipe/` + `/models/` bytes: it survives ordinary releases and is replaced when the runtime or a
@@ -519,8 +573,13 @@ waits until the match ends. Update posts `{ type: 'SKIP_WAITING' }` to the waiti
 `skipWaiting()`; the page reloads once on `controllerchange` (fallback reload after 6 s). Other open tabs see the
 same `controllerchange` and reload at their next safe moment (a tab in a match keeps running, but its old caches
 are gone, so a detector recovery during that match may fail). Later hides the banner until the app returns to the
-foreground. While a newer worker waits, the active worker answers navigations from its own cached shell, so a
-reload keeps the old version until Update.
+foreground. Navigations are always answered from the controlling worker's own `neontag-shell-<VERSION>` `/`
+(precached at install; cache-first), never network-first: the first open after a deploy (answered by the old
+worker before its update check finds the new one) and every reload after Later keep running the old build, which
+matches the old worker's caches, until Update. The network serves a navigation only when that shell is missing
+(first visit before install finished, eviction) and is then stored under `/` only if still empty; offline with no
+shell → an offline page. New versions are still found: `registration.update()` fetches `sw.js` itself (served
+`Cache-Control: no-cache`, never through the fetch handler).
 
 **iPhone / iPad install sheet (ADR-0029, `ui/install.ts`, `ui/installSheet.ts`).** In a browser tab (not
 standalone), Home shows an "Add to Home Screen" button and, on the first visit, opens an illustrated sheet by
@@ -549,5 +608,9 @@ radius 14px; buttons ≥ 48 px tall with neon border + glow on press; safe-area 
   (secure context). Use `deviceScaleFactor: 1` screenshots for self-checks.
 - E2E (`e2e/*.spec.ts`, Playwright Test): host + guest browsers, create/join by code, start, the shooter sees the
   opponent's nameplate over the fake-camera person, fires, the guest's health drops, kill + respawn; practice
-  mode smoke test; PWA: manifest / offline shell (`pwa.spec.ts`), and AR data on first load, the update prompt
-  after a simulated deploy and the iPhone install sheet (`pwa-update.spec.ts`).
+  mode smoke test; practice drones in an empty room (`practice-drones.spec.ts`, fixture `empty_room.y4m`, simulated
+  iOS permission + synthetic `deviceorientation` events: fallback, granted / world lock / scope / landscape, denied,
+  late grant via the chip, people next to drones, ADR-0031); camera element lifecycle — a fresh `<video>` per stream across scan → practice → practice →
+  background / health-check restarts, filling the stage (`camera.spec.ts`, ADR-0030); PWA: manifest / offline
+  shell (`pwa.spec.ts`), and AR data on first load, the update prompt after a simulated deploy (the old build keeps
+  running until Update) and the iPhone install sheet (`pwa-update.spec.ts`).

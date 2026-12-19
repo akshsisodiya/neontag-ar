@@ -163,7 +163,17 @@ export function createHomeScreen(ctx: ShellContext): Screen {
 
       // --- practice / outfit --------------------------------------------------------------------------------
       const saved = loadSavedSignature();
-      const practiceBtn = button('Practice', { variant: 'ghost', icon: 'crosshair', sub: 'Solo · targets are dummies', testid: 'home-practice', onClick: () => ctx.navigate({ name: 'game', mode: 'practice' }) });
+      const practiceBtn = button('Practice', {
+        variant: 'ghost',
+        icon: 'crosshair',
+        sub: 'Solo · drones + people as targets',
+        testid: 'home-practice',
+        onClick: () => {
+          // FIRST statement: iOS grants motion sensors (world-locked practice drones, ADR-0031) only inside a tap.
+          void ctx.motion.request().catch(() => undefined);
+          ctx.navigate({ name: 'game', mode: 'practice' });
+        },
+      });
       const scanBtn = button(saved ? 'Rescan outfit' : 'Scan outfit', {
         variant: 'ghost',
         icon: 'shirt',

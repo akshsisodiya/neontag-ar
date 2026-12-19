@@ -9,6 +9,8 @@ Outputs (in e2e/fixtures/):
   solo_portrait.y4m     2 s @ 15 fps of solo_portrait with a slight sway
   solo_red_portrait.y4m 2 s @ 15 fps of solo_red_portrait with a slight sway
   duo_landscape.y4m     2 s @ 15 fps of duo_landscape with a slight sway
+  empty_room.png        720x1280 portrait frame of an empty room (wall, floor, door, picture; nobody in it)
+  empty_room.y4m        2 s @ 15 fps of empty_room with light sensor noise (practice drones, ADR-0031)
 
 The duo's left person matches solo_portrait (black shirt) and the right person matches
 solo_red_portrait (red shirt): scanning each solo clip as an outfit signature should let the game
@@ -17,8 +19,11 @@ tell the two people in the duo clip apart.
 The source photo is MediaPipe's public test image `male_full_height_hands.jpg`
 (downloaded from storage.googleapis.com on first run).
 Requires: python3 + Pillow, ffmpeg.
+
+`python3 scripts/make-test-video.py empty_room` (or any other fixture names) only (re)generates those.
 """
 import os
+import random
 import subprocess
 import sys
 import urllib.request
@@ -80,6 +85,29 @@ def duo_frame(person, dx=0):
     return frame
 
 
+def empty_room_frame(seed=0):
+    """An empty room: wall, floor, a door and a picture frame. Light per-frame noise like a real sensor."""
+    from PIL import ImageDraw
+    W, H = 720, 1280
+    frame = Image.new('RGB', (W, H), WALL)
+    d = ImageDraw.Draw(frame)
+    d.rectangle([0, 900, W, H], fill=(150, 132, 112))          # floor
+    d.rectangle([0, 892, W, 900], fill=(235, 233, 230))        # skirting board
+    d.rectangle([470, 380, 650, 900], fill=(176, 160, 140))    # door
+    d.rectangle([470, 380, 650, 900], outline=(120, 108, 96), width=6)
+    d.ellipse([620, 640, 636, 656], fill=(90, 90, 90))         # door handle
+    d.rectangle([90, 300, 330, 470], fill=(70, 96, 120), outline=(40, 40, 40), width=8)  # picture
+    if seed:
+        rng = random.Random(seed)
+        px = frame.load()
+        for _ in range(6000):
+            x, y = rng.randrange(W), rng.randrange(H)
+            r, g, b = px[x, y]
+            k = rng.randint(-6, 6)
+            px[x, y] = (max(0, min(255, r + k)), max(0, min(255, g + k)), max(0, min(255, b + k)))
+    return frame
+
+
 def write_y4m(frames, path):
     tmpdir = path + '.frames'
     os.makedirs(tmpdir, exist_ok=True)
@@ -94,6 +122,13 @@ def write_y4m(frames, path):
 
 def main():
     os.makedirs(OUT, exist_ok=True)
+    only = set(sys.argv[1:])
+    n = FPS * SECONDS
+    if not only or 'empty_room' in only:
+        empty_room_frame().save(os.path.join(OUT, 'empty_room.png'))
+        write_y4m([empty_room_frame(i + 1) for i in range(n)], os.path.join(OUT, 'empty_room.y4m'))
+    if only and not (only - {'empty_room'}):
+        return 0
     person = load_person()
     solo_frame(person).save(os.path.join(OUT, 'solo_portrait.png'))
     solo_frame(person, red=True).save(os.path.join(OUT, 'solo_red_portrait.png'))

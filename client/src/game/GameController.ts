@@ -1,6 +1,7 @@
 // Orchestrates the game screen (SPEC §7.3): camera + pose pipeline → tracker → identities → bodies →
 // aiming / firing (WeaponState) → authority (network or practice simulation) → effects (FxEngine), sounds,
-// haptics and the DOM HUD.
+// haptics and the DOM HUD. Practice mode adds virtual drones (ADR-0031): world-locked with the motion sensors
+// (screen-locked patrols without them), turned into synthetic bodies and appended to the same target list.
 //
 // Render loop: one requestAnimationFrame callback per display frame; detection runs asynchronously (worker)
 // and only feeds the tracker, so rendering never waits for it. Exceptions inside a frame are caught (logged
@@ -11,6 +12,22 @@ import { WEAPONS } from '../../../shared/constants';
 import type { HitZone, WeaponId } from '../../../shared/constants';
 import type { BodyAnchor, PlayerState, RespawnEvent, RoomSnapshot, ShotEvent } from '../../../shared/protocol';
 import { buildBody, wireAnchor } from '../ar/BodyModel';
+import {
+  azimuthOf,
+  cameraBasis,
+  createBasis,
+  dirFromAzEl,
+  elevationOf,
+  fixedBasis,
+  focalPx,
+  FOV_DEFAULT_DEG,
+  FOV_IPHONE_DEG,
+  project,
+  quat,
+  toCamera,
+  vec3,
+  type Projected,
+} from '../ar/devicePose';
 import { IdentityResolver } from '../ar/IdentityResolver';
 import { Tracker } from '../ar/Tracker';
 import { Viewport } from '../ar/Viewport';
@@ -21,11 +38,13 @@ import type {
   CameraErrorCode,
   CropRect,
   DetectionFrame,
+  DroneVisual,
   GameAuthority,
   HudRenderState,
   IdentityCandidate,
   LocalHitInfo,
   RenderTarget,
+  ScreenPointer,
   SfxName,
   TargetLabel,
   Track,
@@ -34,9 +53,12 @@ import type {
 } from '../types';
 import { FULL_FRAME, LM } from '../types';
 import { Disposer, h } from './dom';
-import { Hud, type FireState, type HudView } from './Hud';
+import { createDroneBody, buildDroneBody } from './droneBody';
+import { createPose, DRONE_COLOR, DRONE_COUNT, DRONE_MAX_HEALTH, DRONE_RADIUS_M, DroneField, type DroneView } from './drones';
+import { Hud, type FireState, type HudView, type MotionHudView } from './Hud';
 import { cameraHelp, countdownText, detectPlatform, lowHealthIntensity } from './hudFormat';
 import { ConfirmDialog, ErrorOverlay, LoadingOverlay, MenuSheet, type MenuItem } from './overlays';
+import { createPointer, edgePointer } from './pointers';
 import { PracticeAuthority } from './PracticeAuthority';
 import {
   aimTolerancePx,
@@ -103,6 +125,55 @@ export interface GameDebugState {
     origin: { x: number; y: number };
   }>;
   practice: { shots: number; hits: number; headshots: number; kills: number } | null;
+  /**
+   * Practice drones (ADR-0031): 'motion' = world-locked with the motion sensors this frame; 'fallback' = moving on
+   * screen (no sensor events, front camera); 'denied' = the permission was refused; 'pending' = waiting for the
+   * first sensor events (drones already move on screen). null online or with drones switched off.
+   */
+  practiceMotion: 'pending' | 'motion' | 'fallback' | 'denied' | null;
+  motionState: string | null;
+  /** Camera field of view used for the drone projection (degrees along the frame's long side). */
+  fov: number;
+  /** Focal length (CSS px) of the drone projection this frame (includes the scope zoom). */
+  focal: number;
+  /** Camera heading in the drones' frame (degrees). */
+  heading: { az: number; el: number };
+  drones: Array<{
+    playerId: string;
+    name: string;
+    state: string;
+    life: number;
+    trackId: number;
+    onScreen: boolean;
+    pointer: boolean;
+    x: number;
+    y: number;
+    size: number;
+    az: number;
+    el: number;
+  }>;
+}
+
+/** Options a test can set before the page loads: `window.__neontag.practiceOptions`. */
+interface PracticeTestOptions {
+  /** Number of practice drones (default DRONE_COUNT; 0 = none, people only). */
+  drones?: number;
+  seed?: number;
+  /** Camera field of view override (degrees). */
+  fov?: number;
+}
+
+/** One practice drone's render data (allocated once at mount). */
+interface DroneSlot {
+  body: BodyShapes;
+  target: RenderTarget;
+  label: TargetLabel;
+  visual: DroneVisual;
+  pointer: ScreenPointer;
+  onScreen: boolean;
+  x: number;
+  y: number;
+  size: number;
 }
 
 interface PendingShot {
@@ -134,6 +205,24 @@ const MAX_PENDING = 64;
 const PENDING_TTL_MS = 10_000;
 /** Torso-centre anchor used when the server echoes no anchor. */
 const DEFAULT_ANCHOR: BodyAnchor = { u: 0, v: 0.6 };
+/** A warping-in drone becomes hittable from this warp progress on (0..1). */
+const DRONE_HITTABLE_WARP = 0.6;
+
+/** Size used to order drones for drawing: the drone body's scale (hull width, CSS px). */
+function sizeOf(t: RenderTarget): number {
+  return t.body.scale;
+}
+
+/** Drone track ids: positive and far above tracker ids; one id per drone life (effects never carry over). */
+const DRONE_TRACK_BASE = 2 ** 30;
+/** The camera image lags the motion sensor: drones are placed with the pose this long ago. */
+const CAMERA_LATENCY_MS = 50;
+/** Drones are hidden this long after the screen rotates (angle and size change at different moments). */
+const ROTATE_HIDE_MS = 250;
+/** Every drone off screen this long (world mode) → the chip offers to bring them back. */
+const LOST_HINT_MS = 8000;
+/** Before showing "MOTION OFF · TAP TO ENABLE", give the sensor this long to start on its own. */
+const MOTION_CHIP_DELAY_MS = 1500;
 const CAMERA_CODES: readonly CameraErrorCode[] = ['denied', 'not_found', 'insecure_context', 'in_use', 'unsupported', 'unknown'];
 
 /** One overlay canvas + FxEngine shared by every game-screen mount (sprites are expensive to rebuild). */
@@ -204,6 +293,8 @@ export class GameController {
   private readonly slots = new Map<number, TrackSlot>();
   private targets: RenderTarget[] = [];
   private bodies: Array<BodyShapes | null> = [];
+  /** Draw layer per target (0 = a person in the camera image, 1 = a practice drone drawn over it): aim tie-break. */
+  private readonly layers: number[] = [];
   private lastTracks: Track[] = [];
   private aim: AimResult | null = null;
   private zoom = 1;
@@ -253,6 +344,32 @@ export class GameController {
     leftHanded: false,
   };
   private debugFn: (() => GameDebugState) | null = null;
+  private fovFn: ((deg: number) => void) | null = null;
+
+  // Practice drones (ADR-0031). Everything is allocated at mount; the frame loop only writes into it.
+  private drones: DroneField | null = null;
+  private readonly droneSlots: DroneSlot[] = [];
+  private readonly droneAlive: boolean[] = [];
+  private readonly pointers: ScreenPointer[] = [];
+  private readonly poseQ = quat();
+  private readonly basis = createBasis();
+  private readonly dronePose = createPose();
+  private readonly droneDir = vec3();
+  private readonly droneCam = vec3();
+  private readonly proj: Projected = { x: 0, y: 0, depth: 0 };
+  private readonly droneView: DroneView = { world: false, headingAz: 0, headingEl: 0, halfX: 30, halfY: 50 };
+  private fovDeg = FOV_DEFAULT_DEG;
+  private droneFocal = 1;
+  private droneWorld = false;
+  private lastScreenAngle = -1;
+  private dronesHiddenUntil = 0;
+  private lastDroneSeenAt = 0;
+  private mountedAt = 0;
+  /**
+   * Phones and tablets have touch. Desktop Chromium also has DeviceOrientationEvent.requestPermission and answers
+   * 'denied' (no sensors): there a denial is not news to the player, so no "motion blocked" chip.
+   */
+  private readonly touchDevice = typeof navigator !== 'undefined' && (navigator.maxTouchPoints ?? 0) > 0;
 
   constructor(ctx: AppContext, mode: PlayMode) {
     this.ctx = ctx;
@@ -293,6 +410,8 @@ export class GameController {
       scope: () => this.scopePressed(),
       menu: () => this.openMenu(),
       exit: () => this.exitPractice(),
+      motion: () => this.motionTapped(),
+      recenter: () => this.recenterDrones(),
     });
     const exitLabel = this.mode === 'practice' ? 'Exit practice' : 'Leave match';
     this.loading = new LoadingOverlay('Starting AR', exitLabel, () => this.exitRequested());
@@ -313,6 +432,8 @@ export class GameController {
     this.applyHand();
     parent.append(this.root);
 
+    // The camera's current element; Camera.start() swaps in a fresh one in its place for each new stream (ADR-0030),
+    // so ctx.camera.video is read again wherever it is used.
     const video = ctx.camera.video;
     video.classList.add('nt-game__video');
     this.stage.append(video);
@@ -320,6 +441,9 @@ export class GameController {
     this.measure();
     this.bindInput();
     this.subscribe();
+    this.mountedAt = performance.now();
+    this.lastDroneSeenAt = this.mountedAt;
+    if (this.practice) this.setupDrones(this.practice);
     this.installDebug();
 
     // Reflect the current room state immediately (countdown, death, etc.).
@@ -352,6 +476,7 @@ export class GameController {
     this.releaseWakeLock();
     this.ctx.sfx.setHeartbeat(0);
     this.practice?.dispose();
+    if (this.drones) this.ctx.motion.stop();
     this.removeDebug();
     if (this.mounted) {
       const video = this.ctx.camera.video;
@@ -386,6 +511,9 @@ export class GameController {
       if (this.disposed) return;
       if (!this.ctx.camera.active) throw Object.assign(new Error('The camera did not start.'), { code: 'unknown' });
       this.cameraState = 'ok';
+      // Every stream has a fresh <video> element (ADR-0030): write the zoom / mirror transform onto it again on the
+      // next frame; maybeRun() below moves detection onto it.
+      this.appliedTransform = '';
       // New camera stream: old tracks belong to the previous stream.
       this.tracker.reset();
       this.identity.reset();
@@ -531,6 +659,9 @@ export class GameController {
     this.paused = false;
     this.tracker.reset();
     this.identity.reset();
+    // The sensor's yaw reference may have moved while hidden: drop old samples. Drones keep their place on screen
+    // while the sensor restarts (screen mode) and are re-expressed in the new frame once samples flow (ADR-0031).
+    if (this.drones) this.ctx.motion.clearSamples();
     // Effects queued while hidden (impacts on stale tracks, damage flashes) would all play in the first frame.
     this.fx.clear();
     // iOS ends the camera track while the page is in the background: restart it.
@@ -731,6 +862,7 @@ export class GameController {
 
   /** The visible track showing a player this frame (highest identity confidence), or null. */
   private trackForPlayer(playerId: string): number | null {
+    for (const ds of this.droneSlots) if (ds.onScreen && ds.label.playerId === playerId) return ds.target.trackId;
     let best: number | null = null;
     let bestConf = -1;
     for (const t of this.targets) {
@@ -1074,6 +1206,16 @@ export class GameController {
       },
     ];
     if (this.practice) {
+      if (this.drones && this.droneWorld) {
+        items.push({
+          id: 'recenter',
+          label: 'Recenter targets',
+          onSelect: () => {
+            this.closeMenu();
+            this.recenterDrones();
+          },
+        });
+      }
       items.push({ id: 'exit', label: 'Exit practice', danger: true, onSelect: () => this.exitPractice() });
       return items;
     }
@@ -1192,10 +1334,11 @@ export class GameController {
     if (this.practice) this.practice.syncTracks(tracks);
     else this.identity.update(tracks, this.candidates, now);
     this.buildTargets(tracks, room, me, myId, serverNow);
+    if (this.drones) this.stepDrones(now, W, H, serverNow);
 
     // Aim.
     const tol = aimTolerancePx(this.weapon.weapon, W, H);
-    this.aim = pickAimedTarget(this.bodies, { x: W / 2, y: H / 2 }, tol);
+    this.aim = pickAimedTarget(this.bodies, { x: W / 2, y: H / 2 }, tol, this.layers);
     if (this.aim) this.targets[this.aim.index].aimed = true;
 
     // Authority + self state.
@@ -1232,6 +1375,7 @@ export class GameController {
     hs.showSkeleton = this.ctx.settings.showSkeleton;
     hs.showWeapon = true;
     hs.leftHanded = this.ctx.settings.leftHanded;
+    hs.pointers = this.drones ? this.pointers : undefined;
     this.fx.render(now, this.targets, hs);
 
     // Low-health heartbeat (only touch the audio graph when the intensity changes noticeably).
@@ -1246,6 +1390,7 @@ export class GameController {
       this.hudDirty = false;
       this.lastHudAt = now;
       this.hud.update(this.buildHudView(now, serverNow, room, me, allowed));
+      if (this.drones) this.hud.setMotion(this.motionView(now));
       this.hud.tick(now);
       this.updateDeathOverlay(room, me, serverNow);
     }
@@ -1266,6 +1411,7 @@ export class GameController {
     const frame = this.frames;
     this.targets.length = 0;
     this.bodies.length = 0;
+    this.layers.length = 0;
     for (const t of tracks) {
       const body = buildBody(t.landmarks, this.viewport);
       if (!body) continue;
@@ -1295,11 +1441,228 @@ export class GameController {
       target.aimed = false;
       this.targets.push(target);
       this.bodies.push(body);
+      this.layers.push(0);
     }
     // Forget slots of tracks that are gone.
     if (this.slots.size > this.targets.length) {
       for (const [id, slot] of this.slots) if (slot.frame !== frame) this.slots.delete(id);
     }
+  }
+
+  // =========================================================================================================
+  // Practice drones (ADR-0031)
+  // =========================================================================================================
+
+  /** Registers the drones as virtual dummies and allocates their render data. */
+  private setupDrones(practice: PracticeAuthority): void {
+    const opts = (hookHost().__neontag?.practiceOptions ?? null) as PracticeTestOptions | null;
+    this.fovDeg = resolveFov(opts?.fov);
+    const count = typeof opts?.drones === 'number' && Number.isFinite(opts.drones) ? Math.max(0, Math.floor(opts.drones)) : DRONE_COUNT;
+    if (count === 0) return;
+    const field = new DroneField({
+      count,
+      seed: typeof opts?.seed === 'number' ? opts.seed : undefined,
+      rejectSpawn: (az, el) => this.spawnCoversPerson(az, el),
+    });
+    this.drones = field;
+    for (const d of field.drones) {
+      const dmy = practice.addVirtual(d.playerId, d.name, DRONE_COLOR, DRONE_MAX_HEALTH);
+      const body = createDroneBody();
+      const label = dummyLabel(dmy, 0);
+      const visual: DroneVisual = { bank: 0, warp: 0, damage: 0 };
+      const pointer = createPointer();
+      pointer.color = DRONE_COLOR;
+      this.droneSlots.push({
+        body,
+        label,
+        visual,
+        pointer,
+        target: { trackId: DRONE_TRACK_BASE + d.slot * 4096, body, alpha: 1, label, aimed: false, drone: visual },
+        onScreen: false,
+        x: 0,
+        y: 0,
+        size: 0,
+      });
+      this.droneAlive.push(true);
+      this.pointers.push(pointer);
+    }
+    // Android / desktop: listen right away (no permission needed). iOS asked from the Practice tap already.
+    this.ctx.motion.start();
+  }
+
+  /**
+   * Places the drones for this frame: camera pose (motion sensors, or the fixed basis) → projection → synthetic
+   * bodies appended to targets / bodies, or edge pointers for drones outside the view.
+   */
+  private stepDrones(now: number, W: number, H: number, serverNow: number): void {
+    const field = this.drones;
+    const practice = this.practice;
+    if (!field || !practice) return;
+    const cam = this.ctx.camera;
+    const motion = this.ctx.motion;
+
+    // Camera pose.
+    const angle = motion.screenAngle();
+    if (angle !== this.lastScreenAngle) {
+      if (this.lastScreenAngle >= 0) this.dronesHiddenUntil = now + ROTATE_HIDE_MS;
+      this.lastScreenAngle = angle;
+    }
+    const world = cam.facing === 'environment' && motion.state === 'active' && motion.readPose(now - CAMERA_LATENCY_MS, this.poseQ);
+    if (world) cameraBasis(this.poseQ, angle, this.basis);
+    else fixedBasis(this.basis);
+    this.droneWorld = world;
+
+    // Projection (the focal length includes the cover scale and the scope zoom).
+    const cfg = this.viewport.config;
+    const f = focalPx(cfg.videoW, cfg.videoH, this.viewport.pxPerVideoPx, this.fovDeg);
+    this.droneFocal = f;
+    const f1 = f / Math.max(1, cfg.zoom);
+    const view = this.droneView;
+    view.world = world;
+    view.headingAz = world ? azimuthOf(this.basis.fwd) : 0;
+    view.headingEl = world ? elevationOf(this.basis.fwd) : 0;
+    view.basis = this.basis; // a frame change keeps drones where they are on screen (roll and pitch included)
+    view.halfX = (Math.atan(W / 2 / f1) * 180) / Math.PI;
+    view.halfY = (Math.atan(H / 2 / f1) * 180) / Math.PI;
+
+    // Simulation follows the authority (alive / dead / revived).
+    for (let i = 0; i < field.drones.length; i++) {
+      const dmy = practice.dummy(field.drones[i].playerId);
+      this.droneAlive[i] = !!dmy && dmy.alive;
+    }
+    field.setKills(practice.stats.kills);
+    field.update(now, view, this.droneAlive);
+
+    const hidden = now < this.dronesHiddenUntil;
+    const firstDrone = this.targets.length;
+    const cx = W / 2;
+    const cy = H / 2;
+    let anyOnScreen = false;
+    for (let i = 0; i < field.drones.length; i++) {
+      const d = field.drones[i];
+      const slot = this.droneSlots[i];
+      slot.onScreen = false;
+      slot.pointer.active = false;
+      if (d.state === 'destroyed' || hidden) continue;
+      const pose = field.poseAt(i, now, this.dronePose);
+      dirFromAzEl(pose.az, pose.el, this.droneDir);
+      const inFront = project(this.basis, this.droneDir, f, cx, cy, this.proj);
+      let size = 0;
+      if (inFront) {
+        size = Math.min(480, Math.max(16, (2 * f * DRONE_RADIUS_M) / (pose.dist * this.proj.depth)));
+        const m = size * 0.5;
+        slot.onScreen = this.proj.x >= -m && this.proj.x <= W + m && this.proj.y >= -m && this.proj.y <= H + m;
+      }
+      if (!slot.onScreen) {
+        toCamera(this.basis, this.droneDir, this.droneCam);
+        edgePointer(this.droneCam.x, -this.droneCam.y, W, H, 28, slot.pointer);
+        slot.pointer.alpha = d.state === 'warping' ? 0.5 : 0.95;
+        continue;
+      }
+      anyOnScreen = true;
+      slot.x = this.proj.x;
+      slot.y = this.proj.y;
+      slot.size = size;
+      buildDroneBody(this.proj.x, this.proj.y, size, pose.bank, slot.body);
+      const dmy = practice.dummy(d.playerId);
+      if (dmy) dummyLabel(dmy, serverNow, slot.label);
+      const v = slot.visual;
+      v.bank = pose.bank;
+      v.warp = pose.warp;
+      v.damage = dmy ? 1 - dmy.health / Math.max(1, dmy.maxHealth) : 0;
+      const t = slot.target;
+      t.trackId = DRONE_TRACK_BASE + d.slot * 4096 + (d.life % 4096);
+      t.body = slot.body;
+      t.alpha = 1;
+      t.label = slot.label;
+      t.aimed = false;
+      // Drawn from the start of the warp-in, hittable only once it is mostly there (the sprite grows from ~1 %).
+      const first = this.targets.length;
+      this.targets.push(t);
+      this.bodies.push(pose.warp >= DRONE_HITTABLE_WARP ? slot.body : null);
+      this.layers.push(1);
+      // Keep the drones in ascending size order: the renderer draws them in target order, so the nearest (largest)
+      // is drawn on top, as pickAimedTarget's tie-break assumes. Insertion step, no allocation (≤ 8 drones).
+      for (let j = first; j > firstDrone && sizeOf(this.targets[j - 1]) > size; j--) {
+        this.targets[j] = this.targets[j - 1];
+        this.bodies[j] = this.bodies[j - 1];
+        this.targets[j - 1] = t;
+        this.bodies[j - 1] = pose.warp >= DRONE_HITTABLE_WARP ? slot.body : null;
+      }
+    }
+    if (anyOnScreen || !world) this.lastDroneSeenAt = now;
+  }
+
+  /** Spawn filter: a drone at (az, el) would cover a real person in view (people stay shootable). */
+  private spawnCoversPerson(az: number, el: number): boolean {
+    if (this.targets.length === 0) return false;
+    dirFromAzEl(az, el, this.droneDir);
+    const W = this.width;
+    const H = this.height;
+    if (!project(this.basis, this.droneDir, this.droneFocal, W / 2, H / 2, this.proj)) return false;
+    const x = this.proj.x;
+    const y = this.proj.y;
+    for (const t of this.targets) {
+      if (t.drone) continue;
+      const b = t.body.bounds;
+      if (x >= b.x - 20 && x <= b.x + b.w + 20 && y >= b.y - 20 && y <= b.y + b.h + 20) return true;
+    }
+    return false;
+  }
+
+  /** The practice motion chip: ask for the sensor (user gesture) or, in world mode, bring the drones back. */
+  private motionTapped(): void {
+    if (this.droneWorld) {
+      this.recenterDrones();
+      return;
+    }
+    // iOS: requestPermission() must run inside this tap; request() calls it first thing.
+    this.ctx.motion
+      .request()
+      .then(() => {
+        this.hudDirty = true;
+      })
+      .catch(() => undefined);
+    this.hudDirty = true;
+  }
+
+  /** Turns the drone group so it is centred in front of the camera again (world mode). */
+  private recenterDrones(): void {
+    if (!this.drones || !this.droneWorld) return;
+    this.drones.recenter(this.droneView.headingAz, this.droneView.headingEl);
+    this.lastDroneSeenAt = performance.now();
+    this.play('ui_tap', 0.6);
+    this.hudDirty = true;
+  }
+
+  private practiceMotion(): GameDebugState['practiceMotion'] {
+    if (!this.drones) return null;
+    if (this.droneWorld) return 'motion';
+    if (this.ctx.camera.facing === 'user') return 'fallback';
+    const st = this.ctx.motion.state;
+    if (st === 'denied') return this.touchDevice ? 'denied' : 'fallback';
+    if (st === 'pending' || st === 'idle') return 'pending';
+    return 'fallback';
+  }
+
+  private motionView(now: number): MotionHudView {
+    const none: MotionHudView = { chip: null, chipMuted: false, recenter: false };
+    if (!this.drones) return none;
+    if (this.droneWorld) {
+      const lost = now - this.lastDroneSeenAt > LOST_HINT_MS;
+      return { chip: lost ? 'TARGETS ARE AROUND YOU · TAP TO BRING THEM BACK' : null, chipMuted: false, recenter: true };
+    }
+    if (this.ctx.camera.facing === 'user') return none;
+    const m = this.ctx.motion;
+    const st = m.state;
+    if (st === 'denied') {
+      if (!this.touchDevice) return none;
+      return { chip: 'MOTION BLOCKED · TARGETS MOVE ON SCREEN. TO ALLOW MOTION, CLOSE AND REOPEN THE APP', chipMuted: true, recenter: false };
+    }
+    if (m.needsGesture && (st !== 'pending' || now - this.mountedAt > MOTION_CHIP_DELAY_MS)) {
+      return { chip: 'MOTION OFF · TAP TO ENABLE', chipMuted: false, recenter: false };
+    }
+    return none;
   }
 
   private updateCountdown(room: RoomSnapshot | null, serverNow: number, now: number): void {
@@ -1381,6 +1744,14 @@ export class GameController {
     this.debugFn = fn;
     const host = hookHost();
     host.__neontag = { ...(host.__neontag ?? {}), debug: fn };
+    if (this.practice) {
+      // Tuning on real phones: window.__neontag.setPracticeFov(deg) (also ?fov= in the URL).
+      const setFov = (deg: number): void => {
+        if (Number.isFinite(deg) && deg >= 20 && deg <= 130) this.fovDeg = deg;
+      };
+      this.fovFn = setFov;
+      host.__neontag.setPracticeFov = setFov;
+    }
   }
 
   private removeDebug(): void {
@@ -1388,9 +1759,11 @@ export class GameController {
     if (host.__neontag && host.__neontag.debug === this.debugFn) {
       const rest = { ...host.__neontag };
       delete rest.debug;
+      if (rest.setPracticeFov === this.fovFn) delete rest.setPracticeFov;
       host.__neontag = rest;
     }
     this.debugFn = null;
+    this.fovFn = null;
   }
 
   private debugState(): GameDebugState {
@@ -1478,6 +1851,31 @@ export class GameController {
         origin: { x: round1(t.body.origin.x), y: round1(t.body.origin.y) },
       })),
       practice: this.practice ? { ...this.practice.stats } : null,
+      practiceMotion: this.practiceMotion(),
+      motionState: this.drones ? this.ctx.motion.state : null,
+      fov: this.fovDeg,
+      focal: round1(this.droneFocal),
+      heading: { az: round1(this.droneView.headingAz), el: round1(this.droneView.headingEl) },
+      drones: this.drones
+        ? this.drones.drones.map((d, i) => {
+            const slot = this.droneSlots[i];
+            const pose = this.drones!.poseAt(i, now, createPose());
+            return {
+              playerId: d.playerId,
+              name: d.name,
+              state: d.state,
+              life: d.life,
+              trackId: slot.target.trackId,
+              onScreen: slot.onScreen,
+              pointer: slot.pointer.active,
+              x: round1(slot.x),
+              y: round1(slot.y),
+              size: round1(slot.size),
+              az: round1(pose.az),
+              el: round1(pose.el),
+            };
+          })
+        : [],
     };
   }
 }
@@ -1492,4 +1890,17 @@ function round1(v: number): number {
 
 function round2(v: number): number {
   return Math.round(v * 100) / 100;
+}
+
+/** Camera field of view for the drone projection: test option, then `?fov=`, then a per-platform estimate. */
+function resolveFov(option: number | undefined): number {
+  const ok = (v: number): boolean => Number.isFinite(v) && v >= 20 && v <= 130;
+  if (typeof option === 'number' && ok(option)) return option;
+  try {
+    const q = Number(new URLSearchParams(location.search).get('fov'));
+    if (q && ok(q)) return q;
+  } catch {
+    // No location (tests): use the estimate.
+  }
+  return detectPlatform(navigator.userAgent, navigator.maxTouchPoints ?? 0) === 'ios' ? FOV_IPHONE_DEG : FOV_DEFAULT_DEG;
 }

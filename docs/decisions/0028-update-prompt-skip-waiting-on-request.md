@@ -28,11 +28,17 @@ lazily loaded chunks and model files are deleted from the caches when the new ve
   Home / Lobby / Results, after the match otherwise). A lobby reload resumes the room session (SPEC §7.1).
 - After a reload into a version with a new `MODEL_VERSION`, the first-load download (ADR-0027) fetches the new
   AR data.
-- **While an update waits, navigations get the old version's shell**: `sw.js` answers navigations from its own
-  `neontag-shell-<VERSION>` `/` while `registration.waiting` is set (network only if that copy is missing) and does
-  not overwrite it. Without this, a reload during the waiting window (pull-to-refresh, a second tab) ran the new
-  build's JS under the old worker and the old model cache — the mismatch ADR-0022 exists to prevent — so "Later"
-  would not really keep the old version.
+- **Navigations always get the controlling worker's own shell (cache-first)**: `sw.js` answers navigations to app
+  routes (extension-less paths, `/index.html`) from its own `neontag-shell-<VERSION>` `/`, which install precached.
+  The network is used only when that copy is missing (the first visit before install finished, an evicted cache);
+  such a copy is stored under `/` only if `/` is still empty, never over the installed shell. No shell and no
+  network: the offline page. This replaces network-first navigations (and an earlier draft that switched to the
+  own shell only while `registration.waiting` was set): on the first open after a deploy the new worker is not
+  even installed yet — the update check runs after the page loaded — so a network-first answer ran the new
+  `index.html` (new JS) under the old worker and its old model cache, the mismatch ADR-0022 exists to prevent, and
+  "Later" did not keep the old version. Updates are still found: the browser fetches `sw.js` itself on
+  `registration.update()` (never through the fetch handler; served with `Cache-Control: no-cache`), and a new
+  `sw.js` precaches the new `index.html`.
 - `controllerchange` after the player tapped Update always reloads, even on a page that loaded uncontrolled
   (hard reload) while a worker was active.
 
@@ -53,5 +59,10 @@ lazily loaded chunks and model files are deleted from the caches when the new ve
 - **Rollback**: a build from before this ADR has no `SKIP_WAITING` handler. Rolling back to it makes Update only
   reload (after the 6 s fallback) and the banner come back until every tab is closed; see
   `docs/deployment.md`.
-- Tests: `client/src/ui/update.test.ts` (unit), `e2e/pwa-update.spec.ts` (simulated deploy: hidden in a game,
-  shown after it, Update reloads once, a second tab follows).
+- The page never shows a newer `index.html` than its worker: a release only reaches a player through the update
+  prompt (or once every tab of the old version was closed and the waiting worker activated by itself). The
+  first deploy of this rule is the exception: the worker live before it is network-first, so that one update may
+  still load the new `index.html` under the old worker once.
+- Tests: `client/src/ui/update.test.ts` (unit), `e2e/pwa-update.spec.ts` (simulated deploy with a new `sw.js` and
+  `index.html`: the first open after the deploy and a reload after Later still run the old build; the prompt is
+  hidden in a game, shown after it; Update reloads once into the new build, a second tab follows).

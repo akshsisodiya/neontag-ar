@@ -60,21 +60,24 @@ body {
 }
 
 /* Perspective neon grid floor + faint scanlines (static: no per-frame cost). */
+/* The floor grid is drawn twice the screen width, but its box is exactly the screen width (scaleX(2) instead of
+   left/right: -50%): a box wider than the viewport could let iOS Safari zoom the page out (#49, ADR-0030). The
+   horizontal background size and the vertical lines are halved to compensate for the scale. */
 body::before {
   content: '';
   position: fixed;
-  left: -50%;
-  right: -50%;
+  left: 0;
+  right: 0;
   bottom: -2px;
   height: 46vh;
   z-index: 0;
   pointer-events: none;
   background-image:
     linear-gradient(rgba(0, 229, 255, 0.28) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(0, 229, 255, 0.22) 1px, transparent 1px);
-  background-size: 56px 56px;
+    linear-gradient(90deg, rgba(0, 229, 255, 0.22) 0.5px, transparent 0.5px);
+  background-size: 28px 56px;
   background-position: center bottom;
-  transform: perspective(360px) rotateX(64deg);
+  transform: perspective(360px) rotateX(64deg) scaleX(2);
   transform-origin: 50% 100%;
   -webkit-mask-image: linear-gradient(to top, #000 0%, rgba(0, 0, 0, 0.5) 35%, transparent 80%);
   mask-image: linear-gradient(to top, #000 0%, rgba(0, 0, 0, 0.5) 35%, transparent 80%);

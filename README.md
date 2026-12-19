@@ -39,7 +39,10 @@ Progressive Web App (PWA). This is the first proof of concept.
 - **Server-authoritative rules**: damage, kills, respawns with spawn protection, friendly fire off in teams,
   shot-rate checks, kill feed, results with K/D, accuracy and headshots.
 - **Outfit scan** to tell players apart by their clothes in games with 3+ players.
-- **Practice mode**: offline, every detected person becomes a training dummy.
+- **Practice mode**: offline, every detected person becomes a training dummy, and three hovering **practice
+  drones** give you targets even in an empty room. With the phone's motion sensors they stay put in the room as
+  you turn (iPhone asks for "Motion & Orientation" access when you tap Practice); without them they fly around on
+  the screen. Edge arrows point to drones outside the view, **⟳ RECENTER** brings them back in front of you.
 - **PWA**: installable (Android "Install app"; on iPhone an illustrated "Add to Home Screen" sheet opens by
   itself in Safari, and tells in-app browsers to open Safari), works full screen. The app shell is cached by a
   service worker; the AR data (pose model + WASM runtime, ~21 MB) downloads right after the first load, with
@@ -116,6 +119,7 @@ do not**, so use (a) or (b) to test installation.
   <img src="docs/screenshots/lobby-host.png" width="200" alt="Lobby as seen by the host: room code, QR code, players, start button">
   <img src="docs/screenshots/lobby-guest.png" width="200" alt="Lobby as seen by a guest: ready button">
   <img src="docs/screenshots/practice.png" width="200" alt="Practice mode: a training dummy with a nameplate">
+  <img src="docs/screenshots/practice-drones.png" width="200" alt="Practice drones in an empty room: a headshot on DRONE 1">
   <img src="docs/screenshots/results.png" width="200" alt="Results: winner banner and standings">
 </p>
 
@@ -130,7 +134,9 @@ do not**, so use (a) or (b) to test installation.
 - The match ends at the kill limit or when the time is up (or when the host ends it from the menu ☰). The
   results show the winner and everyone's kills, deaths, accuracy and headshots. The host can go back to the
   lobby for a rematch.
-- **Practice** (on the home screen) needs no server room: every person the camera sees is a training dummy.
+- **Practice** (on the home screen) needs no server room: every person the camera sees is a training dummy, and
+  practice drones hover in the room (60 HP; the glowing core is a critical hit). Destroyed drones come back
+  somewhere else after 3 seconds, a little faster each time.
 - Menu ☰: sound, vibration, left-handed layout (mirrors the controls and the gun), skeleton overlay, leave.
 - Desktop keys (for testing): Space / Enter fire, R reload, Q switch weapon, E or Z scope, Esc menu.
 
@@ -244,12 +250,16 @@ npm run e2e              # production build + Playwright
   - `identity` — three players: two guests scan black and red outfits through the real scan screen; the
     host's landscape camera shows both people and must label left = black guest, right = red guest.
   - `practice` — dummy nameplate, hits reduce its health, elimination and respawn.
+  - `practice-drones` — practice drones in an empty room: on-screen fallback without sensors (hit, destroyed,
+    respawn), simulated iPhone permission granted (the drones stay put while the phone turns, scope, landscape),
+    denied, a late grant from the in-game chip, and drones next to a real person.
   - `pwa` — manifest and icons, service worker, offline reload of the app.
   - `pwa-update` — AR data downloaded on the first load (practice then starts offline), the update prompt
     after a simulated deploy (hidden in a game, shown after it, Update reloads once, a second tab follows), and
     the iPhone install sheet (Safari, dismissed, installed, in-app browser).
 - **Fixtures**: `scripts/make-test-video.py` composites MediaPipe's public sample photo into
-  `e2e/fixtures/solo_portrait` (black shirt), `solo_red_portrait` and `duo_landscape` (both) `.png`/`.y4m`;
+  `e2e/fixtures/solo_portrait` (black shirt), `solo_red_portrait` and `duo_landscape` (both) `.png`/`.y4m`, and
+  draws `empty_room` (nobody in it, for the practice drones);
   the `.y4m` videos (~41 MB each) are generated, not committed.
 - The tests read game state through `window.__neontag.debug()` (see SPEC §3) and save the screenshots used in
   this README to `docs/screenshots/`.
