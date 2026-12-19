@@ -27,8 +27,8 @@ The tasks themselves are GitHub issues #2–#44 (ADR-0016); this is only the out
 1. Done 2026-12-19: pull request #1 merged into `main` (#2); unblocked issues moved to `ready`.
 2. Phase 1 hardening left over from the review: TRUST_PROXY #3, per-IP limits #5, kick ban across reloads
    #6, PWA relaunch resume #4.
-3. Deployment: `deploy/oci/` and the runbook in `docs/deployment.md` are ready (#19, ADR-0025); the owner
-   applies it (#18 account, #20 go live). Then CI (#17) and automatic deploys (#24).
+3. Deployment: Render free plan (ADR-0026, `render.yaml`); the owner connects the repository once (#18, #20 —
+   Render runbook in `docs/deployment.md`). Then CI (#17). `deploy/oci/` stays as a tested Oracle alternative.
 4. Phase 2: accounts, friends and direct invites — `docs/design/accounts-friends-invites.md`, ADR-0013
    (**blocked on D5–D8**).
 5. Real-device playtest on Android and iPhone; tune detection / identity thresholds from the findings.
@@ -37,15 +37,17 @@ The tasks themselves are GitHub issues #2–#44 (ADR-0016); this is only the out
 | # | Decision | Options | Recommendation |
 |---|---|---|---|
 | D1 | Code repository | **Decided: `akshsisodiya/neontag-ar`** (GitHub, public) | Done — pushed 2026-12-18 (`sisodiyaaksh/neontag-ar`, recorded earlier, was a typo) |
-| D2 ([#14](https://github.com/akshsisodiya/neontag-ar/issues/14)) | Hosting | **Decided: Oracle Cloud Always Free VM** (ADR-0025) | Runbook in `docs/deployment.md` |
-| D3 ([#15](https://github.com/akshsisodiya/neontag-ar/issues/15)) | Region | **Decided: India West (Mumbai), `ap-mumbai-1`** (ADR-0025) | Must be the tenancy's home region |
-| D4 ([#16](https://github.com/akshsisodiya/neontag-ar/issues/16)) | Domain | **Decided: free `<a-b-c-d>.sslip.io` from a reserved IP** (ADR-0025) | The installed PWA is tied to it; a custom domain later means reinstalling |
+| D2 ([#14](https://github.com/akshsisodiya/neontag-ar/issues/14)) | Hosting | **Decided 2026-12-19: Render, free plan** (ADR-0026; replaces Oracle Cloud, ADR-0025, which had no free capacity) | Runbook in `docs/deployment.md` → Render |
+| D3 ([#15](https://github.com/akshsisodiya/neontag-ar/issues/15)) | Region | **Decided: Singapore** (closest Render region to India; ADR-0026) | Cannot change without recreating the service |
+| D4 ([#16](https://github.com/akshsisodiya/neontag-ar/issues/16)) | Domain | **Decided: `https://<name>.onrender.com`** (ADR-0026) | The installed PWA is tied to it; a custom domain later means reinstalling |
 | D5 ([#28](https://github.com/akshsisodiya/neontag-ar/issues/28)) | Sign-in | Automatic guest accounts (+ optional Google/email later) · sign-in required | Guest accounts |
 | D6 ([#29](https://github.com/akshsisodiya/neontag-ar/issues/29)) | Database | PostgreSQL on the game VM · Oracle-managed MySQL HeatWave Always Free | PostgreSQL on the VM |
 | D7 ([#30](https://github.com/akshsisodiya/neontag-ar/issues/30)) | Push notifications for invites when the app is closed | Now · later | Now |
 | D8 ([#31](https://github.com/akshsisodiya/neontag-ar/issues/31)) | Profile data | Name/colour/friend code · plus match history and stats | — |
 
 ## Known issues and limitations
+- Hosting on Render's free plan: the server sleeps after 15 minutes without visitors and takes about 30–60 s
+  to wake; every sleep, deploy or restart ends running matches (ADR-0026). `plan: starter` keeps it awake.
 - Not yet tested on real phones (only headless Chromium with software rendering). Unverified: iOS Safari
   (incl. the main-thread fallback on Safari 16), wake lock, vibration, safe areas, the camera track ending in
   the background, the real Android install prompt, phone GPU speed; also the review fixes for background

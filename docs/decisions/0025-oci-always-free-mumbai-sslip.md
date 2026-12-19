@@ -1,5 +1,5 @@
 # ADR-0025: Host on Oracle Cloud Always Free in Mumbai, served at an sslip.io hostname of a reserved IP
-- Status: Accepted
+- Status: Superseded by ADR-0026 (Oracle had no free capacity in Mumbai; `deploy/oci/` kept as an alternative)
 - Date: 2026-12-18
 - Decided by: product owner (D2 hosting, D3 region, D4 domain; issues #14, #15, #16); engineering (how)
 - Supersedes: ADR-0012 (hosting and deployment, proposed)
