@@ -34,6 +34,7 @@ import {
   type ShotBucket,
 } from '../../shared/rules';
 import { Camera } from '../src/ar/Camera';
+import { createBrowserMotionSensor } from '../src/ar/MotionSensor';
 import { VisionPipeline } from '../src/ar/VisionPipeline';
 import { Haptics } from '../src/audio/Haptics';
 import { Sfx } from '../src/audio/Sfx';
@@ -491,6 +492,7 @@ const ctx: AppContext = {
   conn,
   store,
   camera,
+  motion: createBrowserMotionSensor(),
   ensureVision,
   sfx,
   haptics,

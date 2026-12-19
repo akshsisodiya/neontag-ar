@@ -53,7 +53,11 @@ repository). The free plan needs no payment card.
 - **Matches end** on every sleep, deploy or restart (rooms are in memory): players create a new room.
 - **Updates**: every push or merge to `main` redeploys automatically (and ends running matches). To deploy by
   hand: service → **Manual Deploy** → **Deploy latest commit**.
-- **Rollback**: service → **Events** → pick an earlier successful deploy → **Rollback**.
+- **Rollback**: service → **Events** → pick an earlier successful deploy → **Rollback**. A rollback is just
+  another deploy: players get it through "Update available", like any release. A release that crashes before the
+  app starts cannot show that prompt; the boot-rescue script in `index.html` (ADR-0032) then switches to the newer
+  deploy by itself at the player's next open (a few seconds on the splash screen). Players whose page is still
+  open on the broken build reload or reopen the app once.
 - **Logs**: service → **Logs**.
 - **Limits**: 512 MB RAM, 0.1 CPU, 750 free instance hours per month for the workspace (enough for one
   service). One service only: do not create a second copy of the Blueprint.
@@ -406,8 +410,12 @@ on the VM).
 - [ ] Pin SHA-256 checksums of the pose models downloaded at build time.
 - [ ] On shutdown (deploy/restart) tell connected clients "server updating" so they show a clear message
       (the server closes sockets with code 1001 "Server shutting down"; the client shows no specific message).
-- [x] Service-worker updates apply between matches (no `skipWaiting`), and the cache version is stamped on
-      every build (ADR-0015, ADR-0022).
+- [x] Service-worker updates wait for the player: "Update available" outside matches, applied on tap
+      (ADR-0028, which replaced "no `skipWaiting`"), and the cache version is stamped on every build (ADR-0015,
+      ADR-0022). **Rollback caution:** do not roll back to a build older than ADR-0028 (it has no
+      `SKIP_WAITING` handler): players' Update button would only reload and the banner would keep coming back
+      until they close every tab / the app. If such a rollback is unavoidable, tell players to close and reopen
+      the app.
 - [x] Slim runtime image (production dependencies only, no install scripts, non-root user).
 - [ ] Monitoring: logs (`docker compose logs`) and the container health check exist; no external uptime check
       on `/healthz` or alert yet (any free uptime monitor can poll `https://<a-b-c-d>.sslip.io/healthz`).

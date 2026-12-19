@@ -230,3 +230,54 @@ describe('PracticeAuthority shots', () => {
     expect(got).toHaveLength(0);
   });
 });
+
+describe('PracticeAuthority virtual dummies (practice drones)', () => {
+  it('survive syncTracks, are never bound to tracks and keep a separate number space', () => {
+    const s = setup();
+    const v = s.auth.addVirtual('drone-1', 'DRONE 1', '#FF7A1A', 60);
+    expect(v).toMatchObject({ playerId: 'drone-1', name: 'DRONE 1', health: 60, maxHealth: 60, alive: true, visible: true, virtual: true });
+    s.auth.syncTracks([]);
+    s.advance(DUMMY_ADOPT_MS * 3);
+    s.auth.syncTracks([]);
+    expect(s.auth.dummy('drone-1')).toBe(v);
+    // A person appearing gets DUMMY 1 and does not take over the drone.
+    s.auth.syncTracks(tracks(5));
+    expect(s.auth.dummyForTrack(5)).toMatchObject({ playerId: 'dummy-5', name: 'DUMMY 1', virtual: false });
+    expect(s.auth.dummy('drone-1')?.trackId).toBe(-1);
+  });
+
+  it('take hits with the weapon damage table, die, count in the stats and respawn after 3 s', () => {
+    const s = setup();
+    s.auth.addVirtual('drone-2', 'DRONE 2', '#FF7A1A', 60);
+    const head = WEAPONS.blaster.damage.head;
+    s.auth.sendShot(1, 'blaster', { targetId: 'drone-2', zone: 'head', anchor: { u: 0, v: 0 } });
+    s.advance(400);
+    expect(s.shots[0].hit).toMatchObject({ targetId: 'drone-2', zone: 'head', damage: head, health: 60 - head, killed: false });
+    s.auth.sendShot(2, 'blaster', { targetId: 'drone-2', zone: 'head', anchor: { u: 0, v: 0 } });
+    s.advance(10);
+    expect(s.shots[1].hit).toMatchObject({ killed: true, health: 0 });
+    expect(s.auth.dummy('drone-2')?.alive).toBe(false);
+    expect(s.auth.stats).toMatchObject({ shots: 2, hits: 2, headshots: 2, kills: 1 });
+    // Shots at a dead drone are blocked.
+    s.advance(400);
+    s.auth.sendShot(3, 'blaster', { targetId: 'drone-2', zone: 'torso', anchor: null });
+    s.advance(10);
+    expect(s.shots[2].blocked).toMatchObject({ targetId: 'drone-2', reason: 'dead' });
+    s.advance(PRACTICE_RESPAWN_MS);
+    expect(s.respawns.map((r) => r.playerId)).toEqual(['drone-2']);
+    expect(s.auth.dummy('drone-2')).toMatchObject({ alive: true, health: 60 });
+  });
+
+  it('removeVirtual / reset forget them; removeVirtual never removes a person dummy', () => {
+    const s = setup();
+    s.auth.addVirtual('drone-1', 'DRONE 1', '#FF7A1A', 60);
+    s.auth.syncTracks(tracks(3));
+    s.auth.removeVirtual('dummy-3');
+    expect(s.auth.dummy('dummy-3')).toBeDefined();
+    s.auth.removeVirtual('drone-1');
+    expect(s.auth.dummy('drone-1')).toBeUndefined();
+    s.auth.addVirtual('drone-1', 'DRONE 1', '#FF7A1A', 60);
+    s.auth.reset();
+    expect(s.auth.dummies()).toHaveLength(0);
+  });
+});

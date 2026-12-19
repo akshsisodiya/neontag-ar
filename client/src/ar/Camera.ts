@@ -1,5 +1,10 @@
-// Camera access (SPEC §5.1): one <video> element fed by getUserMedia, switchable between the back
-// ('environment') and selfie ('user') cameras. Errors are mapped to CameraErrorCode for the UI.
+// Camera access (SPEC §5.1): a <video> element fed by getUserMedia, switchable between the back ('environment') and
+// selfie ('user') cameras. Errors are mapped to CameraErrorCode for the UI.
+//
+// Every new stream gets a fresh <video> element (ADR-0030): an element that already had a stream is swapped for a new
+// one (same class and inline style, same place in the DOM) before the next stream is attached. WebKit paints a camera
+// preview small, centred with black borders, when a second getUserMedia stream is given to the same element (#49).
+// So `video` is NOT stable: read it after start() resolves, never keep it across starts.
 
 import type { CameraController, CameraErrorCode, FacingMode } from '../types';
 
@@ -69,27 +74,38 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/** HTMLMediaElement.HAVE_CURRENT_DATA (a literal, so the module also loads in node unit tests). */
+const HAVE_CURRENT_DATA = 2;
+
+/** Video element creation, replaceable in unit tests (node has no DOM). */
+export type VideoFactory = () => HTMLVideoElement;
+
 export class Camera implements CameraController {
-  readonly video: HTMLVideoElement;
+  private el: HTMLVideoElement;
+  /** The current element was ever given a stream: the next start() swaps it for a fresh one. */
+  private elUsed = false;
+  private readonly createVideo: VideoFactory;
   private stream: MediaStream | null = null;
   private currentFacing: FacingMode = 'environment';
   private isActive = false;
   /** Incremented by every start()/stop(): an older start() that finishes late releases its stream. */
   private seq = 0;
 
-  /** @param video optional existing element; by default a new one is created (append it to the DOM yourself). */
-  constructor(video?: HTMLVideoElement) {
-    const v = video ?? document.createElement('video');
-    // iOS needs the attributes (not just the properties) for inline, gesture-free playback.
-    v.setAttribute('playsinline', '');
-    v.setAttribute('webkit-playsinline', '');
-    v.setAttribute('muted', '');
-    v.setAttribute('autoplay', '');
-    v.playsInline = true;
-    v.muted = true;
-    v.autoplay = true;
-    v.disablePictureInPicture = true;
-    this.video = v;
+  /**
+   * @param video optional first element; by default a new one is created (append it to the DOM yourself).
+   * @param createVideo creates the fresh elements later streams get (default `document.createElement('video')`).
+   */
+  constructor(video?: HTMLVideoElement, createVideo: VideoFactory = () => document.createElement('video')) {
+    this.createVideo = createVideo;
+    this.el = prepareVideo(video ?? createVideo());
+  }
+
+  /**
+   * The element currently showing (or about to show) the camera. Replaced by start() when the previous element ever
+   * had a stream; the fresh one takes the old one's place in the DOM, class and inline style.
+   */
+  get video(): HTMLVideoElement {
+    return this.el;
   }
 
   get facing(): FacingMode {
@@ -121,6 +137,8 @@ export class Camera implements CameraController {
 
     // Phones usually cannot open two cameras at once: release the current one first.
     this.releaseStream();
+    // Never give a second stream to an element that had one (WebKit paints it small with black borders, #49).
+    if (this.elUsed) this.swapElement();
     const video: VideoConstraints = {
       facingMode: { ideal: facing },
       width: { ideal: 1280 },
@@ -160,7 +178,8 @@ export class Camera implements CameraController {
       if (this.stream === stream) this.isActive = false;
     });
 
-    const v = this.video;
+    const v = this.el;
+    this.elUsed = true;
     v.srcObject = stream;
     try {
       await waitForFrames(v);
@@ -183,11 +202,50 @@ export class Camera implements CameraController {
     if (this.stream) stopTracks(this.stream);
     this.stream = null;
     this.isActive = false;
-    if (this.video.srcObject) {
-      this.video.pause();
-      this.video.srcObject = null;
+    if (this.el.srcObject) {
+      this.el.pause();
+      this.el.srcObject = null;
     }
   }
+
+  /** Replaces the used element by a fresh one with the same class and inline style, in the same DOM position. */
+  private swapElement(): void {
+    const old = this.el;
+    const fresh = prepareVideo(this.createVideo());
+    fresh.className = old.className;
+    fresh.style.cssText = old.style.cssText;
+    // A pending object-fit nudge on the old element must not be carried over.
+    fresh.style.objectFit = '';
+    if (old.isConnected) old.replaceWith(fresh);
+    this.el = fresh;
+    this.elUsed = false;
+  }
+}
+
+/** Sets the attributes iOS needs for inline, gesture-free playback, and the object-fit nudge (below). */
+function prepareVideo(v: HTMLVideoElement): HTMLVideoElement {
+  // iOS needs the attributes (not just the properties) for inline, gesture-free playback.
+  v.setAttribute('playsinline', '');
+  v.setAttribute('webkit-playsinline', '');
+  v.setAttribute('muted', '');
+  v.setAttribute('autoplay', '');
+  v.playsInline = true;
+  v.muted = true;
+  v.autoplay = true;
+  v.disablePictureInPicture = true;
+  // Safari may paint a camera stream's first frames, or the frames after its size changed (rotation), as if
+  // object-fit were 'contain'. Toggling object-fit makes it re-apply the stylesheet's 'cover' (WebKit 275210). The
+  // inline 'fill' lasts one animation frame; the stylesheet's value applies again afterwards.
+  const nudge = (): void => {
+    if (typeof requestAnimationFrame !== 'function' || v.style.objectFit === 'fill') return;
+    v.style.objectFit = 'fill';
+    requestAnimationFrame(() => {
+      v.style.objectFit = '';
+    });
+  };
+  v.addEventListener('loadeddata', nudge);
+  v.addEventListener('resize', nudge);
+  return v;
 }
 
 function stopTracks(stream: MediaStream): void {
@@ -196,7 +254,7 @@ function stopTracks(stream: MediaStream): void {
 
 /** Resolves once the video has decoded data (loadeddata), rejects after FIRST_FRAME_TIMEOUT_MS. */
 function waitForFrames(v: HTMLVideoElement): Promise<void> {
-  if (v.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) return Promise.resolve();
+  if (v.readyState >= HAVE_CURRENT_DATA) return Promise.resolve();
   return new Promise<void>((resolve, reject) => {
     const cleanup = (): void => {
       clearTimeout(timer);

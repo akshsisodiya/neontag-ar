@@ -1,6 +1,6 @@
 // FxEngine: the canvas overlay renderer drawn over the camera image (SPEC §6).
 //
-// Frame order: debug skeletons -> per-body effects (hit flash, scorch marks, shields) ->
+// Frame order: debug skeletons -> practice drones -> per-body effects (hit flash, scorch marks, shields) ->
 // nameplates -> particles / tracers / impact flashes / damage numbers -> crosshair ->
 // first-person weapon (or scope) -> full-screen effects.
 //
@@ -38,6 +38,7 @@ import { defaultCanvasFactory, get2d } from './canvas';
 import type { ColorEntry } from './color';
 import { ColorTable } from './color';
 import { CrosshairRenderer } from './crosshair';
+import { DroneRenderer } from './drone';
 import { clamp, clamp01, easeInQuad, easeOutBack, easeOutCubic, lerp } from './easing';
 import { GunView } from './gun';
 import { declutterPlates, NameplateRenderer, PlateState } from './nameplate';
@@ -180,7 +181,14 @@ interface TrackState {
   color: ColorEntry | null;
   plate: PlateState;
   shieldHitT0: number;
+  /** A practice drone (its kill shows "DESTROYED"; it trails sparks and smoke when damaged). */
+  isDrone: boolean;
+  /** Last spark / smoke emission of a damaged drone. */
+  smokeT: number;
 }
+
+/** A damaged practice drone emits a spark / smoke puff this often (ms). */
+const DRONE_SMOKE_MS = 120;
 
 type Command =
   | { k: 'fire'; weapon: WeaponId; x: number; y: number; hit: LocalHitInfo | null; color: string }
@@ -238,6 +246,7 @@ export class FxEngine implements FxEngineApi {
   private readonly crosshair: CrosshairRenderer;
   private readonly plates: NameplateRenderer;
   private readonly screen: ScreenFx;
+  private readonly drones: DroneRenderer;
 
   private w = 0;
   private h = 0;
@@ -304,6 +313,7 @@ export class FxEngine implements FxEngineApi {
     this.crosshair = new CrosshairRenderer(this.colors, this.text);
     this.plates = new NameplateRenderer(this.colors, this.text);
     this.screen = new ScreenFx(this.create, this.colors, this.sprites, this.text, this.rng);
+    this.drones = new DroneRenderer(this.create, this.colors, this.sprites);
     this.white = this.colors.get('#FFFFFF');
     this.gold = this.colors.get(GOLD);
     this.shieldColor = this.colors.get(SHIELD_COLOR);
@@ -365,6 +375,8 @@ export class FxEngine implements FxEngineApi {
     ctx.setTransform(dpr, 0, 0, dpr, this.shake.x * dpr, this.shake.y * dpr);
 
     if (hud.showSkeleton) this.drawSkeletons(ctx, targets);
+    this.drones.draw(ctx, targets, now, dpr, this.shake.x * dpr, this.shake.y * dpr);
+    this.emitDroneDamage(targets, now);
     this.drawBodyFlashes(ctx, now);
     this.drawScorches(ctx, now);
     this.drawShields(ctx, targets, now);
@@ -374,6 +386,7 @@ export class FxEngine implements FxEngineApi {
     this.drawRings(ctx, now);
     this.drawFlashes(ctx, now);
     this.drawTracers(ctx, now);
+    if (hud.pointers && hud.pointers.length > 0) this.drones.drawPointers(ctx, hud.pointers, now, dpr, this.shake.x * dpr, this.shake.y * dpr);
     this.drawTexts(ctx, now);
 
     const aimedLabel = this.aimedLabel(targets);
@@ -513,6 +526,8 @@ export class FxEngine implements FxEngineApi {
           color: null,
           plate: new PlateState(),
           shieldHitT0: -Infinity,
+          isDrone: false,
+          smokeT: -Infinity,
         };
         this.tracks.set(t.trackId, ts);
       }
@@ -521,6 +536,7 @@ export class FxEngine implements FxEngineApi {
       ts.lastSeen = now;
       ts.alpha = clamp01(finiteOr(t.alpha, 1));
       ts.label = t.label;
+      ts.isDrone = !!t.drone;
       if (t.label) ts.color = this.colors.get(t.label.color);
     }
   }
@@ -920,7 +936,9 @@ export class FxEngine implements FxEngineApi {
     this.flashes.push({ t0: now, life: 260, at: { ...at }, color: victim, size: 3.2 * body.scale, kind: FLASH_GLOW, rot: 0 });
     const bucket = Math.round(clamp(s, 0.6, 1.35) * 4) / 4;
     this.stampStyle.size = 17 * bucket;
-    const stamp = this.text.get(`k|ELIMINATED|${bucket}`, 'ELIMINATED', this.stampStyle);
+    const word = ts.isDrone ? 'DESTROYED' : 'ELIMINATED';
+    if (ts.isDrone) this.rings.push({ t0: now + 120, life: 520, at: { ...at }, color: this.white, r0: 6 * s, r1: 3.4 * body.scale });
+    const stamp = this.text.get(`k|${word}|${bucket}`, word, this.stampStyle);
     this.texts.push({
       t0: now,
       t1: now,
@@ -942,6 +960,29 @@ export class FxEngine implements FxEngineApi {
   // -------------------------------------------------------------------------
   // Drawing
   // -------------------------------------------------------------------------
+
+  /** Damaged practice drones trail sparks and smoke (through the shared particle system). */
+  private emitDroneDamage(targets: RenderTarget[], now: number): void {
+    for (let i = 0; i < targets.length; i++) {
+      const tg = targets[i];
+      const dv = tg.drone;
+      if (!dv || dv.damage <= 0.5 || dv.warp < 1) continue;
+      const ts = this.tracks.get(tg.trackId);
+      if (!ts || now - ts.smokeT < DRONE_SMOKE_MS) continue;
+      ts.smokeT = now;
+      const b = tg.body;
+      const s = fxScale(b.scale);
+      const rng = this.rng;
+      const x = b.origin.x + rng.range(-0.3, 0.3) * b.scale;
+      const y = b.origin.y + rng.range(-0.1, 0.2) * b.scale;
+      if (rng.next() < 0.55) {
+        const col = ts.color ?? this.white;
+        this.particles.spawn(PK_SPARK, rng.next() < 0.5 ? col.id : this.white.id, x, y, rng.range(-90, 90) * s, rng.range(20, 160) * s, rng.range(0.2, 0.4), 1, 3, 600 * s, rng.next());
+      } else {
+        this.particles.spawn(PK_SMOKE, 0, x, y, rng.range(-15, 15) * s, -rng.range(25, 50) * s, rng.range(0.6, 1), rng.range(8, 14) * s, 1.4, -18 * s, rng.next());
+      }
+    }
+  }
 
   private drawSkeletons(ctx: CanvasRenderingContext2D, targets: RenderTarget[]): void {
     const col = this.skeletonColor;

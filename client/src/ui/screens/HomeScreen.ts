@@ -2,16 +2,22 @@
 
 import { MAX_NAME_LENGTH, ROOM_CODE_LENGTH } from '../../../../shared/constants';
 import { isValidRoomCode, normalizeRoomCode, sanitizeName } from '../../../../shared/rules';
+import { formatMegabytes, formatSize, type PrefetchSnapshot } from '../../ar/assetPrefetch';
 import { loadSavedSignature } from '../../game/signatureStore';
 import { clampName } from '../../state/settings';
 import type { Screen } from '../../types';
 import { Disposer, h, icon, logoMark, setClass } from '../dom';
 import { routeForPhase } from '../routing';
 import { connectionChip, type ShellContext } from '../shell';
-import { button, iconButton, openSheet, segmented, setButtonLabel, toggleRow, type SheetHandle } from '../widgets';
+import { openIosInstallSheet } from '../installSheet';
+import { button, iconButton, openSheet, openSheetCount, segmented, setButtonLabel, toggleRow, type SheetHandle } from '../widgets';
 
 /** A create/join that could not be sent for this long (no connection) is abandoned with an error toast. */
 const REQUEST_TIMEOUT_MS = 12_000;
+/** The iOS install sheet opens by itself this long after Home appears (ADR-0029). */
+const IOS_SHEET_DELAY_MS = 1_200;
+/** It opens by itself at most once per app start. */
+let iosSheetAutoShown = false;
 
 export function createHomeScreen(ctx: ShellContext): Screen {
   const d = new Disposer();
@@ -157,7 +163,17 @@ export function createHomeScreen(ctx: ShellContext): Screen {
 
       // --- practice / outfit --------------------------------------------------------------------------------
       const saved = loadSavedSignature();
-      const practiceBtn = button('Practice', { variant: 'ghost', icon: 'crosshair', sub: 'Solo · targets are dummies', testid: 'home-practice', onClick: () => ctx.navigate({ name: 'game', mode: 'practice' }) });
+      const practiceBtn = button('Practice', {
+        variant: 'ghost',
+        icon: 'crosshair',
+        sub: 'Solo · drones + people as targets',
+        testid: 'home-practice',
+        onClick: () => {
+          // FIRST statement: iOS grants motion sensors (world-locked practice drones, ADR-0031) only inside a tap.
+          void ctx.motion.request().catch(() => undefined);
+          ctx.navigate({ name: 'game', mode: 'practice' });
+        },
+      });
       const scanBtn = button(saved ? 'Rescan outfit' : 'Scan outfit', {
         variant: 'ghost',
         icon: 'shirt',
@@ -172,6 +188,57 @@ export function createHomeScreen(ctx: ShellContext): Screen {
       }
       const tools = h('section', { class: 'home-tools' }, practiceBtn, scanBtn);
 
+      // --- AR data (first-load download, ADR-0027) -----------------------------------------------------------
+      const assetsText = h('span', { class: 'home-assets__text' });
+      const assetsBar = h('span', { class: 'home-assets__fill' });
+      const assetsRetry = button('Retry', { variant: 'ghost', small: true, testid: 'home-assets-retry', onClick: () => ctx.assets.retry() });
+      const assets = h(
+        'section',
+        { class: 'home-assets', testid: 'home-assets', hidden: true, attrs: { role: 'status' } },
+        h('div', { class: 'home-assets__row' }, icon('chip', 'home-assets__icon'), assetsText, assetsRetry),
+        h('span', { class: 'home-assets__bar', attrs: { 'aria-hidden': 'true' } }, assetsBar),
+      );
+      const renderAssets = (s: PrefetchSnapshot): void => {
+        assets.dataset.state = s.state;
+        assets.hidden = s.state === 'idle' || s.state === 'unsupported';
+        const pct = Math.floor(s.fraction * 100);
+        let text = '';
+        let retry: string | null = null;
+        switch (s.state) {
+          case 'checking':
+            text = 'Checking AR data…';
+            break;
+          case 'downloading':
+            text = `Downloading AR data… ${pct}% · ${formatMegabytes(s.loaded, s.total)}`;
+            break;
+          case 'retrying':
+            text = `AR data download interrupted (${pct}%) — retrying…`;
+            retry = 'Retry now';
+            break;
+          case 'error':
+            text =
+              s.errorKind === 'storage'
+                ? `Not enough space on this phone for the AR data (${formatSize(s.total)}) — free some space, then Retry`
+                : 'AR data download failed — check your connection';
+            retry = 'Retry';
+            break;
+          case 'paused':
+            text =
+              s.pauseReason === 'ios-tab'
+                ? `AR data (${formatSize(s.total)}) downloads when you play. Add to Home Screen first to download it only once.`
+                : `Data saver is on: AR data (${formatSize(s.total)}) downloads when you play`;
+            retry = 'Download';
+            break;
+          case 'ready':
+            text = 'AR ready';
+            break;
+        }
+        if (assetsText.textContent !== text) assetsText.textContent = text;
+        assetsRetry.hidden = retry === null;
+        if (retry) setButtonLabel(assetsRetry, retry);
+        assetsBar.style.transform = `scaleX(${s.state === 'ready' ? 1 : s.fraction})`;
+      };
+
       // --- install (PWA) ------------------------------------------------------------------------------------
       const installBtn = button('Install app', { variant: 'ghost', icon: 'download', sub: 'Full screen, starts instantly', testid: 'home-install' });
       installBtn.addEventListener('click', () => {
@@ -179,19 +246,27 @@ export function createHomeScreen(ctx: ShellContext): Screen {
           if (outcome === 'accepted') ctx.toast('NeonTag installed — find it on your home screen', 'success');
         });
       });
-      const iosHint = h(
-        'div',
-        { class: 'home-ioshint', testid: 'home-ios-hint', attrs: { role: 'note' } },
-        icon('share', 'home-ioshint__icon'),
-        h('p', { class: 'home-ioshint__text' }, 'Install NeonTag: tap ', h('strong', { text: 'Share' }), ', then ', h('strong', { text: 'Add to Home Screen' }), '.'),
-        iconButton('close', 'Dismiss', { testid: 'home-ios-hint-close', onClick: () => ctx.install.dismissIosHint() }),
-      );
-      const installSection = h('section', { class: 'home-install' }, installBtn, iosHint);
+      // iPhone / iPad: a permanent entry that opens the illustrated "Add to Home Screen" sheet (ADR-0029).
+      const iosBtn = button('Add to Home Screen', { variant: 'ghost', icon: 'addbox', sub: 'Full screen, starts instantly', testid: 'home-ios-install' });
+      iosBtn.addEventListener('click', () => openIosSheet(false));
+      const installSection = h('section', { class: 'home-install' }, installBtn, iosBtn);
       const renderInstall = (): void => {
         installBtn.hidden = !ctx.install.canPrompt;
-        iosHint.hidden = ctx.install.canPrompt || !ctx.install.showIosHint;
-        installSection.hidden = installBtn.hidden && iosHint.hidden;
+        iosBtn.hidden = ctx.install.canPrompt || ctx.install.iosGuide === null;
+        installSection.hidden = installBtn.hidden && iosBtn.hidden;
       };
+      function openIosSheet(auto: boolean): void {
+        const guide = ctx.install.iosGuide;
+        if (!guide || sheet) return;
+        sheet = openIosInstallSheet(guide, {
+          onClose: () => {
+            sheet = null;
+            // Only a sheet that opened by itself counts: it comes back after a few days.
+            if (auto) ctx.install.dismissIosPrompt();
+          },
+          onCopied: (ok) => ctx.toast(ok ? 'Link copied — paste it into Safari' : 'Could not copy — open the menu and choose Open in Safari', ok ? 'success' : 'error'),
+        });
+      }
 
       // --- how to play --------------------------------------------------------------------------------------
       const step = (title: string, text: string): HTMLElement => h('li', null, h('strong', { text: title }), ' ', text);
@@ -214,6 +289,9 @@ export function createHomeScreen(ctx: ShellContext): Screen {
         'main',
         { class: 'scr scr--home', testid: 'screen-home' },
         header,
+        // Right under the header: the download progress must be visible without scrolling (#46); once ready the
+        // row shrinks to a small chip.
+        assets,
         hero,
         notice,
         mainCard,
@@ -344,6 +422,20 @@ export function createHomeScreen(ctx: ShellContext): Screen {
         });
       }));
       d.add(ctx.install.onChange(renderInstall));
+      renderAssets(ctx.assets.snapshot);
+      d.add(ctx.assets.onChange(renderAssets));
+
+      // iPhone / iPad in a browser: open the install sheet by itself (first visit, then again after a few days), but
+      // not over a room link the player is about to join, nor while a room is being joined or resumed.
+      if (!iosSheetAutoShown && ctx.install.shouldAutoShowIos && !ctx.shell.focusJoin && !store.room && !store.session) {
+        const timer = setTimeout(() => {
+          if (disposedHome || iosSheetAutoShown || openSheetCount() > 0 || store.room || store.session || store.busy) return;
+          if (document.visibilityState !== 'visible' || !ctx.install.shouldAutoShowIos) return;
+          iosSheetAutoShown = true;
+          openIosSheet(true);
+        }, IOS_SHEET_DELAY_MS);
+        d.add(() => clearTimeout(timer));
+      }
       d.add(clearRequestTimer);
 
       if (ctx.shell.focusJoin) {

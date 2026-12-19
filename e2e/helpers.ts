@@ -15,7 +15,7 @@ export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const SCREENSHOT_DIR = join(ROOT, 'docs', 'screenshots');
 export const BASE_URL = `http://localhost:${process.env.E2E_PORT ?? 8795}`;
 
-export type Fixture = 'solo_portrait' | 'solo_red_portrait' | 'duo_landscape';
+export type Fixture = 'solo_portrait' | 'solo_red_portrait' | 'duo_landscape' | 'empty_room';
 export const PORTRAIT = { width: 390, height: 844 } as const;
 export const LANDSCAPE = { width: 844, height: 390 } as const;
 

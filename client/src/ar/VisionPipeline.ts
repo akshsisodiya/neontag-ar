@@ -20,6 +20,7 @@ import type {
   VisionStats,
 } from '../types';
 import { RollingStats, cropGeometry, normalizeCrop } from './frameMath';
+import { visionAssetUrls } from './visionAssets';
 import {
   AssetError,
   STAGE_MODEL,
@@ -458,9 +459,10 @@ export class VisionPipeline implements VisionPipelineApi {
   private engineConfig(model: ModelVariant, inWorker: boolean): EngineConfig {
     // Absolute URLs (the worker and MediaPipe's loader resolve them from other base URLs).
     const base = new URL(import.meta.env.BASE_URL || '/', location.href);
+    const urls = visionAssetUrls(base.href, model, inWorker);
     return {
-      wasmBaseUrl: new URL('mediapipe/wasm', base).href,
-      modelUrl: new URL(`models/pose_landmarker_${model}.task`, base).href,
+      wasmBaseUrl: urls.wasmBaseUrl,
+      modelUrl: urls.modelUrl,
       model,
       maxPoses: this.opts.maxPoses,
       delegate: this.opts.delegate,

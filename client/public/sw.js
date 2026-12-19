@@ -7,12 +7,28 @@
 //   the hashed /assets/) never runs against an old cached WASM.
 // - Install precaches the shell plus every built JS/CSS file (PRECACHE), including the lazily loaded vision
 //   worker / main-thread backend: a page that outlives a deploy can still start AR (old chunks 404 on the server).
-// - Navigations: network-first (fresh index.html when online); the cached shell when offline or the network
-//   is slower than NAV_TIMEOUT_MS.
+//   Install FAILS when the shell or any of those files cannot be stored (only the icons / manifest are optional):
+//   the browser then discards this worker and retries at its next update check, instead of installing a version
+//   whose cache-first shell would later need a chunk the server no longer has.
+// - A release that crashes before the app boots cannot show the update prompt; the boot-rescue script inline in
+//   index.html (ADR-0032) then activates a newer waiting worker through the same SKIP_WAITING message.
+// - Navigations to app routes (extension-less paths): this worker's own cached shell (SHELL_CACHE '/'), cache-first.
+//   A page therefore always runs the build that matches the worker controlling it and that worker's caches, also on
+//   the first open after a deploy (the old worker answers that navigation; the new worker is only found and
+//   installed by the update check it triggers) and after "Later" on the update prompt. The network is used only
+//   when this version's shell is missing (first visit before install finished, evicted cache); that copy is stored
+//   under '/' only if '/' is still empty, never over the installed shell. No network and no shell: an offline page.
+//   New versions are still discovered: sw.js itself is fetched by the browser (registration.update(), served
+//   with Cache-Control: no-cache) and never through this handler.
+// - /models/ + /mediapipe/ misses are fetched with cache: 'no-cache' (revalidated, never a stale HTTP-cache copy).
 // - /assets/ (content-hashed build output), /icons/, /models/, /mediapipe/: cache-first.
 // - The game WebSocket (/ws) and the health endpoint (/healthz) are never intercepted or cached.
-// - No skipWaiting(): an updated worker takes over once every tab of the old version is closed, so a running
-//   game never loses the files of the version it started with.
+// - Updates (ADR-0028, superseding ADR-0015's "no skipWaiting"): a new worker installs and then WAITS; it never
+//   activates by itself while an old version controls a page. The page shows "Update available" (never during a
+//   countdown or a match) and, when the player taps Update, posts { type: 'SKIP_WAITING' }: only then does this
+//   worker skipWaiting(), activate (dropping the old caches) and claim the pages, which reload once.
+// - First-load AR data (ADR-0027): the page fetches the /models/ + /mediapipe/ files AR will need right after the
+//   first load; the cache-first route below stores them in MODEL_CACHE, so the first game does not download them.
 
 // Stamped by vite.config.ts (serviceWorkerVersion → client/src/ui/swBuild.ts) on every production build:
 // VERSION = hash of the build output; MODEL_VERSION = hash of the shipped /mediapipe/ + /models/ files;
@@ -25,7 +41,6 @@ const MODEL_CACHE = `neontag-models-${MODEL_VERSION}`;
 const KEEP = new Set([SHELL_CACHE, MODEL_CACHE]);
 const SHELL_URL = '/';
 const SHELL_EXTRAS = ['/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/apple-touch-icon.png', '/icons/favicon-32.png'];
-const NAV_TIMEOUT_MS = 4000;
 
 const OFFLINE_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>NeonTag AR — offline</title><style>html,body{margin:0;height:100%;background:#070b14;color:#e8f6ff;font:600 18px/1.4 system-ui,sans-serif}
@@ -47,6 +62,12 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+// The page's Update button (client/src/ui/update.ts): activate this waiting version now.
+self.addEventListener('message', (event) => {
+  const data = event.data;
+  if (data && typeof data === 'object' && data.type === 'SKIP_WAITING') self.skipWaiting();
+});
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
@@ -58,10 +79,10 @@ self.addEventListener('fetch', (event) => {
   // Partial-content requests (media seeking) are left to the browser.
   if (req.headers.has('range')) return;
 
-  if (req.mode === 'navigate') {
-    event.respondWith(networkFirstPage(event));
+  if (req.mode === 'navigate' && isAppRoute(path)) {
+    event.respondWith(shellPage(event));
   } else if (path.startsWith('/models/') || path.startsWith('/mediapipe/')) {
-    event.respondWith(cacheFirst(event, MODEL_CACHE));
+    event.respondWith(cacheFirst(event, MODEL_CACHE, true));
   } else if (path.startsWith('/assets/') || path.startsWith('/icons/')) {
     event.respondWith(cacheFirst(event, SHELL_CACHE));
   } else if (path === '/manifest.webmanifest') {
@@ -73,17 +94,24 @@ self.addEventListener('fetch', (event) => {
 /**
  * Caches the app shell, the build assets index.html references and every other built JS/CSS file (PRECACHE),
  * so the next start works offline and AR can start after a deploy removed this release's chunks from the server.
+ * Rejects (install fails, the browser retries later) when the shell or any of those files cannot be stored; a
+ * failed install leaves no half-filled cache behind.
  */
 async function precache() {
   const cache = await caches.open(SHELL_CACHE);
-  await cache.add(new Request(SHELL_URL, { cache: 'reload' }));
-  await Promise.all(SHELL_EXTRAS.map((u) => cache.add(u).catch(() => undefined)));
-  const shell = await cache.match(SHELL_URL);
-  if (!shell) return;
-  const html = await shell.text();
-  const assets = new Set(PRECACHE);
-  for (const m of html.matchAll(/(?:src|href)="(\/assets\/[^"?#]+)"/g)) assets.add(m[1]);
-  await Promise.all([...assets].map((u) => cache.add(u).catch(() => undefined)));
+  try {
+    await cache.add(new Request(SHELL_URL, { cache: 'reload' }));
+    await Promise.all(SHELL_EXTRAS.map((u) => cache.add(u).catch(() => undefined)));
+    const shell = await cache.match(SHELL_URL);
+    if (!shell) throw new Error('app shell missing after precache');
+    const html = await shell.text();
+    const assets = new Set(PRECACHE);
+    for (const m of html.matchAll(/(?:src|href)="(\/assets\/[^"?#]+)"/g)) assets.add(m[1]);
+    await Promise.all([...assets].map((u) => cache.add(u)));
+  } catch (err) {
+    await caches.delete(SHELL_CACHE).catch(() => undefined);
+    throw err;
+  }
 }
 
 /** A response worth keeping: complete, successful, same-origin. */
@@ -91,11 +119,16 @@ function cacheable(res) {
   return res && res.status === 200 && res.type === 'basic';
 }
 
-async function cacheFirst(event, cacheName) {
+/**
+ * `revalidate`: a miss asks the server even when the browser's HTTP cache has a copy (`cache: 'no-cache'`, a cheap
+ * 304 through the ETag). /models/ and /mediapipe/ keep their URLs across releases and are served with a day of
+ * max-age, so after an update that changed MODEL_VERSION the new cache must not be filled with yesterday's files.
+ */
+async function cacheFirst(event, cacheName, revalidate = false) {
   const cache = await caches.open(cacheName);
   const hit = await cache.match(event.request, { ignoreVary: true });
   if (hit) return hit;
-  const res = await fetch(event.request);
+  const res = await fetch(revalidate ? new Request(event.request, { cache: 'no-cache' }) : event.request);
   if (cacheable(res)) {
     // Stored in the background: large model files stream to the page meanwhile.
     event.waitUntil(cache.put(event.request, res.clone()).catch(() => undefined));
@@ -116,28 +149,34 @@ async function networkFirst(event, cacheName) {
   }
 }
 
-function networkFirstPage(event) {
-  const cachePromise = caches.open(SHELL_CACHE);
-  const network = fetch(event.request).then((res) => {
-    // Every route serves the same single-page shell: keep the freshest copy under '/'.
+/** App routes are the extension-less paths (the server answers them with index.html), plus /index.html itself. */
+function isAppRoute(path) {
+  if (path === '/' || path === '/index.html') return true;
+  const last = path.slice(path.lastIndexOf('/') + 1);
+  return !last.includes('.');
+}
+
+/**
+ * Navigations (ADR-0027 / ADR-0028, SPEC §7.5): this version's own shell first, so the page always matches this
+ * worker and its caches, whether or not a newer worker was found yet. The network only fills a missing shell.
+ */
+async function shellPage(event) {
+  const cache = await caches.open(SHELL_CACHE);
+  const own = await cache.match(SHELL_URL, { ignoreVary: true });
+  if (own) return own;
+  try {
+    const res = await fetch(event.request);
     if (cacheable(res)) {
       const copy = res.clone();
-      event.waitUntil(cachePromise.then((c) => c.put(SHELL_URL, copy)).catch(() => undefined));
+      // Only into an empty slot: install (precache) may have stored the shell meanwhile; never replace it.
+      event.waitUntil(
+        (async () => {
+          if (!(await cache.match(SHELL_URL, { ignoreVary: true }))) await cache.put(SHELL_URL, copy);
+        })().catch(() => undefined),
+      );
     }
     return res;
-  });
-  // Keep the worker alive until the network answer is cached, even after a cached fallback was served.
-  event.waitUntil(network.then(() => undefined, () => undefined));
-  return (async () => {
-    const timeout = new Promise((resolve) => setTimeout(resolve, NAV_TIMEOUT_MS, null));
-    const first = await Promise.race([network.catch(() => null), timeout]);
-    if (first) return first;
-    const cached = await (await cachePromise).match(SHELL_URL, { ignoreVary: true });
-    if (cached) return cached;
-    try {
-      return await network;
-    } catch {
-      return new Response(OFFLINE_HTML, { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
-    }
-  })();
+  } catch {
+    return new Response(OFFLINE_HTML, { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
+  }
 }

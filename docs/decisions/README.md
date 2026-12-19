@@ -21,7 +21,7 @@ product owner's decision (see the open-decisions table in `docs/STATUS.md` and t
 | [0012](0012-hosting-and-deployment.md) | Hosting and deployment | Superseded by 0025 |
 | [0013](0013-accounts-friends-invites.md) | Accounts, friends, direct invites and a database | Proposed |
 | [0014](0014-first-person-gun-placement.md) | Gun scales with orientation, mirrors in left-handed mode | Accepted |
-| [0015](0015-service-worker-versioning.md) | Service worker cache version stamped at build time | Accepted (model-cache part superseded by 0022) |
+| [0015](0015-service-worker-versioning.md) | Service worker cache version stamped at build time | Accepted (model-cache part superseded by 0022, "no skipWaiting" by 0028) |
 | [0016](0016-github-issues-work-tracking.md) | GitHub issues are the work tracker for every session and account | Accepted |
 | [0017](0017-room-abuse-limits-without-client-ips.md) | Room abuse limits without client IPs: lonely-room TTL, global create bucket, per-connection kick ban | Accepted |
 | [0018](0018-throttle-player-triggered-snapshots.md) | Throttle the room snapshots a single player can trigger | Accepted |
@@ -32,6 +32,12 @@ product owner's decision (see the open-decisions table in `docs/STATUS.md` and t
 | [0024](0024-body-anchors-on-the-wire-in-camera-frame-orientation.md) | Body anchors cross devices in camera-frame orientation | Accepted |
 | [0025](0025-oci-always-free-mumbai-sslip.md) | Oracle Cloud Always Free in Mumbai, `https://<a-b-c-d>.sslip.io` of a reserved IP, image built on the VM, Caddy | Superseded by 0026 |
 | [0026](0026-render-free-singapore.md) | Host on Render's free plan in Singapore, at an onrender.com address | Accepted |
+| [0027](0027-ar-data-downloaded-on-first-load.md) | AR data (WASM + pose model) downloads on the first app load, page-driven through the service worker cache, with progress on Home | Accepted |
+| [0028](0028-update-prompt-skip-waiting-on-request.md) | "Update available" prompt outside matches; the new worker activates (skipWaiting) when the player taps Update | Accepted |
+| [0029](0029-iphone-add-to-home-screen-sheet.md) | iPhone / iPad "Add to Home Screen" sheet chosen by browser, re-shown after a few days | Accepted |
+| [0030](0030-fresh-video-element-per-camera-stream.md) | A fresh `<video>` element for every camera stream (the camera element is not stable for the app's lifetime) | Accepted |
+| [0031](0031-practice-drones-world-locked-with-device-orientation.md) | Practice drones: virtual dummies locked to the room with device orientation, moving on screen without it | Accepted |
+| [0032](0032-boot-rescue-and-strict-precache.md) | Boot rescue for a broken release (inline script activates a waiting worker); install fails when the precache is incomplete | Accepted |
 
 ## Template
 ```markdown

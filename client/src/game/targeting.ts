@@ -25,28 +25,34 @@ export interface AimResult {
 
 /**
  * The body under `point` (the crosshair): the best hitTestBody() within `tolerancePx` — smallest distance;
- * ties (e.g. the crosshair inside two overlapping people) go to the larger body, i.e. the person in front.
- * Entries may be null (people without a usable body this frame).
+ * ties (e.g. the crosshair inside two overlapping shapes) go to the higher `layers[i]` (what is drawn on top:
+ * practice drones over the camera image of people), then to the larger body, i.e. the one in front.
+ * Entries may be null (people without a usable body this frame, a drone still warping in).
  */
 export function pickAimedTarget(
   bodies: ReadonlyArray<BodyShapes | null | undefined>,
   point: Vec2,
   tolerancePx: number,
+  layers?: ArrayLike<number>,
 ): AimResult | null {
   let best: AimResult | null = null;
   let bestScale = 0;
+  let bestLayer = 0;
   for (let i = 0; i < bodies.length; i++) {
     const body = bodies[i];
     if (!body) continue;
     const hit = hitTestBody(body, point, tolerancePx);
     if (!hit) continue;
+    const layer = layers && i < layers.length ? layers[i] : 0;
+    const tie = best !== null && Math.abs(hit.distance - best.hit.distance) <= TIE_EPS;
     const better =
       best === null ||
       hit.distance < best.hit.distance - TIE_EPS ||
-      (Math.abs(hit.distance - best.hit.distance) <= TIE_EPS && body.scale > bestScale);
+      (tie && (layer > bestLayer || (layer === bestLayer && body.scale > bestScale)));
     if (better) {
       best = { index: i, hit };
       bestScale = body.scale;
+      bestLayer = layer;
     }
   }
   return best;

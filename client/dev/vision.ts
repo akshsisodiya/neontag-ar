@@ -443,6 +443,7 @@ startBtn.addEventListener('click', () => {
 async function startCamera(facing: FacingMode): Promise<void> {
   try {
     await camera.start(facing);
+    appliedTransform = ''; // a fresh <video> per stream (ADR-0030)
     cameraError = null;
     startBtn.hidden = true;
     tracker.reset();

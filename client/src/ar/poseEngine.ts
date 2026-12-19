@@ -23,9 +23,8 @@ import {
   type EngineConfig,
   type ProgressFn,
 } from './visionProtocol';
+import { EXPECTED_BYTES } from './visionAssets';
 
-/** Approximate sizes, used for progress when the server sends no usable Content-Length (e.g. compressed). */
-const EXPECTED_BYTES = { wasm: 14_800_000, lite: 5_800_000, full: 9_400_000 } as const;
 /** Fraction of the progress bar used by the downloads; the rest is landmarker creation + warm-up. */
 const DOWNLOAD_SHARE = 0.8;
 const CREATED_FRACTION = 0.92;

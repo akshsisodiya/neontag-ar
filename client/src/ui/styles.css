@@ -60,21 +60,24 @@ body {
 }
 
 /* Perspective neon grid floor + faint scanlines (static: no per-frame cost). */
+/* The floor grid is drawn twice the screen width, but its box is exactly the screen width (scaleX(2) instead of
+   left/right: -50%): a box wider than the viewport could let iOS Safari zoom the page out (#49, ADR-0030). The
+   horizontal background size and the vertical lines are halved to compensate for the scale. */
 body::before {
   content: '';
   position: fixed;
-  left: -50%;
-  right: -50%;
+  left: 0;
+  right: 0;
   bottom: -2px;
   height: 46vh;
   z-index: 0;
   pointer-events: none;
   background-image:
     linear-gradient(rgba(0, 229, 255, 0.28) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(0, 229, 255, 0.22) 1px, transparent 1px);
-  background-size: 56px 56px;
+    linear-gradient(90deg, rgba(0, 229, 255, 0.22) 0.5px, transparent 0.5px);
+  background-size: 28px 56px;
   background-position: center bottom;
-  transform: perspective(360px) rotateX(64deg);
+  transform: perspective(360px) rotateX(64deg) scaleX(2);
   transform-origin: 50% 100%;
   -webkit-mask-image: linear-gradient(to top, #000 0%, rgba(0, 0, 0, 0.5) 35%, transparent 80%);
   mask-image: linear-gradient(to top, #000 0%, rgba(0, 0, 0, 0.5) 35%, transparent 80%);
@@ -982,6 +985,43 @@ button {
   border-top-color: var(--warn);
 }
 
+/* "Update available" (ADR-0028): over every screen, below sheets and toasts */
+.app-update {
+  position: fixed;
+  top: calc(var(--safe-t) + 10px);
+  left: 50%;
+  z-index: 850;
+  width: min(94vw, 520px);
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 10px 10px 14px;
+  border-radius: 14px;
+  border: 1.5px solid var(--accent);
+  background: rgba(8, 14, 28, 0.96);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5), 0 0 18px -6px rgba(0, 229, 255, 0.8);
+  animation: fade-in 0.2s ease-out both;
+}
+
+.app-update__icon {
+  flex: none;
+  color: var(--accent);
+}
+
+.app-update__text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.app-update__text strong {
+  font-size: 15px;
+  color: var(--text);
+}
+
 .app-toasts {
   position: fixed;
   top: calc(var(--safe-t) + 10px);
@@ -1327,29 +1367,214 @@ button {
   gap: 10px;
 }
 
-.home-ioshint {
+/* First-load AR data download (ADR-0027) */
+.home-assets {
   display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 10px 10px 14px;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px 10px 14px;
   border-radius: 12px;
-  border: 1px dashed rgba(0, 229, 255, 0.45);
-  background: rgba(0, 229, 255, 0.06);
+  border: 1px solid rgba(0, 229, 255, 0.3);
+  background: rgba(0, 229, 255, 0.05);
+  font-size: 14px;
+  font-weight: 600;
 }
 
-.home-ioshint__icon {
+.home-assets__row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+}
+
+.home-assets__icon {
+  flex: none;
   color: var(--accent);
 }
 
-.home-ioshint__text {
+.home-assets__text {
   flex: 1;
-  margin: 0;
-  font-size: 15px;
+  font-variant-numeric: tabular-nums;
 }
 
-.home-ioshint .ui-iconbtn {
-  width: 40px;
-  height: 40px;
+.home-assets__bar {
+  display: block;
+  height: 4px;
+  border-radius: 2px;
+  overflow: hidden;
+  background: rgba(0, 229, 255, 0.15);
+}
+
+.home-assets__fill {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 0.2s linear;
+}
+
+.home-assets[data-state='ready'] {
+  align-self: center;
+  padding: 2px 12px 2px 8px;
+  border-radius: 999px;
+  border-color: rgba(61, 255, 139, 0.35);
+  background: rgba(61, 255, 139, 0.05);
+  font-size: 13px;
+}
+
+.home-assets[data-state='ready'] .home-assets__row {
+  min-height: 26px;
+  gap: 6px;
+}
+
+.home-assets[data-state='ready'] .home-assets__icon {
+  color: var(--good);
+}
+
+.home-assets[data-state='ready'] .home-assets__bar,
+.home-assets[data-state='paused'] .home-assets__bar {
+  display: none;
+}
+
+.home-assets:is([data-state='error'], [data-state='retrying']) {
+  border-color: rgba(255, 179, 0, 0.45);
+  background: rgba(255, 179, 0, 0.06);
+}
+
+.home-assets:is([data-state='error'], [data-state='retrying']) .home-assets__fill {
+  background: var(--warn);
+}
+
+/* iOS "Add to Home Screen" sheet (ADR-0029) */
+.install-extra {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* Short screens (iPhone SE, landscape): the steps and the actions matter, the illustration does not. */
+@media (max-height: 640px) {
+  .install-extra {
+    display: none;
+  }
+}
+
+.install-note {
+  margin: 0;
+  font-size: 13px;
+}
+
+/* Actions in normal flow inside a sheet (whose panel already pads for the safe area). */
+.scr-actions.scr-actions--inline {
+  position: static;
+  margin-top: 4px;
+  padding: 4px 0 0;
+  background: none;
+}
+
+.install-art {
+  display: grid;
+  place-items: center;
+  padding: 6px 0 2px;
+}
+
+.install-art__phone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 104px;
+  padding: 14px 0 10px;
+  border-radius: 22px;
+  border: 2px solid rgba(0, 229, 255, 0.45);
+  background: linear-gradient(160deg, rgba(0, 229, 255, 0.12), rgba(255, 43, 214, 0.1));
+}
+
+.install-art__icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  box-shadow: 0 0 18px -2px rgba(0, 229, 255, 0.7);
+}
+
+.install-art__label {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.install-lead {
+  margin: 0;
+}
+
+.install-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.install-step {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(0, 229, 255, 0.25);
+  background: rgba(0, 229, 255, 0.05);
+  font-size: 15px;
+  line-height: 1.35;
+}
+
+.install-step__num {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--bg);
+  font-weight: 800;
+  font-size: 14px;
+}
+
+.install-step__icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  border: 1px solid rgba(0, 229, 255, 0.5);
+  color: #4da3ff;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.install-step__text {
+  flex: 1;
+}
+
+.install-why {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.install-why li {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(61, 255, 139, 0.4);
+  background: rgba(61, 255, 139, 0.07);
+  color: var(--good);
+  font-size: 13px;
+  font-weight: 700;
 }
 
 .home-howto {

@@ -1,5 +1,6 @@
 # ADR-0015: Service worker cache version is stamped automatically at build time
-- Status: Accepted; its model-cache bullet (a fixed model cache that survives app updates) is superseded by ADR-0022
+- Status: Accepted; its model-cache bullet (a fixed model cache that survives app updates) is superseded by ADR-0022; the related
+  "no `skipWaiting()`" rule (updates wait until every tab is closed) is superseded by ADR-0028
 - Date: 2026-12-18
 - Decided by: engineering (integration step)
 

@@ -320,6 +320,48 @@
   font-size: 16px;
 }
 
+.nt-game .nt-top__left {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+/* Practice drones: motion sensor chip + recenter button under the practice panel (ADR-0031). */
+.nt-game .nt-motion {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 62vw;
+}
+.nt-game .nt-motion-chip,
+.nt-game .nt-recenter {
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid var(--g-border);
+  border-radius: 999px;
+  background: var(--g-panel);
+  color: var(--g-warn);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.nt-game .nt-motion-chip.is-muted {
+  color: var(--g-muted);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.nt-game .nt-recenter {
+  color: var(--g-text);
+}
+.nt-game .nt-motion-chip[hidden],
+.nt-game .nt-recenter[hidden] {
+  display: none;
+}
+
 .nt-game .nt-timer {
   padding: 4px 14px;
   font-size: 22px;
