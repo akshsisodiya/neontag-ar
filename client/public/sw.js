@@ -8,11 +8,17 @@
 // - Install precaches the shell plus every built JS/CSS file (PRECACHE), including the lazily loaded vision
 //   worker / main-thread backend: a page that outlives a deploy can still start AR (old chunks 404 on the server).
 // - Navigations: network-first (fresh index.html when online); the cached shell when offline or the network
-//   is slower than NAV_TIMEOUT_MS.
+//   is slower than NAV_TIMEOUT_MS. While a newer worker waits (update not accepted yet), this worker's own cached
+//   shell, so a reload keeps running the version that matches this worker's caches.
+// - /models/ + /mediapipe/ misses are fetched with cache: 'no-cache' (revalidated, never a stale HTTP-cache copy).
 // - /assets/ (content-hashed build output), /icons/, /models/, /mediapipe/: cache-first.
 // - The game WebSocket (/ws) and the health endpoint (/healthz) are never intercepted or cached.
-// - No skipWaiting(): an updated worker takes over once every tab of the old version is closed, so a running
-//   game never loses the files of the version it started with.
+// - Updates (ADR-0028, superseding ADR-0015's "no skipWaiting"): a new worker installs and then WAITS; it never
+//   activates by itself while an old version controls a page. The page shows "Update available" (never during a
+//   countdown or a match) and, when the player taps Update, posts { type: 'SKIP_WAITING' }: only then does this
+//   worker skipWaiting(), activate (dropping the old caches) and claim the pages, which reload once.
+// - First-load AR data (ADR-0027): the page fetches the /models/ + /mediapipe/ files AR will need right after the
+//   first load; the cache-first route below stores them in MODEL_CACHE, so the first game does not download them.
 
 // Stamped by vite.config.ts (serviceWorkerVersion → client/src/ui/swBuild.ts) on every production build:
 // VERSION = hash of the build output; MODEL_VERSION = hash of the shipped /mediapipe/ + /models/ files;
@@ -47,6 +53,12 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+// The page's Update button (client/src/ui/update.ts): activate this waiting version now.
+self.addEventListener('message', (event) => {
+  const data = event.data;
+  if (data && typeof data === 'object' && data.type === 'SKIP_WAITING') self.skipWaiting();
+});
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
@@ -61,7 +73,7 @@ self.addEventListener('fetch', (event) => {
   if (req.mode === 'navigate') {
     event.respondWith(networkFirstPage(event));
   } else if (path.startsWith('/models/') || path.startsWith('/mediapipe/')) {
-    event.respondWith(cacheFirst(event, MODEL_CACHE));
+    event.respondWith(cacheFirst(event, MODEL_CACHE, true));
   } else if (path.startsWith('/assets/') || path.startsWith('/icons/')) {
     event.respondWith(cacheFirst(event, SHELL_CACHE));
   } else if (path === '/manifest.webmanifest') {
@@ -91,11 +103,16 @@ function cacheable(res) {
   return res && res.status === 200 && res.type === 'basic';
 }
 
-async function cacheFirst(event, cacheName) {
+/**
+ * `revalidate`: a miss asks the server even when the browser's HTTP cache has a copy (`cache: 'no-cache'`, a cheap
+ * 304 through the ETag). /models/ and /mediapipe/ keep their URLs across releases and are served with a day of
+ * max-age, so after an update that changed MODEL_VERSION the new cache must not be filled with yesterday's files.
+ */
+async function cacheFirst(event, cacheName, revalidate = false) {
   const cache = await caches.open(cacheName);
   const hit = await cache.match(event.request, { ignoreVary: true });
   if (hit) return hit;
-  const res = await fetch(event.request);
+  const res = await fetch(revalidate ? new Request(event.request, { cache: 'no-cache' }) : event.request);
   if (cacheable(res)) {
     // Stored in the background: large model files stream to the page meanwhile.
     event.waitUntil(cache.put(event.request, res.clone()).catch(() => undefined));
@@ -116,7 +133,14 @@ async function networkFirst(event, cacheName) {
   }
 }
 
-function networkFirstPage(event) {
+async function networkFirstPage(event) {
+  // A newer version is installed and waits for the player's OK (ADR-0028): until then this worker keeps serving its
+  // own shell, so a reload (pull-to-refresh, a second tab) does not run the new build's JS against this version's
+  // caches. The network is only the fallback when this version's shell is missing.
+  if (self.registration.waiting) {
+    const own = await (await caches.open(SHELL_CACHE)).match(SHELL_URL, { ignoreVary: true });
+    if (own) return own;
+  }
   const cachePromise = caches.open(SHELL_CACHE);
   const network = fetch(event.request).then((res) => {
     // Every route serves the same single-page shell: keep the freshest copy under '/'.
@@ -128,7 +152,7 @@ function networkFirstPage(event) {
   });
   // Keep the worker alive until the network answer is cached, even after a cached fallback was served.
   event.waitUntil(network.then(() => undefined, () => undefined));
-  return (async () => {
+  return await (async () => {
     const timeout = new Promise((resolve) => setTimeout(resolve, NAV_TIMEOUT_MS, null));
     const first = await Promise.race([network.catch(() => null), timeout]);
     if (first) return first;

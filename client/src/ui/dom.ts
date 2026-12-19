@@ -155,6 +155,9 @@ const ICONS = {
   chip: ['M7 7h10v10H7z', 'M10 3v4', 'M14 3v4', 'M10 17v4', 'M14 17v4', 'M3 10h4', 'M3 14h4', 'M17 10h4', 'M17 14h4'],
   refresh: ['M20 11a8 8 0 1 0-2.3 5.7', 'M20 4v7h-7'],
   wifi: ['M2.5 9a14 14 0 0 1 19 0', 'M5.5 12.5a9.5 9.5 0 0 1 13 0', 'M8.5 16a5 5 0 0 1 7 0', 'M12 19.5v.5'],
+  addbox: ['M4.5 4.5h15v15h-15z', 'M12 8v8', 'M8 12h8'],
+  more: ['M5.5 12h.5', 'M11.75 12h.5', 'M18 12h.5'],
+  phone: ['M7 2.5h10v19H7z', 'M11 18.5h2'],
 } as const;
 
 export type IconName = keyof typeof ICONS;

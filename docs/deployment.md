@@ -406,8 +406,12 @@ on the VM).
 - [ ] Pin SHA-256 checksums of the pose models downloaded at build time.
 - [ ] On shutdown (deploy/restart) tell connected clients "server updating" so they show a clear message
       (the server closes sockets with code 1001 "Server shutting down"; the client shows no specific message).
-- [x] Service-worker updates apply between matches (no `skipWaiting`), and the cache version is stamped on
-      every build (ADR-0015, ADR-0022).
+- [x] Service-worker updates wait for the player: "Update available" outside matches, applied on tap
+      (ADR-0028, which replaced "no `skipWaiting`"), and the cache version is stamped on every build (ADR-0015,
+      ADR-0022). **Rollback caution:** do not roll back to a build older than ADR-0028 (it has no
+      `SKIP_WAITING` handler): players' Update button would only reload and the banner would keep coming back
+      until they close every tab / the app. If such a rollback is unavoidable, tell players to close and reopen
+      the app.
 - [x] Slim runtime image (production dependencies only, no install scripts, non-root user).
 - [ ] Monitoring: logs (`docker compose logs`) and the container health check exist; no external uptime check
       on `/healthz` or alert yet (any free uptime monitor can poll `https://<a-b-c-d>.sslip.io/healthz`).

@@ -40,10 +40,14 @@ Progressive Web App (PWA). This is the first proof of concept.
   shot-rate checks, kill feed, results with K/D, accuracy and headshots.
 - **Outfit scan** to tell players apart by their clothes in games with 3+ players.
 - **Practice mode**: offline, every detected person becomes a training dummy.
-- **PWA**: installable (Android "Install app", iPhone "Add to Home Screen"), works full screen, the app
-  shell and the pose model are cached by a service worker (the model cache is replaced automatically when the
-  MediaPipe runtime or a model changes). The system back button / gesture asks before leaving a room instead
-  of closing the app.
+- **PWA**: installable (Android "Install app"; on iPhone an illustrated "Add to Home Screen" sheet opens by
+  itself in Safari, and tells in-app browsers to open Safari), works full screen. The app shell is cached by a
+  service worker; the AR data (pose model + WASM runtime, ~21 MB) downloads right after the first load, with
+  progress on the home screen, so the first game starts without waiting. On iPhone this happens in the installed
+  app, which has its own storage; in a Safari tab the data downloads at the first game or on tap. The model cache
+  is replaced automatically when the MediaPipe runtime or a model changes. A new version shows **Update available** (never
+  during a match); it applies when the player taps Update. The system back button / gesture asks before leaving a
+  room instead of closing the app.
 
 ## Testing on phones
 Phones only give a web page the camera (and service workers / installation) over **trusted HTTPS**. Pick one:
@@ -101,8 +105,8 @@ do not**, so use (a) or (b) to test installation.
 ### Then, on every phone
 1. Open the URL in **Chrome** (Android) or **Safari** (iPhone) and allow the camera when asked.
 2. Optional, recommended: install it. Android: tap **Install app** on the home screen of the game (or
-   Chrome menu → *Install app*). iPhone: **Share → Add to Home Screen**. Start it from the new icon: it runs
-   full screen.
+   Chrome menu → *Install app*). iPhone: **Share → Add to Home Screen** (the game opens a sheet that shows
+   how). Start it from the new icon: it runs full screen.
 3. Enter a callsign. One player taps **Create room**; the others type the 4-character code and tap **Join**
    (or scan the QR code / open the shared link).
 4. With 3 or more players: everyone taps **Scan** in the lobby to scan their outfit (see below).
@@ -241,6 +245,9 @@ npm run e2e              # production build + Playwright
     host's landscape camera shows both people and must label left = black guest, right = red guest.
   - `practice` — dummy nameplate, hits reduce its health, elimination and respawn.
   - `pwa` — manifest and icons, service worker, offline reload of the app.
+  - `pwa-update` — AR data downloaded on the first load (practice then starts offline), the update prompt
+    after a simulated deploy (hidden in a game, shown after it, Update reloads once, a second tab follows), and
+    the iPhone install sheet (Safari, dismissed, installed, in-app browser).
 - **Fixtures**: `scripts/make-test-video.py` composites MediaPipe's public sample photo into
   `e2e/fixtures/solo_portrait` (black shirt), `solo_red_portrait` and `duo_landscape` (both) `.png`/`.y4m`;
   the `.y4m` videos (~41 MB each) are generated, not committed.
@@ -252,7 +259,7 @@ npm run e2e              # production build + Playwright
 |---|---|
 | "Camera blocked" / no camera prompt | The page must be HTTPS (or `localhost`). Android Chrome: lock icon → *Permissions* → Camera → Allow. iPhone: *Settings → Safari → Camera → Allow* (or *aA* → *Website Settings*), then reload. Close other apps that use the camera. |
 | iPhone specifics | Needs iOS 16.4 or newer. Install with *Share → Add to Home Screen*; iOS asks for the camera again in the installed app. iOS stops the camera when you switch apps; the game restarts it when you come back (tap **Retry** if it asks). Vibration is not supported on iOS. |
-| Stuck on "Loading pose model" | The first start downloads ~10 MB (model + WASM), later starts use the cache. On a server, make sure `npm install` downloaded the models (`npm run assets` retries). |
+| Stuck on "Loading pose model" | The AR data (~21 MB: model + WASM) downloads once, right after the app first opens (progress on the home screen; **Retry** there if it failed); later starts use the cache. On a server, make sure `npm install` downloaded the models (`npm run assets` retries). |
 | Low frame rate / hot phone | Home → settings → Model **Lite** (the default). Close other apps; keep the phone out of power-saving mode. |
 | People not detected | More light, avoid backlight (windows behind people), keep the head, shoulders and hips in view. Far away: use the **scope**, which analyses only the zoomed area. |
 | Wrong names on people | Everyone scans their outfit (3+ players), in the playing light, wearing clearly different colours; rescan after changing clothes. |

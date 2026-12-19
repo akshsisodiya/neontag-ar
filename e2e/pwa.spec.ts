@@ -75,7 +75,11 @@ test('PWA: manifest, service worker and offline start', async () => {
     });
     expect(reg.scope).toBe(`${BASE_URL}/`);
     expect(reg.script).toBe(`${BASE_URL}/sw.js`);
-    expect(reg.state).toBe('activated');
+    // `ready` resolves once a worker is active, possibly still 'activating' (cache cleanup + claim): wait for it.
+    expect(reg.state).toMatch(/^activat(ing|ed)$/);
+    await expect
+      .poll(() => page.evaluate(async () => (await navigator.serviceWorker.ready).active?.state ?? null))
+      .toBe('activated');
     // The worker claims the page on activation (clients.claim()), and controls every later load.
     await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
     // The app shell (index + the build's JS/CSS) is precached.

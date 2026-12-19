@@ -4,7 +4,10 @@ import './ui/styles.css';
 
 import type { Phase } from '../../shared/protocol';
 import { normalizeRoomCode } from '../../shared/rules';
+import { AssetPrefetcher } from './ar/assetPrefetch';
 import { Camera } from './ar/Camera';
+import { VISION_RUNTIME_KEY, chooseVisionRuntime, prefetchAssets, type VisionRuntime } from './ar/visionAssets';
+import { STAGE_RUNTIME } from './ar/visionProtocol';
 import { VisionPipeline } from './ar/VisionPipeline';
 import { Haptics } from './audio/Haptics';
 import { Sfx } from './audio/Sfx';
@@ -14,7 +17,7 @@ import { RoomStore } from './state/RoomStore';
 import { loadSettings, sanitizeSettingsPatch, storeSettings } from './state/settings';
 import type { ConnectionApi, LocalSettings, Route, Screen, VisionPipelineApi } from './types';
 import { friendlyError, leftMessage } from './ui/errors';
-import { InstallManager } from './ui/install';
+import { InstallManager, iosVersion, isIosDevice } from './ui/install';
 import { HistoryGuard } from './ui/historyGuard';
 import { Router } from './ui/router';
 import { phaseNavigation } from './ui/routing';
@@ -25,7 +28,12 @@ import { createLobbyScreen } from './ui/screens/LobbyScreen';
 import { createResultsScreen } from './ui/screens/ResultsScreen';
 import type { ShellContext, ShellState } from './ui/shell';
 import { Toaster } from './ui/toast';
+import { PERIODIC_CHECK_MS, UpdateManager, isUpdateSafe } from './ui/update';
+import { createUpdateBanner } from './ui/updateBanner';
 import { closeTopSheet, onSheetsChange, openSheetCount } from './ui/widgets';
+
+/** While the AR data download is in state 'error' and the app is visible, try again this often. */
+const ASSET_SLOW_RETRY_MS = 90_000;
 
 /** Elements whose taps get the UI click sound + a light haptic (the game screen has its own feedback). */
 const TAP_FEEDBACK_SELECTOR = '.ui-btn, .ui-iconbtn, .ui-seg__opt, .ui-switch__input, .lobby-code, .lobby-player__kick';
@@ -46,13 +54,74 @@ function boot(): void {
   haptics.setEnabled(settings.haptics);
   const toaster = new Toaster(document.body);
 
+  // --- AR data: downloaded on the first load, not when the first game starts (ADR-0027) -------------------------
+  const assetBase = new URL(import.meta.env.BASE_URL || '/', location.href).href;
+  const assets = new AssetPrefetcher({
+    fetch: (url, init) => fetch(url, init),
+    // Whatever the service worker stored (its cache-first route for /models/ and /mediapipe/).
+    isCached: async (url) => typeof caches !== 'undefined' && (await caches.match(url)) !== undefined,
+    sleep: (ms, signal) =>
+      new Promise<void>((resolve, reject) => {
+        const t = setTimeout(resolve, ms);
+        signal.addEventListener(
+          'abort',
+          () => {
+            clearTimeout(t);
+            reject(new Error('aborted'));
+          },
+          { once: true },
+        );
+      }),
+    now: () => performance.now(),
+  });
+  // The runtime the pose pipeline will use here (module worker, or the main-thread fallback on e.g. Safari 16).
+  const readRuntime = (): string | null => {
+    try {
+      return localStorage.getItem(VISION_RUNTIME_KEY);
+    } catch {
+      return null;
+    }
+  };
+  const ua = navigator.userAgent;
+  let runtime: VisionRuntime = chooseVisionRuntime(
+    readRuntime(),
+    isIosDevice(ua, navigator.maxTouchPoints ?? 0) ? (iosVersion(ua)?.major ?? null) : null,
+    typeof OffscreenCanvas !== 'undefined',
+  );
+  const wantedAssets = (): ReturnType<typeof prefetchAssets> => prefetchAssets(assetBase, [settings.model], runtime);
+  assets.setAssets(wantedAssets());
+
   // --- vision: one shared pipeline, created lazily with the user's model setting ---------------------------------
   let pipeline: VisionPipeline | null = null;
-  const ensureVision = (onProgress?: (stage: string, fraction: number) => void): Promise<VisionPipelineApi> => {
+  const ensureVision = async (onProgress?: (stage: string, fraction: number) => void): Promise<VisionPipelineApi> => {
+    // Never let the bar run backwards when the pipeline's own (cache-served) download starts after the prefetch.
+    let floor = 0;
+    const report = (stage: string, fraction: number): void => {
+      floor = Math.max(floor, fraction);
+      onProgress?.(stage, floor);
+    };
+    // A first-load download is running: wait for it (and show its progress) instead of fetching the same files.
+    if (assets.busy) await assets.whenSettled((f) => report(STAGE_RUNTIME, 0.8 * f));
     if (!pipeline) pipeline = new VisionPipeline({ model: settings.model });
     const p = pipeline;
-    // init() is idempotent and may be retried after a failure.
-    return p.init(onProgress).then(() => p);
+    // init() is idempotent and may be retried after a failure. The prefetch waits while it downloads.
+    const ready = p.init(onProgress ? report : undefined);
+    assets.hold(ready);
+    const result = await ready;
+    // Prefetch the runtime this device really uses from now on (e.g. the main-thread fallback on Safari 16).
+    const used: VisionRuntime = result.inWorker ? 'module' : 'classic';
+    if (used !== runtime) {
+      runtime = used;
+      assets.setAssets(wantedAssets());
+    }
+    try {
+      localStorage.setItem(VISION_RUNTIME_KEY, used);
+    } catch {
+      // Storage blocked: the guess is used again next time.
+    }
+    // The game loaded (and the worker cached) the files itself, e.g. while the prefetch was paused.
+    void assets.recheck();
+    return p;
   };
 
   const saveSettings = (patch: Partial<LocalSettings>): void => {
@@ -63,11 +132,17 @@ function boot(): void {
     storeSettings(settings);
     if (clean.muted !== undefined) sfx.setMuted(settings.muted);
     if (clean.haptics !== undefined) haptics.setEnabled(settings.haptics);
-    if (clean.model !== undefined && clean.model !== prevModel && pipeline) {
-      pipeline.setModel(settings.model).catch((err: unknown) => {
-        console.error('[neontag] model switch failed', err);
-        toaster.show('Could not load that detection model — check your connection', 'error');
-      });
+    if (clean.model !== undefined && clean.model !== prevModel) {
+      if (pipeline) {
+        const switching = pipeline.setModel(settings.model);
+        // The pipeline downloads the new model itself: the prefetch must not fetch it a second time meanwhile.
+        assets.hold(switching);
+        switching.catch((err: unknown) => {
+          console.error('[neontag] model switch failed', err);
+          toaster.show('Could not load that detection model — check your connection', 'error');
+        });
+      }
+      assets.setAssets(wantedAssets());
     }
   };
 
@@ -120,6 +195,7 @@ function boot(): void {
     navigate,
     toast: (message, kind = 'info') => toaster.show(message, kind),
     install,
+    assets,
     shell,
   };
 
@@ -201,13 +277,36 @@ function boot(): void {
     toaster.show(friendlyError(code), 'error', code === 'VERSION_MISMATCH' ? 10_000 : undefined);
   });
 
+  // Set up with the service worker below (production only).
+  let updates: UpdateManager | null = null;
+  let updateBanner: ReturnType<typeof createUpdateBanner> | null = null;
+
   // --- connection health hints -----------------------------------------------------------------------------------
-  window.addEventListener('online', () => conn.nudge());
+  // A failed AR data download tries again when the network may be back (never after a storage failure: that would
+  // only download the same bytes again). Also slowly while the app is visible, because a Render wake or deploy can
+  // outlast the automatic retries and the browser fires no 'online' when the device never went offline.
+  const retryAssets = (): void => {
+    const s = assets.snapshot;
+    if ((s.state === 'error' && s.errorKind !== 'storage') || s.state === 'retrying') assets.retry();
+  };
+  window.addEventListener('online', () => {
+    conn.nudge();
+    retryAssets();
+  });
+  window.setInterval(() => {
+    if (document.visibilityState === 'visible' && assets.snapshot.state === 'error') retryAssets();
+  }, ASSET_SLOW_RETRY_MS);
   // In the background (another app in front) no game sound may play: suspend the audio (all screens).
   sfx.setBackground(document.visibilityState === 'hidden');
   document.addEventListener('visibilitychange', () => {
     sfx.setBackground(document.visibilityState === 'hidden');
-    if (document.visibilityState === 'visible') conn.nudge();
+    if (document.visibilityState === 'visible') {
+      conn.nudge();
+      if (assets.snapshot.state === 'error') retryAssets();
+      // A home-screen app is mostly resumed, not reloaded: look for a new version now (ADR-0028).
+      updates?.check();
+      updateBanner?.reset();
+    }
   });
   window.addEventListener('pageshow', (ev) => {
     if (ev.persisted) conn.nudge();
@@ -230,14 +329,63 @@ function boot(): void {
   });
 
   // --- service worker (production builds only: the dev server serves unbundled modules) ---------------------------
+  // Also drives the "Update available" banner (ADR-0028) and the first-load AR data download (ADR-0027), which
+  // needs a controlling worker: its cache-first route is what stores the files.
   if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+    const sw = navigator.serviceWorker;
+    const mgr = new UpdateManager({
+      container: sw,
+      reload: () => location.reload(),
+      now: () => Date.now(),
+      setTimeout: (cb, ms) => window.setTimeout(cb, ms),
+    });
+    updates = mgr;
+    updateBanner = createUpdateBanner(mgr);
+    const syncSafe = (): void => mgr.setSafe(isUpdateSafe(router?.route ?? null, store.room?.phase ?? null));
+    router.onChange(syncSafe);
+    store.subscribe(syncSafe);
+    syncSafe();
+    window.setInterval(() => {
+      if (document.visibilityState === 'visible') mgr.check(true);
+    }, PERIODIC_CHECK_MS);
+
+    const startAssets = (): void => {
+      const net = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+      // iPhone / iPad browser tab: a Home Screen app gets its own storage on iOS, so the data would be downloaded
+      // twice; the game downloads it when played in the tab, or the player taps Download (ADR-0027).
+      if (install.iosGuide !== null) assets.setPaused('ios-tab');
+      else if (net?.saveData) assets.setPaused('save-data');
+      else {
+        assets.start();
+        return;
+      }
+      void assets.recheck();
+    };
+    if (sw.controller) startAssets();
+    else {
+      // First visit: the worker claims this page once it activated (clients.claim()); start then.
+      assets.setUnsupported();
+      sw.addEventListener('controllerchange', startAssets, { once: true });
+    }
+    // Ask the browser not to evict the AR data (granted heuristically; installed apps usually qualify).
+    const offReady = assets.onChange((s) => {
+      if (s.state !== 'ready') return;
+      offReady();
+      void navigator.storage?.persisted?.().then((persisted) => (persisted ? true : navigator.storage.persist?.())).catch(() => undefined);
+    });
+
     const register = (): void => {
-      navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch((err: unknown) => {
-        console.warn('[neontag] service worker registration failed', err);
-      });
+      sw.register('/sw.js', { scope: '/' }).then(
+        (reg) => mgr.attach(reg),
+        (err: unknown) => {
+          console.warn('[neontag] service worker registration failed', err);
+        },
+      );
     };
     if (document.readyState === 'complete') register();
     else window.addEventListener('load', register, { once: true });
+  } else {
+    assets.setUnsupported();
   }
 
   navigate({ name: 'home' });

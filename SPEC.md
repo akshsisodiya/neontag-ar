@@ -244,7 +244,9 @@ backgrounding) — `active` becomes false.
 
 ### 5.2 VisionPipeline (+ `vision.worker.ts`)
 - `init()`: create a module worker (`new Worker(new URL('./vision.worker.ts', import.meta.url), { type: 'module' })`),
-  load the model (`/models/pose_landmarker_<lite|full>.task`, absolute URLs built from `location`) with options
+  load the model (`/models/pose_landmarker_<lite|full>.task`, absolute URLs built from `location` by
+  `visionAssets.ts` — the single list of runtime + model URLs and expected sizes, also used by the first-load
+  prefetch, §7.5) with options
   `{ runningMode: 'VIDEO', numPoses: maxPoses, minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5,
   minTrackingConfidence: 0.5 }`. Report progress stages ('Loading AI runtime', 'Loading pose model',
   'Warming up'). GPU → CPU fallback; worker → main thread fallback. The default delegate setting `'auto'` goes straight
@@ -433,7 +435,10 @@ with buttons/auto-play; verified by Playwright screenshots.
 `main.ts` builds `AppContext` (lazy `ensureVision` creating one shared `VisionPipeline` with the user's model
 setting), mounts screens into `#app`, follows room phase changes globally: entering `countdown`/`playing` →
 `game(online)`; `ended` → `results`; back to `lobby` → `lobby`; `left` → `home` with a toast. Registers the
-service worker (production only). Sets `window.__neontag.route`.
+service worker (production only) and, with it, the update check / banner and the first-load AR data download
+(§7.5). `ensureVision` first waits for a running AR data download (forwarding its progress, never backwards) instead
+of fetching the same files, and the download waits while the pipeline loads or switches models. Sets
+`window.__neontag.route`.
 System back button / gesture (ADR-0021): while a room screen (lobby, game, results, calibrate) is shown or a
 sheet is open, one guard history entry keeps back inside the app (`ui/historyGuard.ts`). Back closes the newest
 sheet, else calls the screen's optional `Screen.onBack()`: lobby / results → "Leave the room?" sheet (results go
@@ -484,6 +489,51 @@ model changes. Install also precaches `PRECACHE` = every built JS/CSS file, incl
 chunks (ADR-0022; helpers in `client/src/ui/swBuild.ts`). iOS meta tags (`apple-mobile-web-app-capable`,
 status bar style). Viewport meta `width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no`.
 
+**First-load AR data (ADR-0027, `ar/assetPrefetch.ts`, `ar/visionAssets.ts`).** As soon as a service worker
+controls the page (right away on later starts; after `clients.claim()` on the first visit), the page fetches every
+file AR loads — `vision_wasm_module_internal.{js,wasm}` and the pose model of the current setting (~21 MB with Lite)
+— through the worker, whose cache-first route stores them in `neontag-models-${MODEL_VERSION}`. The page reads the
+bodies for byte progress (Content-Length when not compressed, else the expected sizes) and then checks with
+`caches.match` that each file was stored. Files already cached are skipped, so a run after an eviction, a model
+switch or an update that changed `MODEL_VERSION` fetches only what is missing. Failures (server asleep, offline,
+HTTP error, HTML fallback, a request with no data for 30 s) retry after 3 s, 10 s and 30 s, then wait in `error`
+for **Retry**, the `online` event, the app returning to the foreground or a slow retry every 90 s while visible.
+A file the worker could not store ends in `error` with `errorKind: 'storage'` ("Not enough space") without
+automatic retries. `paused` waits for a tap (Download): `pauseReason: 'ios-tab'` on iPhone / iPad browser tabs (a
+Home Screen app on iOS has separate storage, so the data would download twice; the installed app downloads by
+itself) or `'save-data'` (`navigator.connection.saveData`); `recheck()` shows `ready` without downloading when a
+game cached everything meanwhile. Runtime: the module-worker files, or the main-thread fallback's
+(`vision_wasm_internal.*`) when the last AR start used it (`localStorage['neontag.visionRuntime']`) or, before
+any game, on iOS < 17 / without `OffscreenCanvas` (`chooseVisionRuntime`). The worker fetches `/models/` +
+`/mediapipe/` cache misses with `cache: 'no-cache'`. Once ready, the page asks for `navigator.storage.persist()`.
+Home shows the state right under its header (`home-assets`, `data-state` = checking / downloading / retrying /
+error / paused / ready; a small chip when ready).
+
+**Updates (ADR-0028, `ui/update.ts`, `ui/updateBanner.ts`; supersedes "no skipWaiting").** A new worker installs
+and waits; it never activates by itself while an older version controls a page. The page calls
+`registration.update()` when it starts, when it returns to the foreground (`visibilitychange`, at most once a
+minute) and every 30 min while visible. A worker reaching `installed` while an older one is active is an update
+(the first install is not). The banner "Update available" (`update-banner`, Update / Later) shows only when
+reloading is safe: on Home, Lobby or Results and not in `countdown` / `playing` (`isUpdateSafe`); otherwise it
+waits until the match ends. Update posts `{ type: 'SKIP_WAITING' }` to the waiting worker, which calls
+`skipWaiting()`; the page reloads once on `controllerchange` (fallback reload after 6 s). Other open tabs see the
+same `controllerchange` and reload at their next safe moment (a tab in a match keeps running, but its old caches
+are gone, so a detector recovery during that match may fail). Later hides the banner until the app returns to the
+foreground. While a newer worker waits, the active worker answers navigations from its own cached shell, so a
+reload keeps the old version until Update.
+
+**iPhone / iPad install sheet (ADR-0029, `ui/install.ts`, `ui/installSheet.ts`).** In a browser tab (not
+standalone), Home shows an "Add to Home Screen" button and, on the first visit, opens an illustrated sheet by
+itself (1.2 s after Home appears; not over a `?room=` link, nor while a room is joined or resumed — so never in a
+match). Its steps (shown first; the illustration is hidden below 640 px of height) depend on the browser
+(`iosInstallGuide`): Safari → Share (described by icon; behind "•••" in iOS 26's layout) → Add to Home Screen →
+Add, plus a note and Copy link for link-preview browsers that look like Safari;
+Chrome / Edge / Firefox on iOS 16.4+ → their share menu; in-app browsers (Instagram, Facebook, Google app, …, or
+any web view without the `Safari/` token) and third-party browsers before 16.4 → open the page in Safari (Copy
+link). Dismissing the sheet that opened by itself stores `{ dismissedAt, count }` in
+`localStorage['neontag.iosInstallPrompt']`: it opens by itself again after 3 days, at most 3 times; the Home button
+stays. Android / desktop Chrome keep the `beforeinstallprompt` "Install app" button.
+
 ### 7.6 Design tokens (CSS variables)
 `--bg #070B14`, `--panel rgba(12,20,38,0.78)`, `--panel-border rgba(0,229,255,0.28)`, `--accent #00E5FF`,
 `--accent-2 #FF2BD6`, `--good #3DFF8B`, `--warn #FFB300`, `--bad #FF3B5C`, `--text #E8F6FF`, `--muted #7F90AD`;
@@ -499,4 +549,5 @@ radius 14px; buttons ≥ 48 px tall with neon border + glow on press; safe-area 
   (secure context). Use `deviceScaleFactor: 1` screenshots for self-checks.
 - E2E (`e2e/*.spec.ts`, Playwright Test): host + guest browsers, create/join by code, start, the shooter sees the
   opponent's nameplate over the fake-camera person, fires, the guest's health drops, kill + respawn; practice
-  mode smoke test.
+  mode smoke test; PWA: manifest / offline shell (`pwa.spec.ts`), and AR data on first load, the update prompt
+  after a simulated deploy and the iPhone install sheet (`pwa-update.spec.ts`).

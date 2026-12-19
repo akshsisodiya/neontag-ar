@@ -4,6 +4,7 @@
 import type { ConnectionStatus } from '../types';
 import type { AppContext } from '../types';
 import type { RoomStore } from '../state/RoomStore';
+import type { AssetPrefetcher } from '../ar/assetPrefetch';
 import type { InstallManager } from './install';
 import { h } from './dom';
 
@@ -18,6 +19,8 @@ export interface ShellContext extends AppContext {
   /** The concrete store (room actions: create / join / leave). */
   store: RoomStore;
   install: InstallManager;
+  /** First-load download of the AR files (ADR-0027): Home shows its progress. */
+  assets: AssetPrefetcher;
   shell: ShellState;
 }
 
