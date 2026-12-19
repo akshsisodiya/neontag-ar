@@ -20,6 +20,7 @@ import type { ConnectionApi, LocalSettings, Route, Screen, VisionPipelineApi } f
 import { friendlyError, leftMessage } from './ui/errors';
 import { InstallManager, iosVersion, isIosDevice } from './ui/install';
 import { HistoryGuard } from './ui/historyGuard';
+import { OrientationGate } from './ui/orientation';
 import { Router } from './ui/router';
 import { phaseNavigation } from './ui/routing';
 import { createCalibrateScreen } from './ui/screens/CalibrateScreen';
@@ -54,6 +55,8 @@ function boot(): void {
   sfx.setMuted(settings.muted);
   haptics.setEnabled(settings.haptics);
   const toaster = new Toaster(document.body);
+  // Landscape-only (ADR-0033): the rotate prompt covers the app while a phone shows a portrait viewport.
+  const orientation = new OrientationGate(window, appRoot);
 
   // --- AR data: downloaded on the first load, not when the first game starts (ADR-0027) -------------------------
   const assetBase = new URL(import.meta.env.BASE_URL || '/', location.href).href;
@@ -192,6 +195,7 @@ function boot(): void {
     store,
     camera,
     motion,
+    orientation,
     ensureVision,
     sfx,
     haptics,
@@ -326,6 +330,17 @@ function boot(): void {
     });
   };
   for (const t of unlockEvents) window.addEventListener(t, unlockAudio, { capture: true, passive: true });
+  // Buttons that start something (Create / Join / Practice / Scan / Start …) carry `data-lock-landscape`: on
+  // Android their tap enters fullscreen and locks the screen to landscape (ADR-0033). Capture phase: the request
+  // must run inside the gesture, before the screen's own handler navigates away.
+  document.addEventListener(
+    'click',
+    (ev) => {
+      const el = ev.target instanceof Element ? ev.target.closest('[data-lock-landscape]') : null;
+      if (el && !(el instanceof HTMLButtonElement && el.disabled)) void orientation.requestLandscape();
+    },
+    { capture: true },
+  );
   document.addEventListener('click', (ev) => {
     const target = ev.target instanceof Element ? ev.target.closest(TAP_FEEDBACK_SELECTOR) : null;
     if (!target || (target instanceof HTMLButtonElement && target.disabled)) return;

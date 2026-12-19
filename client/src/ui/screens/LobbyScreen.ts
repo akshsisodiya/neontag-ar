@@ -79,7 +79,7 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
       // --- me: outfit + team --------------------------------------------------------------------------------
       const mySwatch = h('span', { class: 'ui-swatch ui-swatch--lg', attrs: { 'aria-hidden': 'true' } });
       const myOutfitText = h('span', { class: 'lobby-me__status' });
-      const scanBtn = button('Scan', { variant: 'accent', small: true, icon: 'shirt', testid: 'lobby-scan', onClick: () => ctx.navigate({ name: 'calibrate', returnTo: 'lobby' }) });
+      const scanBtn = button('Scan', { variant: 'accent', small: true, icon: 'shirt', testid: 'lobby-scan', lockLandscape: true, onClick: () => ctx.navigate({ name: 'calibrate', returnTo: 'lobby' }) });
       const teamSeg = segmented<TeamId>({
         label: 'Your team',
         options: [
@@ -148,6 +148,7 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
 
       // --- tip ----------------------------------------------------------------------------------------------
       const resultsBtn = button('Last match results', { variant: 'ghost', small: true, icon: 'trophy', testid: 'lobby-results', onClick: () => ctx.navigate({ name: 'results' }) });
+      resultsBtn.classList.add('lobby-results-btn');
       const tip = h(
         'section',
         { class: 'lobby-tip' },
@@ -161,12 +162,12 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
       );
 
       // --- footer -------------------------------------------------------------------------------------------
-      const readyBtn = button('Ready', { variant: 'good', icon: 'check', testid: 'lobby-ready' });
+      const readyBtn = button('Ready', { variant: 'good', icon: 'check', testid: 'lobby-ready', lockLandscape: true });
       readyBtn.addEventListener('click', () => {
         const me = store.me();
         if (me && !conn.send({ t: 'ready', ready: !me.ready })) ctx.toast('Not connected — try again in a moment', 'error');
       });
-      const startBtn = button('Start match', { variant: 'primary', icon: 'play', testid: 'lobby-start' });
+      const startBtn = button('Start match', { variant: 'primary', icon: 'play', testid: 'lobby-start', lockLandscape: true });
       let startLockedUntil = 0;
       startBtn.addEventListener('click', () => {
         if (Date.now() < startLockedUntil) return;
@@ -185,7 +186,10 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
         { class: 'scr scr--lobby', testid: 'screen-lobby' },
         header,
         offlineBanner,
-        h('div', { class: 'lobby-grid' }, h('div', { class: 'lobby-col' }, invite, players, resultsBtn), h('div', { class: 'lobby-col' }, meCard, settingsCard, tip)),
+        // Landscape (ADR-0033): two columns — the invite code, your outfit, the settings and the tip on the left, only
+        // the players on the right, so the columns stay balanced as people join. One column (the narrowest phones,
+        // desktop portrait windows): the columns dissolve and CSS `order` puts the players right after the invite.
+        h('div', { class: 'lobby-grid' }, h('div', { class: 'lobby-col' }, invite, meCard, settingsCard, tip), h('div', { class: 'lobby-col' }, players, resultsBtn)),
         footer,
       );
       root.append(view);

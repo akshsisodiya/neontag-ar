@@ -40,6 +40,8 @@ export interface CalibrationDebugState {
   samples: number;
   signatureLength: number;
   error: string | null;
+  /** Scanning is held (page hidden or the rotate prompt is showing). */
+  paused: boolean;
 }
 
 /** Skeleton segments drawn as the live guide (BlazePose indices). */
@@ -113,7 +115,10 @@ class CalibrateController {
   private readonly cal = new Calibration();
   private readonly viewport = new Viewport();
   private disposed = false;
+  /** Scanning is held: the page is hidden and/or the rotate prompt covers the screen (ADR-0033). */
   private paused = false;
+  private hidden = false;
+  private rotateBlocked = false;
 
   private root!: HTMLElement;
   private stage!: HTMLElement;
@@ -258,9 +263,19 @@ class CalibrateController {
       this.d.add(() => ro.disconnect());
     }
     this.d.on(document, 'visibilitychange', () => {
-      if (document.hidden) this.pause();
-      else this.resume();
+      this.hidden = document.hidden;
+      this.syncPaused();
     });
+    // The rotate prompt hides the scan (phone held upright): stop collecting samples from frames the player cannot
+    // see or frame against the guide; a fresh scan starts when the phone is sideways again (ADR-0033).
+    this.rotateBlocked = this.ctx.orientation.blocked;
+    this.d.add(
+      this.ctx.orientation.onChange((blocked) => {
+        this.rotateBlocked = blocked;
+        this.syncPaused();
+      }),
+    );
+    this.paused = this.rotateBlocked;
     this.d.on(this.root, 'contextmenu', (e) => e.preventDefault());
     this.d.on(this.root, 'pointerdown', () => {
       this.ctx.sfx.unlock().catch(() => undefined);
@@ -540,6 +555,11 @@ class CalibrateController {
   // Visibility
   // -------------------------------------------------------------------------------------------------------
 
+  private syncPaused(): void {
+    if (this.hidden || this.rotateBlocked) this.pause();
+    else this.resume();
+  }
+
   private pause(): void {
     if (this.paused || this.disposed) return;
     this.paused = true;
@@ -697,6 +717,7 @@ class CalibrateController {
       samples: this.result ? this.result.samples : 0,
       signatureLength: this.result ? this.result.signature.length : 0,
       error: this.error.kind,
+      paused: this.paused,
     });
     this.debugFn = fn;
     const host = hookHost();

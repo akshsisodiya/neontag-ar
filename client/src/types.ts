@@ -598,6 +598,21 @@ export interface Screen {
   onBack?(): void;
 }
 
+/**
+ * Landscape-only app (ADR-0033, `ui/orientation.ts`): `blocked` is true while the "Turn your phone sideways" prompt
+ * covers the app (a phone / tablet showing a portrait viewport). Screens stay mounted under it but take no input.
+ */
+export interface OrientationApi {
+  readonly blocked: boolean;
+  /** Called with the new value whenever `blocked` changes; returns an unsubscribe function. */
+  onChange(cb: (blocked: boolean) => void): () => void;
+  /**
+   * Call synchronously in a user gesture: fullscreen + `screen.orientation.lock('landscape')` where the browser
+   * allows it (Android). Resolves true when locked; never rejects.
+   */
+  requestLandscape(): Promise<boolean>;
+}
+
 /** Shared services handed to every screen. Created once by main.ts. */
 export interface AppContext {
   conn: ConnectionApi;
@@ -608,6 +623,8 @@ export interface AppContext {
    * `motion.request()` as the first statement of its click handler (iOS asks for permission only in a user gesture).
    */
   motion: MotionSensorApi;
+  /** Rotate prompt / landscape lock (ADR-0033). */
+  orientation: OrientationApi;
   /** Lazily initialises the vision pipeline (shows progress via the callback). */
   ensureVision(onProgress?: (stage: string, fraction: number) => void): Promise<VisionPipelineApi>;
   sfx: SfxEngineApi;

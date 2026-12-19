@@ -3,17 +3,18 @@
 
 Outputs (in e2e/fixtures/):
   person.png            full-body person on a plain wall (source photo, black shirt)
-  solo_portrait.png     720x1280 portrait frame, one person centred (black shirt)
-  duo_landscape.png     1280x720 landscape frame, two people: left = black shirt, right = red shirt
-  solo_red_portrait.png 720x1280 portrait frame, the same person wearing a RED shirt
-  solo_portrait.y4m     2 s @ 15 fps of solo_portrait with a slight sway
-  solo_red_portrait.y4m 2 s @ 15 fps of solo_red_portrait with a slight sway
-  duo_landscape.y4m     2 s @ 15 fps of duo_landscape with a slight sway
-  empty_room.png        720x1280 portrait frame of an empty room (wall, floor, door, picture; nobody in it)
-  empty_room.y4m        2 s @ 15 fps of empty_room with light sensor noise (practice drones, ADR-0031)
+  solo_landscape.png     1280x720 landscape frame, one person centred (black shirt)
+  duo_landscape.png      1280x720 landscape frame, two people: left = black shirt, right = red shirt
+  solo_red_landscape.png 1280x720 landscape frame, the same person wearing a RED shirt
+  solo_landscape.y4m     2 s @ 15 fps of solo_landscape with a slight sway
+  solo_red_landscape.y4m 2 s @ 15 fps of solo_red_landscape with a slight sway
+  duo_landscape.y4m      2 s @ 15 fps of duo_landscape with a slight sway
+  empty_room.png         1280x720 landscape frame of an empty room (wall, floor, door, picture; nobody in it)
+  empty_room.y4m         2 s @ 15 fps of empty_room with light sensor noise (practice drones, ADR-0031)
 
-The duo's left person matches solo_portrait (black shirt) and the right person matches
-solo_red_portrait (red shirt): scanning each solo clip as an outfit signature should let the game
+The app is landscape-only (ADR-0033), so every clip is a landscape camera frame, as a phone held sideways
+delivers. The duo's left person matches solo_landscape (black shirt) and the right person matches
+solo_red_landscape (red shirt): scanning each solo clip as an outfit signature should let the game
 tell the two people in the duo clip apart.
 
 The source photo is MediaPipe's public test image `male_full_height_hands.jpg`
@@ -68,10 +69,10 @@ def scaled(img, height):
 
 
 def solo_frame(person, dx=0, red=False):
-    W, H = 720, 1280
+    W, H = 1280, 720
     frame = Image.new('RGB', (W, H), WALL)
-    p = scaled(red_shirt(person) if red else person, 1000)
-    frame.paste(p, ((W - p.width) // 2 + dx, 160))
+    p = scaled(red_shirt(person) if red else person, 640)
+    frame.paste(p, ((W - p.width) // 2 + dx, 50))
     return frame
 
 
@@ -88,15 +89,15 @@ def duo_frame(person, dx=0):
 def empty_room_frame(seed=0):
     """An empty room: wall, floor, a door and a picture frame. Light per-frame noise like a real sensor."""
     from PIL import ImageDraw
-    W, H = 720, 1280
+    W, H = 1280, 720
     frame = Image.new('RGB', (W, H), WALL)
     d = ImageDraw.Draw(frame)
-    d.rectangle([0, 900, W, H], fill=(150, 132, 112))          # floor
-    d.rectangle([0, 892, W, 900], fill=(235, 233, 230))        # skirting board
-    d.rectangle([470, 380, 650, 900], fill=(176, 160, 140))    # door
-    d.rectangle([470, 380, 650, 900], outline=(120, 108, 96), width=6)
-    d.ellipse([620, 640, 636, 656], fill=(90, 90, 90))         # door handle
-    d.rectangle([90, 300, 330, 470], fill=(70, 96, 120), outline=(40, 40, 40), width=8)  # picture
+    d.rectangle([0, 560, W, H], fill=(150, 132, 112))          # floor
+    d.rectangle([0, 552, W, 560], fill=(235, 233, 230))        # skirting board
+    d.rectangle([840, 170, 990, 560], fill=(176, 160, 140))    # door
+    d.rectangle([840, 170, 990, 560], outline=(120, 108, 96), width=6)
+    d.ellipse([962, 360, 976, 374], fill=(90, 90, 90))         # door handle
+    d.rectangle([220, 150, 460, 300], fill=(70, 96, 120), outline=(40, 40, 40), width=8)  # picture
     if seed:
         rng = random.Random(seed)
         px = frame.load()
@@ -130,13 +131,13 @@ def main():
     if only and not (only - {'empty_room'}):
         return 0
     person = load_person()
-    solo_frame(person).save(os.path.join(OUT, 'solo_portrait.png'))
-    solo_frame(person, red=True).save(os.path.join(OUT, 'solo_red_portrait.png'))
+    solo_frame(person).save(os.path.join(OUT, 'solo_landscape.png'))
+    solo_frame(person, red=True).save(os.path.join(OUT, 'solo_red_landscape.png'))
     duo_frame(person).save(os.path.join(OUT, 'duo_landscape.png'))
     n = FPS * SECONDS
     sway = [int(8 * __import__('math').sin(i / n * 6.283)) for i in range(n)]
-    write_y4m([solo_frame(person, d) for d in sway], os.path.join(OUT, 'solo_portrait.y4m'))
-    write_y4m([solo_frame(person, d, red=True) for d in sway], os.path.join(OUT, 'solo_red_portrait.y4m'))
+    write_y4m([solo_frame(person, d) for d in sway], os.path.join(OUT, 'solo_landscape.y4m'))
+    write_y4m([solo_frame(person, d, red=True) for d in sway], os.path.join(OUT, 'solo_red_landscape.y4m'))
     write_y4m([duo_frame(person, d) for d in sway], os.path.join(OUT, 'duo_landscape.y4m'))
     for f in sorted(os.listdir(OUT)):
         print(f'[fixtures] {f}: {os.path.getsize(os.path.join(OUT, f)) / 1e6:.1f} MB')

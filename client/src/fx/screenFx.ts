@@ -406,15 +406,19 @@ export class ScreenFx {
     ctx.drawImage(this.sprites.vignette(this.black), 0, 0, w, h);
 
     // Title.
-    if (!this.title || this.titleGen !== this.text.generation) {
-      this.titleStyle.size = clamp(w * 0.1, 28, 60);
+    // Also bounded by the height: on a short landscape phone (568×320) a width-only size ran the title under the
+    // kill feed on the right. Rebuilt when the size changes (e.g. after a rotation).
+    const titleSize = Math.round(clamp(Math.min(w * 0.1, h * 0.12), 28, 60));
+    if (!this.title || this.titleGen !== this.text.generation || this.titleStyle.size !== titleSize) {
+      this.titleStyle.size = titleSize;
       this.titleStyle.letterSpacing = this.titleStyle.size * 0.14;
       this.title = this.text.get(`death|${this.titleStyle.size}`, 'ELIMINATED', this.titleStyle);
       this.titleGen = this.text.generation;
     }
     const sp = this.title;
     const cx = w / 2;
-    const cy = h * 0.36;
+    // At least 130 px down: on a 320 px tall landscape phone the reconnect banner (top ≈ 70–104 px) sits above it.
+    const cy = Math.max(h * 0.36, 130);
     const x0 = cx - sp.w / 2;
     const y0 = cy - sp.h / 2;
     const glitch = since < GLITCH_MS ? 1 - since / GLITCH_MS : 0;

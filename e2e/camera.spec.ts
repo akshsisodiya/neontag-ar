@@ -5,7 +5,7 @@
 // (iOS ends the track there) and the restart when the track ends while visible. Each time the game's video must sit
 // in the stage, fill it (object-fit: cover) and feed detection.
 import { expect, test, type Page } from '@playwright/test';
-import { PORTRAIT, calibrationState, closePlayers, expectNoErrors, launchPlayer, openHome, waitForDebug, waitRoute, type GameDebugState, type Player } from './helpers';
+import { LANDSCAPE, calibrationState, closePlayers, expectNoErrors, launchPlayer, openHome, waitForDebug, waitRoute, type GameDebugState, type Player } from './helpers';
 
 interface CameraLog {
   assigns: number;
@@ -162,7 +162,7 @@ async function exitPractice(page: Page): Promise<void> {
 test('camera: every stream gets a fresh <video> that fills the stage', async () => {
   let player: Player | undefined;
   try {
-    player = await launchPlayer('solo', 'solo_portrait', PORTRAIT);
+    player = await launchPlayer('solo', 'solo_landscape', LANDSCAPE);
     const page = player.page;
     await page.addInitScript(installHooks);
     await openHome(player, 'Solo');

@@ -4,7 +4,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import {
   LANDSCAPE,
-  PORTRAIT,
   calibrationState,
   closePlayers,
   createRoom,
@@ -60,8 +59,8 @@ test('outfit scans tell two players apart on the host camera', async () => {
   try {
     [host, black, red] = await Promise.all([
       launchPlayer('host', 'duo_landscape', LANDSCAPE),
-      launchPlayer('black', 'solo_portrait', PORTRAIT),
-      launchPlayer('red', 'solo_red_portrait', PORTRAIT),
+      launchPlayer('black', 'solo_landscape', LANDSCAPE),
+      launchPlayer('red', 'solo_red_landscape', LANDSCAPE),
     ]);
     const h = host.page;
 

@@ -3,7 +3,7 @@
 // kill feeds show the kill, the host ends the match and both see the results.
 import { expect, test, type Page } from '@playwright/test';
 import {
-  PORTRAIT,
+  LANDSCAPE,
   closePlayers,
   createRoom,
   debug,
@@ -33,8 +33,8 @@ test('host shoots the guest: hit, kill, respawn, kill feed and results', async (
   let host: Player | undefined;
   let guest: Player | undefined;
   try {
-    host = await launchPlayer('host', 'solo_portrait', PORTRAIT);
-    guest = await launchPlayer('guest', 'solo_portrait', PORTRAIT);
+    host = await launchPlayer('host', 'solo_landscape', LANDSCAPE);
+    guest = await launchPlayer('guest', 'solo_landscape', LANDSCAPE);
     const h = host.page;
     const g = guest.page;
 

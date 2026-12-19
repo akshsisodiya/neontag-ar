@@ -812,6 +812,18 @@
   .nt-game .nt-death {
     top: calc(36% + 40px);
   }
+  /* No room under the death overlay on a phone held sideways: its "BY NAME" already says who hit last. */
+  .nt-game :has(> .nt-death:not([hidden])) > .nt-notices {
+    visibility: hidden;
+  }
+}
+
+/* The shortest landscape phones (568×320): the canvas "ELIMINATED" title sits at least 130 px down (screenFx), under
+   the reconnect banner, so the death overlay below it moves down a step too. */
+@media (max-height: 360px) {
+  .nt-game .nt-death {
+    top: calc(36% + 50px);
+  }
 }
 
 /* Narrow portrait phones: keep the top bar from colliding with the centred timer. */
@@ -870,13 +882,19 @@
   position: absolute;
   inset: 0;
   display: flex;
-  align-items: center;
+  /* Centred with auto margins (below), not align-items: center, so a panel taller than a short landscape screen
+     scrolls from its top instead of being cut off above it. */
+  align-items: flex-start;
   justify-content: center;
   padding: calc(var(--safe-t) + 16px) calc(var(--safe-r) + 16px) calc(var(--safe-b) + 16px) calc(var(--safe-l) + 16px);
   background: rgba(3, 6, 12, 0.72);
   overflow-y: auto;
   touch-action: pan-y;
   z-index: 5;
+}
+:is(.nt-game, .nt-cal) .nt-layer > * {
+  margin-top: auto;
+  margin-bottom: auto;
 }
 :is(.nt-game, .nt-cal) .nt-loading {
   background: radial-gradient(ellipse at center, rgba(7, 11, 20, 0.86), rgba(3, 5, 10, 0.97));
@@ -993,12 +1011,13 @@
 
 /* In-game menu: bottom sheet. */
 .nt-game .nt-menu {
-  align-items: flex-end;
+  align-items: flex-start;
 }
+/* margin-top: auto instead of align-items: flex-end, so a menu taller than the screen scrolls from its top. */
 .nt-game .nt-menu__sheet {
   width: 100%;
   max-width: 460px;
-  margin: 0 auto;
+  margin: auto auto 0;
   padding: 12px 14px 14px;
   display: flex;
   flex-direction: column;
@@ -1041,6 +1060,23 @@
 }
 .nt-game .nt-confirm {
   z-index: 6;
+}
+
+/* Phones sideways (ADR-0033): the in-game menu in two columns, so it fits a 320 px tall screen without scrolling. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .nt-game .nt-menu__sheet {
+    max-width: 640px;
+    padding: 10px 12px 12px;
+  }
+  .nt-game .nt-menu__list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .nt-game .nt-menu__item {
+    min-height: 52px;
+    padding: 0 16px;
+    font-size: 15px;
+  }
 }
 
 /* ------------------------------------------------------------------------------------------------------- */
@@ -1198,6 +1234,81 @@
 }
 .nt-cal .nt-card__actions {
   margin-top: 0;
+}
+
+/* Phones sideways (ADR-0033): the status / result panel moves to the bottom-right corner, so the person in the
+   middle of the picture stays visible while scanning. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .nt-cal :is(.nt-cal__panel, .nt-cal__result) {
+    left: auto;
+    right: calc(var(--safe-r) + 12px);
+    bottom: calc(var(--safe-b) + 12px);
+    margin: 0;
+    width: min(calc(42% - var(--safe-r)), 380px);
+    padding: 10px 12px;
+  }
+  .nt-cal .nt-cal__result {
+    gap: 10px;
+  }
+  .nt-cal .nt-cal__swatch {
+    width: 48px;
+    height: 48px;
+  }
+  .nt-cal .nt-cal__result .nt-btn {
+    min-height: 50px;
+    padding: 0 12px;
+  }
+}
+/* The smallest phones sideways (568×320, 667×375): the framing guide spans the centre ±~75 px, so the panel gets
+   narrower — a single-line status beside a smaller ring, no secondary hint, Save / Rescan stacked. */
+@media (orientation: landscape) and (max-height: 500px) and (max-width: 720px) {
+  .nt-cal :is(.nt-cal__panel, .nt-cal__result) {
+    width: min(calc(30% - var(--safe-r)), 210px);
+    padding: 8px 10px;
+  }
+  .nt-cal .nt-cal__panel {
+    gap: 10px;
+  }
+  .nt-cal .nt-ring__wrap {
+    width: 52px;
+    height: 52px;
+  }
+  .nt-cal .nt-ring__text {
+    font-size: 13px;
+  }
+  .nt-cal .nt-cal__status {
+    font-size: 14px;
+    line-height: 1.15;
+    letter-spacing: 0.03em;
+  }
+  .nt-cal .nt-cal__hint {
+    display: none;
+  }
+  .nt-cal .nt-cal__result {
+    gap: 8px;
+  }
+  .nt-cal .nt-cal__result-row {
+    gap: 10px;
+  }
+  .nt-cal .nt-cal__swatch {
+    width: 40px;
+    height: 40px;
+  }
+  .nt-cal .nt-cal__result-title {
+    font-size: 11px;
+    letter-spacing: 0.12em;
+  }
+  .nt-cal .nt-cal__quality {
+    font-size: 15px;
+  }
+  .nt-cal .nt-cal__result .nt-card__actions {
+    flex-direction: column;
+    gap: 8px;
+  }
+  .nt-cal .nt-cal__result .nt-btn {
+    flex: none;
+    min-height: 44px;
+  }
 }
 
 /* Tinted borders / glows where color-mix() exists (Chrome 111+, Safari 16.2+); plain fallbacks above. */

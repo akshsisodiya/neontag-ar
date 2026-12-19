@@ -493,6 +493,8 @@ const ctx: AppContext = {
   store,
   camera,
   motion: createBrowserMotionSensor(),
+  // The dev harness has no rotate prompt (ADR-0033): never blocked, no lock.
+  orientation: { blocked: false, onChange: () => () => undefined, requestLandscape: () => Promise.resolve(false) },
   ensureVision,
   sfx,
   haptics,

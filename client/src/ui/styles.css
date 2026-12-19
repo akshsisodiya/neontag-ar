@@ -1680,6 +1680,35 @@ button {
   min-width: 0;
 }
 
+/* One column: the two column wrappers dissolve, and who joined comes right after the invite. */
+.lobby-grid > .lobby-col {
+  display: contents;
+}
+
+.lobby-grid .lobby-invite {
+  order: 1;
+}
+
+.lobby-grid .lobby-players {
+  order: 2;
+}
+
+.lobby-grid .lobby-results-btn {
+  order: 3;
+}
+
+.lobby-grid .lobby-me {
+  order: 4;
+}
+
+.lobby-grid .lobby-settings {
+  order: 5;
+}
+
+.lobby-grid .lobby-tip {
+  order: 6;
+}
+
 .lobby-invite {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 118px;
@@ -2368,6 +2397,10 @@ td.res-table__name {
     gap: 20px;
   }
 
+  .lobby-grid > .lobby-col {
+    display: flex;
+  }
+
   .scr--lobby .scr-actions {
     justify-content: center;
   }
@@ -2377,23 +2410,474 @@ td.res-table__name {
   }
 }
 
-/* Phones in landscape: less vertical chrome. */
-@media (max-height: 520px) and (orientation: landscape) {
-  .home-hero__logo {
-    width: 56px;
-    height: 56px;
+/* ------------------------------------------------------------------------------------------------------------
+   Landscape (ADR-0033): the app is played with the phone sideways, so landscape is the main layout. Phones are
+   short (320-430 px CSS): two columns instead of one tall column, the primary action always on screen. The portrait
+   rules above remain for desktop windows and split screens (phones in portrait see the rotate prompt).
+   ------------------------------------------------------------------------------------------------------------ */
+@media (orientation: landscape) and (min-width: 540px) {
+  .scr {
+    max-width: 1100px;
+    padding-left: calc(var(--safe-l) + 20px);
+    padding-right: calc(var(--safe-r) + 20px);
+  }
+
+  /* --- Home: header, hero and tools on the left; the create / join card on the right, from the top --- */
+  .scr.scr--home {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(280px, 1.05fr);
+    grid-template-areas:
+      'top card'
+      'assets card'
+      'hero card'
+      'notice card'
+      'tools card'
+      'install card'
+      'howto howto'
+      'foot foot';
+    grid-template-rows: auto auto auto auto auto 1fr auto auto;
+    align-content: start;
+    gap: 0 20px;
+  }
+
+  .scr--home > * {
+    min-width: 0;
+    margin-bottom: 12px;
+  }
+
+  .home-top {
+    grid-area: top;
+    gap: 8px;
+  }
+
+  .home-assets {
+    grid-area: assets;
+  }
+
+  /* In the narrow column the button goes under the text when both do not fit. */
+  .home-assets:not([data-state='ready']) .home-assets__row {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+
+  .home-assets:not([data-state='ready']) .home-assets__text {
+    flex: 1 1 150px;
+  }
+
+  .home-assets[data-state='ready'] .home-assets__text {
+    white-space: nowrap;
+  }
+
+  /* Ready: the small chip sits in the header row, between the connection chip and Settings. */
+  .home-assets[data-state='ready'] {
+    grid-area: top;
+    justify-self: center;
+    align-self: center;
+  }
+
+  .home-hero {
+    grid-area: hero;
+  }
+
+  .home-notice {
+    grid-area: notice;
+  }
+
+  .home-card {
+    grid-area: card;
+    align-self: start;
+  }
+
+  .home-tools {
+    grid-area: tools;
+  }
+
+  .home-install {
+    grid-area: install;
+  }
+
+  .home-howto {
+    grid-area: howto;
+  }
+
+  .home-foot {
+    grid-area: foot;
   }
 
   .home-title {
-    font-size: 44px;
+    font-size: clamp(32px, 6.2vw, 68px);
+  }
+  /* --- Lobby: invite + players | your outfit + settings + tips --- */
+  .scr--lobby {
+    max-width: 1100px;
+  }
+
+  .scr--lobby .scr-actions {
+    justify-content: flex-end;
+  }
+
+  .scr--lobby .scr-actions .ui-btn {
+    flex: 0 1 360px;
+  }
+
+  /* --- Results: banner (and team scores) beside the table; the actions in one row --- */
+  .scr.scr--results {
+    max-width: 1100px;
+    display: grid;
+    grid-template-columns: minmax(0, 0.75fr) minmax(0, 1.25fr);
+    grid-template-rows: auto auto auto 1fr auto;
+    grid-template-areas:
+      'top top'
+      'banner card'
+      'teams card'
+      '. card'
+      'actions actions';
+    gap: 0 18px;
+  }
+
+  .scr--results > * {
+    min-width: 0;
+    margin-bottom: 14px;
+  }
+
+  .scr--results > .scr-top {
+    grid-area: top;
+  }
+
+  .scr--results > .res-banner {
+    grid-area: banner;
+  }
+
+  .scr--results > .res-teams {
+    grid-area: teams;
+  }
+
+  .scr--results > .res-card {
+    grid-area: card;
+    align-self: start;
+    /* Never push the page sideways: a long table scrolls inside its card. */
+    overflow-x: auto;
+  }
+
+  .scr--results > .scr-actions {
+    grid-area: actions;
+    margin-bottom: 0;
+  }
+
+  .scr--results .scr-actions .ui-btn {
+    flex: 1 1 0;
+  }
+
+  .scr--results .scr-actions .ui-btn--primary {
+    flex: 2 1 0;
+  }
+
+  /* --- Sheets: centred, not edge to edge. A centred panel already clears the notch by the margin around it, so
+     only the part of the inset that reaches into the panel is added to its padding. --- */
+  .ui-sheet__panel {
+    max-width: 640px;
+    padding-left: calc(20px + max(0px, var(--safe-l) - max(0px, (100vw - 640px) / 2)));
+    padding-right: calc(20px + max(0px, var(--safe-r) - max(0px, (100vw - 640px) / 2)));
+  }
+}
+
+/* Lobby in two columns once each column can hold the invite card and a player row (>= 300 px). */
+@media (orientation: landscape) and (min-width: 640px) {
+  .lobby-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 16px;
+  }
+
+  .lobby-grid > .lobby-col {
+    display: flex;
+  }
+}
+
+/* A card wide enough for the code and Join side by side (container query: the card's own width). */
+@media (orientation: landscape) and (min-width: 540px) {
+  .home-card {
+    container-type: inline-size;
+  }
+}
+
+@container (min-width: 380px) {
+  .home-join {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: stretch;
+    gap: 12px 10px;
+  }
+
+  .home-join > .ui-divider {
+    grid-column: 1 / -1;
+  }
+
+  .home-join .codebox__cells {
+    width: auto;
+    grid-template-columns: repeat(4, 46px);
+    gap: 6px;
+  }
+
+  .home-join > .ui-btn {
+    min-height: 0;
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+}
+
+/* Narrow landscape phones: a tighter standings table (the own row stays highlighted without the YOU tag). */
+@media (orientation: landscape) and (min-width: 540px) and (max-width: 719px) {
+  .res-table td {
+    padding: 10px 4px;
+    font-size: 15px;
+  }
+
+  .res-table th {
+    padding: 8px 4px;
+    letter-spacing: 0.08em;
+  }
+
+  .res-name {
+    max-width: 6em;
+  }
+
+  .res-table .ui-tag {
+    display: none;
+  }
+}
+
+/* Narrow landscape phones: the header row (left column) holds the connection chip, the "AR ready" chip and
+   Settings. While online the connection chip shows only its dot (the text stays for screen readers); while it
+   says "Reconnecting…" the AR chip shows only its icon. */
+@media (orientation: landscape) and (min-width: 540px) and (max-width: 719px) {
+  .home-top .app-conn[data-state='open'] {
+    padding: 0 11px;
+  }
+
+  .home-top .app-conn[data-state='open'] .app-conn__text,
+  .scr--home:has(.app-conn:not([data-state='open'])) .home-assets[data-state='ready'] .home-assets__text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* The shortest phones sideways (iPhone SE 1st gen: 320 px): no tagline under the title. */
+@media (orientation: landscape) and (max-height: 340px) {
+  .home-tagline {
+    display: none;
+  }
+}
+
+/* Short landscape screens (phones sideways: 320-430 px tall). */
+@media (orientation: landscape) and (max-height: 500px) {
+  .scr {
+    gap: 12px;
+    padding-top: calc(var(--safe-t) + 8px);
+  }
+
+  .scr-top {
+    min-height: 44px;
+  }
+
+  .scr-top .ui-btn {
+    min-height: 44px;
   }
 
   .scr-actions {
-    padding-top: 10px;
+    padding: 8px 0 calc(var(--safe-b) + 8px);
   }
 
   .scr-actions .ui-btn {
-    min-height: 52px;
+    min-height: 50px;
+    font-size: 17px;
+  }
+
+  .ui-card {
+    padding: 12px 14px;
+  }
+
+  /* Home */
+  .home-hero {
+    gap: 2px;
+  }
+
+  .home-hero__logo {
+    width: 48px;
+    height: 48px;
+    margin-bottom: 2px;
+  }
+
+  .home-tagline {
+    margin-top: 4px;
+    font-size: 14px;
+    line-height: 1.3;
+  }
+
+  .home-card {
+    gap: 10px;
+    padding: 12px 14px;
+  }
+
+  .home-card > .ui-btn {
+    min-height: 50px;
+    font-size: 17px;
+  }
+
+  .home-card .ui-input {
+    height: 46px;
+    font-size: 19px;
+  }
+
+  .home-join {
+    gap: 8px;
+  }
+
+  .home-join .codebox__cell {
+    height: 50px;
+    font-size: 28px;
+  }
+
+  .home-join > .ui-btn {
+    min-height: 50px;
+    font-size: 17px;
+  }
+
+  /* Practice / Scan: compact rows (icon left, label + line under it). */
+  .home-tools {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .home-tools .ui-btn {
+    flex-direction: row;
+    justify-content: flex-start;
+    text-align: left;
+    gap: 12px;
+    min-height: 56px;
+    padding: 8px 14px;
+  }
+
+  .home-tools .ui-btn .ui-icon {
+    width: 24px;
+    height: 24px;
+  }
+
+  .home-tools .ui-btn__text {
+    align-items: flex-start;
+  }
+
+  /* Results */
+  .res-banner {
+    padding: 14px 14px 12px;
+  }
+
+  .res-banner__icon {
+    width: 44px;
+    height: 44px;
+    margin-bottom: 4px;
+  }
+
+  .res-banner__icon .ui-icon {
+    width: 24px;
+    height: 24px;
+  }
+
+  .res-banner__title {
+    font-size: clamp(28px, 5vw, 44px);
+  }
+
+  .res-banner__sub {
+    margin-top: 6px;
+    font-size: 14px;
+  }
+
+  /* Lobby */
+  .lobby-code {
+    font-size: 44px;
+  }
+
+  .lobby-invite {
+    grid-template-columns: minmax(0, 1fr) 92px;
+  }
+
+  .lobby-qr__code {
+    width: 92px;
+  }
+
+  .lobby-invite__actions {
+    margin-top: 4px;
+  }
+
+  .lobby-invite__actions .ui-btn {
+    min-height: 44px;
+  }
+
+  /* Sheets: nearly full height (the panel scrolls), smaller head. */
+  .ui-sheet__panel {
+    max-height: calc(100dvh - var(--safe-t) - 8px);
+    padding-top: 12px;
+    padding-bottom: calc(var(--safe-b) + 14px);
+  }
+
+  .ui-sheet__title {
+    font-size: 19px;
+  }
+
+  .ui-sheet__group {
+    padding-top: 10px;
+  }
+
+  /* Inline sheet actions (the install sheet's Got it / Copy link) stay in view at the bottom of the panel, clear of
+     the home indicator, while the steps above them scroll: sideways, the whole sheet rarely fits. */
+  .ui-sheet__panel .scr-actions.scr-actions--inline {
+    position: sticky;
+    bottom: calc(-1 * (var(--safe-b) + 14px));
+    z-index: 1;
+    margin: 6px 0 calc(-1 * (var(--safe-b) + 14px));
+    padding: 8px 0 calc(var(--safe-b) + 10px);
+    background: linear-gradient(180deg, rgba(8, 14, 28, 0), rgba(8, 14, 28, 0.98) 8px);
+  }
+
+  .ui-sheet__panel .scr-actions.scr-actions--inline .ui-btn {
+    min-height: 48px;
+  }
+
+  .install-steps {
+    gap: 6px;
+  }
+
+  .install-step {
+    padding: 6px 10px;
+    font-size: 14px;
+    line-height: 1.3;
+  }
+
+  .install-step__icon {
+    width: 30px;
+    height: 30px;
+  }
+
+  /* Toasts and the update banner: narrower, so they cover less of a short screen. */
+  .app-update {
+    top: calc(var(--safe-t) + 6px);
+    width: min(80vw, 520px);
+    padding: 6px 6px 6px 12px;
+  }
+
+  .app-toasts {
+    top: calc(var(--safe-t) + 6px);
+    width: min(70vw, 480px);
+  }
+
+  .app-toast {
+    padding: 9px 14px;
+    font-size: 15px;
   }
 }
 
@@ -2430,5 +2914,99 @@ td.res-table__name {
   .ui-spinner {
     animation-duration: 1.6s !important;
     animation-iteration-count: infinite !important;
+  }
+}
+
+/* ============================================================================================================
+   Rotate prompt (ADR-0033): covers everything (sheets, toasts, the update banner, the game) while a phone shows a
+   portrait viewport. Opaque: the app under it keeps running but must not be seen half laid out.
+   ============================================================================================================ */
+
+.rotate-prompt {
+  position: fixed;
+  inset: 0;
+  z-index: 5000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: calc(24px + var(--safe-t)) calc(28px + var(--safe-r)) calc(24px + var(--safe-b)) calc(28px + var(--safe-l));
+  text-align: center;
+  background:
+    radial-gradient(120% 60% at 50% 0%, rgba(0, 229, 255, 0.16), transparent 65%),
+    radial-gradient(100% 50% at 50% 110%, rgba(255, 43, 214, 0.14), transparent 65%),
+    var(--bg);
+  touch-action: none;
+}
+
+.rotate-prompt__art {
+  width: 120px;
+  height: 120px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 8px;
+}
+
+.rotate-prompt__phone {
+  width: 84px;
+  height: 84px;
+  color: var(--accent);
+  stroke-width: 1.4;
+  filter: drop-shadow(0 0 10px rgba(0, 229, 255, 0.55));
+  animation: rotate-prompt-turn 2.4s ease-in-out infinite;
+}
+
+@keyframes rotate-prompt-turn {
+  0%,
+  20% {
+    transform: rotate(0deg);
+  }
+  50%,
+  80% {
+    transform: rotate(-90deg);
+  }
+  100% {
+    transform: rotate(0deg);
+  }
+}
+
+.rotate-prompt__title {
+  margin: 0;
+  font-size: 28px;
+  line-height: 1.15;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text);
+  text-shadow: 0 0 14px rgba(0, 229, 255, 0.45);
+}
+
+.rotate-prompt__text,
+.rotate-prompt__hint {
+  margin: 0;
+  max-width: 320px;
+  font-size: 17px;
+  color: var(--muted);
+}
+
+.rotate-prompt__hint {
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  font-size: 15px;
+  color: var(--text);
+}
+
+.rotate-prompt__lock {
+  margin-top: 8px;
+  min-width: 240px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rotate-prompt__phone {
+    animation: none;
+    transform: rotate(-90deg);
   }
 }

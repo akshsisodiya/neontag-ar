@@ -2,12 +2,12 @@
 // firing at it reduces its health, five pistol torso hits eliminate it and it respawns. Practice drones are switched
 // off here (practice-drones.spec.ts covers them).
 import { expect, test } from '@playwright/test';
-import { PORTRAIT, closePlayers, debug, expectNoErrors, launchPlayer, openHome, pressFire, screenshot, waitForDebug, waitRoute, type Player } from './helpers';
+import { LANDSCAPE, closePlayers, debug, expectNoErrors, launchPlayer, openHome, pressFire, screenshot, waitForDebug, waitRoute, type Player } from './helpers';
 
 test('practice: dummy nameplate, hits reduce its HP', async () => {
   let player: Player | undefined;
   try {
-    player = await launchPlayer('solo', 'solo_portrait', PORTRAIT);
+    player = await launchPlayer('solo', 'solo_landscape', LANDSCAPE);
     const page = player.page;
     // People only: no practice drones (drone 1 starts at the crosshair and would take the aim). See practice-drones.spec.ts.
     await page.addInitScript(() => {
