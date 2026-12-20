@@ -10,8 +10,9 @@
 // (u, v) + trackId and are re-projected from that track's latest body every frame; if the track
 // disappears the last known body is kept and the effect fades out.
 
-import { WEAPONS } from '../../../shared/constants';
-import type { HitZone, WeaponId } from '../../../shared/constants';
+import { BONUS_WEAPONS, WEAPONS } from '../../../shared/constants';
+import type { AnyWeaponId, HitZone } from '../../../shared/constants';
+import { isAnyWeaponId, isBonusWeaponId, weaponDef } from '../../../shared/rules';
 import type {
   BodyAnchor,
   BodyShapes,
@@ -38,6 +39,7 @@ import { defaultCanvasFactory, get2d } from './canvas';
 import type { ColorEntry } from './color';
 import { ColorTable } from './color';
 import { CrosshairRenderer } from './crosshair';
+import { BonusRenderer, PEARL } from './bonus';
 import { DroneRenderer } from './drone';
 import { clamp, clamp01, easeInQuad, easeOutBack, easeOutCubic, lerp } from './easing';
 import { GunView } from './gun';
@@ -69,12 +71,17 @@ const SHIELD_COLOR = '#7DF9FF';
 const GOLD = '#FFD23F';
 const BLOCK_BLUE = '#4DA6FF';
 
-const TRACER: Record<WeaponId, { life: number; width: number }> = {
+const TRACER: Record<AnyWeaponId, { life: number; width: number }> = {
   blaster: { life: 125, width: 6 },
   rifle: { life: 90, width: 4.4 },
   rail: { life: 160, width: 13 },
+  nova: { life: 170, width: 11 },
 };
-const IMPACT_POWER: Record<WeaponId, number> = { blaster: 1, rifle: 0.72, rail: 1.8 };
+const IMPACT_POWER: Record<AnyWeaponId, number> = { blaster: 1, rifle: 0.72, rail: 1.8, nova: 1.6 };
+/** Bonus shield hex shell: resting alpha and the flare after an absorbed hit (ADR-0034). */
+const SHELL_ALPHA = 0.22;
+const SHELL_FLARE_ALPHA = 0.6;
+const SHELL_FLARE_MS = 250;
 
 /** Upper bound on live scorch marks (oldest dropped first). */
 const MAX_SCORCHES = 24;
@@ -185,22 +192,27 @@ interface TrackState {
   isDrone: boolean;
   /** Last spark / smoke emission of a damaged drone. */
   smokeT: number;
+  /** Last hit absorbed by a bonus shield (shell flare). */
+  bonusShieldHitT0: number;
 }
 
 /** A damaged practice drone emits a spark / smoke puff this often (ms). */
 const DRONE_SMOKE_MS = 120;
 
 type Command =
-  | { k: 'fire'; weapon: WeaponId; x: number; y: number; hit: LocalHitInfo | null; color: string }
-  | { k: 'confirm'; hit: LocalHitInfo | null; damage: number; killed: boolean }
+  | { k: 'fire'; weapon: AnyWeaponId; x: number; y: number; hit: LocalHitInfo | null; color: string }
+  | { k: 'confirm'; hit: LocalHitInfo | null; damage: number; killed: boolean; shielded: number }
+  | { k: 'shieldHit'; trackId: number; anchor: BodyAnchor | null; absorbed: number; broke: boolean }
+  | { k: 'shieldTaken'; amount: number }
+  | { k: 'bonusClaimed'; x: number; y: number; size: number }
   | { k: 'blocked'; trackId: number | null; anchor: BodyAnchor | null }
   | { k: 'remoteFire'; trackId: number; color: string }
   | { k: 'remoteImpact'; trackId: number; anchor: BodyAnchor | null; zone: HitZone; color: string; killed: boolean }
   | { k: 'damage'; amount: number; color: string }
   | { k: 'death' }
   | { k: 'respawn' }
-  | { k: 'reload'; weapon: WeaponId; durationMs: number }
-  | { k: 'switch'; weapon: WeaponId };
+  | { k: 'reload'; weapon: AnyWeaponId; durationMs: number }
+  | { k: 'switch'; weapon: AnyWeaponId };
 
 function copyHit(hit: LocalHitInfo | null): LocalHitInfo | null {
   if (!hit) return null;
@@ -211,12 +223,11 @@ function finiteOr(x: number, fallback: number): number {
   return Number.isFinite(x) ? x : fallback;
 }
 
-/** Removes expired timed effects in place (no allocation). */
-function isWeaponId(w: unknown): w is WeaponId {
-  return typeof w === 'string' && Object.prototype.hasOwnProperty.call(WEAPONS, w);
+function isWeaponId(w: unknown): w is AnyWeaponId {
+  return isAnyWeaponId(w);
 }
 
-function safeWeapon(w: WeaponId): WeaponId {
+function safeWeapon(w: AnyWeaponId): AnyWeaponId {
   return isWeaponId(w) ? w : 'blaster';
 }
 
@@ -225,6 +236,7 @@ function scorchFade(k: number): number {
   return k < 0.45 ? 1 : clamp01(1 - (k - 0.45) / 0.55);
 }
 
+/** Removes expired timed effects in place (no allocation). */
 function compact<T extends TimedFx>(list: T[], now: number): void {
   let w = 0;
   for (let i = 0; i < list.length; i++) {
@@ -247,12 +259,13 @@ export class FxEngine implements FxEngineApi {
   private readonly plates: NameplateRenderer;
   private readonly screen: ScreenFx;
   private readonly drones: DroneRenderer;
+  private readonly bonus: BonusRenderer;
 
   private w = 0;
   private h = 0;
   private dpr = 1;
   private lastNow = NaN;
-  private hudWeapon: WeaponId = 'blaster';
+  private hudWeapon: AnyWeaponId = 'blaster';
 
   private readonly tracks = new Map<number, TrackState>();
   private readonly pending: Command[] = [];
@@ -285,6 +298,8 @@ export class FxEngine implements FxEngineApi {
   private readonly gold: ColorEntry;
   private readonly shieldColor: ColorEntry;
   private readonly blockColor: ColorEntry;
+  private readonly pearl: ColorEntry;
+  private readonly bonusGold: ColorEntry;
   private readonly skeletonColor: ColorEntry;
 
   private readonly numberStyle: TextStyle = makeStyle({ size: 22, weight: 900, strokeWidth: 3.5, letterSpacing: 0.5, stroke: 'rgba(12,4,14,0.92)' });
@@ -314,10 +329,13 @@ export class FxEngine implements FxEngineApi {
     this.plates = new NameplateRenderer(this.colors, this.text);
     this.screen = new ScreenFx(this.create, this.colors, this.sprites, this.text, this.rng);
     this.drones = new DroneRenderer(this.create, this.colors, this.sprites);
+    this.bonus = new BonusRenderer(this.create);
     this.white = this.colors.get('#FFFFFF');
     this.gold = this.colors.get(GOLD);
     this.shieldColor = this.colors.get(SHIELD_COLOR);
     this.blockColor = this.colors.get(BLOCK_BLUE);
+    this.pearl = this.colors.get(PEARL);
+    this.bonusGold = this.colors.get(BONUS_WEAPONS.nova.accent);
     this.skeletonColor = this.colors.get('#B6FF00');
     this.localColor = this.colors.get(WEAPONS.blaster.accent);
     this.watchFonts();
@@ -376,6 +394,7 @@ export class FxEngine implements FxEngineApi {
 
     if (hud.showSkeleton) this.drawSkeletons(ctx, targets);
     this.drones.draw(ctx, targets, now, dpr, this.shake.x * dpr, this.shake.y * dpr);
+    if (hud.bonus && hud.bonus.active) this.bonus.draw(ctx, hud.bonus, now / 1000, dpr, this.shake.x * dpr, this.shake.y * dpr, hud.reducedMotion === true);
     this.emitDroneDamage(targets, now);
     this.drawBodyFlashes(ctx, now);
     this.drawScorches(ctx, now);
@@ -386,11 +405,17 @@ export class FxEngine implements FxEngineApi {
     this.drawRings(ctx, now);
     this.drawFlashes(ctx, now);
     this.drawTracers(ctx, now);
-    if (hud.pointers && hud.pointers.length > 0) this.drones.drawPointers(ctx, hud.pointers, now, dpr, this.shake.x * dpr, this.shake.y * dpr);
+    if (hud.pointers && hud.pointers.length > 0) {
+      this.drones.drawPointers(ctx, hud.pointers, now, dpr, this.shake.x * dpr, this.shake.y * dpr);
+      for (let i = 0; i < hud.pointers.length; i++) {
+        const p = hud.pointers[i];
+        if (p.active && p.kind === 'bonus') this.bonus.drawPointer(ctx, p, now / 1000, dpr, this.shake.x * dpr, this.shake.y * dpr, hud.reducedMotion === true);
+      }
+    }
     this.drawTexts(ctx, now);
 
     const aimedLabel = this.aimedLabel(targets);
-    const accent = this.colors.get(WEAPONS[hud.weapon].accent);
+    const accent = this.colors.get(weaponDef(hud.weapon).accent);
     const scoped = hud.zoom > 1.001;
     if (scoped) this.screen.drawScope(ctx, hud.zoom, accent, now);
     else this.screen.drawScope(ctx, 1, accent, now);
@@ -406,12 +431,29 @@ export class FxEngine implements FxEngineApi {
     this.collectGarbage(now);
   }
 
-  fire(weapon: WeaponId, aimPoint: Vec2, hit: LocalHitInfo | null, color: string): void {
+  fire(weapon: AnyWeaponId, aimPoint: Vec2, hit: LocalHitInfo | null, color: string): void {
     this.enqueue({ k: 'fire', weapon: safeWeapon(weapon), x: aimPoint.x, y: aimPoint.y, hit: copyHit(hit), color });
   }
 
-  confirmHit(hit: LocalHitInfo | null, damage: number, killed: boolean): void {
-    this.enqueue({ k: 'confirm', hit: copyHit(hit), damage, killed });
+  confirmHit(hit: LocalHitInfo | null, damage: number, killed: boolean, shielded = 0): void {
+    this.enqueue({ k: 'confirm', hit: copyHit(hit), damage, killed, shielded: finiteOr(shielded, 0) });
+  }
+
+  shieldHit(trackId: number, anchor: BodyAnchor | null, absorbed: number, broke: boolean): void {
+    this.enqueue({ k: 'shieldHit', trackId, anchor: anchor ? { u: anchor.u, v: anchor.v } : null, absorbed, broke });
+  }
+
+  shieldTaken(absorbed: number): void {
+    this.enqueue({ k: 'shieldTaken', amount: absorbed });
+  }
+
+  bonusClaimed(x: number, y: number, size: number): void {
+    this.enqueue({ k: 'bonusClaimed', x, y, size });
+  }
+
+  /** Baked bonus sprites (tests: count and memory budget). */
+  get bonusSprites(): { created: number; bytes: number } {
+    return { created: this.bonus.created, bytes: this.bonus.bytes };
   }
 
   blocked(trackId: number | null, anchor: BodyAnchor | null): void {
@@ -438,11 +480,11 @@ export class FxEngine implements FxEngineApi {
     this.enqueue({ k: 'respawn' });
   }
 
-  reload(weapon: WeaponId, durationMs: number): void {
+  reload(weapon: AnyWeaponId, durationMs: number): void {
     this.enqueue({ k: 'reload', weapon: safeWeapon(weapon), durationMs });
   }
 
-  switchWeapon(weapon: WeaponId): void {
+  switchWeapon(weapon: AnyWeaponId): void {
     this.enqueue({ k: 'switch', weapon: safeWeapon(weapon) });
   }
 
@@ -462,6 +504,7 @@ export class FxEngine implements FxEngineApi {
     for (const ts of this.tracks.values()) {
       ts.plate.initialized = false;
       ts.shieldHitT0 = -Infinity;
+      ts.bonusShieldHitT0 = -Infinity;
     }
   }
 
@@ -528,6 +571,7 @@ export class FxEngine implements FxEngineApi {
           shieldHitT0: -Infinity,
           isDrone: false,
           smokeT: -Infinity,
+          bonusShieldHitT0: -Infinity,
         };
         this.tracks.set(t.trackId, ts);
       }
@@ -598,7 +642,16 @@ export class FxEngine implements FxEngineApi {
           this.doFire(c.weapon, finiteOr(c.x, this.w / 2), finiteOr(c.y, this.h / 2), c.hit, c.color, now);
           break;
         case 'confirm':
-          this.doConfirm(c.hit, c.damage, c.killed, now);
+          this.doConfirm(c.hit, c.damage, c.killed, c.shielded, now);
+          break;
+        case 'shieldHit':
+          this.doShieldHit(c.trackId, c.anchor, c.absorbed, c.broke, now);
+          break;
+        case 'shieldTaken':
+          this.screen.shieldHit(finiteOr(c.amount, 10), now);
+          break;
+        case 'bonusClaimed':
+          this.doBonusClaimed(finiteOr(c.x, this.w / 2), finiteOr(c.y, this.h / 2), finiteOr(c.size, 80), now);
           break;
         case 'blocked':
           this.doBlocked(c.trackId, c.anchor, now);
@@ -619,7 +672,7 @@ export class FxEngine implements FxEngineApi {
           this.screen.respawn(now);
           break;
         case 'reload':
-          this.gun.reload(finiteOr(c.durationMs, WEAPONS[c.weapon].reloadMs), now);
+          this.gun.reload(finiteOr(c.durationMs, weaponDef(c.weapon).reloadMs), now);
           break;
         case 'switch':
           this.gun.switchWeapon(c.weapon, now);
@@ -629,13 +682,14 @@ export class FxEngine implements FxEngineApi {
     this.pending.length = 0;
   }
 
-  private doFire(weapon: WeaponId, x: number, y: number, hit: LocalHitInfo | null, color: string, now: number): void {
+  private doFire(weapon: AnyWeaponId, x: number, y: number, hit: LocalHitInfo | null, color: string, now: number): void {
     const muzzle = this.gun.muzzle(this.p0);
     const mx = muzzle.x;
     const my = muzzle.y;
     this.gun.fire(weapon, now);
     this.crosshair.fire(weapon);
-    const col = this.colors.get(color);
+    // The bonus weapon fires in its own gold (it is told apart from every player colour).
+    const col = isBonusWeaponId(weapon) ? this.bonusGold : this.colors.get(color);
     this.localColor = col;
     const tr = TRACER[weapon];
 
@@ -655,7 +709,7 @@ export class FxEngine implements FxEngineApi {
       x1: ix,
       y1: iy,
       color: col,
-      accent: this.colors.get(WEAPONS[weapon].accent),
+      accent: this.colors.get(weaponDef(weapon).accent),
       width: tr.width,
       rail: weapon === 'rail',
       phase: this.rng.range(0, Math.PI * 2),
@@ -668,9 +722,10 @@ export class FxEngine implements FxEngineApi {
     if (weapon === 'rail') this.screen.shake(3, 150, now);
   }
 
-  private doConfirm(hit: LocalHitInfo | null, damage: number, killed: boolean, now: number): void {
+  private doConfirm(hit: LocalHitInfo | null, damage: number, killed: boolean, shielded: number, now: number): void {
     const head = !!hit && hit.zone === 'head';
-    this.crosshair.hit(killed, head, now);
+    const absorbedAll = shielded > 0 && !(damage > 0);
+    this.crosshair.hit(killed, head, now, absorbedAll);
     const ts = hit ? this.tracks.get(hit.trackId) : undefined;
     let s = 1;
     let at: Attach;
@@ -723,6 +778,46 @@ export class FxEngine implements FxEngineApi {
       const ang = this.rng.range(0, Math.PI * 2);
       const sp = this.rng.range(140, 380) * s;
       this.particles.spawn(PK_SPARK, this.blockColor.id, this.p1.x, this.p1.y, Math.cos(ang) * sp, Math.sin(ang) * sp - 60 * s, this.rng.range(0.15, 0.32), 1, 5, 700 * s, this.rng.next());
+    }
+  }
+
+  /** A bonus shield on a visible body absorbed a hit: shell flare, pearl ripple and sparks; 8 shards when it broke. */
+  private doShieldHit(trackId: number, anchor: BodyAnchor | null, absorbed: number, broke: boolean, now: number): void {
+    const ts = this.tracks.get(trackId);
+    if (!ts) return;
+    ts.bonusShieldHitT0 = now;
+    let u: number;
+    let v: number;
+    if (anchor && Number.isFinite(anchor.u) && Number.isFinite(anchor.v)) {
+      u = anchor.u;
+      v = anchor.v;
+    } else {
+      torsoCentre(ts.body, this.p1);
+      screenToAnchor(ts.body, this.p1.x, this.p1.y, this.a0);
+      u = this.a0.u;
+      v = this.a0.v;
+    }
+    anchorToScreen(ts.body, u, v, this.p1);
+    const s = fxScale(ts.body.scale);
+    this.ripples.push({ t0: now, life: 420, at: this.attach(ts.id, u, v, this.p1.x, this.p1.y), color: this.pearl, r0: 4 * s, r1: 0.7 * ts.body.scale });
+    const n = broke ? 8 : 5 + Math.min(5, Math.round(absorbed / 15));
+    for (let i = 0; i < n; i++) {
+      const ang = this.rng.range(0, Math.PI * 2);
+      const sp = this.rng.range(broke ? 160 : 100, broke ? 420 : 260) * s;
+      this.particles.spawn(broke ? PK_PIXEL : PK_SPARK, this.pearl.id, this.p1.x, this.p1.y, Math.cos(ang) * sp, Math.sin(ang) * sp - 60 * s, this.rng.range(0.2, broke ? 0.55 : 0.3), broke ? 3.2 * s : 1, broke ? 3 : 4, 650 * s, this.rng.next());
+    }
+  }
+
+  /** The local bonus target was claimed: gold shards burst out of it and one ring wave. */
+  private doBonusClaimed(x: number, y: number, size: number, now: number): void {
+    const s = clamp(size / 90, 0.6, 1.6);
+    const at = this.attach(-1, 0, 0, x, y);
+    this.rings.push({ t0: now, life: 450, at, color: this.bonusGold, r0: 0.3 * size, r1: 1.4 * size });
+    this.flashes.push({ t0: now, life: 180, at: { ...at }, color: this.bonusGold, size: 1.3 * size, kind: FLASH_GLOW, rot: 0 });
+    for (let i = 0; i < 10; i++) {
+      const ang = (i / 10) * Math.PI * 2 + this.rng.range(-0.2, 0.2);
+      const sp = this.rng.range(150, 340) * s;
+      this.particles.spawn(PK_PIXEL, i % 3 === 0 ? this.white.id : this.bonusGold.id, x, y, Math.cos(ang) * sp, Math.sin(ang) * sp - 40 * s, this.rng.range(0.3, 0.45), this.rng.range(2.5, 4.5) * s, 3, 420 * s, this.rng.next());
     }
   }
 
@@ -1229,6 +1324,7 @@ export class FxEngine implements FxEngineApi {
 
   private drawShields(ctx: CanvasRenderingContext2D, targets: RenderTarget[], now: number): void {
     const t = now / 1000;
+    this.drawBonusShells(ctx, targets, now);
     for (let i = 0; i < targets.length; i++) {
       const tg = targets[i];
       const label = tg.label;
@@ -1256,6 +1352,38 @@ export class FxEngine implements FxEngineApi {
       // Slow "breathing" scale.
       const pulse = 1 + 0.015 * Math.sin(t * 3 + tg.trackId);
       ctx.drawImage(this.sprites.shield(this.shieldColor), -rx * pulse, -ry * pulse, rx * 2 * pulse, ry * 2 * pulse);
+      ctx.restore();
+    }
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  /** Bonus shields (ADR-0034): a pearl hex shell over head + torso at 22 %, flaring to 60 % after an absorbed hit. */
+  private drawBonusShells(ctx: CanvasRenderingContext2D, targets: RenderTarget[], now: number): void {
+    const t = now / 1000;
+    for (let i = 0; i < targets.length; i++) {
+      const tg = targets[i];
+      const label = tg.label;
+      if (!label || !label.shield || !label.alive || tg.drone) continue;
+      const ts = this.tracks.get(tg.trackId);
+      if (!ts) continue;
+      const b = ts.body;
+      screenToAnchor(b, b.headTop.x, b.headTop.y, this.a0);
+      const top = this.a0.v - 0.25;
+      const bottom = 1.7;
+      anchorToScreen(b, 0, (top + bottom) / 2, this.p1);
+      const ry = ((bottom - top) / 2) * b.scale;
+      const rx = 1.2 * b.scale;
+      const rot = Math.atan2(-b.down.x, b.down.y);
+      const since = now - ts.bonusShieldHitT0;
+      const flare = since >= 0 && since < SHELL_FLARE_MS ? (SHELL_FLARE_ALPHA - SHELL_ALPHA) * (1 - since / SHELL_FLARE_MS) : 0;
+      const breathe = 1 + 0.012 * Math.sin(t * 2.2 + tg.trackId);
+      ctx.save();
+      ctx.translate(this.p1.x, this.p1.y);
+      ctx.rotate(rot);
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = clamp01((SHELL_ALPHA * (0.6 + 0.4 * clamp01(label.shield.frac)) + flare) * clamp01(tg.alpha));
+      ctx.drawImage(this.bonus.hexShell(this.dpr), -rx * breathe, -ry * breathe, rx * 2 * breathe, ry * 2 * breathe);
       ctx.restore();
     }
     ctx.globalAlpha = 1;

@@ -1,8 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { SHOT_BURST, WEAPONS, type WeaponId } from '../../../shared/constants';
+import {
+  BONUS_CLAIM_GRACE_MS,
+  BONUS_LIFETIME_MS,
+  BONUS_MIN_CLAIM_MS,
+  BONUS_POINTS,
+  BONUS_WEAPONS,
+  PRACTICE_BONUS_FIRST_MS,
+  PRACTICE_BONUS_INTERVAL_MAX_MS,
+  PRACTICE_BONUS_INTERVAL_MIN_MS,
+  SHIELD_MS,
+  SHOT_BURST,
+  WEAPONS,
+  type WeaponId,
+} from '../../../shared/constants';
 import type { RespawnEvent, ShotEvent } from '../../../shared/protocol';
 import { createShotBucket, takeShotToken } from '../../../shared/rules';
-import { DUMMY_ADOPT_MS, PRACTICE_RESPAWN_MS, PracticeAuthority } from './PracticeAuthority';
+import type { BonusMessage } from '../types';
+import { DUMMY_ADOPT_MS, PRACTICE_PLAYER_ID, PRACTICE_RESPAWN_MS, PracticeAuthority } from './PracticeAuthority';
 import { clampAnchor } from './targeting';
 
 function setup(latencyMs = 0) {
@@ -279,5 +293,155 @@ describe('PracticeAuthority virtual dummies (practice drones)', () => {
     s.auth.addVirtual('drone-1', 'DRONE 1', '#FF7A1A', 60);
     s.auth.reset();
     expect(s.auth.dummies()).toHaveLength(0);
+  });
+});
+
+describe('PracticeAuthority bonus targets (ADR-0034)', () => {
+  function bonusSetup(opts: { firstMs?: number; intervalMs?: number; rewards?: Array<'weapon' | 'shield' | 'heal'> } = {}) {
+    let clock = 1_000_000;
+    let seed = 7;
+    const rng = (): number => {
+      seed = (seed * 16807) % 2147483647;
+      return seed / 2147483647;
+    };
+    const auth = new PracticeAuthority({ now: () => clock, bonus: opts, rng });
+    const msgs: BonusMessage[] = [];
+    const shots: ShotEvent[] = [];
+    auth.onBonus((m) => msgs.push(m));
+    auth.onShot((e) => shots.push(e));
+    return {
+      auth,
+      msgs,
+      shots,
+      advance(ms: number) {
+        clock += ms;
+        auth.update();
+      },
+      get now() {
+        return clock;
+      },
+    };
+  }
+
+  it('first bonus after PRACTICE_BONUS_FIRST_MS, then every 15-22 s; expiry sends bonus_end', () => {
+    const s = bonusSetup();
+    s.advance(0);
+    expect(s.auth.nextBonusTime).toBe(s.now + PRACTICE_BONUS_FIRST_MS);
+    s.advance(PRACTICE_BONUS_FIRST_MS - 1);
+    expect(s.msgs).toEqual([]);
+    s.advance(1);
+    expect(s.msgs[0]).toEqual({ t: 'bonus_spawn', id: 1, at: s.now, expiresAt: s.now + BONUS_LIFETIME_MS });
+    expect(s.auth.bonus()).toEqual({ id: 1, spawnAt: s.now, expiresAt: s.now + BONUS_LIFETIME_MS });
+    s.advance(BONUS_LIFETIME_MS + BONUS_CLAIM_GRACE_MS + 1);
+    expect(s.msgs[1]).toEqual({ t: 'bonus_end', id: 1, reason: 'expired' });
+    expect(s.auth.bonus()).toBeNull();
+    const gap = s.auth.nextBonusTime! - s.now;
+    expect(gap).toBeGreaterThanOrEqual(PRACTICE_BONUS_INTERVAL_MIN_MS);
+    expect(gap).toBeLessThanOrEqual(PRACTICE_BONUS_INTERVAL_MAX_MS);
+  });
+
+  it('rotates weapon then shield (once), never heals, and validates claims like the server', () => {
+    const s = bonusSetup({ firstMs: 100, intervalMs: 100, rewards: ['weapon', 'shield', 'heal'] });
+    s.advance(0);
+    s.advance(100);
+    const id = s.auth.bonus()!.id;
+    // Too early: silent, the bonus stays.
+    s.auth.sendShot(1, 'blaster', null, id);
+    s.advance(0);
+    expect(s.msgs.filter((m) => m.t === 'bonus_claimed')).toEqual([]);
+    expect(s.auth.bonus()?.id).toBe(id);
+    // Unknown id: silent.
+    s.advance(BONUS_MIN_CLAIM_MS);
+    s.auth.sendShot(2, 'blaster', null, id + 5);
+    s.advance(0);
+    expect(s.auth.bonus()?.id).toBe(id);
+    s.auth.sendShot(3, 'blaster', null, id);
+    s.advance(0);
+    const claimed = s.msgs.find((m) => m.t === 'bonus_claimed');
+    expect(claimed).toMatchObject({ playerId: PRACTICE_PLAYER_ID, id, points: BONUS_POINTS, bonusPoints: BONUS_POINTS, reward: { kind: 'weapon', weapon: 'nova', charges: 6 } });
+    expect(s.auth.myRewards.special).toMatchObject({ weapon: 'nova', charges: 6 });
+    expect(s.auth.stats).toMatchObject({ shots: 3, hits: 1 });
+    // The shot event comes first, the claim right after it.
+    expect(s.shots.at(-1)).toMatchObject({ seq: 3, hit: null });
+    // Second claim: the shield.
+    s.advance(100);
+    s.advance(BONUS_MIN_CLAIM_MS);
+    s.auth.sendShot(4, 'nova', null, s.auth.bonus()!.id);
+    s.advance(0);
+    const second = s.msgs.filter((m) => m.t === 'bonus_claimed')[1];
+    expect(second).toMatchObject({ reward: { kind: 'shield', hp: 50, max: 50 }, bonusPoints: 2 * BONUS_POINTS });
+    expect(s.auth.myRewards.special?.charges).toBe(5); // the claim shot used a nova charge
+    // Many more claims: never a heal, and no more shields (a practice shield cannot absorb anything).
+    for (let i = 0; i < 30; i++) {
+      s.advance(100);
+      s.advance(BONUS_MIN_CLAIM_MS + 1000);
+      s.auth.sendShot(10 + i, 'blaster', null, s.auth.bonus()!.id);
+      s.advance(0);
+    }
+    const kinds = s.msgs.filter((m): m is Extract<BonusMessage, { t: 'bonus_claimed' }> => m.t === 'bonus_claimed').map((m) => m.reward.kind);
+    expect(kinds).not.toContain('heal');
+    expect(kinds.slice(0, 2)).toEqual(['weapon', 'shield']);
+    expect(new Set(kinds.slice(2))).toEqual(new Set(['weapon']));
+  });
+
+  it('a late claim after the grace ends the bonus as expired', () => {
+    const s = bonusSetup({ firstMs: 0 });
+    s.advance(0);
+    const b = s.auth.bonus()!;
+    s.advance(BONUS_LIFETIME_MS + BONUS_CLAIM_GRACE_MS + 1 - 0);
+    // update() already expired it; a claim now is 'unknown' (silent).
+    expect(s.msgs.at(-1)).toEqual({ t: 'bonus_end', id: b.id, reason: 'expired' });
+  });
+
+  it('nova: only while held, 6 charges then reward_end{depleted}, shared shot bucket, nova damage', () => {
+    const s = bonusSetup({ firstMs: 0, rewards: ['weapon'] });
+    s.auth.addVirtual('drone-1', 'DRONE 1', '#f00', 1000);
+    s.advance(0);
+    // Without a pickup a nova shot is dropped and takes no token.
+    s.auth.sendShot(1, 'nova', { targetId: 'drone-1', zone: 'torso', anchor: null });
+    s.advance(0);
+    expect(s.shots).toEqual([]);
+    s.advance(BONUS_MIN_CLAIM_MS);
+    s.auth.sendShot(2, 'blaster', null, s.auth.bonus()!.id);
+    s.advance(0);
+    for (let i = 0; i < 6; i++) {
+      s.advance(BONUS_WEAPONS.nova.fireIntervalMs);
+      s.auth.sendShot(10 + i, 'nova', { targetId: 'drone-1', zone: 'torso', anchor: null });
+    }
+    s.advance(0);
+    const novaHits = s.shots.filter((e) => e.weapon === 'nova');
+    expect(novaHits).toHaveLength(6);
+    expect(novaHits[0].hit?.damage).toBe(BONUS_WEAPONS.nova.damage.torso);
+    expect(s.msgs.at(-1)).toMatchObject({ t: 'reward_end', kind: 'weapon', reason: 'depleted' });
+    expect(s.auth.myRewards.special).toBeNull();
+    s.advance(BONUS_WEAPONS.nova.fireIntervalMs);
+    s.auth.sendShot(20, 'nova', { targetId: 'drone-1', zone: 'torso', anchor: null });
+    s.advance(0);
+    expect(s.shots.filter((e) => e.weapon === 'nova')).toHaveLength(6);
+  });
+
+  it('rewards expire on the clock; bonus: false turns everything off; reset forgets it', () => {
+    const s = bonusSetup({ firstMs: 0, rewards: ['shield'] });
+    s.advance(0);
+    s.advance(BONUS_MIN_CLAIM_MS);
+    s.auth.sendShot(1, 'blaster', null, s.auth.bonus()!.id);
+    s.advance(0);
+    expect(s.auth.myRewards.shield).toMatchObject({ hp: 50, max: 50 });
+    s.advance(SHIELD_MS);
+    expect(s.msgs.at(-1)).toMatchObject({ t: 'reward_end', kind: 'shield', reason: 'expired' });
+    s.auth.reset();
+    expect(s.auth.myRewards).toEqual({ shield: null, special: null, bonusPoints: 0, bonusClaims: 0 });
+    expect(s.auth.bonus()).toBeNull();
+
+    let clock = 0;
+    const off = new PracticeAuthority({ now: () => clock, bonus: false });
+    const got: BonusMessage[] = [];
+    off.onBonus((m) => got.push(m));
+    for (let i = 0; i < 100; i++) {
+      clock += 1000;
+      off.update();
+    }
+    expect(got).toEqual([]);
+    expect(off.bonusesEnabled).toBe(false);
   });
 });

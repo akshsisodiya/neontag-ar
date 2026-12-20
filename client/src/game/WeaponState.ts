@@ -7,22 +7,42 @@
 //   arrives shortly before the weapon is ready is buffered and fires as soon as it is.
 // - Reload: manual, or automatic when trying to fire an empty magazine. Switching cancels a reload.
 // - No firing while dead, reloading, switching or while the trigger is disabled (countdown, connection lost).
+// - Bonus weapon (ADR-0034, grantSpecial): joins the cycle in front of the regular weapons for a limited time /
+//   number of charges, no reload. It is selected at once when the trigger is up, else on the next release (a held
+//   trigger is never interrupted); a reload in progress is cancelled. When it expires, runs out of charges or is
+//   taken away (endSpecial, death, a new match) the remembered regular weapon comes back.
 //
 // Methods return the events that happened so the caller can drive effects / sounds / network.
 
-import { WEAPON_IDS, WEAPON_SWITCH_MS, WEAPONS } from '../../../shared/constants';
-import type { WeaponDef, WeaponId } from '../../../shared/constants';
+import { BONUS_WEAPONS, WEAPON_IDS, WEAPON_SWITCH_MS, WEAPONS } from '../../../shared/constants';
+import type { AnyWeaponDef, AnyWeaponId, BonusWeaponId, WeaponDef, WeaponId } from '../../../shared/constants';
+import { isBonusWeaponId } from '../../../shared/rules';
 
 export type WeaponEvent =
   /** A shot was fired (`ammo` = rounds left in the magazine afterwards). */
-  | { type: 'shot'; weapon: WeaponId; ammo: number }
+  | { type: 'shot'; weapon: AnyWeaponId; ammo: number }
   /** Tried to fire an empty magazine (dry click; an automatic reload starts right after). */
-  | { type: 'empty'; weapon: WeaponId }
-  | { type: 'reload_start'; weapon: WeaponId; durationMs: number }
-  | { type: 'reload_done'; weapon: WeaponId }
-  | { type: 'reload_cancel'; weapon: WeaponId }
-  | { type: 'switch_start'; from: WeaponId; to: WeaponId; durationMs: number }
-  | { type: 'switch_done'; weapon: WeaponId };
+  | { type: 'empty'; weapon: AnyWeaponId }
+  | { type: 'reload_start'; weapon: AnyWeaponId; durationMs: number }
+  | { type: 'reload_done'; weapon: AnyWeaponId }
+  | { type: 'reload_cancel'; weapon: AnyWeaponId }
+  | { type: 'switch_start'; from: AnyWeaponId; to: AnyWeaponId; durationMs: number }
+  | { type: 'switch_done'; weapon: AnyWeaponId }
+  /** The bonus weapon is gone (expired, last charge used, or taken away). */
+  | { type: 'special_end'; weapon: BonusWeaponId };
+
+/** The bonus weapon currently held (times in the WeaponState clock). */
+export interface SpecialInfo {
+  weapon: BonusWeaponId;
+  /** Expiry (WeaponState clock, ms). */
+  until: number;
+  /** When it was granted (for the time bar). */
+  since: number;
+  /** Regular weapon to return to. */
+  prev: WeaponId;
+  /** Waiting for the trigger to be released before switching to it. */
+  deferred: boolean;
+}
 
 export interface WeaponStateOptions {
   weapon?: WeaponId;
@@ -51,8 +71,11 @@ export class WeaponState {
   private readonly defs: Readonly<Record<WeaponId, WeaponDef>>;
   private readonly order: readonly WeaponId[];
   private readonly switchMs: number;
-  private readonly mags = new Map<WeaponId, number>();
-  private current: WeaponId;
+  private readonly mags = new Map<AnyWeaponId, number>();
+  private current: AnyWeaponId;
+  private special: SpecialInfo | null = null;
+  /** Weapon order while a bonus weapon is held ([bonus, ...order]); rebuilt only on grant. */
+  private specialOrder: AnyWeaponId[] = [];
   private isAlive = true;
   private triggerEnabled = true;
   private held = false;
@@ -62,8 +85,8 @@ export class WeaponState {
   private lastShotAt = Number.NEGATIVE_INFINITY;
   /** The last shot belonged to the current uninterrupted automatic burst. */
   private bursting = false;
-  private reloading: Timed<WeaponId> | null = null;
-  private switching: Timed<{ from: WeaponId; to: WeaponId }> | null = null;
+  private reloading: Timed<AnyWeaponId> | null = null;
+  private switching: Timed<{ from: AnyWeaponId; to: AnyWeaponId }> | null = null;
 
   constructor(opts: WeaponStateOptions = {}) {
     this.defs = opts.defs ?? WEAPONS;
@@ -78,12 +101,22 @@ export class WeaponState {
   // ---------------------------------------------------------------------------------------------------------
 
   /** The selected weapon (during a switch: the weapon being switched to). */
-  get weapon(): WeaponId {
+  get weapon(): AnyWeaponId {
     return this.current;
   }
 
-  get def(): WeaponDef {
-    return this.defs[this.current];
+  get def(): AnyWeaponDef {
+    return this.defOf(this.current);
+  }
+
+  /** The bonus weapon held, or null. */
+  get specialWeapon(): Readonly<SpecialInfo> | null {
+    return this.special;
+  }
+
+  /** Cycle order right now (the bonus weapon first while held). */
+  get cycle(): readonly AnyWeaponId[] {
+    return this.special ? this.specialOrder : this.order;
   }
 
   get alive(): boolean {
@@ -98,19 +131,20 @@ export class WeaponState {
     return this.held;
   }
 
-  /** Rounds left in a weapon's magazine (default: the selected weapon). */
-  ammo(weapon: WeaponId = this.current): number {
+  /** Rounds left in a weapon's magazine (default: the selected weapon). Bonus weapon: charges left. */
+  ammo(weapon: AnyWeaponId = this.current): number {
     return this.mags.get(weapon) ?? 0;
   }
 
-  magazine(weapon: WeaponId = this.current): number {
-    return this.defs[weapon].magazine;
+  magazine(weapon: AnyWeaponId = this.current): number {
+    return this.defOf(weapon).magazine;
   }
 
   /** The weapon the next switch selects. */
-  nextWeapon(): WeaponId {
-    const i = this.order.indexOf(this.current);
-    return this.order[(i + 1) % this.order.length];
+  nextWeapon(): AnyWeaponId {
+    const order = this.cycle;
+    const i = order.indexOf(this.current);
+    return order[(i + 1) % order.length];
   }
 
   isReloading(now: number): boolean {
@@ -179,9 +213,45 @@ export class WeaponState {
     this.bursting = false;
   }
 
+  /**
+   * Grants a bonus weapon with `charges` shots until `until` (this clock). Selected at once when the trigger is up,
+   * else on the next release; a second grant of the same weapon refreshes charges and time.
+   */
+  grantSpecial(weapon: BonusWeaponId, charges: number, until: number, now: number): WeaponEvent[] {
+    const events = this.advance(now);
+    if (!this.isAlive || !isBonusWeaponId(weapon) || !(charges > 0) || !(until > now)) return events;
+    const sp = this.special;
+    if (sp && sp.weapon === weapon) {
+      sp.until = until;
+      sp.since = now;
+      this.mags.set(weapon, Math.round(charges));
+      return events;
+    }
+    if (sp) this.dropSpecial(now, events, false);
+    const prev = isBonusWeaponId(this.current) ? this.order[0] : (this.current as WeaponId);
+    this.special = { weapon, until, since: now, prev, deferred: false };
+    this.specialOrder = [weapon, ...this.order];
+    this.mags.set(weapon, Math.round(charges));
+    if (this.held) this.special.deferred = true;
+    else this.selectSpecial(now, events);
+    return events;
+  }
+
+  /** Takes the bonus weapon away (expired, server said so); switches back to the remembered weapon. */
+  endSpecial(now: number): WeaponEvent[] {
+    const events = this.advance(now);
+    if (this.special) this.dropSpecial(now, events, true);
+    return events;
+  }
+
   /** Advances timers and continues automatic fire / buffered presses. Call every frame. */
   update(now: number): WeaponEvent[] {
     const events = this.advance(now);
+    const sp = this.special;
+    if (sp) {
+      if (now >= sp.until) this.dropSpecial(now, events, true);
+      else if (sp.deferred && !this.held && this.isAlive) this.selectSpecial(now, events);
+    }
     if (this.def.automatic) {
       if (this.held) this.tryFire(now, false, events);
     } else if (this.pressLive) {
@@ -198,11 +268,17 @@ export class WeaponState {
   }
 
   /** Switches to `weapon` (default: the next one in the cycle). Cancels a reload in progress. */
-  switchTo(weapon: WeaponId | undefined, now: number): WeaponEvent[] {
+  switchTo(weapon: AnyWeaponId | undefined, now: number): WeaponEvent[] {
     const events = this.advance(now);
     if (!this.isAlive) return events;
     const to = weapon ?? this.nextWeapon();
-    if (!this.order.includes(to) || to === this.current) return events;
+    if (!this.cycle.includes(to) || to === this.current) return events;
+    if (this.special && to === this.special.weapon) this.special.deferred = false;
+    this.beginSwitch(to, now, events);
+    return events;
+  }
+
+  private beginSwitch(to: AnyWeaponId, now: number, events: WeaponEvent[]): void {
     if (this.reloading) {
       events.push({ type: 'reload_cancel', weapon: this.reloading.data });
       this.reloading = null;
@@ -213,13 +289,38 @@ export class WeaponState {
     this.pressLive = false;
     this.bursting = false;
     events.push({ type: 'switch_start', from, to, durationMs: this.switchMs });
-    return events;
+  }
+
+  private selectSpecial(now: number, events: WeaponEvent[]): void {
+    const sp = this.special;
+    if (!sp) return;
+    sp.deferred = false;
+    if (this.current !== sp.weapon) this.beginSwitch(sp.weapon, now, events);
+  }
+
+  /** Forgets the bonus weapon; `animate` = switch back with the usual animation (else instantly, e.g. on death). */
+  private dropSpecial(now: number, events: WeaponEvent[], animate: boolean): void {
+    const sp = this.special;
+    if (!sp) return;
+    this.special = null;
+    this.mags.delete(sp.weapon);
+    events.push({ type: 'special_end', weapon: sp.weapon });
+    if (this.current !== sp.weapon) return;
+    if (animate && this.isAlive) {
+      this.beginSwitch(sp.prev, now, events);
+    } else {
+      this.current = sp.prev;
+      this.switching = null;
+      this.pressLive = false;
+      this.bursting = false;
+    }
   }
 
   /** Death cancels everything and releases the trigger; respawn refills every magazine. */
   setAlive(alive: boolean, now: number): WeaponEvent[] {
     const events = this.advance(now);
     if (alive === this.isAlive) return events;
+    if (!alive && this.special) this.dropSpecial(now, events, false);
     this.isAlive = alive;
     this.held = false;
     this.pressLive = false;
@@ -240,8 +341,14 @@ export class WeaponState {
     if (!enabled) this.bursting = false;
   }
 
-  /** Fills every magazine and clears reload / switch timers (respawn, new match). */
+  /** Fills every magazine and clears reload / switch timers (respawn, new match). A bonus weapon is dropped. */
   refill(): void {
+    const sp = this.special;
+    if (sp) {
+      this.special = null;
+      this.mags.delete(sp.weapon);
+      if (this.current === sp.weapon) this.current = sp.prev;
+    }
     for (const id of this.order) this.mags.set(id, this.defs[id].magazine);
     this.reloading = null;
     this.switching = null;
@@ -260,15 +367,20 @@ export class WeaponState {
     }
     if (this.reloading && now >= this.reloading.end) {
       const w = this.reloading.data;
-      this.mags.set(w, this.defs[w].magazine);
+      this.mags.set(w, this.defOf(w).magazine);
       this.reloading = null;
       events.push({ type: 'reload_done', weapon: w });
     }
     return events;
   }
 
+  private defOf(id: AnyWeaponId): AnyWeaponDef {
+    return isBonusWeaponId(id) ? BONUS_WEAPONS[id] : this.defs[id];
+  }
+
   private startReload(now: number, events: WeaponEvent[]): boolean {
-    if (!this.isAlive || this.reloading || this.isSwitching(now)) return false;
+    // Bonus weapons never reload (their charges are all there is).
+    if (!this.isAlive || this.reloading || this.isSwitching(now) || isBonusWeaponId(this.current)) return false;
     const def = this.def;
     if (this.ammo() >= def.magazine) return false;
     this.reloading = { start: now, end: now + def.reloadMs, data: this.current };
@@ -314,6 +426,8 @@ export class WeaponState {
     this.mags.set(this.current, left);
     if (!def.automatic) this.pressLive = false;
     events.push({ type: 'shot', weapon: this.current, ammo: left });
+    // The last charge of a bonus weapon: it is gone, back to the regular weapon.
+    if (left <= 0 && this.special && this.current === this.special.weapon) this.dropSpecial(now, events, true);
   }
 }
 

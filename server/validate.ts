@@ -1,15 +1,15 @@
 // Runtime validation of every message a client sends. Never trust input shapes: the result is a
 // fully typed ClientMessage built from scratch (unknown extra fields are dropped).
 
-import { PROTOCOL_VERSION, type TeamId } from '../shared/constants';
+import { MIN_PROTOCOL_VERSION, PROTOCOL_VERSION, type TeamId } from '../shared/constants';
 import type { ClientMessage, ErrorCode, ShotClaim } from '../shared/protocol';
 import {
   clampAnchor,
   isHitZone,
   isValidSettingsPatch,
   isValidSignature,
+  isAnyWeaponId,
   isValidSwatch,
-  isWeaponId,
 } from '../shared/rules';
 
 export type ParseResult =
@@ -56,15 +56,19 @@ function bool(o: Obj, key: string): boolean {
   return v;
 }
 
-/** create / join / resume carry the protocol version; anything but an exact match is a mismatch. */
+/**
+ * create / join / resume carry the protocol version: an integer in [MIN_PROTOCOL_VERSION, PROTOCOL_VERSION]
+ * is accepted and returned (older clients keep working, ADR-0034); anything else is a mismatch.
+ */
 function checkVersion(o: Obj): number {
-  if (o.v !== PROTOCOL_VERSION) {
+  const v = o.v;
+  if (typeof v !== 'number' || !Number.isInteger(v) || v < MIN_PROTOCOL_VERSION || v > PROTOCOL_VERSION) {
     throw new ValidationError(
       'VERSION_MISMATCH',
       `Protocol version mismatch (server speaks v${PROTOCOL_VERSION}). Please reload the page.`,
     );
   }
-  return PROTOCOL_VERSION;
+  return v;
 }
 
 function shotClaim(raw: unknown): ShotClaim | null {
@@ -131,8 +135,15 @@ function build(o: Obj, t: string): ClientMessage {
       const seq = finiteNumber(o, 'seq');
       if (!Number.isSafeInteger(seq) || seq < 0) return bad('"seq" must be a non-negative integer');
       const weapon = o.weapon;
-      if (!isWeaponId(weapon)) return bad('"weapon" is not a known weapon');
-      return { t, seq, weapon, hit: shotClaim(o.hit) };
+      if (!isAnyWeaponId(weapon)) return bad('"weapon" is not a known weapon');
+      const hit = shotClaim(o.hit);
+      if (o.bonus === undefined) return { t, seq, weapon, hit };
+      const bonus = o.bonus;
+      if (typeof bonus !== 'number' || !Number.isSafeInteger(bonus) || bonus < 1) {
+        return bad('"bonus" must be a positive integer');
+      }
+      if (hit !== null) return bad('"bonus" requires "hit": null');
+      return { t, seq, weapon, hit, bonus };
     }
     case 'ping':
       return { t, id: finiteNumber(o, 'id'), clientTime: finiteNumber(o, 'clientTime') };

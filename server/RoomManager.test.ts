@@ -440,4 +440,66 @@ describe('RoomManager: room-creation flood (SRV-1, ADR-0017)', () => {
     expect(a.t.all('room')).toHaveLength(2);
     expect(a.t.last('room').room.players.find((p) => p.name === 'B')?.ready).toBe(false);
   });
+
+});
+
+describe('RoomManager: protocol versions and bonus relay (ADR-0034)', () => {
+  let env: ReturnType<typeof setup>;
+  beforeEach(() => {
+    env = setup();
+  });
+
+  it('protocol versions (ADR-0034): v1 clients still join; the room knows each connection\'s protocol', () => {
+    const host = env.client();
+    host.send({ t: 'create', v: 2, name: 'Host' });
+    const old = env.client();
+    old.send({ t: 'join', v: 1, code: 'ABCD', name: 'Old' });
+    expect(old.t.errors()).toEqual([]);
+    const w = old.t.last('welcome');
+    const room = env.mgr.getRoom('ABCD')!;
+    expect(room.player('player1')?.protocol).toBe(2);
+    expect(room.player(w.playerId)?.protocol).toBe(1);
+    expect(w.room.players.map((p) => p.protocol)).toEqual([2, 1]);
+    // A reload into a new build resumes with v2.
+    const back = env.client();
+    back.send({ t: 'resume', v: 2, code: 'ABCD', playerId: w.playerId, token: w.token });
+    expect(back.t.errors()).toEqual([]);
+    expect(room.player(w.playerId)?.protocol).toBe(2);
+    const future = env.client();
+    future.send({ t: 'join', v: 3, code: 'ABCD', name: 'Future' });
+    expect(future.t.errors()).toEqual(['VERSION_MISMATCH']);
+  });
+
+  it('a nova shot is serialized separately for v1 connections (as rail)', () => {
+    const e = new RoomManager({
+      clock: () => env.clock.now,
+      ids: { playerId: (() => { let i = 0; return () => `q${++i}`; })(), token: () => 'tk', roomCode: () => 'ABCD' },
+      bonusConfig: { firstMs: 500, intervalMs: 500, forceReward: 'weapon' },
+    });
+    const mk = () => {
+      const t = new FakeTransport();
+      const s = e.connect(t);
+      return { t, send: (m: unknown) => e.message(s, JSON.stringify(m)) };
+    };
+    const host = mk();
+    host.send({ t: 'create', v: 2, name: 'Host' });
+    const old = mk();
+    old.send({ t: 'join', v: 1, code: 'ABCD', name: 'Old' });
+    host.send({ t: 'start' });
+    for (let i = 0; i < 40; i++) {
+      env.clock.now += 100;
+      e.tick(env.clock.now);
+    }
+    const spawn = host.t.last('bonus_spawn');
+    env.clock.now += 400;
+    host.send({ t: 'shot', seq: 1, weapon: 'blaster', hit: null, bonus: spawn.id });
+    expect(host.t.last('bonus_claimed').reward.kind).toBe('weapon');
+    host.t.clear();
+    old.t.clear();
+    env.clock.now += 1000;
+    host.send({ t: 'shot', seq: 2, weapon: 'nova', hit: { targetId: 'q2', zone: 'torso', anchor: null } });
+    expect(host.t.last('shot')).toMatchObject({ weapon: 'nova', hit: { damage: 70 } });
+    expect(old.t.last('shot')).toMatchObject({ weapon: 'rail', hit: { damage: 70 } });
+    expect(old.t.inbox.some((m) => m.t.startsWith('bonus') || m.t === 'reward_end')).toBe(false);
+  });
 });

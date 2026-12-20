@@ -13,7 +13,8 @@ import {
 import type { ClientMessage, ErrorCode, LeftReason, ServerMessage } from '../shared/protocol';
 import { isValidRoomCode, normalizeRoomCode } from '../shared/rules';
 import { cryptoIds, type IdSource } from './ids';
-import { Room, type RoomCommand, type RoomError, type RoomSink } from './Room';
+import type { Rng } from '../shared/bonus';
+import { Room, type BonusConfig, type RoomCommand, type RoomError, type RoomSink } from './Room';
 import { parseClientMessage } from './validate';
 
 /** Minimal view of a client socket. */
@@ -39,6 +40,10 @@ export interface RoomManagerOptions {
   createRatePerSec?: number;
   createBurst?: number;
   logger?: Logger;
+  /** Random source of the rooms' bonus schedules / reward rolls (default Math.random). */
+  random?: Rng;
+  /** Bonus test hooks (only from NEONTAG_TEST_HOOKS=1 server config). */
+  bonusConfig?: BonusConfig;
 }
 
 /** WebSocket close code sent to a connection whose player resumed elsewhere. */
@@ -146,6 +151,8 @@ export class RoomManager {
   private createRefilledAt: number;
   private lastCapacityWarn = Number.NEGATIVE_INFINITY;
   private readonly log: Logger;
+  private readonly random: Rng | undefined;
+  private readonly bonusConfig: BonusConfig | undefined;
   private nextSessionId = 1;
   private lastIdleTick = Number.NEGATIVE_INFINITY;
 
@@ -158,6 +165,8 @@ export class RoomManager {
     this.createTokens = this.createBurst;
     this.createRefilledAt = this.clock();
     this.log = opts.logger ?? silentLogger;
+    this.random = opts.random;
+    this.bonusConfig = opts.bonusConfig;
   }
 
   // -------------------------------------------------------------------------
@@ -258,13 +267,13 @@ export class RoomManager {
         session.send({ t: 'pong', id: msg.id, clientTime: msg.clientTime, serverTime: now });
         return;
       case 'create':
-        this.create(session, msg.name, now);
+        this.create(session, msg.name, msg.v, now);
         return;
       case 'join':
-        this.join(session, msg.code, msg.name, now);
+        this.join(session, msg.code, msg.name, msg.v, now);
         return;
       case 'resume':
-        this.resume(session, msg.code, msg.playerId, msg.token, now);
+        this.resume(session, msg.code, msg.playerId, msg.token, msg.v, now);
         return;
       case 'leave': {
         const entry = session.entry;
@@ -294,7 +303,7 @@ export class RoomManager {
     this.deleteIfDone(entry);
   }
 
-  private create(session: ClientSession, name: string, now: number): void {
+  private create(session: ClientSession, name: string, protocol: number, now: number): void {
     if (session.entry) {
       session.sendError('INVALID_STATE', 'Already in a room: leave it first');
       return;
@@ -315,9 +324,16 @@ export class RoomManager {
       return;
     }
     const entry = new RoomEntry();
-    entry.room = new Room({ code, clock: this.clock, sink: entry, ids: this.ids });
+    entry.room = new Room({
+      code,
+      clock: this.clock,
+      sink: entry,
+      ids: this.ids,
+      random: this.random,
+      bonusConfig: this.bonusConfig,
+    });
     this.rooms.set(code, entry);
-    const added = entry.room.addPlayer(name);
+    const added = entry.room.addPlayer(name, protocol);
     if (!added.ok) {
       // Cannot happen for an empty room; keep the registry clean anyway.
       this.rooms.delete(code);
@@ -329,7 +345,7 @@ export class RoomManager {
     this.log.info(`room ${code} created (${this.rooms.size} rooms)`);
   }
 
-  private join(session: ClientSession, rawCode: string, name: string, now: number): void {
+  private join(session: ClientSession, rawCode: string, name: string, protocol: number, now: number): void {
     if (session.entry) {
       session.sendError('INVALID_STATE', 'Already in a room: leave it first');
       return;
@@ -350,7 +366,7 @@ export class RoomManager {
       session.sendError('INVALID_STATE', 'The host removed you from this room');
       return;
     }
-    const added = entry.room.addPlayer(name);
+    const added = entry.room.addPlayer(name, protocol);
     if (!added.ok) {
       session.sendError(added.error.code, added.error.message);
       return;
@@ -359,7 +375,14 @@ export class RoomManager {
     entry.room.sendWelcome(added.playerId);
   }
 
-  private resume(session: ClientSession, rawCode: string, playerId: string, token: string, now: number): void {
+  private resume(
+    session: ClientSession,
+    rawCode: string,
+    playerId: string,
+    token: string,
+    protocol: number,
+    now: number,
+  ): void {
     const code = normalizeRoomCode(rawCode);
     if (session.entry) {
       // Idempotent: a duplicate resume for the slot this connection already holds re-sends `welcome`.
@@ -387,7 +410,7 @@ export class RoomManager {
       previous.send({ t: 'left', reason: 'replaced' });
       previous.transport.close(CLOSE_REPLACED, 'Session resumed on another connection');
     }
-    entry.room.reconnect(playerId);
+    entry.room.reconnect(playerId, protocol);
     entry.bind(session, playerId);
     entry.room.sendWelcome(playerId);
   }

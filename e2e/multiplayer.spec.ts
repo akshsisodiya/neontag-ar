@@ -6,6 +6,7 @@ import { expect, test, type Page } from '@playwright/test';
 import {
   LANDSCAPE,
   SMALL_LANDSCAPE,
+  claimBonus,
   closePlayers,
   createRoom,
   debug,
@@ -208,14 +209,17 @@ test('host shoots the guest: hit, kill, respawn, kill feed and results', async (
       const rows = p.getByTestId('results-row');
       await expect(rows).toHaveCount(2);
       const table = await rows.evaluateAll((trs) =>
-        trs.map((tr) => {
-          const cells = Array.from(tr.querySelectorAll('td'), (td) => td.textContent?.trim() ?? '');
-          return { name: tr.querySelector('.res-name')?.textContent ?? '', kills: cells[2], deaths: cells[3] };
-        }),
+        trs.map((tr) => ({
+          name: tr.querySelector('.res-name')?.textContent ?? '',
+          kills: tr.querySelector('.res-table__k')?.textContent ?? '',
+          deaths: tr.querySelector('.res-table__d')?.textContent ?? '',
+          score: tr.querySelector('.res-score')?.textContent ?? '',
+        })),
       );
+      // Bonus targets are on by default (ADR-0034): the table ranks by score (100 per kill, 25 per bonus).
       expect(table).toEqual([
-        { name: HOST, kills: '1', deaths: '0' },
-        { name: GUEST, kills: '0', deaths: '1' },
+        { name: HOST, kills: '1', deaths: '0', score: '100' },
+        { name: GUEST, kills: '0', deaths: '1', score: '0' },
       ]);
     }
     await expect(h.getByTestId('results-title')).toHaveText(/you win/i);
@@ -224,6 +228,142 @@ test('host shoots the guest: hit, kill, respawn, kill feed and results', async (
     await expect(g.getByTestId('results-waiting')).toBeVisible();
     await h.waitForTimeout(400);
     await screenshot(h, 'results.png');
+
+    expectNoErrors([host, guest]);
+  } finally {
+    await closePlayers([host, guest]);
+  }
+});
+
+// Bonus targets (ADR-0034), with the E2E test hooks (playwright.config.ts): targets appear 1.5 s into the match and
+// 2 s after the previous one ended, and the rewards alternate weapon, shield, weapon, ... per player. Alice sees an
+// empty room (nobody in front of her target), Bob sees a person (Alice).
+test('bonus targets: the nova survives a reload; a claimed shield blocks damage, shows on the nameplate, scores; the host can turn them off', async () => {
+  let host: Player | undefined;
+  let guest: Player | undefined;
+  try {
+    host = await launchPlayer('host', 'empty_room', LANDSCAPE);
+    guest = await launchPlayer('guest', 'solo_landscape', LANDSCAPE);
+    const h = host.page;
+    const g = guest.page;
+    const code = await createRoom(host, HOST);
+    await joinRoom(guest, GUEST, code);
+    const hostId = await myPlayerId(h);
+    await expect(h.getByTestId('lobby-settings')).toContainText('First to 1000 points (100 per kill, 25 per bonus)');
+    await expect(h.getByTestId('lobby-settings-summary')).toContainText('Bonus targets');
+    await h.getByTestId('lobby-start').click();
+    await Promise.all([waitRoute(h, 'game'), waitRoute(g, 'game')]);
+    await waitForDebug(h, (s) => s.phase === 'playing' && s.firingAllowed && s.bonuses, 'host plays with bonus targets', 30_000);
+
+    // ---- Alice claims her first target: the Nova Cannon ------------------------------------------------------
+    let claims = 1;
+    const first = await claimBonus(h, claims, 30_000);
+    expect(first.rewards.bonusPoints).toBe(25);
+    await waitForDebug(h, (s) => s.weapon === 'nova' && s.rewards.weaponSpecial === 'nova', 'host holds the nova', 5_000);
+
+    // ---- A reload within the reconnect grace resumes the match: the nova comes back with the server's charges -----
+    await h.reload();
+    await waitRoute(h, 'game', 60_000);
+    const resumed = await waitForDebug(
+      h,
+      (s) => s.phase === 'playing' && s.rewards.special !== null && s.rewards.weaponSpecial === 'nova',
+      'the nova is back after the reload',
+      14_000,
+    );
+    expect(resumed.rewards.special).toMatchObject({ weapon: 'nova', charges: 6 });
+    expect(resumed.rewards.bonusClaims).toBe(1);
+    await expect(h.getByTestId('hud-weapon')).toContainText(/nova cannon/i);
+    await expect(h.getByTestId('hud-pips')).toHaveText('◆◆◆◆◆◆');
+    await waitForDebug(h, (s) => s.firingAllowed, 'Alice can fire again after the reload', 60_000);
+
+    // ---- Alice claims the shield (the forced rewards alternate weapon / shield) ---------------------------------
+    const claimShield = async (): Promise<void> => {
+      claims++;
+      if (claims % 2 === 1) {
+        await claimBonus(h, claims, 30_000); // a weapon: the next one is the shield
+        claims++;
+      }
+      await claimBonus(h, claims, 30_000);
+      await waitForDebug(h, (s) => s.rewards.shield !== null && s.rewards.shield.hp === 50, 'host has a fresh shield', 5_000);
+    };
+    await claimShield();
+    const shielded = (await debug(h))!;
+    expect(shielded.rewards.bonusPoints).toBe(25 * claims);
+    expect(shielded.rewards.shield).toMatchObject({ hp: 50, max: 50 });
+    await expect(h.getByTestId('hud-shield')).toHaveText(/^◇ (10|9|8)s$/);
+    await expect(h.getByTestId('hud-shield-bar')).toBeVisible();
+    await expect(h.getByTestId('hud-bonus-points')).toHaveText(`◆ ${25 * claims}`);
+
+    // ---- Bob sees it on Alice's nameplate and shoots her: the shield takes the hit ---------------------------------
+    // The shield lasts 10 s from the claim: on a slow runner it can run out before Bob lands a hit. Then Alice claims
+    // a fresh one (at most twice) and Bob tries again.
+    const aimedShielded = (s: GameDebugState): boolean =>
+      s.firingAllowed && s.targets.some((t) => t.playerId === hostId && t.aimed && t.shield);
+    let absorbed = false;
+    for (let round = 0; round < 3 && !absorbed; round++) {
+      if (round > 0) await claimShield();
+      await waitForDebug(g, aimedShielded, 'guest aims at the shielded host', 60_000);
+      if (round === 0) {
+        await g.waitForTimeout(200);
+        await screenshot(g, 'match-shield-nameplate.png');
+      }
+      for (let i = 0; i < 6 && !absorbed; i++) {
+        let before: GameDebugState;
+        try {
+          before = await waitForDebug(g, aimedShielded, 'guest still aims at the shielded host', 4_000);
+        } catch {
+          break; // the shield ran out (or Bob lost the aim): next round
+        }
+        await pressFire(g);
+        const after = await waitForDebug(g, (s) => s.lastShotSeq > before.lastShotSeq && s.pendingShots === 0, 'shot confirmed', 10_000);
+        absorbed = after.hitsConfirmed > before.hitsConfirmed;
+        if (!absorbed) await g.waitForTimeout(320);
+      }
+    }
+    expect(absorbed, 'a guest shot hit the shielded host').toBe(true);
+    const hit = await waitForDebug(h, (s) => s.rewards.shield === null || s.rewards.shield.hp < 50, 'the shield absorbed the hit', 5_000);
+    expect(hit.myHealth).toBe(100); // a pistol hit (20 torso / 34 head / 14 limb) is all absorbed
+    await expect(h.getByTestId('hud-notices')).toContainText('◇');
+
+    // ---- Results: SCORE with the claims count ----------------------------------------------------------------
+    // Alice's reload handed the host role to Bob (host migration on disconnect; she resumed as a player).
+    const boss = g;
+    await boss.getByTestId('hud-menu').click();
+    await boss.getByTestId('menu-end').click();
+    await boss.getByTestId('confirm-ok').click();
+    await Promise.all([waitRoute(h, 'results'), waitRoute(g, 'results')]);
+    const hostRow = h.getByTestId('results-row').filter({ hasText: HOST });
+    await expect(hostRow.getByTestId('results-score')).toHaveText(new RegExp(`^${25 * claims}\\s*◆${claims}$`));
+    await expect(g.getByTestId('results-row').filter({ hasText: HOST }).getByTestId('results-score')).toContainText(`◆${claims}`);
+
+    // ---- The host turns bonus targets off: no bonus target in the next match ---------------------------------------
+    await boss.getByTestId('results-back').click();
+    await Promise.all([waitRoute(h, 'lobby'), waitRoute(g, 'lobby')]);
+    await boss.getByTestId('lobby-settings-edit').click();
+    const bonusRow = boss.getByTestId('lobby-setting-bonuses');
+    await expect(bonusRow.getByRole('radio', { name: 'On' })).toHaveAttribute('aria-checked', 'true');
+    await bonusRow.getByRole('radio', { name: 'Off' }).click();
+    await expect(h.getByTestId('lobby-settings-summary')).toContainText('No bonuses');
+    await expect(h.getByTestId('lobby-settings')).toContainText('First to 10 kills');
+    await expect(bonusRow.getByRole('radio', { name: 'Off' })).toHaveAttribute('aria-checked', 'true');
+    // The new row fits the host's settings panel on the smallest landscape phone.
+    await boss.setViewportSize(SMALL_LANDSCAPE);
+    await bonusRow.scrollIntoViewIfNeeded();
+    await boss.waitForTimeout(300);
+    const row = (await bonusRow.boundingBox())!;
+    expect(row.x + row.width).toBeLessThanOrEqual(SMALL_LANDSCAPE.width);
+    await screenshot(boss, 'lobby-host-bonus-setting-568x320.png');
+    await boss.setViewportSize(LANDSCAPE);
+    await boss.getByTestId('lobby-start').click();
+    await Promise.all([waitRoute(h, 'game'), waitRoute(g, 'game')]);
+    await waitForDebug(h, (s) => s.phase === 'playing', 'second match plays', 30_000);
+    await h.waitForTimeout(3_000);
+    for (const p of [h, g]) {
+      const s = await debug(p);
+      expect(s?.bonuses).toBe(false);
+      expect(s?.bonus).toBeNull();
+      expect(s?.rewards.bonusClaims).toBe(0);
+    }
 
     expectNoErrors([host, guest]);
   } finally {

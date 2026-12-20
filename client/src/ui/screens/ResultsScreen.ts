@@ -1,4 +1,6 @@
 // Results: winner banner, team scores, standings (rank, name, K, D, accuracy, headshots); host: Back to lobby.
+// With bonus targets (ADR-0034) a SCORE column (100 per kill + bonus points, "◆n" claims under it) follows the name,
+// teams show their points under the kills, and HS gives way when the table is narrow (a container query in CSS).
 
 import { TEAM_COLORS, TEAM_NAMES } from '../../../../shared/constants';
 import type { MatchResults, Standing } from '../../../../shared/protocol';
@@ -33,17 +35,19 @@ export function createResultsScreen(ctx: ShellContext): Screen {
       const subtitle = h('p', { class: 'res-banner__sub' });
       const banner = h('section', { class: 'res-banner', testid: 'results-banner' }, bannerIcon, title, subtitle);
 
-      const teamScore = (t: 0 | 1): { el: HTMLElement; value: HTMLElement } => {
+      const teamScore = (t: 0 | 1): { el: HTMLElement; value: HTMLElement; points: HTMLElement } => {
         const value = h('span', { class: 'res-team__score' });
-        const el = h('div', { class: `res-team res-team--${t}` }, h('span', { class: 'res-team__name', text: TEAM_NAMES[t] }), value);
+        const points = h('span', { class: 'res-team__points', hidden: true, testid: `results-team-points-${t}` });
+        const el = h('div', { class: `res-team res-team--${t}` }, h('span', { class: 'res-team__name', text: TEAM_NAMES[t] }), value, points);
         el.style.setProperty('--tc', TEAM_COLORS[t]);
-        return { el, value };
+        return { el, value, points };
       };
       const red = teamScore(0);
       const blue = teamScore(1);
       const teams = h('section', { class: 'res-teams', testid: 'results-teams', hidden: true }, red.el, h('span', { class: 'res-teams__vs', text: 'vs' }), blue.el);
 
       const tbody = h('tbody');
+      const scoreTh = h('th', { text: 'Score', attrs: { scope: 'col', title: 'Score: 100 per kill, 25 per bonus', class: 'res-table__score' } });
       const table = h(
         'table',
         { class: 'res-table', testid: 'results-table' },
@@ -55,10 +59,11 @@ export function createResultsScreen(ctx: ShellContext): Screen {
             null,
             h('th', { text: '#', attrs: { scope: 'col' } }),
             h('th', { text: 'Player', attrs: { scope: 'col', class: 'res-table__name' } }),
+            scoreTh,
             h('th', { text: 'K', attrs: { scope: 'col', title: 'Kills' } }),
             h('th', { text: 'D', attrs: { scope: 'col', title: 'Deaths' } }),
             h('th', { text: 'Acc', attrs: { scope: 'col', title: 'Accuracy' } }),
-            h('th', { text: 'HS', attrs: { scope: 'col', title: 'Headshots' } }),
+            h('th', { text: 'HS', attrs: { scope: 'col', title: 'Headshots', class: 'res-table__hs' } }),
           ),
         ),
         tbody,
@@ -90,6 +95,9 @@ export function createResultsScreen(ctx: ShellContext): Screen {
 
       function renderTable(results: MatchResults): void {
         const myId = store.myId;
+        const bonuses = results.bonuses === true;
+        scoreTh.hidden = !bonuses;
+        setClass(table, 'has-score', bonuses);
         const rows = results.standings.map((s: Standing) => {
           const tr = h(
             'tr',
@@ -102,10 +110,18 @@ export function createResultsScreen(ctx: ShellContext): Screen {
               h('span', { class: 'res-name', text: s.name }),
               s.playerId === myId ? h('span', { class: 'ui-tag', text: 'You' }) : null,
             ),
-            h('td', { text: String(s.kills) }),
-            h('td', { text: String(s.deaths) }),
+            bonuses
+              ? h(
+                  'td',
+                  { class: 'res-table__score', testid: 'results-score' },
+                  h('span', { class: 'res-score', text: String(s.score) }),
+                  h('span', { class: 'res-claims', text: `◆${s.bonusClaims}`, attrs: { title: `${s.bonusClaims} bonus targets` } }),
+                )
+              : null,
+            h('td', { class: 'res-table__k', text: String(s.kills) }),
+            h('td', { class: 'res-table__d', text: String(s.deaths) }),
             h('td', { text: accuracyLabel(s.shots, s.hits) }),
-            h('td', { text: String(s.headshots) }),
+            h('td', { class: 'res-table__hs', text: String(s.headshots) }),
           );
           tr.style.setProperty('--pc', s.team !== null ? TEAM_COLORS[s.team] : s.color);
           return tr;
@@ -140,6 +156,12 @@ export function createResultsScreen(ctx: ShellContext): Screen {
           setText(blue.value, String(results.teamScores[1]));
           setClass(red.el, 'is-winner', results.winnerTeam === 0);
           setClass(blue.el, 'is-winner', results.winnerTeam === 1);
+          const pts = results.teamPoints ?? null;
+          red.points.hidden = blue.points.hidden = !pts;
+          if (pts) {
+            setText(red.points, `${pts[0]} pts`);
+            setText(blue.points, `${pts[1]} pts`);
+          }
         } else {
           teams.hidden = true;
         }

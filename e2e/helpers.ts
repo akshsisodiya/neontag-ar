@@ -174,3 +174,74 @@ export async function screenshot(page: Page, file: string): Promise<void> {
   mkdirSync(SCREENSHOT_DIR, { recursive: true });
   await page.screenshot({ path: join(SCREENSHOT_DIR, file) });
 }
+
+/** Moves the local bonus target under the crosshair (screen mode, ADR-0034); true when there was one. */
+export async function centerBonus(page: Page): Promise<boolean> {
+  return page.evaluate(() => {
+    const hook = (window as unknown as { __neontag?: { centerBonus?: () => boolean } }).__neontag;
+    return hook?.centerBonus ? hook.centerBonus() : false;
+  });
+}
+
+/**
+ * Waits for a claimable bonus target, centres it under the crosshair and fires until `bonusClaims` reaches `n`.
+ * `firstPress` (default true): nothing races the claim here (the target is centred and hittable, the bucket is
+ * full), so the FIRST press must claim it; set false where a claim can race the warp-in or the shot rate limit
+ * (then up to 4 presses).
+ */
+export async function claimBonus(page: Page, n: number, timeout = 30_000, firstPress = true): Promise<GameDebugState> {
+  await waitForDebug(page, (s) => s.bonus !== null && s.bonus.hittable && s.bonus.state === 'idle', `bonus target ${n} is claimable`, timeout);
+  expect(await centerBonus(page)).toBe(true);
+  await waitForDebug(page, (s) => s.bonus !== null && s.bonus.aimed, `crosshair on bonus target ${n}`, 5_000);
+  const presses = firstPress ? 1 : 4;
+  for (let i = 0; i < presses; i++) {
+    await pressFire(page);
+    try {
+      return await waitForDebug(page, (s) => s.rewards.bonusClaims >= n, `bonus target ${n} claimed`, firstPress ? 3_000 : 2_000);
+    } catch (err) {
+      if (firstPress) throw new Error(`bonus target ${n}: the first press did not claim it (${String(err)})`);
+      await waitForDebug(page, (s) => s.bonus !== null && s.bonus.aimed, `crosshair still on bonus target ${n}`, 5_000);
+    }
+  }
+  throw new Error(`bonus target ${n} was not claimed`);
+}
+
+/**
+ * Claims the `n`-th bonus target WITHOUT centring it (screen mode, no motion sensors): its sweep brings it under the
+ * fixed crosshair, and the page fires (Space) on the frame the crosshair turns gold, like a player reacting. A miss
+ * (the target moved on before the shot) waits for the next pass or the next target.
+ */
+export async function claimBonusBySweep(page: Page, n: number, timeout = 45_000): Promise<GameDebugState> {
+  const end = Date.now() + timeout;
+  while (Date.now() < end) {
+    const fired = await page.evaluate(
+      (limit) =>
+        new Promise<boolean>((resolve) => {
+          const hook = (window as unknown as { __neontag?: { debug?: () => { bonus: { aimed: boolean; state: string } | null } } }).__neontag;
+          const stop = performance.now() + limit;
+          const step = (): void => {
+            const b = hook?.debug ? hook.debug().bonus : null;
+            if (b && b.aimed && b.state === 'idle') {
+              window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', key: ' ' }));
+              setTimeout(() => {
+                window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space', key: ' ' }));
+                resolve(true);
+              }, 60);
+              return;
+            }
+            if (performance.now() > stop) resolve(false);
+            else requestAnimationFrame(step);
+          };
+          step();
+        }),
+      Math.max(1000, Math.min(15_000, end - Date.now())),
+    );
+    if (!fired) continue;
+    try {
+      return await waitForDebug(page, (s) => s.rewards.bonusClaims >= n, `bonus target ${n} claimed by the sweep`, 2_500);
+    } catch {
+      // Missed: the next pass (about 5 s later) or the next target.
+    }
+  }
+  throw new Error(`bonus target ${n} was not claimed by the sweep within ${timeout} ms`);
+}

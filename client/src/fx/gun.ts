@@ -5,8 +5,9 @@
 // The sprite is placed so that its projection centre lies on the screen centre: the barrel then
 // converges on the crosshair by perspective alone, exactly like a gun held in front of the camera.
 
-import { WEAPONS, WEAPON_IDS, WEAPON_SWITCH_MS } from '../../../shared/constants';
-import type { WeaponId } from '../../../shared/constants';
+import { BONUS_WEAPONS, WEAPONS, WEAPON_IDS, WEAPON_SWITCH_MS } from '../../../shared/constants';
+import type { AnyWeaponId, WeaponId } from '../../../shared/constants';
+import { isBonusWeaponId, weaponDef } from '../../../shared/rules';
 import type { HudRenderState, Vec2 } from '../types';
 import type { CanvasFactory } from './canvas';
 import { get2d } from './canvas';
@@ -45,11 +46,18 @@ interface RecoilProfile {
   flashMs: number;
 }
 
-const RECOIL: Record<WeaponId, RecoilProfile> = {
+const RECOIL: Record<AnyWeaponId, RecoilProfile> = {
   blaster: { kick: 0.07, rise: 0.11, stiffness: 340, damping: 24, flashSize: 0.42, flashMs: 70 },
   rifle: { kick: 0.045, rise: 0.05, stiffness: 560, damping: 34, flashSize: 0.34, flashMs: 55 },
   rail: { kick: 0.13, rise: 0.2, stiffness: 150, damping: 15, flashSize: 0.75, flashMs: 110 },
+  // Bonus weapon (ADR-0034): a heavy, slow push rather than a snap.
+  nova: { kick: 0.11, rise: 0.15, stiffness: 170, damping: 17, flashSize: 0.62, flashMs: 120 },
 };
+
+/** Geometry a weapon is built from: the Nova Cannon (ADR-0034) is the lance frame in its gold finish. */
+function modelOf(id: AnyWeaponId): WeaponId {
+  return isBonusWeaponId(id) ? 'rail' : id;
+}
 
 /**
  * Gun reference size for a screen (CSS px). Landscape screens get a smaller gun (down to 0.5 x the height from a
@@ -83,7 +91,7 @@ export function switchShowsNew(p: number): boolean {
 }
 
 export class GunView {
-  private readonly sprites = new Map<WeaponId, GunSprite>();
+  private readonly sprites = new Map<AnyWeaponId, GunSprite>();
   private w = 0;
   private h = 0;
   private dpr = 1;
@@ -91,18 +99,18 @@ export class GunView {
   private readonly kick: Spring = { x: 0, v: 0 };
   private readonly rise: Spring = { x: 0, v: 0 };
   private readonly drop: Spring = { x: 0, v: 0 };
-  private recoilWeapon: WeaponId = 'blaster';
+  private recoilWeapon: AnyWeaponId = 'blaster';
   private flashT0 = -Infinity;
-  private flashWeapon: WeaponId = 'blaster';
+  private flashWeapon: AnyWeaponId = 'blaster';
   private flashRot = 0;
   private lastFireT = -Infinity;
   private reloadT0 = -Infinity;
   private reloadMs = 0;
   private switchT0 = -Infinity;
-  private switchFrom: WeaponId = 'blaster';
-  private switchTo: WeaponId = 'blaster';
-  private shown: WeaponId = 'blaster';
-  private lastHudWeapon: WeaponId | null = null;
+  private switchFrom: AnyWeaponId = 'blaster';
+  private switchTo: AnyWeaponId = 'blaster';
+  private shown: AnyWeaponId = 'blaster';
+  private lastHudWeapon: AnyWeaponId | null = null;
   // Current transform (CSS px) of the sprite: pivot position + rotation.
   private px = 0;
   private py = 0;
@@ -111,7 +119,7 @@ export class GunView {
   /** Left-handed layout: drawn mirrored around the vertical centre line (bottom-left corner). */
   private mirrored = false;
   private glowAlpha = 1;
-  private readonly accents: Record<WeaponId, ColorEntry>;
+  private readonly accents: Record<AnyWeaponId, ColorEntry>;
 
   constructor(
     private readonly create: CanvasFactory,
@@ -123,6 +131,7 @@ export class GunView {
       blaster: colors.get(WEAPONS.blaster.accent),
       rifle: colors.get(WEAPONS.rifle.accent),
       rail: colors.get(WEAPONS.rail.accent),
+      nova: colors.get(BONUS_WEAPONS.nova.accent),
     };
   }
 
@@ -134,12 +143,22 @@ export class GunView {
     this.ref = gunReferenceSize(w, h);
     this.sprites.clear();
     if (w <= 0 || h <= 0) return;
-    // Bake all three up front so a weapon switch never hitches.
+    // Bake all three up front so a weapon switch never hitches (bonus weapons: on first use, see sprite()).
     for (const id of WEAPON_IDS) this.sprites.set(id, this.bake(id));
   }
 
-  private bake(id: WeaponId): GunSprite {
-    const model = buildGunModel(id, WEAPONS[id].accent);
+  /** The baked sprite of a weapon; a bonus weapon is baked the first time it is shown. */
+  private sprite(id: AnyWeaponId): GunSprite | undefined {
+    let sp = this.sprites.get(id);
+    if (!sp && isBonusWeaponId(id) && this.w > 0 && this.h > 0) {
+      sp = this.bake(id);
+      this.sprites.set(id, sp);
+    }
+    return sp;
+  }
+
+  private bake(id: AnyWeaponId): GunSprite {
+    const model = buildGunModel(modelOf(id), weaponDef(id).accent);
     const G = this.ref;
     const focal = model.focal * G;
     const b = modelBounds(model, focal);
@@ -163,7 +182,7 @@ export class GunView {
     drawGunEmissive(ectx, faces);
     const glow = this.create(w * dpr, h * dpr);
     const gctx = get2d(glow);
-    gctx.shadowColor = WEAPONS[id].accent;
+    gctx.shadowColor = weaponDef(id).accent;
     gctx.shadowBlur = 0.05 * G * dpr;
     gctx.drawImage(emissive, 0, 0);
     gctx.shadowBlur = 0.018 * G * dpr;
@@ -181,7 +200,7 @@ export class GunView {
   }
 
   /** Local shot: kick the springs and start the muzzle flash. */
-  fire(weapon: WeaponId, now: number): void {
+  fire(weapon: AnyWeaponId, now: number): void {
     const r = RECOIL[weapon];
     const omega = Math.sqrt(r.stiffness);
     // Velocity impulse that peaks near the profile's kick/rise for this spring.
@@ -199,7 +218,7 @@ export class GunView {
     this.reloadMs = Math.max(1, durationMs);
   }
 
-  switchWeapon(to: WeaponId, now: number): void {
+  switchWeapon(to: AnyWeaponId, now: number): void {
     if (to === this.shown && now - this.switchT0 > WEAPON_SWITCH_MS) return;
     this.switchFrom = this.shown;
     this.switchTo = to;
@@ -255,7 +274,7 @@ export class GunView {
     // Small upward jolt as the new cell slots in.
     const jolt = reloadP !== null ? Math.exp(-Math.pow((reloadP - 0.56) / 0.05, 2)) : 0;
 
-    const sprite = this.sprites.get(this.shown);
+    const sprite = this.sprite(this.shown);
     this.visible = !!sprite && hud.showWeapon && hud.zoom <= 1.001 && this.drop.x < 0.98;
     if (!sprite) return;
 
@@ -322,7 +341,7 @@ export class GunView {
     return this.visible;
   }
 
-  get currentWeapon(): WeaponId {
+  get currentWeapon(): AnyWeaponId {
     return this.shown;
   }
 

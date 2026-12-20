@@ -1,5 +1,6 @@
 // Floating nameplates over people's heads: name + health bar (+ damage ghost, ticks, identity
-// confidence dots, aim brackets, ally / dummy / protected / dead / unidentified variants).
+// confidence dots, aim brackets, ally / dummy / protected / dead / unidentified variants). Bonus rewards
+// (ADR-0034): a pearl shield strip with a hex glyph over the health bar, and a gold "NOVA" tag beside it.
 
 import type { RenderTarget, TargetLabel } from '../types';
 import { plateScale } from './anchor';
@@ -154,7 +155,16 @@ export class PlateState {
   /** Lock-on animation start (aim brackets). */
   aimedSince = -Infinity;
   wasAimed = false;
+  /** Bonus weapon tag ("NOVA") sprite, its weapon and the scale / text generation it was made for. */
+  tagSprite: TextSprite | null = null;
+  tagWeapon: string | null = null;
+  tagScale = 0;
+  tagGen = -1;
 }
+
+/** Pearl (bonus shield) and bonus gold (ADR-0034). */
+export const SHIELD_PEARL = '#CFE8FF';
+export const BONUS_GOLD = '#FFC94D';
 
 const ALLY_TINT = '#9DFFC6';
 const DEAD_GREY = '#8A93A6';
@@ -183,6 +193,8 @@ export class NameplateRenderer {
     fill: '#FFD7DD',
   });
   private readonly qStyle: TextStyle = makeStyle({ size: 14, weight: 900, strokeWidth: 0, stroke: null, fill: UNKNOWN_GREY });
+  private readonly tagStyle: TextStyle = makeStyle({ size: 9, weight: 900, letterSpacing: 1.2, strokeWidth: 2.5, fill: BONUS_GOLD, stroke: 'rgba(30,18,0,0.92)' });
+  private readonly pearl: ColorEntry;
   private readonly aimRed: ColorEntry;
   private readonly allyTint: ColorEntry;
   private readonly grey: ColorEntry;
@@ -203,6 +215,7 @@ export class NameplateRenderer {
     this.unknownGrey = colors.get(UNKNOWN_GREY);
     this.cyan = colors.get(PROTECT_CYAN);
     this.white = colors.get('#FFFFFF');
+    this.pearl = colors.get(SHIELD_PEARL);
   }
 
   /**
@@ -244,7 +257,7 @@ export class NameplateRenderer {
       box.h = 24 * s;
     } else {
       box.w = Math.max(this.barWidth(s), this.nameWidth(label, s)) + 14 * s;
-      box.h = (label.alive ? 33 : 46) * s;
+      box.h = (label.alive ? (label.shield ? 37 : 33) : 46) * s;
     }
     const halfW = box.w / 2;
     box.cx = clamp(st.x, halfW + 4, Math.max(halfW + 4, screenW - halfW - 4));
@@ -292,6 +305,8 @@ export class NameplateRenderer {
     }
     const barTop = barBottom - barH;
     this.drawBar(ctx, x - barW / 2, barTop, barW, barH, label, st, now, baseColor, dead);
+    if (!dead && label.shield) this.drawShieldStrip(ctx, x - barW / 2, barTop, barW, s, label.shield.frac, label.shield.timeFrac);
+    if (!dead && label.special) this.drawSpecialTag(ctx, st, label.special, x + barW / 2 + 3 * s, barTop + barH / 2, s);
 
     // Name row: [icon] NAME [confidence dots]
     const name = st.nameSprite;
@@ -310,6 +325,53 @@ export class NameplateRenderer {
       this.drawBrackets(ctx, x, bottom, st, s, now, dead);
     }
     ctx.globalAlpha = 1;
+  }
+
+  /** Bonus shield: a pearl strip just above the health bar (HP left), dimming as its time runs out, + a hex glyph. */
+  private drawShieldStrip(ctx: CanvasRenderingContext2D, x: number, barTop: number, w: number, s: number, frac: number, timeFrac: number): void {
+    const h = Math.max(2, 3 * s);
+    const y = barTop - h - 2 * s;
+    const a = ctx.globalAlpha;
+    ctx.fillStyle = 'rgba(2,5,12,0.6)';
+    ctx.fillRect(x - 1, y - 1, w + 2, h + 2);
+    ctx.globalAlpha = a * (0.55 + 0.45 * clamp01(timeFrac));
+    ctx.fillStyle = this.pearl.css;
+    ctx.fillRect(x, y, w * clamp01(frac), h);
+    ctx.globalAlpha = a;
+    // Hex glyph at the left end (the shield is told by shape, not only by colour).
+    const r = Math.max(3, 4 * s);
+    const gx = x - r - 3 * s;
+    const gy = y + h / 2;
+    ctx.beginPath();
+    for (let k = 0; k < 6; k++) {
+      const ang = Math.PI / 6 + (k * Math.PI) / 3;
+      const px = gx + Math.cos(ang) * r;
+      const py = gy + Math.sin(ang) * r;
+      if (k === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(8,14,26,0.85)';
+    ctx.fill();
+    ctx.strokeStyle = this.pearl.css;
+    ctx.lineWidth = 1.25;
+    ctx.stroke();
+  }
+
+  /** Gold weapon tag ("NOVA") right of the health bar; the sprite is cached per plate. */
+  private drawSpecialTag(ctx: CanvasRenderingContext2D, st: PlateState, weapon: string, left: number, cy: number, s: number): void {
+    const bucket = scaleBucket(s);
+    const gen = this.text.generation;
+    if (!st.tagSprite || st.tagWeapon !== weapon || st.tagScale !== bucket || st.tagGen !== gen) {
+      const text = weapon.toUpperCase();
+      this.tagStyle.size = Math.max(8, 9.5 * bucket);
+      st.tagSprite = this.text.get(`tag|${text}|${bucket}`, text, this.tagStyle);
+      st.tagWeapon = weapon;
+      st.tagScale = bucket;
+      st.tagGen = gen;
+    }
+    const sp = st.tagSprite;
+    ctx.drawImage(sp.canvas, left, cy - sp.h / 2, sp.w, sp.h);
   }
 
   private barWidth(s: number): number {

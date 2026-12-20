@@ -6,9 +6,9 @@
 // All timestamps sent by the server (`at`, `serverNow`, `phaseEndsAt`, ...) are server epoch ms
 // (Date.now() on the server). Clients convert with the clock offset estimated from ping/pong.
 
-import type { GameMode, GameSettings, HitZone, TeamId, WeaponId } from './constants';
+import type { AnyWeaponId, BonusWeaponId, GameMode, GameSettings, HitZone, RewardKind, TeamId, WeaponId } from './constants';
 
-export type { GameMode, GameSettings, HitZone, TeamId, WeaponId };
+export type { AnyWeaponId, BonusWeaponId, GameMode, GameSettings, HitZone, RewardKind, TeamId, WeaponId };
 
 export type Phase = 'lobby' | 'countdown' | 'playing' | 'ended';
 
@@ -24,6 +24,22 @@ export type Phase = 'lobby' | 'countdown' | 'playing' | 'ended';
 export interface BodyAnchor {
   u: number;
   v: number;
+}
+
+/** Bonus shield (ADR-0034): absorbs damage before health until `hp` is used up or `until` passes. */
+export interface ShieldState {
+  hp: number;
+  max: number;
+  /** Server epoch ms. */
+  until: number;
+}
+
+/** Bonus weapon held for a limited time / number of charges (ADR-0034). */
+export interface SpecialWeaponState {
+  weapon: BonusWeaponId;
+  /** Server epoch ms. */
+  until: number;
+  charges: number;
 }
 
 export interface PlayerState {
@@ -52,6 +68,15 @@ export interface PlayerState {
   /** Representative outfit colour (#RRGGBB) shown in the lobby, or null. */
   swatch: string | null;
   joinedAt: number;
+  /** Protocol version of this player's connection (v2 lobbies tag v1 players: they get no bonus targets). */
+  protocol: number;
+  /** Points from claimed bonus targets this match (BONUS_POINTS each) and the number of claims. */
+  bonusPoints: number;
+  bonusClaims: number;
+  /** Bonus shield, else null (spawn protection stays `protectedUntil`). */
+  shield: ShieldState | null;
+  /** Bonus weapon currently held, else null. */
+  special: SpecialWeaponState | null;
 }
 
 export interface Standing {
@@ -64,6 +89,11 @@ export interface Standing {
   shots: number;
   hits: number;
   headshots: number;
+  /** Points from bonus targets and number of claims (0 when bonuses are off). */
+  bonusPoints: number;
+  bonusClaims: number;
+  /** KILL_POINTS * kills + bonusPoints. */
+  score: number;
   /** 1-based rank (ties share a rank). */
   rank: number;
 }
@@ -79,7 +109,14 @@ export interface MatchResults {
   winnerTeam: TeamId | null;
   /** Team kill totals [red, blue] in teams mode, else null. */
   teamScores: [number, number] | null;
-  /** Sorted best first: kills desc, deaths asc, hits desc, name asc. */
+  /** Bonus targets were on in this match (results rank by score, ADR-0034). */
+  bonuses: boolean;
+  /** Team points [red, blue] (KILL_POINTS * kills + members' bonus points) in a teams match with bonuses, else null. */
+  teamPoints: [number, number] | null;
+  /**
+   * Sorted best first: score desc, deaths asc, hits desc, name asc, id. With bonuses off the score is
+   * KILL_POINTS * kills, so this is the same as kills desc.
+   */
   standings: Standing[];
 }
 
@@ -94,6 +131,11 @@ export interface RoomSnapshot {
   players: PlayerState[];
   /** Team kill totals [red, blue] during a teams match, else null. */
   teamScores: [number, number] | null;
+  /**
+   * Team points [red, blue] (KILL_POINTS * kills + members' bonus points) during a teams match with bonuses,
+   * else null. Decides the score limit and the winner then (ADR-0034).
+   */
+  teamPoints: [number, number] | null;
   /** Results of the last match (phase 'ended', and kept while back in the lobby until the next start). */
   results: MatchResults | null;
   /** Server clock when the snapshot was sent. */
@@ -136,8 +178,12 @@ export type ClientMessage =
   | { t: 'lobby' }
   /** Host only, lobby only: remove a player (they receive `left` with reason 'kicked'). */
   | { t: 'kick'; playerId: string }
-  /** A shot was fired. `seq` increments per shot per client. hit=null for a miss. */
-  | { t: 'shot'; seq: number; weapon: WeaponId; hit: ShotClaim | null }
+  /**
+   * A shot was fired. `seq` increments per shot per client. hit=null for a miss.
+   * v2: `bonus` claims the sender's own active bonus target with that id (requires hit === null); a bonus
+   * weapon may only be fired while held (ADR-0034).
+   */
+  | { t: 'shot'; seq: number; weapon: AnyWeaponId; hit: ShotClaim | null; bonus?: number }
   | { t: 'ping'; id: number; clientTime: number };
 
 // ---------------------------------------------------------------------------
@@ -153,12 +199,17 @@ export interface ShotHit {
   health: number;
   killed: boolean;
   anchor: BodyAnchor | null;
+  /** v2: damage the target's bonus shield absorbed (absent = no shield involved). `damage` is what reached health. */
+  shielded?: number;
+  /** v2: shield HP left after the hit (present when the target had a shield; 0 = it broke). */
+  shield?: number;
 }
 
 export interface ShotEvent {
   t: 'shot';
   shooterId: string;
-  weapon: WeaponId;
+  /** Bonus weapons are relayed to protocol-1 clients as their `legacyAs` weapon. */
+  weapon: AnyWeaponId;
   /** The shooter's own sequence number (lets the shooter match it to its local prediction). */
   seq: number;
   at: number;
@@ -175,6 +226,17 @@ export interface RespawnEvent {
   protectedUntil: number;
   at: number;
 }
+
+/** What a claimed bonus target gave (rolled at claim time). Server epoch ms. */
+export type Reward =
+  | { kind: 'weapon'; weapon: BonusWeaponId; until: number; charges: number }
+  | { kind: 'shield'; hp: number; max: number; until: number }
+  | { kind: 'heal'; amount: number; health: number };
+
+/** Terminal end of a bonus target that was not claimed. */
+export type BonusEndReason = 'expired' | 'withdrawn' | 'match_end';
+/** A reward ended on its own. Death and match end are implied (hit.killed / phase) and send nothing. */
+export type RewardEndReason = 'expired' | 'depleted';
 
 export type ErrorCode =
   | 'ROOM_NOT_FOUND'
@@ -202,7 +264,15 @@ export type ServerMessage =
   | { t: 'error'; code: ErrorCode; message: string }
   | { t: 'pong'; id: number; clientTime: number; serverTime: number }
   /** You are no longer in the room ('replaced' = the same player resumed on another connection). */
-  | { t: 'left'; reason: LeftReason };
+  | { t: 'left'; reason: LeftReason }
+  /** v2, owner only: your private bonus target appeared; claim it with a `shot` carrying `bonus: id`. */
+  | { t: 'bonus_spawn'; id: number; at: number; expiresAt: number }
+  /** v2, owner only: your bonus target is gone without a claim (terminal states only). */
+  | { t: 'bonus_end'; id: number; reason: BonusEndReason }
+  /** v2, everyone: a player claimed a bonus target. `bonusPoints` = their new total. */
+  | { t: 'bonus_claimed'; playerId: string; id: number; reward: Reward; points: number; bonusPoints: number; at: number }
+  /** v2, everyone: a player's bonus weapon or shield ended (expired / used up). */
+  | { t: 'reward_end'; playerId: string; kind: Exclude<RewardKind, 'heal'>; reason: RewardEndReason; at: number };
 
 export type ServerMessageType = ServerMessage['t'];
 export type ClientMessageType = ClientMessage['t'];

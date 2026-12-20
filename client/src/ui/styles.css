@@ -2345,6 +2345,40 @@ button {
 
 .res-card {
   padding: 8px 10px;
+  /* The HS column gives way on narrow tables when the SCORE column is shown (ADR-0034). */
+  container-type: inline-size;
+}
+
+/* Bonus targets (ADR-0034): score with the claims count under it, team points under the team kills. */
+.res-table td.res-table__score {
+  line-height: 1.05;
+}
+.res-score {
+  display: block;
+  color: var(--text, #fff);
+}
+.res-claims {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #ffc94d;
+}
+.res-team__points {
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--muted);
+}
+.res-team__points[hidden],
+.res-table th[hidden] {
+  display: none;
+}
+@container (max-width: 359px) {
+  .res-table.has-score .res-table__hs {
+    display: none;
+  }
 }
 
 .res-table {

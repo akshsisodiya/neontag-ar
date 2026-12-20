@@ -2,6 +2,8 @@
 
 import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { REWARD_KINDS, type RewardKind } from '../shared/constants';
+import type { BonusConfig } from './Room';
 
 export interface ServerConfig {
   port: number;
@@ -16,11 +18,19 @@ export interface ServerConfig {
   qr: boolean;
   /** Started by scripts/dev.mjs: the Vite dev server serves the client and proxies /ws here. */
   dev: boolean;
+  /**
+   * Test hooks (NEONTAG_TEST_HOOKS=1, E2E only; never set in production): bonus timing / reward overrides
+   * from BONUS_FIRST_MS, BONUS_INTERVAL_MS, BONUS_FORCE_REWARD. null when the hooks are off.
+   */
+  bonusConfig: BonusConfig | null;
 }
 
 export type ConfigResult = { ok: true; config: ServerConfig } | { ok: false; help: true } | { ok: false; error: string };
 
 export const DEFAULT_PORT = 8787;
+/** Clamp range of the BONUS_*_MS test hooks. */
+export const TEST_DELAY_MIN_MS = 500;
+export const TEST_DELAY_MAX_MS = 60_000;
 export const DEFAULT_HOST = '0.0.0.0';
 
 export const USAGE = `Usage: node dist/server/index.mjs [options]
@@ -36,7 +46,9 @@ Options:
   --dev              Behind the Vite dev server (npm run dev): banner points to the Vite URLs.
   -h, --help         Show this help.
 
-Environment: PORT, HOST, STATIC_DIR, HTTPS=1, TLS_CERT, TLS_KEY, NO_QR=1`;
+Environment: PORT, HOST, STATIC_DIR, HTTPS=1, TLS_CERT, TLS_KEY, NO_QR=1
+Test only (never in production): NEONTAG_TEST_HOOKS=1 enables BONUS_FIRST_MS, BONUS_INTERVAL_MS
+(${TEST_DELAY_MIN_MS}-${TEST_DELAY_MAX_MS}) and BONUS_FORCE_REWARD (weapon | shield | heal, or a comma-separated list cycled per claim).`;
 
 const truthy = (v: string | undefined): boolean => v !== undefined && /^(1|true|yes|on)$/i.test(v.trim());
 
@@ -49,6 +61,36 @@ export function findProjectRoot(startDir: string, fallback: string = process.cwd
     if (parent === dir) return fallback;
     dir = parent;
   }
+}
+
+/** Bonus test hooks from the environment; only honoured with NEONTAG_TEST_HOOKS=1. A string is an error. */
+export function parseBonusHooks(env: NodeJS.ProcessEnv): BonusConfig | null | string {
+  if (!truthy(env.NEONTAG_TEST_HOOKS)) return null;
+  const out: BonusConfig = {};
+  const delay = (key: 'BONUS_FIRST_MS' | 'BONUS_INTERVAL_MS'): number | string | undefined => {
+    const raw = env[key]?.trim();
+    if (raw === undefined || raw === '') return undefined;
+    if (!/^\d+$/.test(raw)) return `Invalid ${key}: "${raw}" is not a number of milliseconds`;
+    return Math.min(TEST_DELAY_MAX_MS, Math.max(TEST_DELAY_MIN_MS, Number(raw)));
+  };
+  const first = delay('BONUS_FIRST_MS');
+  if (typeof first === 'string') return first;
+  if (first !== undefined) out.firstMs = first;
+  const interval = delay('BONUS_INTERVAL_MS');
+  if (typeof interval === 'string') return interval;
+  if (interval !== undefined) out.intervalMs = interval;
+  const force = env.BONUS_FORCE_REWARD?.trim();
+  if (force !== undefined && force !== '') {
+    // One kind, or a comma-separated list cycled per player claim (e.g. "shield,weapon").
+    const kinds = force.split(',').map((k) => k.trim());
+    for (const k of kinds) {
+      if (!(REWARD_KINDS as readonly string[]).includes(k)) {
+        return `Invalid BONUS_FORCE_REWARD: "${force}" (weapon, shield or heal, or a comma-separated list of them)`;
+      }
+    }
+    out.forceReward = kinds.length === 1 ? (kinds[0] as RewardKind) : (kinds as RewardKind[]);
+  }
+  return out;
 }
 
 function parsePort(raw: string, source: string): number | string {
@@ -128,8 +170,10 @@ export function parseConfig(
   }
 
   if (typeof port === 'string') return { ok: false, error: port };
+  const bonusConfig = parseBonusHooks(env);
+  if (typeof bonusConfig === 'string') return { ok: false, error: bonusConfig };
   if ((tlsCert === null) !== (tlsKey === null)) {
     return { ok: false, error: 'TLS_CERT and TLS_KEY must be set together' };
   }
-  return { ok: true, config: { port, host, staticDir, https, tlsCert, tlsKey, qr, dev } };
+  return { ok: true, config: { port, host, staticDir, https, tlsCert, tlsKey, qr, dev, bonusConfig } };
 }

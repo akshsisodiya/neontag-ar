@@ -1,3 +1,4 @@
+import { matchRule } from './screens/LobbyScreen';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS, ROOM_CODE_ALPHABET } from '../../../shared/constants';
 import type { MatchResults, PlayerState, RoomSnapshot } from '../../../shared/protocol';
@@ -16,6 +17,7 @@ import {
   withPendingSettings,
   type PendingSettings,
   winnerBanner,
+  endReasonLabel,
 } from './format';
 import { isIosDevice } from './install';
 import { qrGeometry } from './qr';
@@ -40,6 +42,11 @@ function player(id: string, extra: Partial<PlayerState> = {}): PlayerState {
     signature: null,
     swatch: null,
     joinedAt: 0,
+    protocol: 2,
+    bonusPoints: 0,
+    bonusClaims: 0,
+    shield: null,
+    special: null,
     ...extra,
   };
 }
@@ -54,13 +61,14 @@ function room(players: PlayerState[], extra: Partial<RoomSnapshot> = {}): RoomSn
     players,
     teamScores: null,
     results: null,
+    teamPoints: null,
     serverNow: 0,
     ...extra,
   };
 }
 
 function results(extra: Partial<MatchResults>): MatchResults {
-  return { endedAt: 0, reason: 'time', winnerIds: [], winnerTeam: null, teamScores: null, standings: [], ...extra };
+  return { endedAt: 0, reason: 'time', winnerIds: [], winnerTeam: null, teamScores: null, bonuses: false, teamPoints: null, standings: [], ...extra };
 }
 
 describe('labels', () => {
@@ -69,7 +77,24 @@ describe('labels', () => {
     expect(durationLabel(90)).toBe('1:30');
     expect(killLimitLabel(0)).toBe('No limit');
     expect(killLimitLabel(10)).toBe('10 kills');
-    expect(settingsSummary(DEFAULT_SETTINGS)).toEqual(['Free for all', '10 kills', '100 HP', '5s respawn']);
+    expect(settingsSummary(DEFAULT_SETTINGS)).toEqual(['Free for all', '1000 points', '100 HP', '5s respawn', 'Bonus targets']);
+    expect(settingsSummary({ ...DEFAULT_SETTINGS, bonuses: false })).toEqual(['Free for all', '10 kills', '100 HP', '5s respawn', 'No bonuses']);
+    expect(settingsSummary({ ...DEFAULT_SETTINGS, killLimit: 0 })[1]).toBe('No limit');
+  });
+
+  it('names the end reason (score limit with bonus targets, ADR-0034)', () => {
+    expect(endReasonLabel('kill_limit')).toBe('Kill limit reached');
+    expect(endReasonLabel('kill_limit', true)).toBe('Score limit reached');
+    expect(endReasonLabel('time', true)).toBe('Time is up');
+  });
+
+  it('writes the lobby rule note', () => {
+    expect(matchRule({ ...DEFAULT_SETTINGS, bonuses: false }, false)).toBe('First to 10 kills or best after 5 min.');
+    const on = matchRule(DEFAULT_SETTINGS, false);
+    expect(on).toContain('First to 1000 points (100 per kill, 25 per bonus) or best after 5 min.');
+    expect(on).toContain('trailing players find them slightly more often');
+    expect(matchRule({ ...DEFAULT_SETTINGS, mode: 'teams' }, true)).toContain('1000 points (team total)');
+    expect(matchRule({ ...DEFAULT_SETTINGS, killLimit: 0, bonuses: false }, false)).toBe('Time limit only: 5 min.');
   });
 
   it('builds invite links', () => {

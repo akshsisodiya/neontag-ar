@@ -1,7 +1,15 @@
 // Shared game constants used by both the server (authoritative rules) and the client.
 // CONTRACT FILE: changes here affect every module. See SPEC.md.
 
-export const PROTOCOL_VERSION = 1;
+/**
+ * Protocol this build speaks. v2 (ADR-0034) adds bonus targets; every v2 addition is optional or additive, so
+ * the server still accepts v1 clients (installed PWAs / store apps that have not updated yet).
+ */
+export const PROTOCOL_VERSION = 2;
+/** Oldest client protocol the server accepts (ADR-0034). Raised by hand, with an ADR. */
+export const MIN_PROTOCOL_VERSION = 1;
+/** First protocol version that understands bonus targets (bonus_* / reward_end messages, bonus weapons). */
+export const BONUS_PROTOCOL_VERSION = 2;
 
 // ---------------------------------------------------------------------------
 // Rooms & players
@@ -125,6 +133,89 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   },
 };
 
+// ---------------------------------------------------------------------------
+// Bonus weapons (ADR-0034): only available for a limited time after claiming a bonus target
+// ---------------------------------------------------------------------------
+export type BonusWeaponId = 'nova';
+export type AnyWeaponId = WeaponId | BonusWeaponId;
+export const BONUS_WEAPON_IDS: readonly BonusWeaponId[] = ['nova'];
+
+export interface BonusWeaponDef extends Omit<WeaponDef, 'id'> {
+  id: BonusWeaponId;
+  /** Shots per pickup; no reload (reloadMs 0, magazine = charges). */
+  charges: number;
+  /** How long the weapon stays available after the pickup. */
+  durationMs: number;
+  /** Weapon id relayed to protocol-1 clients, which do not know bonus weapons. */
+  legacyAs: WeaponId;
+}
+
+export const BONUS_WEAPONS: Record<BonusWeaponId, BonusWeaponDef> = {
+  nova: {
+    id: 'nova',
+    name: 'Nova Cannon',
+    damage: { head: 100, torso: 70, limb: 45 },
+    fireIntervalMs: 600,
+    magazine: 6,
+    charges: 6,
+    reloadMs: 0,
+    automatic: false,
+    zoom: 2,
+    aimAssist: 0.028,
+    accent: '#FFC94D',
+    durationMs: 15_000,
+    legacyAs: 'rail',
+  },
+};
+
+/** Definition of a regular or a bonus weapon (see shared/rules.ts `weaponDef`). */
+export type AnyWeaponDef = WeaponDef | BonusWeaponDef;
+
+// ---------------------------------------------------------------------------
+// Bonus targets (ADR-0034)
+// ---------------------------------------------------------------------------
+/** How long a bonus target stays claimable. */
+export const BONUS_LIFETIME_MS = 10_000;
+/** First bonus of a match: per player, staggered, this long after the player became eligible. */
+export const BONUS_FIRST_MIN_MS = 20_000;
+export const BONUS_FIRST_MAX_MS = 35_000;
+/** Next bonus: after the previous one ended (claim / expiry / withdrawal), and for mid-match joiners. */
+export const BONUS_INTERVAL_MIN_MS = 30_000;
+export const BONUS_INTERVAL_MAX_MS = 45_000;
+/** Crowd factor: +5 % per connected player above 2, capped at x1.3. */
+export const BONUS_CROWD_SCALE = 0.05;
+export const BONUS_CROWD_MAX = 1.3;
+/** Mild, disclosed catch-up: the leader waits x1.15, the last player x0.85. */
+export const BONUS_CATCHUP = 0.15;
+/** No bonus target spawns when less than this is left of the match. */
+export const BONUS_NO_SPAWN_LAST_MS = 12_000;
+/** Earliest spawn after a respawn. */
+export const BONUS_AFTER_RESPAWN_MS = 2_000;
+/** Earliest spawn after a reconnect (the camera and pose pipeline restart). */
+export const BONUS_AFTER_RESUME_MS = 5_000;
+/** Server: earliest accepted claim after the bonus spawned. */
+export const BONUS_MIN_CLAIM_MS = 300;
+/** Client gate: earliest claim attempt (server minimum + clock-offset error margin). */
+export const BONUS_CLIENT_MIN_CLAIM_MS = 450;
+/** Latency grace after a bonus's expiresAt / a bonus weapon's `until`. */
+export const BONUS_CLAIM_GRACE_MS = 300;
+/** Score: points per claimed bonus and per kill (score = KILL_POINTS * kills + bonus points). */
+export const BONUS_POINTS = 25;
+export const KILL_POINTS = 100;
+/** Shield reward: SHIELD_FRACTION of maxHealth absorbed, for SHIELD_MS. */
+export const SHIELD_MS = 10_000;
+export const SHIELD_FRACTION = 0.5;
+/** Heal reward: HEAL_FRACTION of maxHealth. */
+export const HEAL_FRACTION = 0.4;
+export type RewardKind = 'weapon' | 'shield' | 'heal';
+export const REWARD_KINDS: readonly RewardKind[] = ['weapon', 'shield', 'heal'];
+/** Base weights of the reward roll (adjusted by context, see shared/bonus.ts rewardWeights). */
+export const REWARD_WEIGHTS: Readonly<Record<RewardKind, number>> = { weapon: 40, shield: 30, heal: 30 };
+/** Practice mode timing (faster than online). */
+export const PRACTICE_BONUS_FIRST_MS = 6_000;
+export const PRACTICE_BONUS_INTERVAL_MIN_MS = 15_000;
+export const PRACTICE_BONUS_INTERVAL_MAX_MS = 22_000;
+
 /** Time to swap weapons (client-side; cannot fire while switching). */
 export const WEAPON_SWITCH_MS = 350;
 
@@ -155,10 +246,18 @@ export interface GameSettings {
   mode: GameMode;
   /** Match length in seconds. */
   durationSec: number;
-  /** Kills needed to win (per player in FFA, per team in teams mode). 0 = no limit (time only). */
+  /**
+   * Kills needed to win (per player in FFA, per team in teams mode). 0 = no limit (time only).
+   * With `bonuses` on it is a score limit of killLimit * KILL_POINTS (ADR-0034).
+   */
   killLimit: number;
   maxHealth: number;
   respawnSec: number;
+  /**
+   * Bonus targets on (ADR-0034). When on, the match is ranked by score (100 per kill, 25 per bonus) and the
+   * kill limit becomes a score limit of killLimit * KILL_POINTS.
+   */
+  bonuses: boolean;
 }
 
 export const DEFAULT_SETTINGS: GameSettings = {
@@ -167,6 +266,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   killLimit: 10,
   maxHealth: 100,
   respawnSec: 5,
+  bonuses: true,
 };
 
 /** The only values the server accepts for each setting. */
@@ -176,6 +276,7 @@ export const SETTINGS_OPTIONS = {
   killLimit: [0, 5, 10, 20, 30] as readonly number[],
   maxHealth: [100, 150, 200] as readonly number[],
   respawnSec: [3, 5, 8, 12] as readonly number[],
+  bonuses: [true, false] as readonly boolean[],
 };
 
 // ---------------------------------------------------------------------------

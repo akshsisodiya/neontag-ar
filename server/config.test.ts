@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_HOST, DEFAULT_PORT, findProjectRoot, parseConfig, type ConfigResult } from './config';
+import { DEFAULT_HOST, DEFAULT_PORT, TEST_DELAY_MAX_MS, TEST_DELAY_MIN_MS, findProjectRoot, parseBonusHooks, parseConfig, type ConfigResult } from './config';
 
 const root = '/proj';
 const cwd = '/work';
@@ -23,6 +23,7 @@ describe('parseConfig', () => {
       tlsKey: null,
       qr: true,
       dev: false,
+      bonusConfig: null,
     });
   });
 
@@ -56,6 +57,41 @@ describe('parseConfig', () => {
     expect(bad(['--frobnicate'])).toMatch(/Unknown option/);
     expect(bad([], { PORT: '-1' })).toMatch(/PORT/);
     expect(bad([], { TLS_CERT: 'only-cert.pem' })).toMatch(/together/);
+  });
+});
+
+describe('bonus test hooks (NEONTAG_TEST_HOOKS)', () => {
+  it('are ignored unless NEONTAG_TEST_HOOKS is set', () => {
+    const env = { BONUS_FIRST_MS: '1000', BONUS_INTERVAL_MS: '2000', BONUS_FORCE_REWARD: 'shield' };
+    expect(cfg(parseConfig([], env, root, cwd)).bonusConfig).toBeNull();
+    expect(cfg(parseConfig([], { ...env, NEONTAG_TEST_HOOKS: '0' }, root, cwd)).bonusConfig).toBeNull();
+    expect(parseBonusHooks({ BONUS_FORCE_REWARD: 'nonsense' })).toBeNull();
+  });
+
+  it('with NEONTAG_TEST_HOOKS=1: parsed and clamped', () => {
+    expect(cfg(parseConfig([], { NEONTAG_TEST_HOOKS: '1' }, root, cwd)).bonusConfig).toEqual({});
+    expect(
+      cfg(parseConfig([], { NEONTAG_TEST_HOOKS: '1', BONUS_FIRST_MS: '1000', BONUS_INTERVAL_MS: '2000', BONUS_FORCE_REWARD: 'shield' }, root, cwd))
+        .bonusConfig,
+    ).toEqual({ firstMs: 1000, intervalMs: 2000, forceReward: 'shield' });
+    expect(parseBonusHooks({ NEONTAG_TEST_HOOKS: 'true', BONUS_FIRST_MS: '1', BONUS_INTERVAL_MS: '99999999' })).toEqual({
+      firstMs: TEST_DELAY_MIN_MS,
+      intervalMs: TEST_DELAY_MAX_MS,
+    });
+    expect(parseBonusHooks({ NEONTAG_TEST_HOOKS: '1', BONUS_FIRST_MS: '' })).toEqual({});
+    expect(parseBonusHooks({ NEONTAG_TEST_HOOKS: '1', BONUS_FORCE_REWARD: 'shield, weapon' })).toEqual({ forceReward: ['shield', 'weapon'] });
+  });
+
+  it('invalid values are configuration errors', () => {
+    const bad = (env: Record<string, string>) => {
+      const r = parseConfig([], { NEONTAG_TEST_HOOKS: '1', ...env }, root, cwd);
+      expect(r.ok).toBe(false);
+      return r.ok ? '' : 'error' in r ? r.error : '';
+    };
+    expect(bad({ BONUS_FIRST_MS: 'soon' })).toContain('BONUS_FIRST_MS');
+    expect(bad({ BONUS_INTERVAL_MS: '-5' })).toContain('BONUS_INTERVAL_MS');
+    expect(bad({ BONUS_FORCE_REWARD: 'nova' })).toContain('BONUS_FORCE_REWARD');
+    expect(bad({ BONUS_FORCE_REWARD: 'shield,' })).toContain('BONUS_FORCE_REWARD');
   });
 });
 

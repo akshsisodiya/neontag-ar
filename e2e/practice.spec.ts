@@ -12,7 +12,7 @@ test('practice: dummy nameplate, hits reduce its HP', async () => {
     // People only: no practice drones (drone 1 starts at the crosshair and would take the aim). See practice-drones.spec.ts.
     await page.addInitScript(() => {
       const w = window as unknown as { __neontag?: Record<string, unknown> };
-      w.__neontag = { ...(w.__neontag ?? {}), practiceOptions: { drones: 0 } };
+      w.__neontag = { ...(w.__neontag ?? {}), practiceOptions: { drones: 0, bonus: false } };
     });
     await openHome(player, 'Solo');
     await page.getByTestId('home-practice').click();

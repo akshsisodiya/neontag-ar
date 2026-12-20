@@ -4,19 +4,44 @@
 // or the explicit `now` passed to tick(); outbound messages go through the injected RoomSink.
 
 import {
+  absorbDamage,
+  applyHeal,
+  bonusDelay,
+  claimCheck,
+  rewardWeights,
+  rollReward,
+  shieldHpFor,
+  standingFraction,
+  type ActiveBonusRecord,
+  type BonusDelayKind,
+  type Rng,
+} from '../shared/bonus';
+import {
+  BONUS_AFTER_RESPAWN_MS,
+  BONUS_AFTER_RESUME_MS,
+  BONUS_CLAIM_GRACE_MS,
+  BONUS_LIFETIME_MS,
+  BONUS_NO_SPAWN_LAST_MS,
+  BONUS_POINTS,
+  BONUS_PROTOCOL_VERSION,
+  BONUS_WEAPONS,
   COUNTDOWN_MS,
   DEFAULT_SETTINGS,
+  KILL_POINTS,
   EMPTY_ROOM_TTL_MS,
   LONELY_ROOM_TTL_MS,
   MAX_PLAYERS,
   MIN_PLAYERS_TO_START,
   PLAYER_UPDATE_INTERVAL_MS,
+  PROTOCOL_VERSION,
   RECONNECT_GRACE_MS,
+  SHIELD_MS,
   SPAWN_PROTECTION_MS,
+  type AnyWeaponId,
   type GameSettings,
   type HitZone,
+  type RewardKind,
   type TeamId,
-  type WeaponId,
 } from '../shared/constants';
 import type {
   BlockReason,
@@ -28,6 +53,8 @@ import type {
   MatchResults,
   Phase,
   PlayerState,
+  Reward,
+  RewardEndReason,
   RoomSnapshot,
   ServerMessage,
   ShotClaim,
@@ -41,11 +68,13 @@ import {
   createShotBucket,
   defaultPlayerName,
   firstFreeColor,
+  isAnyWeaponId,
+  isBonusWeaponId,
   isHitZone,
   isValidSettingsPatch,
   isValidSignature,
   isValidSwatch,
-  isWeaponId,
+  limitReached,
   pickTeam,
   resetShotBucket,
   sanitizeName,
@@ -71,12 +100,26 @@ export interface RoomSink {
   playerRemoved(playerId: string, reason: LeftReason): void;
 }
 
+/**
+ * Test hooks for bonus targets (server config, only with NEONTAG_TEST_HOOKS=1; never in production).
+ * firstMs / intervalMs replace the random 'first' / 'next' delays; forceReward replaces the reward roll (a list
+ * is cycled per player: the n-th claim of a match gets entry n mod length).
+ */
+export interface BonusConfig {
+  firstMs?: number;
+  intervalMs?: number;
+  forceReward?: RewardKind | readonly RewardKind[];
+}
+
 export interface RoomOptions {
   code: string;
   clock: () => number;
   sink: RoomSink;
   ids: Pick<IdSource, 'playerId' | 'token'>;
   settings?: GameSettings;
+  /** Random source for bonus schedules and reward rolls (default Math.random). */
+  random?: Rng;
+  bonusConfig?: BonusConfig;
 }
 
 /** Messages handled by Room.handle (everything that requires being in the room). */
@@ -97,6 +140,21 @@ interface PlayerRecord {
   disconnectedAt: number | null;
   /** Server time of the last snapshot broadcast this player triggered with name/ready/team/signature. */
   lastUpdateAt: number;
+  /** The player's private bonus target (ADR-0034), else null. */
+  bonus: ActiveBonusRecord | null;
+  /** When the next bonus target is due (null = not scheduled yet). */
+  nextBonusAt: number | null;
+  /** No bonus target spawns before this (respawn / resume gate). */
+  bonusEarliestAt: number;
+  /** Delay used when the schedule is (re)started: 'next' for mid-match joiners and protocol changes. */
+  scheduleKind: BonusDelayKind;
+}
+
+/** A queued reward_end, broadcast after the shot event. */
+interface RewardEndNote {
+  playerId: string;
+  kind: 'weapon' | 'shield';
+  reason: RewardEndReason;
 }
 
 /** Signature values are stored with 4 decimals: plenty for colour histograms, ~3x smaller snapshots. */
@@ -111,6 +169,10 @@ export class Room {
   private readonly clock: () => number;
   private readonly sink: RoomSink;
   private readonly ids: Pick<IdSource, 'playerId' | 'token'>;
+  private readonly random: Rng;
+  private readonly bonusConfig: BonusConfig;
+  /** Last bonus target id handed out (per room, never reset). */
+  private bonusSeq = 0;
   /** Insertion order = join order. */
   private readonly records = new Map<string, PlayerRecord>();
 
@@ -119,6 +181,8 @@ export class Room {
   private _phaseEndsAt: number | null = null;
   private _settings: GameSettings;
   private _teamScores: [number, number] | null = null;
+  /** Team points during a teams match with bonuses (ADR-0034), else null. */
+  private _teamPoints: [number, number] | null = null;
   private _results: MatchResults | null = null;
   /** Since when nobody is connected (null while someone is). */
   private emptySince: number | null = null;
@@ -134,7 +198,9 @@ export class Room {
     this.clock = opts.clock;
     this.sink = opts.sink;
     this.ids = opts.ids;
-    this._settings = { ...(opts.settings ?? DEFAULT_SETTINGS) };
+    this.random = opts.random ?? Math.random;
+    this.bonusConfig = { ...opts.bonusConfig };
+    this._settings = { ...DEFAULT_SETTINGS, ...opts.settings };
     this.createdAt = this.clock();
     this.emptySince = this.createdAt;
   }
@@ -157,6 +223,17 @@ export class Room {
   }
   get teamScores(): readonly [number, number] | null {
     return this._teamScores;
+  }
+  get teamPoints(): readonly [number, number] | null {
+    return this._teamPoints;
+  }
+  /** A player's active bonus target (tests / introspection). */
+  activeBonus(id: string): Readonly<ActiveBonusRecord> | null {
+    return this.records.get(id)?.bonus ?? null;
+  }
+  /** When a player's next bonus target is due, or null (tests / introspection). */
+  nextBonusAt(id: string): number | null {
+    return this.records.get(id)?.nextBonusAt ?? null;
   }
   get results(): MatchResults | null {
     return this._results;
@@ -201,7 +278,14 @@ export class Room {
 
   snapshot(now: number = this.clock()): RoomSnapshot {
     const players: PlayerState[] = [];
-    for (const r of this.records.values()) players.push({ ...r.state });
+    for (const r of this.records.values()) {
+      const s = r.state;
+      players.push({
+        ...s,
+        shield: s.shield ? { ...s.shield } : null,
+        special: s.special ? { ...s.special } : null,
+      });
+    }
     return {
       code: this.code,
       hostId: this._hostId ?? '',
@@ -210,6 +294,7 @@ export class Room {
       settings: { ...this._settings },
       players,
       teamScores: this._teamScores ? [this._teamScores[0], this._teamScores[1]] : null,
+      teamPoints: this._teamPoints ? [this._teamPoints[0], this._teamPoints[1]] : null,
       results: this._results,
       serverNow: now,
     };
@@ -221,10 +306,12 @@ export class Room {
 
   /**
    * Adds a connected player (name sanitized + made unique, first free colour, smaller team in teams
-   * mode). Joining mid-match spawns alive with full health and spawn protection. Sends nothing:
+   * mode). Joining mid-match spawns alive with full health and spawn protection (and gets the 'next' bonus
+   * delay, never an immediate bonus). `protocol` = the connection's protocol version; a protocol-1 creator
+   * starts the room with bonuses off (ADR-0034). Sends nothing:
    * the caller binds the connection and then calls sendWelcome().
    */
-  addPlayer(rawName: unknown): AddPlayerResult {
+  addPlayer(rawName: unknown, protocol: number = PROTOCOL_VERSION): AddPlayerResult {
     if (this.records.size >= MAX_PLAYERS) return { ok: false, error: err('ROOM_FULL', 'This room is full') };
     const now = this.clock();
     let id = this.ids.playerId();
@@ -232,6 +319,11 @@ export class Room {
     const token = this.ids.token();
     const names = this.namesExcept(null);
     const name = uniqueName(sanitizeName(rawName, defaultPlayerName(names)), names);
+    if (this.records.size === 0 && protocol < BONUS_PROTOCOL_VERSION && this._settings.bonuses) {
+      // The creator's (protocol-1) lobby has no bonuses control and shows kill-based rules: start with bonuses
+      // off so the rules everyone plays by match what the host sees (ADR-0034).
+      this._settings = { ...this._settings, bonuses: false };
+    }
     const state: PlayerState = {
       id,
       name,
@@ -251,6 +343,11 @@ export class Room {
       signature: null,
       swatch: null,
       joinedAt: now,
+      protocol,
+      bonusPoints: 0,
+      bonusClaims: 0,
+      shield: null,
+      special: null,
     };
     this.records.set(id, {
       state,
@@ -258,6 +355,10 @@ export class Room {
       shotBucket: createShotBucket(),
       disconnectedAt: null,
       lastUpdateAt: Number.NEGATIVE_INFINITY,
+      bonus: null,
+      nextBonusAt: null,
+      bonusEarliestAt: 0,
+      scheduleKind: this._phase === 'playing' ? 'next' : 'first',
     });
     this.emptySince = null;
     if (this.records.size >= 2) this.everHadCompany = true;
@@ -270,6 +371,12 @@ export class Room {
     const rec = this.records.get(playerId);
     if (!rec) return;
     this.sink.send([playerId], { t: 'welcome', playerId, token: rec.token, room: this.snapshot() });
+    // Only on an idempotent duplicate resume of the same live connection can a bonus still be active:
+    // re-send it so the client (which may have reset its state) can show it again.
+    const b = rec.bonus;
+    if (b && rec.state.protocol >= BONUS_PROTOCOL_VERSION) {
+      this.sink.send([playerId], { t: 'bonus_spawn', id: b.id, at: b.spawnedAt, expiresAt: b.expiresAt });
+    }
     this.broadcastRoom(playerId);
   }
 
@@ -279,10 +386,33 @@ export class Room {
     return rec !== undefined && safeEqual(rec.token, token);
   }
 
-  /** Marks a player connected again after `resume` (caller verified the token and binds the socket). */
-  reconnect(playerId: string): boolean {
+  /**
+   * Marks a player connected again after `resume` (caller verified the token and binds the socket).
+   * `protocol` = the new connection's protocol (a reload may have brought a different build).
+   * Bonus targets: an active one is withdrawn (the camera restarts), the next one waits at least
+   * BONUS_AFTER_RESUME_MS; a protocol change restarts the schedule with the 'next' delay. A downgrade below
+   * BONUS_PROTOCOL_VERSION also takes the shield and the bonus weapon (that client can neither see nor use them);
+   * the welcome / room snapshots that follow show it to everyone.
+   */
+  reconnect(playerId: string, protocol: number = PROTOCOL_VERSION): boolean {
     const rec = this.records.get(playerId);
     if (!rec) return false;
+    const now = this.clock();
+    if (protocol !== rec.state.protocol) {
+      rec.state.protocol = protocol;
+      if (protocol < BONUS_PROTOCOL_VERSION) {
+        rec.state.shield = null;
+        rec.state.special = null;
+      }
+      rec.bonus = null;
+      rec.nextBonusAt = null;
+      rec.scheduleKind = 'next';
+    } else if (rec.bonus) {
+      // The previous socket was replaced without a disconnect: nobody saw an end message, nothing to send.
+      rec.bonus = null;
+      if (this._phase === 'playing') rec.nextBonusAt = now + this.delayFor(rec, 'next');
+    }
+    rec.bonusEarliestAt = now + BONUS_AFTER_RESUME_MS;
     rec.state.connected = true;
     rec.disconnectedAt = null;
     this.emptySince = null;
@@ -298,6 +428,11 @@ export class Room {
     rec.state.connected = false;
     rec.state.ready = false;
     rec.disconnectedAt = now;
+    if (rec.bonus) {
+      // Withdrawn without a message (the owner is gone); rewards keep their clocks running.
+      rec.bonus = null;
+      rec.nextBonusAt = now + this.delayFor(rec, 'next');
+    }
     this.ensureHost();
     if (this.connectedCount === 0) this.emptySince = now;
     this.broadcastRoom();
@@ -338,7 +473,7 @@ export class Room {
       case 'kick':
         return this.kick(rec, msg.playerId);
       case 'shot':
-        this.shot(rec, msg.seq, msg.weapon, msg.hit);
+        this.shot(rec, msg.seq, msg.weapon, msg.hit, msg.bonus);
         return null;
       default: {
         const unknownMsg: never = msg;
@@ -447,10 +582,16 @@ export class Room {
       p.headshots = 0;
       p.protectedUntil = null;
       p.respawnAt = null;
+      p.bonusPoints = 0;
+      p.bonusClaims = 0;
+      p.shield = null;
+      p.special = null;
       resetShotBucket(r.shotBucket);
+      this.resetBonusSchedule(r);
     }
     this._results = null;
     this._teamScores = teams ? [0, 0] : null;
+    this._teamPoints = teams && this._settings.bonuses ? [0, 0] : null;
     this._phase = 'countdown';
     this._phaseEndsAt = now + COUNTDOWN_MS;
     this.broadcastRoom();
@@ -470,8 +611,10 @@ export class Room {
     this._phase = 'lobby';
     this._phaseEndsAt = null;
     this._teamScores = null;
+    this._teamPoints = null;
     // Results stay visible until the next start. Everybody is "alive" again in the lobby.
     for (const r of this.records.values()) {
+      this.clearBonusState(r);
       r.state.ready = false;
       r.state.alive = true;
       r.state.health = this._settings.maxHealth;
@@ -496,16 +639,39 @@ export class Room {
   // Shots
   // -------------------------------------------------------------------------
 
-  private shot(shooter: PlayerRecord, seq: number, weapon: WeaponId, claim: ShotClaim | null): void {
+  private shot(
+    shooter: PlayerRecord,
+    seq: number,
+    weapon: AnyWeaponId,
+    claim: ShotClaim | null,
+    bonusId: number | undefined,
+  ): void {
     // Shots outside the match, from dead players, unknown weapons or too fast are dropped silently.
-    if (this._phase !== 'playing' || !shooter.state.alive || !isWeaponId(weapon)) return;
+    if (this._phase !== 'playing' || !shooter.state.alive || !isAnyWeaponId(weapon)) return;
     const now = this.clock();
+    const sp = shooter.state;
+    const rewardEnds: RewardEndNote[] = [];
+    /** A victim whose bonus target the kill withdrew (bonus_end goes out after the shot event). */
+    let withdrawn: { rec: PlayerRecord; id: number } | null = null;
+    // A bonus weapon fires only while held (with charges, until its time + grace). Dropped before the rate
+    // check so a forged bonus-weapon shot costs no token.
+    if (isBonusWeaponId(weapon)) {
+      const special = sp.special;
+      if (!special || special.weapon !== weapon || special.charges <= 0 || now > special.until + BONUS_CLAIM_GRACE_MS) return;
+    }
     if (!takeShotToken(shooter.shotBucket, weapon, now)) return;
-    shooter.state.shots++;
+    sp.shots++;
+    if (isBonusWeaponId(weapon) && sp.special) {
+      sp.special.charges--;
+      if (sp.special.charges <= 0) {
+        sp.special = null;
+        rewardEnds.push({ playerId: sp.id, kind: 'weapon', reason: 'depleted' });
+      }
+    }
 
-    const event: ShotEvent = { t: 'shot', shooterId: shooter.state.id, weapon, seq, at: now, hit: null, blocked: null };
+    const event: ShotEvent = { t: 'shot', shooterId: sp.id, weapon, seq, at: now, hit: null, blocked: null };
     let killed = false;
-    let killLimitReached = false;
+    let limitHit = false;
 
     if (claim !== null) {
       const anchor = clampAnchor(claim.anchor);
@@ -523,46 +689,218 @@ export class Room {
       } else if (
         this._settings.mode === 'teams' &&
         target.state.team !== null &&
-        target.state.team === shooter.state.team
+        target.state.team === sp.team
       ) {
         block(target.state.id, 'friendly', anchor);
       } else if (target.state.protectedUntil !== null && target.state.protectedUntil > now) {
         block(target.state.id, 'protected', anchor);
       } else {
-        const damage = computeDamage(weapon, zone);
         const t = target.state;
+        let damage = computeDamage(weapon, zone);
+        let shielded: number | undefined;
+        let shieldLeft: number | undefined;
+        // The bonus shield absorbs first (spawn protection above takes precedence), overflow reaches health.
+        if (t.shield && now < t.shield.until) {
+          const a = absorbDamage(t.shield.hp, damage);
+          shielded = a.shielded;
+          shieldLeft = a.shieldLeft;
+          damage = a.toHealth;
+          if (a.shieldLeft <= 0) {
+            t.shield = null;
+            rewardEnds.push({ playerId: t.id, kind: 'shield', reason: 'depleted' });
+          } else {
+            t.shield.hp = a.shieldLeft;
+          }
+        }
         t.health = Math.max(0, t.health - damage);
-        shooter.state.hits++;
-        if (zone === 'head') shooter.state.headshots++;
+        sp.hits++;
+        if (zone === 'head') sp.headshots++;
         if (t.health === 0) {
           killed = true;
           t.alive = false;
           t.deaths++;
           t.respawnAt = now + this._settings.respawnSec * 1000;
           t.protectedUntil = null;
-          shooter.state.kills++;
-          killLimitReached = this.registerKill(shooter.state);
+          // Death takes the rewards (no reward_end: clients clear them on hit.killed) and the active bonus.
+          t.shield = null;
+          t.special = null;
+          // A shield that just broke on the killing shot is implied by the kill as well.
+          for (let i = rewardEnds.length - 1; i >= 0; i--) if (rewardEnds[i]!.playerId === t.id) rewardEnds.splice(i, 1);
+          if (target.bonus) {
+            const id = target.bonus.id;
+            target.bonus = null;
+            target.nextBonusAt = t.respawnAt + BONUS_AFTER_RESPAWN_MS + this.delayFor(target, 'next');
+            withdrawn = { rec: target, id };
+          }
+          sp.kills++;
+          this.registerKill(sp);
+          limitHit = limitReached(this._settings, sp, this._teamPoints, this._teamScores);
         }
         event.hit = { targetId: t.id, zone, damage, health: t.health, killed, anchor };
+        if (shielded !== undefined) {
+          event.hit.shielded = shielded;
+          event.hit.shield = shieldLeft;
+        }
       }
     }
 
-    this.broadcast(event);
-    if (killLimitReached) this.end('kill_limit', now);
+    // Bonus claim (v2): a shot with `bonus` and no hit claim. Dead shooters never get here.
+    let claimed: Extract<ServerMessage, { t: 'bonus_claimed' }> | null = null;
+    if (bonusId !== undefined && claim === null && this.bonusEligible(shooter)) {
+      const check = claimCheck(shooter.bonus, bonusId, now);
+      if (check === 'ok') {
+        claimed = this.grantReward(shooter, bonusId, now);
+        limitHit = limitReached(this._settings, sp, this._teamPoints, this._teamScores);
+      } else if (check === 'expired') {
+        this.expireBonus(shooter, now);
+      }
+      // 'too_early' (the client retries) and 'unknown' are dropped silently.
+    }
+
+    this.broadcastShot(event);
+    if (withdrawn) this.sendIfBonusCapable(withdrawn.rec, { t: 'bonus_end', id: withdrawn.id, reason: 'withdrawn' });
+    for (const n of rewardEnds) {
+      this.broadcastV2({ t: 'reward_end', playerId: n.playerId, kind: n.kind, reason: n.reason, at: now });
+    }
+    if (claimed) this.broadcastV2(claimed);
+    if (limitHit) this.end('kill_limit', now);
     else if (killed) this.broadcastRoom();
+    else if (claimed && this.hasLegacyListener()) {
+      // Protocol-1 clients do not understand bonus_claimed: they learn the new score / health from a snapshot.
+      this.broadcastPlayerUpdate(shooter);
+    }
   }
 
-  /** Updates team scores; returns true when the kill limit is reached. */
-  private registerKill(shooter: PlayerState): boolean {
-    const limit = this._settings.killLimit;
-    if (this._settings.mode === 'teams') {
-      if (this._teamScores && (shooter.team === 0 || shooter.team === 1)) {
-        this._teamScores[shooter.team]++;
-        return limit > 0 && this._teamScores[shooter.team] >= limit;
-      }
-      return false;
+  /** Updates team kills and team points after a kill. */
+  private registerKill(shooter: PlayerState): void {
+    if (this._settings.mode !== 'teams' || (shooter.team !== 0 && shooter.team !== 1)) return;
+    if (this._teamScores) this._teamScores[shooter.team]++;
+    if (this._teamPoints) this._teamPoints[shooter.team] += KILL_POINTS;
+  }
+
+  // -------------------------------------------------------------------------
+  // Bonus targets (ADR-0034)
+  // -------------------------------------------------------------------------
+
+  /** Bonuses on, match running, v2 client, connected and alive. */
+  private bonusEligible(rec: PlayerRecord): boolean {
+    const p = rec.state;
+    return (
+      this._settings.bonuses &&
+      this._phase === 'playing' &&
+      p.protocol >= BONUS_PROTOCOL_VERSION &&
+      p.connected &&
+      p.alive
+    );
+  }
+
+  /** Delay to the next bonus target of `rec` (test hooks replace the random delays). */
+  private delayFor(rec: PlayerRecord, kind: BonusDelayKind): number {
+    if (kind === 'first' && this.bonusConfig.firstMs !== undefined) return this.bonusConfig.firstMs;
+    if (kind === 'next' && this.bonusConfig.intervalMs !== undefined) return this.bonusConfig.intervalMs;
+    const standing = standingFraction(this.players(), rec.state.id, this._settings.mode, this._teamPoints);
+    return bonusDelay(this.random, kind, this.connectedCount, standing);
+  }
+
+  /** Rolls and applies the reward of a valid claim; returns the bonus_claimed message to broadcast. */
+  private grantReward(rec: PlayerRecord, id: number, now: number): Extract<ServerMessage, { t: 'bonus_claimed' }> {
+    const p = rec.state;
+    const max = this._settings.maxHealth;
+    const forced = this.bonusConfig.forceReward;
+    const kind: RewardKind =
+      (typeof forced === 'string' ? forced : forced && forced.length > 0 ? forced[p.bonusClaims % forced.length] : undefined) ??
+      rollReward(
+        this.random,
+        rewardWeights({
+          health: p.health,
+          maxHealth: max,
+          standing: standingFraction(this.players(), p.id, this._settings.mode, this._teamPoints),
+          hasShield: p.shield !== null,
+          hasSpecial: p.special !== null,
+          allowHeal: true,
+        }),
+      );
+    let reward: Reward;
+    if (kind === 'weapon') {
+      const def = BONUS_WEAPONS.nova;
+      p.special = { weapon: def.id, until: now + def.durationMs, charges: def.charges };
+      reward = { kind: 'weapon', weapon: def.id, until: p.special.until, charges: def.charges };
+    } else if (kind === 'shield') {
+      const hp = shieldHpFor(max);
+      p.shield = { hp, max: hp, until: now + SHIELD_MS };
+      reward = { kind: 'shield', hp, max: hp, until: p.shield.until };
+    } else {
+      const heal = applyHeal(p.health, max);
+      p.health = heal.health;
+      reward = { kind: 'heal', amount: heal.amount, health: heal.health };
     }
-    return limit > 0 && shooter.kills >= limit;
+    p.bonusPoints += BONUS_POINTS;
+    p.bonusClaims++;
+    p.hits++; // a claim is a hit (and the shot was counted above)
+    if (this._teamPoints && (p.team === 0 || p.team === 1)) this._teamPoints[p.team] += BONUS_POINTS;
+    rec.bonus = null;
+    rec.nextBonusAt = now + this.delayFor(rec, 'next');
+    return { t: 'bonus_claimed', playerId: p.id, id, reward, points: BONUS_POINTS, bonusPoints: p.bonusPoints, at: now };
+  }
+
+  /** The active bonus ran out unclaimed: tell the owner, schedule the next one. */
+  private expireBonus(rec: PlayerRecord, now: number): void {
+    const b = rec.bonus;
+    if (!b) return;
+    rec.bonus = null;
+    rec.nextBonusAt = now + this.delayFor(rec, 'next');
+    this.sendIfBonusCapable(rec, { t: 'bonus_end', id: b.id, reason: 'expired' });
+  }
+
+  /** Per-player bonus step of tick() (phase 'playing', after the respawn step). Fixed order, see SPEC §4.3. */
+  private tickBonus(rec: PlayerRecord, now: number): void {
+    const p = rec.state;
+    // Reward expiry.
+    if (p.special && now > p.special.until + BONUS_CLAIM_GRACE_MS) {
+      p.special = null;
+      this.broadcastV2({ t: 'reward_end', playerId: p.id, kind: 'weapon', reason: 'expired', at: now });
+    }
+    if (p.shield && now >= p.shield.until) {
+      p.shield = null;
+      this.broadcastV2({ t: 'reward_end', playerId: p.id, kind: 'shield', reason: 'expired', at: now });
+    }
+    // Bonus expiry.
+    if (rec.bonus && now > rec.bonus.expiresAt + BONUS_CLAIM_GRACE_MS) this.expireBonus(rec, now);
+    if (!this.bonusEligible(rec) || rec.bonus !== null) return;
+    // Scheduling: relative to when the player became eligible.
+    if (rec.nextBonusAt === null) {
+      rec.nextBonusAt = now + this.delayFor(rec, rec.scheduleKind);
+      rec.scheduleKind = 'next';
+    }
+    // Spawn.
+    if (
+      now >= rec.nextBonusAt &&
+      now >= rec.bonusEarliestAt &&
+      this._phaseEndsAt !== null &&
+      this._phaseEndsAt - now > BONUS_NO_SPAWN_LAST_MS
+    ) {
+      const b: ActiveBonusRecord = { id: ++this.bonusSeq, spawnedAt: now, expiresAt: now + BONUS_LIFETIME_MS };
+      rec.bonus = b;
+      rec.nextBonusAt = null;
+      this.sink.send([p.id], { t: 'bonus_spawn', id: b.id, at: b.spawnedAt, expiresAt: b.expiresAt });
+    }
+  }
+
+  /** Clears a player's bonus target and schedule (start: fresh 'first' schedule). */
+  private resetBonusSchedule(rec: PlayerRecord): void {
+    rec.bonus = null;
+    rec.nextBonusAt = null;
+    rec.bonusEarliestAt = 0;
+    rec.scheduleKind = 'first';
+  }
+
+  /** Match over / back to lobby: no bonus target, rewards or schedule survive. */
+  private clearBonusState(rec: PlayerRecord): void {
+    rec.bonus = null;
+    rec.nextBonusAt = null;
+    rec.bonusEarliestAt = 0;
+    rec.state.shield = null;
+    rec.state.special = null;
   }
 
   // -------------------------------------------------------------------------
@@ -591,12 +929,15 @@ export class Room {
           p.health = this._settings.maxHealth;
           p.respawnAt = null;
           p.protectedUntil = now + SPAWN_PROTECTION_MS;
+          r.bonusEarliestAt = now + BONUS_AFTER_RESPAWN_MS;
           this.broadcast({ t: 'respawn', playerId: p.id, health: p.health, protectedUntil: p.protectedUntil, at: now });
           dirty = true;
         } else if (p.protectedUntil !== null && p.protectedUntil <= now) {
           // Expired protection is cleared silently (clients compare against server time anyway).
           p.protectedUntil = null;
         }
+        // Bonus targets and rewards never trigger snapshots: clients apply their messages incrementally.
+        this.tickBonus(r, now);
       }
       if (this._phaseEndsAt !== null && now >= this._phaseEndsAt) {
         this.end('time', now);
@@ -625,7 +966,20 @@ export class Room {
   private end(reason: EndReason, now: number): void {
     this._phase = 'ended';
     this._phaseEndsAt = null;
-    this._results = computeResults(this.players(), this._settings.mode, reason, now, this._teamScores);
+    this._results = computeResults(
+      this.players(),
+      this._settings.mode,
+      reason,
+      now,
+      this._teamScores,
+      this._teamPoints,
+      this._settings.bonuses,
+    );
+    for (const r of this.records.values()) {
+      const b = r.bonus;
+      this.clearBonusState(r);
+      if (b) this.sendIfBonusCapable(r, { t: 'bonus_end', id: b.id, reason: 'match_end' });
+    }
     this.broadcastRoom();
   }
 
@@ -680,6 +1034,47 @@ export class Room {
   private broadcast(msg: ServerMessage, except?: string): void {
     const ids = this.connectedIds(except);
     if (ids.length > 0) this.sink.send(ids, msg);
+  }
+
+  /** Connected players whose client understands bonus messages (v2+), or the others (v1). */
+  private idsByProtocol(bonusCapable: boolean): string[] {
+    const out: string[] = [];
+    for (const r of this.records.values()) {
+      if (!r.state.connected) continue;
+      if (r.state.protocol >= BONUS_PROTOCOL_VERSION === bonusCapable) out.push(r.state.id);
+    }
+    return out;
+  }
+
+  /** Some connected player runs a protocol-1 client. */
+  private hasLegacyListener(): boolean {
+    for (const r of this.records.values()) if (r.state.connected && r.state.protocol < BONUS_PROTOCOL_VERSION) return true;
+    return false;
+  }
+
+  /** Bonus / reward messages go to v2 clients only. */
+  private broadcastV2(msg: ServerMessage): void {
+    const ids = this.idsByProtocol(true);
+    if (ids.length > 0) this.sink.send(ids, msg);
+  }
+
+  private sendIfBonusCapable(rec: PlayerRecord, msg: ServerMessage): void {
+    if (rec.state.connected && rec.state.protocol >= BONUS_PROTOCOL_VERSION) this.sink.send([rec.state.id], msg);
+  }
+
+  /**
+   * The shot event to everyone. A bonus-weapon shot is relayed to protocol-1 clients as its `legacyAs`
+   * weapon (two sends; the RoomSink interface stays the same).
+   */
+  private broadcastShot(event: ShotEvent): void {
+    if (!isBonusWeaponId(event.weapon)) {
+      this.broadcast(event);
+      return;
+    }
+    const modern = this.idsByProtocol(true);
+    const legacy = this.idsByProtocol(false);
+    if (modern.length > 0) this.sink.send(modern, event);
+    if (legacy.length > 0) this.sink.send(legacy, { ...event, weapon: BONUS_WEAPONS[event.weapon].legacyAs });
   }
 
   private broadcastRoom(except?: string): void {

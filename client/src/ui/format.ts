@@ -1,6 +1,6 @@
 // Pure formatting / derivation helpers for the lobby and results screens (unit-tested).
 
-import { MIN_PLAYERS_TO_START, TEAM_NAMES, type GameSettings, type TeamId } from '../../../shared/constants';
+import { KILL_POINTS, MIN_PLAYERS_TO_START, TEAM_NAMES, type GameSettings, type TeamId } from '../../../shared/constants';
 import type { EndReason, MatchResults, PlayerState, RoomSnapshot } from '../../../shared/protocol';
 import { accuracy } from '../../../shared/rules';
 
@@ -22,7 +22,8 @@ export function modeLabel(mode: GameSettings['mode']): string {
  * up front in its own card (issue #53).
  */
 export function settingsSummary(s: GameSettings): string[] {
-  return [modeLabel(s.mode), killLimitLabel(s.killLimit), `${s.maxHealth} HP`, `${s.respawnSec}s respawn`];
+  const limit = s.bonuses && s.killLimit > 0 ? `${s.killLimit * KILL_POINTS} points` : killLimitLabel(s.killLimit);
+  return [modeLabel(s.mode), limit, `${s.maxHealth} HP`, `${s.respawnSec}s respawn`, s.bonuses ? 'Bonus targets' : 'No bonuses'];
 }
 
 /** Host taps the lobby shows before the server's snapshot confirms them: the value and until when (ms) to trust it. */
@@ -91,12 +92,13 @@ export function unscannedWarning(players: readonly PlayerState[]): string | null
   return `${missing} of ${players.length} players still need to scan their outfit — with 3+ players the game can only tell people apart by their clothes.`;
 }
 
-export function endReasonLabel(reason: EndReason): string {
+/** Why the match ended. With bonus targets the kill limit is a score limit (the wire keeps 'kill_limit', ADR-0034). */
+export function endReasonLabel(reason: EndReason, bonuses = false): string {
   switch (reason) {
     case 'time':
       return 'Time is up';
     case 'kill_limit':
-      return 'Kill limit reached';
+      return bonuses ? 'Score limit reached' : 'Kill limit reached';
     case 'host_ended':
       return 'Ended by the host';
     case 'not_enough_players':
@@ -112,7 +114,7 @@ export interface Banner {
 
 /** Winner banner text from the local player's point of view. */
 export function winnerBanner(results: MatchResults, myId: string | null, myTeam: TeamId | null, nameOf: (id: string) => string): Banner {
-  const subtitle = endReasonLabel(results.reason);
+  const subtitle = endReasonLabel(results.reason, results.bonuses === true);
   if (results.teamScores) {
     const t = results.winnerTeam;
     if (t === null) return { title: 'Draw', subtitle, tone: 'draw' };

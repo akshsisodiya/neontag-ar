@@ -5,6 +5,7 @@
 - Changes: SPEC §5.10 (new), §6, §7.3; contracts in `client/src/types.ts` (`RenderTarget.drone`, `DroneVisual`,
   `ScreenPointer`, `HudRenderState.pointers`, `MotionSensorApi` / `MotionState` / `MotionPermission`,
   `AppContext.motion`); `GameDebugState` (practice fields); `PracticeAuthority` (virtual dummies).
+- See also: ADR-0034 (bonus targets reuse the world-locked placement online and in practice).
 
 ## Context
 Practice mode only had targets when the camera saw a person: every track became a training dummy. A player alone

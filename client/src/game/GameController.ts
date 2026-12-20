@@ -7,10 +7,17 @@
 // and only feeds the tracker, so rendering never waits for it. Exceptions inside a frame are caught (logged
 // once) so the loop keeps running. Everything acquired on mount (listeners, subscriptions, camera, wake lock,
 // rAF) is released on unmount; the shared vision pipeline is stopped, never disposed.
+//
+// Bonus targets (ADR-0034): the local player's bonus target (BonusTarget) follows the authority's state
+// (`authority.bonus()`, checked every frame) and is drawn by the FxEngine; world-locked with the motion sensors, else
+// on screen away from people. A shot aimed at it (a person always wins the aim) is a claim: `sendShot(seq, weapon,
+// null, id)`. Rewards come back as bonus_claimed: the bonus weapon is granted to WeaponState, the shield and points
+// are shown in the HUD panels.
 
-import { WEAPONS } from '../../../shared/constants';
-import type { HitZone, WeaponId } from '../../../shared/constants';
-import type { BodyAnchor, PlayerState, RespawnEvent, RoomSnapshot, ShotEvent } from '../../../shared/protocol';
+import { BONUS_WEAPONS, SHIELD_MS } from '../../../shared/constants';
+import type { AnyWeaponId, HitZone } from '../../../shared/constants';
+import type { BodyAnchor, PlayerState, RespawnEvent, RoomSnapshot, ShieldState, ShotEvent, SpecialWeaponState } from '../../../shared/protocol';
+import { isBonusWeaponId, weaponDef } from '../../../shared/rules';
 import { buildBody, wireAnchor } from '../ar/BodyModel';
 import {
   azimuthOf,
@@ -33,8 +40,11 @@ import { Tracker } from '../ar/Tracker';
 import { Viewport } from '../ar/Viewport';
 import { FxEngine } from '../fx/FxEngine';
 import type {
+  ActiveBonus,
   AppContext,
   BodyShapes,
+  BonusMessage,
+  BonusVisual,
   CameraErrorCode,
   CropRect,
   DetectionFrame,
@@ -52,14 +62,16 @@ import type {
   VisionPipelineApi,
 } from '../types';
 import { FULL_FRAME, LM } from '../types';
+import { BonusClaimTracker, specialToResume } from './bonusClaim';
+import { BONUS_RADIUS_M, BonusTarget, bonusDistance, bonusWinsAim, createAvoidBoxes, pushAvoidBox } from './bonusTarget';
 import { Disposer, h } from './dom';
 import { createDroneBody, buildDroneBody } from './droneBody';
 import { createPose, isDroneHittable, DRONE_COLOR, DRONE_COUNT, DRONE_MAX_HEALTH, DRONE_RADIUS_M, DroneField, type DroneView } from './drones';
 import { Hud, type FireState, type HudView, type MotionHudView } from './Hud';
-import { cameraHelp, countdownText, detectPlatform, lowHealthIntensity } from './hudFormat';
+import { cameraHelp, countdownText, detectPlatform, lowHealthIntensity, practiceShieldNote, rewardText, secondsLeft, weaponName } from './hudFormat';
 import { ConfirmDialog, ErrorOverlay, LoadingOverlay, MenuSheet, type MenuItem } from './overlays';
 import { createPointer, edgePointer } from './pointers';
-import { PracticeAuthority } from './PracticeAuthority';
+import { PracticeAuthority, type PracticeBonusOptions } from './PracticeAuthority';
 import {
   aimTolerancePx,
   buildShotClaim,
@@ -81,7 +93,7 @@ export interface GameDebugState {
   phase: string | null;
   myHealth: number;
   alive: boolean;
-  weapon: WeaponId;
+  weapon: AnyWeaponId;
   ammo: number;
   tracks: Array<{ id: number; playerId: string | null; confidence: number; aimed: boolean; x: number; y: number }>;
   lastShotSeq: number;
@@ -125,8 +137,18 @@ export interface GameDebugState {
     aimed: boolean;
     headTop: { x: number; y: number };
     origin: { x: number; y: number };
+    /** Bonus shield shown on the nameplate (ADR-0034). */
+    shield: boolean;
+    /** Bonus weapon tag on the nameplate. */
+    special: string | null;
   }>;
   practice: { shots: number; hits: number; headshots: number; kills: number } | null;
+  /** The local bonus target (ADR-0034), or null. x / y = screen position (CSS px) while on screen. */
+  bonus: { id: number; state: string; onScreen: boolean; hittable: boolean; aimed: boolean; x: number; y: number; world: boolean } | null;
+  /** The local player's bonus rewards (server / practice state) and the weapon state's bonus weapon. */
+  rewards: { shield: ShieldState | null; special: SpecialWeaponState | null; bonusPoints: number; bonusClaims: number; weaponSpecial: string | null };
+  /** Bonus targets are on for this match / practice session. */
+  bonuses: boolean;
   /**
    * Practice drones (ADR-0031): 'motion' = world-locked with the motion sensors this frame; 'fallback' = moving on
    * screen (no sensor events, front camera); 'denied' = the permission was refused; 'pending' = waiting for the
@@ -163,6 +185,8 @@ interface PracticeTestOptions {
   seed?: number;
   /** Camera field of view override (degrees). */
   fov?: number;
+  /** Bonus targets (ADR-0034): false = off; or timing / reward overrides. */
+  bonus?: false | PracticeBonusOptions;
 }
 
 /** One practice drone's render data (allocated once at mount). */
@@ -179,7 +203,7 @@ interface DroneSlot {
 }
 
 interface PendingShot {
-  weapon: WeaponId;
+  weapon: AnyWeaponId;
   trackId: number | null;
   targetId: string | null;
   zone: HitZone | null;
@@ -218,6 +242,10 @@ const DRONE_TRACK_BASE = 2 ** 30;
 const CAMERA_LATENCY_MS = 50;
 /** Drones are hidden this long after the screen rotates (angle and size change at different moments). */
 const ROTATE_HIDE_MS = 250;
+/** Expired bonus target: grey shrink (ms). */
+const BONUS_FIZZLE_MS = 300;
+/** Spin of the crystal (radians per second). */
+const BONUS_SPIN = 0.9;
 /** Every drone off screen this long (world mode) → the chip offers to bring them back. */
 const LOST_HINT_MS = 8000;
 /** Before showing "MOTION OFF · TAP TO ENABLE", give the sensor this long to start on its own. */
@@ -344,6 +372,35 @@ export class GameController {
   };
   private debugFn: (() => GameDebugState) | null = null;
   private fovFn: ((deg: number) => void) | null = null;
+  private centerFn: (() => boolean) | null = null;
+
+  // Bonus target (ADR-0034). Allocated once; the frame loop only writes into it.
+  private readonly bonusField = new BonusTarget();
+  private readonly bonusVisual: BonusVisual = {
+    active: false,
+    x: 0,
+    y: 0,
+    size: 0,
+    warp: 0,
+    life: 0,
+    state: 'idle',
+    fizzle: 0,
+    spin: 0,
+    aimed: false,
+  };
+  private readonly bonusPointer: ScreenPointer = { ...createPointer(), kind: 'bonus', color: BONUS_WEAPONS.nova.accent, progress: 1 };
+  private readonly avoid = createAvoidBoxes();
+  private bonusOnScreen = false;
+  /** The crosshair is on the bonus target this frame (a shot claims it). */
+  private bonusAim = false;
+  private fizzleStart = 0;
+  /** Claim shots for the current bonus id (one in flight, retries, the id that ended here). */
+  private readonly claims = new BonusClaimTracker();
+  /** `until` (authority ms) of the server's bonus weapon last given to WeaponState (resume / remount seeding). */
+  private specialSeededUntil = 0;
+  private lastStepAt = 0;
+  private motionStarted = false;
+  private reducedMotion = false;
 
   // Practice drones (ADR-0031). Everything is allocated at mount; the frame loop only writes into it.
   private drones: DroneField | null = null;
@@ -374,15 +431,19 @@ export class GameController {
     this.ctx = ctx;
     this.mode = mode;
     if (mode === 'practice') {
-      const practice = new PracticeAuthority();
+      const opts = (hookHost().__neontag?.practiceOptions ?? null) as PracticeTestOptions | null;
+      const bonus = opts && (opts.bonus === false || typeof opts.bonus === 'object') ? opts.bonus : undefined;
+      const practice = new PracticeAuthority({ bonus });
       this.practice = practice;
       this.authority = practice;
     } else {
       this.practice = null;
       this.authority = {
-        sendShot: (seq, weapon, hit) => {
-          this.ctx.conn.send({ t: 'shot', seq, weapon, hit });
+        sendShot: (seq, weapon, hit, bonus) => {
+          this.ctx.conn.send(bonus !== undefined ? { t: 'shot', seq, weapon, hit, bonus } : { t: 'shot', seq, weapon, hit });
         },
+        bonus: () => this.ctx.store.myBonus,
+        onBonus: (cb) => this.ctx.store.onBonus(cb),
       };
     }
   }
@@ -442,7 +503,11 @@ export class GameController {
     this.subscribe();
     this.mountedAt = performance.now();
     this.lastDroneSeenAt = this.mountedAt;
+    this.pointers.push(this.bonusPointer);
     if (this.practice) this.setupDrones(this.practice);
+    this.reducedMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // Online bonus targets are world-locked with the motion sensors when they run (iOS asked in the lobby).
+    if (this.practice ? this.practice.bonusesEnabled : this.ctx.store.room?.settings.bonuses) this.startMotion();
     this.installDebug();
 
     // Reflect the current room state immediately (countdown, death, etc.).
@@ -475,7 +540,7 @@ export class GameController {
     this.releaseWakeLock();
     this.ctx.sfx.setHeartbeat(0);
     this.practice?.dispose();
-    if (this.drones) this.ctx.motion.stop();
+    if (this.motionStarted) this.ctx.motion.stop();
     this.removeDebug();
     if (this.mounted) {
       const video = this.ctx.camera.video;
@@ -660,7 +725,7 @@ export class GameController {
     this.identity.reset();
     // The sensor's yaw reference may have moved while hidden: drop old samples. Drones keep their place on screen
     // while the sensor restarts (screen mode) and are re-expressed in the new frame once samples flow (ADR-0031).
-    if (this.drones) this.ctx.motion.clearSamples();
+    if (this.motionStarted) this.ctx.motion.clearSamples();
     // Effects queued while hidden (impacts on stale tracks, damage flashes) would all play in the first frame.
     this.fx.clear();
     // iOS ends the camera track while the page is in the background: restart it.
@@ -798,6 +863,7 @@ export class GameController {
         }
       }
     };
+    this.d.add(this.authority.onBonus(guard((m: BonusMessage) => this.onBonusMessage(m))));
     if (this.practice) {
       this.d.add(this.practice.onShot(guard((e: ShotEvent) => this.onShot(e))));
       this.d.add(this.practice.onRespawn(guard((e: RespawnEvent) => this.onRespawn(e))));
@@ -913,10 +979,16 @@ export class GameController {
       // The echo carries the anchor in wire (camera-frame) orientation; the pending one is already local.
       const anchor = (e.hit.anchor ? wireAnchor(e.hit.anchor, this.viewMirrored) : null) ?? p?.anchor ?? DEFAULT_ANCHOR;
       const hit: LocalHitInfo | null = trackId !== null ? { trackId, anchor, zone: e.hit.zone } : null;
-      this.fx.confirmHit(hit, e.hit.damage, e.hit.killed);
+      const shielded = e.hit.shielded ?? 0;
+      this.fx.confirmHit(hit, e.hit.damage, e.hit.killed, shielded);
+      if (shielded > 0 && trackId !== null) this.fx.shieldHit(trackId, anchor, shielded, e.hit.shield === 0);
       if (e.hit.killed) {
         this.play('kill');
         this.ctx.haptics.pulse('kill');
+      } else if (shielded > 0 && !(e.hit.damage > 0)) {
+        // Fully absorbed by a bonus shield: a muted glassy tap (a crack when it broke).
+        this.play(e.hit.shield === 0 ? 'shield_break' : 'shield_hit');
+        this.ctx.haptics.pulse('hit');
       } else {
         this.play(e.hit.zone === 'head' ? 'headshot' : 'hit');
         this.ctx.haptics.pulse('hit');
@@ -937,14 +1009,17 @@ export class GameController {
       audible = true;
     }
     if (e.hit) {
+      const shielded = e.hit.shielded ?? 0;
       if (myId !== null && e.hit.targetId === myId) {
         audible = true;
-        this.onHurt(shooter, e.hit.damage, e.hit.killed);
+        this.onHurt(shooter, e.hit.damage, e.hit.killed, shielded, e.hit.shield === 0);
       } else {
         const tt = this.trackForPlayer(e.hit.targetId);
         if (tt !== null) {
           // Wire anchors are camera-frame oriented: convert to this phone's screen orientation (ADR-0024).
-          this.fx.remoteImpact(tt, e.hit.anchor ? wireAnchor(e.hit.anchor, this.viewMirrored) : null, e.hit.zone, shooter.color, e.hit.killed);
+          const anchor = e.hit.anchor ? wireAnchor(e.hit.anchor, this.viewMirrored) : null;
+          if (shielded > 0) this.fx.shieldHit(tt, anchor, shielded, e.hit.shield === 0);
+          if (e.hit.damage > 0 || e.hit.killed || shielded === 0) this.fx.remoteImpact(tt, anchor, e.hit.zone, shooter.color, e.hit.killed);
           audible = true;
         }
       }
@@ -952,18 +1027,219 @@ export class GameController {
     if (audible) this.play('remote_shot', 0.8);
   }
 
-  private onHurt(shooter: { name: string; color: string }, damage: number, killed: boolean): void {
+  private onHurt(shooter: { name: string; color: string }, damage: number, killed: boolean, shielded = 0, shieldBroke = false): void {
     const now = performance.now();
-    this.fx.damageTaken(damage, shooter.color);
-    this.hud.addHitNotice(shooter.name, shooter.color, damage, now);
+    // A hit the bonus shield took entirely: a soft pearl edge flash instead of the red damage effects.
+    if (damage > 0 || killed) this.fx.damageTaken(damage, shooter.color);
+    if (shielded > 0) this.fx.shieldTaken(shielded);
+    this.hud.addHitNotice(shooter.name, shooter.color, damage, now, shielded);
     if (killed) {
       this.play('death');
       if (!this.paused) this.ctx.haptics.pulse('death');
       this.die(shooter);
+    } else if (shielded > 0 && !(damage > 0)) {
+      this.play(shieldBroke ? 'shield_break' : 'shield_hit');
+      if (!this.paused) this.ctx.haptics.pulse('shield');
     } else {
       this.play('hurt');
       if (!this.paused) this.ctx.haptics.pulse('hurt');
     }
+  }
+
+  // =========================================================================================================
+  // Bonus targets (ADR-0034)
+  // =========================================================================================================
+
+  /** Bonus targets are on (room setting online, practice option offline). */
+  private bonusesOn(): boolean {
+    if (this.practice) return this.practice.bonusesEnabled;
+    return !!this.ctx.store.room?.settings.bonuses;
+  }
+
+  /** Effects of bonus / reward messages (the state itself lives in the store / practice authority). */
+  private onBonusMessage(m: BonusMessage): void {
+    const now = performance.now();
+    const myId = this.myId();
+    switch (m.t) {
+      case 'bonus_spawn':
+        // The target itself is placed by the next frame (stepBonus, after updateView refreshed the camera heading):
+        // spawning here would use the heading of the last frame that needed it, possibly many seconds old.
+        this.play('bonus_spawn', 0.8);
+        if (!this.paused) this.ctx.haptics.pulse('bonus');
+        break;
+      case 'bonus_end':
+        if (this.bonusField.active && this.bonusField.id === m.id) {
+          if (m.reason === 'expired') this.startFizzle(now);
+          else this.clearBonus();
+        }
+        break;
+      case 'bonus_claimed': {
+        if (m.playerId !== myId) break; // others: shown by their nameplate (no kill-feed rows, A11)
+        if (this.bonusField.active && this.bonusField.id === m.id) {
+          const v = this.bonusVisual;
+          if (this.bonusOnScreen) this.fx.bonusClaimed(v.x, v.y, v.size);
+          this.clearBonus();
+        }
+        const serverNow = this.serverNow();
+        const r = m.reward;
+        const kind = r.kind === 'shield' ? 'shield' : 'reward';
+        this.hud.addRewardNotice(rewardText(r, m.points, serverNow), kind, now);
+        this.play('bonus_claim');
+        if (!this.paused) this.ctx.haptics.pulse('bonus');
+        if (r.kind === 'weapon') {
+          const untilLocal = now + (r.until - serverNow);
+          this.specialSeededUntil = r.until;
+          this.handleWeaponEvents(this.weapon.grantSpecial(r.weapon, r.charges, untilLocal, now), now);
+          this.play('shot_nova', 0.35);
+        } else if (r.kind === 'shield') {
+          this.play('shield_up');
+          if (this.practice) this.hud.addRewardNotice(practiceShieldNote(r.max), 'shield', now);
+        } else {
+          this.play('heal');
+        }
+        this.hudDirty = true;
+        break;
+      }
+      case 'reward_end':
+        if (m.playerId !== myId) break;
+        if (m.kind === 'weapon') {
+          this.handleWeaponEvents(this.weapon.endSpecial(now), now);
+        } else {
+          this.play('reward_end', 0.7);
+          if (m.reason === 'depleted') this.hud.addRewardNotice('◇ SHIELD BROKEN', 'end', now);
+        }
+        this.hudDirty = true;
+        break;
+    }
+  }
+
+  /** Follows the authority's bonus (spawned while another screen was shown, or withdrawn by a death). */
+  private syncBonus(b: ActiveBonus | null, serverNow: number): void {
+    const f = this.bonusField;
+    if (!b) {
+      if (f.active && this.bonusVisual.state !== 'fizzle') this.clearBonus();
+      return;
+    }
+    if ((f.active && f.id === b.id) || this.claims.isDone(b.id)) return;
+    f.spawn(b.id, b.spawnAt, b.expiresAt, this.droneWorld ? 'world' : 'screen', this.droneView.headingAz, this.droneView.headingEl, this.width, this.height, serverNow);
+    this.bonusVisual.state = 'idle';
+    this.bonusVisual.fizzle = 0;
+    this.claims.begin(b.id);
+  }
+
+  private startFizzle(now: number): void {
+    if (!this.bonusField.active) return;
+    this.bonusVisual.state = 'fizzle';
+    this.fizzleStart = now;
+    this.claims.end(this.bonusField.id);
+    this.play('bonus_fizzle', 0.8);
+  }
+
+  private clearBonus(): void {
+    if (this.bonusField.active) this.claims.end(this.bonusField.id);
+    this.bonusField.clear();
+    this.bonusVisual.active = false;
+    this.bonusVisual.state = 'idle';
+    this.bonusVisual.aimed = false;
+    this.bonusPointer.active = false;
+    this.bonusOnScreen = false;
+    this.bonusAim = false;
+  }
+
+  /**
+   * Places the bonus target for this frame (after people and drones are known): world mode through the camera
+   * pose, screen mode clear of people's boxes; an edge chevron while it is off screen. No allocation.
+   */
+  private stepBonus(now: number, W: number, H: number, serverNow: number): void {
+    this.syncBonus(this.authority.bonus(), serverNow);
+    const f = this.bonusField;
+    const v = this.bonusVisual;
+    const ptr = this.bonusPointer;
+    ptr.active = false;
+    this.bonusOnScreen = false;
+    if (!f.active) {
+      v.active = false;
+      return;
+    }
+    if (v.state === 'fizzle') {
+      v.fizzle = Math.min(1, (now - this.fizzleStart) / BONUS_FIZZLE_MS);
+      if (v.fizzle >= 1) {
+        this.clearBonus();
+        return;
+      }
+    } else if (serverNow >= f.expiresAt) {
+      // Local hide at the expiry even if bonus_end is late.
+      this.startFizzle(now);
+    }
+    const claim = this.claims.step(now);
+    if (claim === 'retry' && v.state === 'claiming') v.state = 'idle';
+    // Every claim went unanswered (rate limit, a skewed clock, packet loss): end it here rather than keep a gold
+    // lock on a target this client will never claim.
+    else if (claim === 'exhausted' && v.state !== 'fizzle') this.startFizzle(now);
+    if (v.state !== 'fizzle') f.setMode(this.droneWorld ? 'world' : 'screen', serverNow, this.droneView.headingAz, this.droneView.headingEl);
+    // People's boxes (not drones) for the screen-mode repulsion.
+    const avoid = this.avoid;
+    avoid.count = 0;
+    for (let i = 0; i < this.targets.length; i++) {
+      const t = this.targets[i];
+      if (t.drone) continue;
+      const b = t.body.bounds;
+      pushAvoidBox(avoid, b.x, b.y, b.w, b.h);
+    }
+    const dt = this.lastStepAt > 0 ? Math.min(0.05, Math.max(0, (now - this.lastStepAt) / 1000)) : 0;
+    f.update(serverNow, dt, W, H, avoid, this.reducedMotion);
+    let x: number;
+    let y: number;
+    let size: number;
+    if (f.mode === 'world') {
+      dirFromAzEl(f.az, f.el, this.droneDir);
+      const inFront = project(this.basis, this.droneDir, this.droneFocal, W / 2, H / 2, this.proj);
+      size = inFront ? Math.min(220, Math.max(28, (2 * this.droneFocal * BONUS_RADIUS_M) / (f.dist * Math.max(0.05, this.proj.depth)))) : 0;
+      x = this.proj.x;
+      y = this.proj.y;
+      const m = size * 0.5;
+      this.bonusOnScreen = inFront && x >= -m && x <= W + m && y >= -m && y <= H + m;
+      if (!this.bonusOnScreen && v.state !== 'fizzle') {
+        toCamera(this.basis, this.droneDir, this.droneCam);
+        edgePointer(this.droneCam.x, -this.droneCam.y, W, H, 28, ptr);
+        ptr.alpha = 0.95;
+        ptr.progress = f.life(serverNow);
+      }
+    } else {
+      x = f.x;
+      y = f.y;
+      size = f.size(W, H, 1);
+      this.bonusOnScreen = true;
+    }
+    v.active = this.bonusOnScreen;
+    v.x = x;
+    v.y = y;
+    v.size = size;
+    v.warp = f.warp(serverNow);
+    v.life = f.life(serverNow);
+    v.spin = this.reducedMotion ? 0 : (now / 1000) * BONUS_SPIN;
+  }
+
+  /** Decides whether the crosshair is on the bonus target (A7: a person always wins). Call after pickAimedTarget. */
+  private aimBonus(W: number, H: number, serverNow: number, tol: number): void {
+    const f = this.bonusField;
+    const v = this.bonusVisual;
+    let dist: number | null = null;
+    if (f.active && this.bonusOnScreen && v.state !== 'fizzle' && f.hittable(serverNow) && !this.dead) {
+      dist = bonusDistance(v.x, v.y, v.size, W / 2, H / 2);
+    }
+    this.bonusAim = bonusWinsAim(dist, tol, this.aim ? this.aim.hit.distance : null);
+    v.aimed = this.bonusAim;
+  }
+
+  /** A shot at the bonus target: the claim (one in flight per id, at most BONUS_CLAIM_TRIES). */
+  private claimBonus(seq: number, weapon: AnyWeaponId, now: number): boolean {
+    const f = this.bonusField;
+    if (!f.active || !this.claims.canClaim(f.id)) return false;
+    this.authority.sendShot(seq, weapon, null, f.id);
+    this.claims.sent(now);
+    this.bonusVisual.state = 'claiming';
+    return true;
   }
 
   private onRespawn(e: RespawnEvent): void {
@@ -993,6 +1269,19 @@ export class GameController {
     this.hudDirty = true;
   }
 
+  /**
+   * Online: a bonus weapon the server still holds (claimed before this screen mounted: reload / resume within the
+   * grace, back from Calibrate) is given to the fresh weapon state once, with the snapshot's charges and time left.
+   */
+  private syncSpecial(me: PlayerState | null, room: RoomSnapshot | null, serverNow: number, now: number): void {
+    if (!me) return;
+    const sp = specialToResume(me.special, me.alive && !this.dead, room ? room.phase : null, this.weapon.specialWeapon !== null, this.specialSeededUntil, serverNow);
+    if (!sp || !isBonusWeaponId(sp.weapon)) return;
+    this.specialSeededUntil = sp.until;
+    this.handleWeaponEvents(this.weapon.grantSpecial(sp.weapon, sp.charges, now + (sp.until - serverNow), now), now);
+    this.hudDirty = true;
+  }
+
   /** Online: keeps local death state in line with the room snapshot (missed events, reconnects). */
   private syncSelf(): void {
     const me = this.me();
@@ -1006,6 +1295,7 @@ export class GameController {
       // A new match: fresh weapons, no stale shots or effects.
       this.pending.clear();
       this.fx.clear();
+      this.clearBonus();
       this.weapon.refill();
       this.setZoom(1);
       this.hitsConfirmed = 0;
@@ -1022,6 +1312,8 @@ export class GameController {
     } else if (next === 'ended') {
       this.releaseTriggers();
       this.setZoom(1);
+      this.clearBonus();
+      this.handleWeaponEvents(this.weapon.endSpecial(now), now);
       this.hud.setCenterMessage('MATCH OVER');
     } else {
       this.hud.setCenterMessage(null);
@@ -1074,7 +1366,7 @@ export class GameController {
 
   private scopePressed(): void {
     if (this.dead) return;
-    const target = this.zoom > 1.001 ? 1 : WEAPONS[this.weapon.weapon].zoom;
+    const target = this.zoom > 1.001 ? 1 : weaponDef(this.weapon.weapon).zoom;
     this.setZoom(target);
     this.play('ui_tap', 0.6);
   }
@@ -1106,6 +1398,10 @@ export class GameController {
           this.play('switch');
           this.setZoom(1);
           break;
+        case 'special_end':
+          // The bonus weapon ran out / expired: a soft blip, the panel cross-fades back (death has its own sound).
+          if (!this.dead) this.play('reward_end', 0.7);
+          break;
         case 'reload_done':
         case 'reload_cancel':
         case 'switch_done':
@@ -1115,7 +1411,20 @@ export class GameController {
     if (events.length > 0) this.hudDirty = true;
   }
 
-  private fireShot(weapon: WeaponId, now: number): void {
+  private fireShot(weapon: AnyWeaponId, now: number): void {
+    if (this.bonusAim) {
+      // The crosshair is on the bonus target: this shot is a claim (or a plain miss while a claim is in flight).
+      const seq = ++this.seq;
+      this.pending.set(seq, { weapon, trackId: null, targetId: null, zone: null, anchor: null, at: now });
+      if (!this.claimBonus(seq, weapon, now)) this.authority.sendShot(seq, weapon, null);
+      this.fx.fire(weapon, { x: this.width / 2, y: this.height / 2 }, null, this.myColor());
+      this.play(`shot_${weapon}` as SfxName);
+      this.ctx.haptics.pulse('shot');
+      this.lastShotSeq = seq;
+      this.shotsFired++;
+      this.hudDirty = true;
+      return;
+    }
     const aim = this.aim;
     const target = aim ? this.targets[aim.index] : undefined;
     const label = target?.label ?? null;
@@ -1341,17 +1650,23 @@ export class GameController {
     if (this.practice) this.practice.syncTracks(tracks);
     else this.identity.update(tracks, this.candidates, now);
     this.buildTargets(tracks, room, me, myId, serverNow);
+    // Whenever bonuses are on (not only while a target is live): a new target is placed beside the current heading.
+    if (this.drones || this.bonusesOn()) this.updateView(now, W, H);
     if (this.drones) this.stepDrones(now, W, H, serverNow);
+    this.stepBonus(now, W, H, serverNow);
+    this.lastStepAt = now;
 
-    // Aim.
+    // Aim (a person or drone always wins over the bonus target, A7).
     const tol = aimTolerancePx(this.weapon.weapon, W, H);
     this.aim = pickAimedTarget(this.bodies, { x: W / 2, y: H / 2 }, tol, this.layers);
-    if (this.aim) this.targets[this.aim.index].aimed = true;
+    this.aimBonus(W, H, serverNow, tol);
+    if (this.aim && !this.bonusAim) this.targets[this.aim.index].aimed = true;
 
     // Authority + self state.
     if (this.practice) this.practice.update();
     else {
       this.syncSelf();
+      this.syncSpecial(me, room, serverNow, now);
       const phase = room ? room.phase : null;
       if (phase !== this.prevPhase) {
         const prev = this.prevPhase;
@@ -1369,7 +1684,7 @@ export class GameController {
     // Effects.
     const hs = this.hudState;
     const aimedLabel = this.aim ? this.targets[this.aim.index].label : null;
-    hs.crosshair = this.dead ? 'idle' : crosshairState(!!this.aim, aimedLabel);
+    hs.crosshair = this.dead ? 'idle' : this.bonusAim ? 'bonus' : crosshairState(!!this.aim, aimedLabel);
     hs.weapon = this.weapon.weapon;
     hs.zoom = this.zoom;
     hs.reloading = this.weapon.reloadProgress(now);
@@ -1382,7 +1697,10 @@ export class GameController {
     hs.showSkeleton = this.ctx.settings.showSkeleton;
     hs.showWeapon = true;
     hs.leftHanded = this.ctx.settings.leftHanded;
-    hs.pointers = this.drones ? this.pointers : undefined;
+    hs.pointers = this.pointers;
+    hs.bonus = this.bonusVisual;
+    hs.shield = this.myShieldLife(me, serverNow);
+    hs.reducedMotion = this.reducedMotion;
     this.fx.render(now, this.targets, hs);
 
     // Low-health heartbeat (only touch the audio graph when the intensity changes noticeably).
@@ -1494,17 +1812,20 @@ export class GameController {
       this.pointers.push(pointer);
     }
     // Android / desktop: listen right away (no permission needed). iOS asked from the Practice tap already.
+    this.startMotion();
+  }
+
+  private startMotion(): void {
+    if (this.motionStarted) return;
+    this.motionStarted = true;
     this.ctx.motion.start();
   }
 
   /**
-   * Places the drones for this frame: camera pose (motion sensors, or the fixed basis) → projection → synthetic
-   * bodies appended to targets / bodies, or edge pointers for drones outside the view.
+   * Camera pose and projection for world-locked drones and the bonus target (motion sensors, or the fixed basis):
+   * sets basis, droneWorld, droneFocal and droneView. No allocation.
    */
-  private stepDrones(now: number, W: number, H: number, serverNow: number): void {
-    const field = this.drones;
-    const practice = this.practice;
-    if (!field || !practice) return;
+  private updateView(now: number, W: number, H: number): void {
     const cam = this.ctx.camera;
     const motion = this.ctx.motion;
 
@@ -1531,6 +1852,18 @@ export class GameController {
     view.basis = this.basis; // a frame change keeps drones where they are on screen (roll and pitch included)
     view.halfX = (Math.atan(W / 2 / f1) * 180) / Math.PI;
     view.halfY = (Math.atan(H / 2 / f1) * 180) / Math.PI;
+  }
+
+  /**
+   * Places the drones for this frame: camera pose (motion sensors, or the fixed basis) → projection → synthetic
+   * bodies appended to targets / bodies, or edge pointers for drones outside the view.
+   */
+  private stepDrones(now: number, W: number, H: number, serverNow: number): void {
+    const field = this.drones;
+    const practice = this.practice;
+    if (!field || !practice) return;
+    const f = this.droneFocal;
+    const view = this.droneView;
 
     // Simulation follows the authority (alive / dead / revived).
     for (let i = 0; i < field.drones.length; i++) {
@@ -1597,7 +1930,7 @@ export class GameController {
         this.bodies[j - 1] = isDroneHittable(pose) ? slot.body : null;
       }
     }
-    if (anyOnScreen || !world) this.lastDroneSeenAt = now;
+    if (anyOnScreen || !this.droneWorld) this.lastDroneSeenAt = now;
   }
 
   /** Spawn filter: a drone at (az, el) would cover a real person in view (people stay shootable). */
@@ -1718,6 +2051,13 @@ export class GameController {
     }
     const teams = room && room.settings.mode === 'teams' ? (room.teamScores ?? [0, 0]) : null;
     const stats = this.practice ? this.practice.stats : null;
+    const bonuses = this.bonusesOn();
+    const rewards = this.myRewardState(me);
+    const sh = rewards.shield;
+    const shieldMs = sh && (me ? me.alive : true) ? sh.until - serverNow : 0;
+    const sp = w.specialWeapon;
+    const f = this.bonusField;
+    const bonusTimer = f.active && !this.bonusOnScreen && this.bonusVisual.state !== 'fizzle' ? secondsLeft(f.expiresAt - serverNow) : null;
     return {
       health: me ? me.health : 100,
       maxHealth: room ? room.settings.maxHealth : 100,
@@ -1729,7 +2069,7 @@ export class GameController {
       reload: reloading ? { id: this.reloadId, durationMs: this.reloadDuration, elapsedMs: now - this.reloadStart } : null,
       nextWeapon: w.nextWeapon(),
       zoom: this.zoom,
-      scopeZoom: WEAPONS[w.weapon].zoom,
+      scopeZoom: weaponDef(w.weapon).zoom,
       kills: me ? me.kills : 0,
       deaths: me ? me.deaths : 0,
       timerMs,
@@ -1739,7 +2079,35 @@ export class GameController {
       connectionLost: !this.practice && this.ctx.conn.status !== 'open',
       practice: stats ? { shots: stats.shots, hits: stats.hits, kills: stats.kills } : null,
       fireState,
+      shield: sh && shieldMs > 0 && sh.hp > 0 ? { hp: sh.hp, max: sh.max, msLeft: shieldMs } : null,
+      special: sp
+        ? {
+            weapon: sp.weapon,
+            msLeft: Math.max(0, sp.until - now),
+            totalMs: BONUS_WEAPONS[sp.weapon].durationMs,
+            charges: w.ammo(sp.weapon),
+            maxCharges: BONUS_WEAPONS[sp.weapon].charges,
+            selected: w.weapon === sp.weapon,
+          }
+        : null,
+      bonusPoints: bonuses ? rewards.bonusPoints : null,
+      bonusTimer,
+      teamPoints: room && room.settings.mode === 'teams' && room.teamPoints ? room.teamPoints : null,
     };
+  }
+
+  /** The local player's bonus rewards: the room snapshot online, the practice authority offline. */
+  private myRewardState(me: PlayerState | null): { shield: ShieldState | null; special: SpecialWeaponState | null; bonusPoints: number; bonusClaims: number } {
+    if (this.practice) return this.practice.myRewards;
+    return me ?? NO_REWARDS;
+  }
+
+  /** Life left 0..1 of the local player's bonus shield (pearl hairline), 0 = none. */
+  private myShieldLife(me: PlayerState | null, serverNow: number): number {
+    if (me && !me.alive) return 0;
+    const sh = this.myRewardState(me).shield;
+    if (!sh || sh.hp <= 0 || sh.until <= serverNow) return 0;
+    return Math.min(1, (sh.until - serverNow) / SHIELD_MS);
   }
 
   // =========================================================================================================
@@ -1751,6 +2119,14 @@ export class GameController {
     this.debugFn = fn;
     const host = hookHost();
     host.__neontag = { ...(host.__neontag ?? {}), debug: fn };
+    // Tests: move the screen-mode bonus target under the crosshair (true when there was one).
+    const centre = (): boolean => {
+      if (!this.bonusField.active) return false;
+      this.bonusField.centre();
+      return true;
+    };
+    this.centerFn = centre;
+    host.__neontag.centerBonus = centre;
     if (this.practice) {
       // Tuning on real phones: window.__neontag.setPracticeFov(deg) (also ?fov= in the URL).
       const setFov = (deg: number): void => {
@@ -1767,10 +2143,12 @@ export class GameController {
       const rest = { ...host.__neontag };
       delete rest.debug;
       if (rest.setPracticeFov === this.fovFn) delete rest.setPracticeFov;
+      if (rest.centerBonus === this.centerFn) delete rest.centerBonus;
       host.__neontag = rest;
     }
     this.debugFn = null;
     this.fovFn = null;
+    this.centerFn = null;
   }
 
   private debugState(): GameDebugState {
@@ -1857,8 +2235,28 @@ export class GameController {
         aimed: t.aimed,
         headTop: { x: round1(t.body.headTop.x), y: round1(t.body.headTop.y) },
         origin: { x: round1(t.body.origin.x), y: round1(t.body.origin.y) },
+        shield: !!t.label?.shield,
+        special: t.label?.special ?? null,
       })),
       practice: this.practice ? { ...this.practice.stats } : null,
+      bonus: this.bonusField.active
+        ? {
+            id: this.bonusField.id,
+            state: this.bonusVisual.state,
+            onScreen: this.bonusOnScreen,
+            hittable: this.bonusField.hittable(this.serverNow()),
+            aimed: this.bonusAim,
+            x: round1(this.bonusVisual.x),
+            y: round1(this.bonusVisual.y),
+            world: this.bonusField.mode === 'world',
+          }
+        : null,
+      rewards: (() => {
+        const r = this.myRewardState(me);
+        const sp = this.weapon.specialWeapon;
+        return { shield: r.shield, special: r.special, bonusPoints: r.bonusPoints, bonusClaims: r.bonusClaims, weaponSpecial: sp ? sp.weapon : null };
+      })(),
+      bonuses: this.bonusesOn(),
       practiceMotion: this.practiceMotion(),
       motionState: this.drones ? this.ctx.motion.state : null,
       fov: this.fovDeg,
@@ -1887,6 +2285,8 @@ export class GameController {
     };
   }
 }
+
+const NO_REWARDS = { shield: null, special: null, bonusPoints: 0, bonusClaims: 0 } as const;
 
 function sameCrop(a: CropRect, b: CropRect): boolean {
   return Math.abs(a.x - b.x) < 1e-4 && Math.abs(a.y - b.y) < 1e-4 && Math.abs(a.w - b.w) < 1e-4 && Math.abs(a.h - b.h) < 1e-4;

@@ -16,6 +16,10 @@ export const HAPTIC_PATTERNS: Readonly<Record<HapticPattern, number | readonly n
   kill: [22, 40, 22, 40, 90],
   death: [160, 80, 260],
   tap: 8,
+  /** Bonus target appeared / claimed (ADR-0034): barely there. */
+  bonus: 12,
+  /** Hit while a bonus shield absorbs it. */
+  shield: 15,
 };
 
 /**
@@ -29,12 +33,16 @@ const MIN_GAP_MS: Readonly<Record<HapticPattern, number>> = {
   kill: 200,
   death: 400,
   tap: 40,
+  bonus: 200,
+  shield: 80,
 };
 
 /** Higher priority patterns are not cut off by lower priority ones while they still play. */
 const PRIORITY: Readonly<Record<HapticPattern, number>> = {
   tap: 0,
+  bonus: 0,
   shot: 1,
+  shield: 2,
   hit: 2,
   hurt: 3,
   kill: 4,

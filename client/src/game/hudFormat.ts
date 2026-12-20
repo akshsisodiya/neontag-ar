@@ -1,7 +1,9 @@
 // Pure formatting / text helpers for the game HUD and the calibration screen (unit-tested, no DOM).
 
-import { WEAPONS } from '../../../shared/constants';
-import type { WeaponId } from '../../../shared/constants';
+import { BONUS_POINTS, WEAPONS } from '../../../shared/constants';
+import type { AnyWeaponId } from '../../../shared/constants';
+import type { Reward } from '../../../shared/protocol';
+import { isBonusWeaponId, weaponDef } from '../../../shared/rules';
 import type { CalibrationStatus, CameraErrorCode } from '../types';
 
 /** Match clock "m:ss" (seconds rounded up so 0:00 means time is up). */
@@ -48,15 +50,86 @@ export function countdownText(remainingMs: number): '3' | '2' | '1' | 'GO' {
   return n >= 3 ? '3' : n === 2 ? '2' : '1';
 }
 
-const SHORT_NAMES: Record<WeaponId, string> = { blaster: 'PISTOL', rifle: 'RIFLE', rail: 'RAIL' };
+const SHORT_NAMES: Record<AnyWeaponId, string> = { blaster: 'PISTOL', rifle: 'RIFLE', rail: 'RAIL', nova: 'NOVA' };
 
 /** Short weapon label for buttons and the kill feed. */
-export function weaponShortName(id: WeaponId): string {
-  return SHORT_NAMES[id] ?? id.toUpperCase();
+export function weaponShortName(id: AnyWeaponId): string {
+  return SHORT_NAMES[id] ?? String(id).toUpperCase();
 }
 
-export function weaponName(id: WeaponId): string {
-  return (WEAPONS[id]?.name ?? id).toUpperCase();
+export function weaponName(id: AnyWeaponId): string {
+  const known = isBonusWeaponId(id) || Object.prototype.hasOwnProperty.call(WEAPONS, id);
+  return (known ? weaponDef(id).name : String(id)).toUpperCase();
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Bonus targets (ADR-0034). ◆ is the one bonus glyph; ◇ marks the bonus shield.
+// ---------------------------------------------------------------------------------------------------------
+
+export const BONUS_GLYPH = '◆';
+export const SHIELD_GLYPH = '◇';
+
+/** "◆ 75": bonus points next to K/D. */
+export function formatBonusPoints(points: number): string {
+  return `${BONUS_GLYPH} ${Math.max(0, Math.round(Number.isFinite(points) ? points : 0))}`;
+}
+
+/** Whole seconds left (rounded up, never negative). */
+export function secondsLeft(ms: number): number {
+  return Math.max(0, Math.ceil((Number.isFinite(ms) ? ms : 0) / 1000));
+}
+
+/**
+ * Timer pill text: the match clock, plus " · ◆ 8" while the local bonus target is alive but off screen.
+ * No clock (practice): just "◆ 8".
+ */
+export function timerText(timerMs: number | null, bonusSec: number | null): string {
+  const clock = timerMs === null ? '' : formatClock(timerMs);
+  if (bonusSec === null) return clock;
+  const suffix = `${BONUS_GLYPH} ${Math.max(0, Math.round(bonusSec))}`;
+  return clock ? `${clock} · ${suffix}` : suffix;
+}
+
+/** "◇ 7s": the bonus shield's seconds left after HP. */
+export function shieldText(msLeft: number): string {
+  return `${SHIELD_GLYPH} ${secondsLeft(msLeft)}s`;
+}
+
+/** Notice-slot line for a claimed bonus: "◆ NOVA CANNON · 15 s · +25", "◆ SHIELD · 10 s · +25", "◆ +40 HEALTH · +25". */
+export function rewardText(reward: Reward, points: number = BONUS_POINTS, serverNow?: number): string {
+  const pts = `+${Math.max(0, Math.round(points))}`;
+  switch (reward.kind) {
+    case 'weapon': {
+      const name = weaponName(reward.weapon);
+      const secs = serverNow !== undefined ? ` · ${secondsLeft(reward.until - serverNow)} s` : '';
+      return `${BONUS_GLYPH} ${name}${secs} · ${pts}`;
+    }
+    case 'shield': {
+      const secs = serverNow !== undefined ? ` · ${secondsLeft(reward.until - serverNow)} s` : '';
+      return `${BONUS_GLYPH} SHIELD${secs} · ${pts}`;
+    }
+    case 'heal':
+      return `${BONUS_GLYPH} +${Math.round(reward.amount)} HEALTH · ${pts}`;
+  }
+}
+
+/**
+ * Practice: nothing there can damage the player, so the shield is a preview of the match reward; this second
+ * notice says so ("◇ PREVIEW · BLOCKS 50 IN MATCHES").
+ */
+export function practiceShieldNote(hp: number): string {
+  return `${SHIELD_GLYPH} PREVIEW · BLOCKS ${Math.max(0, Math.round(hp))} IN MATCHES`;
+}
+
+/** Badge on the SWITCH button while a bonus weapon is held but not selected: "NOVA 9s". */
+export function specialBadge(weapon: AnyWeaponId, msLeft: number): string {
+  return `${weaponShortName(weapon)} ${secondsLeft(msLeft)}s`;
+}
+
+/** Diamond pips for bonus-weapon charges: filled for charges left, hollow for used ones. */
+export function chargePips(charges: number, max: number): string {
+  const n = Math.max(0, Math.min(max, Math.round(charges)));
+  return BONUS_GLYPH.repeat(n) + SHIELD_GLYPH.repeat(Math.max(0, max - n));
 }
 
 export function formatAccuracy(shots: number, hits: number): string {

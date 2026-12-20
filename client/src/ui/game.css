@@ -1412,6 +1412,114 @@
   }
 }
 
+/* --- Bonus targets (ADR-0034): inside the existing panels, subtle. Gold = bonus, pearl = bonus shield. ---------- */
+.nt-game .nt-hud {
+  --bonus: #ffc94d;
+  --pearl: #cfe8ff;
+}
+/* Bonus shield: a pearl overlay with a fine hex-like hatch on top of the health fill, from the left. */
+.nt-game .nt-hpbar__shield {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 50%;
+  background:
+    repeating-linear-gradient(60deg, rgba(255, 255, 255, 0.35) 0 1px, transparent 1px 5px),
+    repeating-linear-gradient(-60deg, rgba(255, 255, 255, 0.35) 0 1px, transparent 1px 5px),
+    rgba(207, 232, 255, 0.72);
+  transition: transform 0.25s ease-out;
+}
+.nt-game .nt-hpbar__shield[hidden] {
+  display: none;
+}
+.nt-game .nt-bshield-tag {
+  margin-left: 6px;
+  color: var(--pearl);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+.nt-game .nt-bshield-tag[hidden],
+.nt-game .nt-kd__bonus[hidden],
+.nt-game .nt-weapon__pips[hidden],
+.nt-game .nt-act__badge[hidden] {
+  display: none;
+}
+.nt-game .nt-kd__bonus {
+  margin-left: 8px;
+  color: var(--bonus);
+  font-size: 13px;
+  font-weight: 800;
+}
+.nt-game .nt-timer.has-bonus {
+  color: var(--g-text);
+}
+/* A selected bonus weapon: the panel picks up the gold accent (--weapon is the weapon accent) and a quiet edge. */
+.nt-game .nt-weapon.is-special {
+  border-color: rgba(255, 201, 77, 0.55);
+}
+.nt-game .nt-weapon__pips {
+  margin-left: auto;
+  padding-left: 6px;
+  align-self: center;
+  color: var(--bonus);
+  font-size: 9px;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+.nt-game .nt-act.has-badge {
+  border-color: rgba(255, 201, 77, 0.6);
+}
+.nt-game .nt-act__badge {
+  color: var(--bonus);
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+.nt-game .nt-notice.is-shielded {
+  border-color: rgba(207, 232, 255, 0.6);
+  background: rgba(10, 18, 30, 0.72);
+}
+.nt-game .nt-notice.is-shielded .nt-notice__amount {
+  color: var(--pearl);
+}
+.nt-game .nt-notice--reward {
+  border-color: rgba(255, 201, 77, 0.55);
+  background: rgba(30, 20, 2, 0.72);
+  color: var(--bonus);
+  font-size: 14px;
+  letter-spacing: 0.06em;
+}
+.nt-game .nt-notice--shield {
+  border-color: rgba(207, 232, 255, 0.55);
+  background: rgba(10, 18, 30, 0.72);
+  color: var(--pearl);
+  font-size: 14px;
+  letter-spacing: 0.06em;
+}
+.nt-game .nt-notice--end {
+  border-color: var(--g-border);
+  background: rgba(8, 12, 20, 0.7);
+  color: var(--g-muted);
+  font-size: 13px;
+  letter-spacing: 0.06em;
+}
+@media (orientation: landscape) and (max-height: 500px) and (max-width: 720px) {
+  .nt-game .nt-notice--reward,
+  .nt-game .nt-notice--shield,
+  .nt-game .nt-notice--end {
+    font-size: 12px;
+  }
+  .nt-game .nt-bshield-tag {
+    font-size: 11px;
+    margin-left: 4px;
+  }
+  .nt-game .nt-kd__bonus {
+    margin-left: 6px;
+    font-size: 11px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   :is(.nt-game, .nt-cal) *:not(.nt-weapon__reload):not(.nt-loading__spinner) {
     animation-duration: 0.01ms !important;

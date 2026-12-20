@@ -2,8 +2,9 @@
 // person is labelled (enemy / ally / training dummy) from the room snapshot, which players are identity
 // candidates, and what a shot claims.
 
-import { TEAM_COLORS, WEAPONS } from '../../../shared/constants';
-import type { GameMode, WeaponId } from '../../../shared/constants';
+import { BONUS_PROTOCOL_VERSION, BONUS_WEAPONS, SHIELD_MS, TEAM_COLORS, WEAPONS } from '../../../shared/constants';
+import type { AnyWeaponId, BonusWeaponId, GameMode } from '../../../shared/constants';
+import { isBonusWeaponId, weaponDef } from '../../../shared/rules';
 import type { BodyAnchor, PlayerState, RoomSnapshot, ShotClaim } from '../../../shared/protocol';
 import { hitTestBody } from '../ar/BodyModel';
 import type { BodyHit, BodyShapes, CrosshairState, IdentityCandidate, TargetLabel, Vec2 } from '../types';
@@ -12,8 +13,8 @@ import type { BodyHit, BodyShapes, CrosshairState, IdentityCandidate, TargetLabe
 const TIE_EPS = 1e-6;
 
 /** Aim-assist tolerance (px) of a weapon on a screen of the given size. */
-export function aimTolerancePx(weapon: WeaponId, screenW: number, screenH: number): number {
-  const def = WEAPONS[weapon] ?? WEAPONS.blaster;
+export function aimTolerancePx(weapon: AnyWeaponId, screenW: number, screenH: number): number {
+  const def = (isBonusWeaponId(weapon) || weapon in WEAPONS ? weaponDef(weapon) : null) ?? WEAPONS.blaster;
   return def.aimAssist * Math.max(0, Math.min(screenW, screenH));
 }
 
@@ -93,7 +94,38 @@ function emptyLabel(): TargetLabel {
     respawnInMs: null,
     relation: 'enemy',
     confidence: 0,
+    shield: null,
+    special: null,
   };
+}
+
+/**
+ * Nameplate shield data of a player (ADR-0034), written into `out` (reused per track) or null. The shield is shown
+ * while its `until` (server time) is ahead and it has HP left.
+ */
+export function shieldLabel(
+  p: Pick<PlayerState, 'alive' | 'shield'>,
+  serverNow: number,
+  out: { frac: number; timeFrac: number } | null | undefined,
+): { frac: number; timeFrac: number } | null {
+  const sh = p.shield;
+  if (!p.alive || !sh || sh.hp <= 0 || sh.until <= serverNow) return null;
+  const o = out ?? { frac: 0, timeFrac: 0 };
+  o.frac = clamp(sh.hp / Math.max(1, sh.max), 0, 1);
+  o.timeFrac = clamp((sh.until - serverNow) / SHIELD_MS, 0, 1);
+  return o;
+}
+
+/** The bonus weapon a player holds right now (nameplate tag), or null. */
+export function specialLabel(p: Pick<PlayerState, 'alive' | 'special'>, serverNow: number): BonusWeaponId | null {
+  const sp = p.special;
+  if (!p.alive || !sp || sp.charges <= 0 || sp.until <= serverNow || !isBonusWeaponId(sp.weapon)) return null;
+  return BONUS_WEAPONS[sp.weapon].id;
+}
+
+/** The player's client cannot take part in bonus targets (an old app version, ADR-0034). */
+export function isLegacyClient(p: Pick<PlayerState, 'protocol'>): boolean {
+  return typeof p.protocol === 'number' && p.protocol < BONUS_PROTOCOL_VERSION;
 }
 
 /**
@@ -119,6 +151,9 @@ export function playerLabel(
   out.respawnInMs = !other.alive && other.respawnAt !== null ? Math.max(0, other.respawnAt - serverNow) : null;
   out.relation = relationTo(me, other, mode);
   out.confidence = clamp(confidence, 0, 1);
+  // Reuse the shield object of this label (no allocation per frame).
+  out.shield = shieldLabel(other, serverNow, out.shield ?? undefined);
+  out.special = specialLabel(other, serverNow);
   return out;
 }
 
@@ -144,6 +179,8 @@ export function dummyLabel(d: DummyInfo, now: number, out: TargetLabel = emptyLa
   out.respawnInMs = !d.alive && d.respawnAt !== null ? Math.max(0, d.respawnAt - now) : null;
   out.relation = 'dummy';
   out.confidence = 1;
+  out.shield = null;
+  out.special = null;
   return out;
 }
 

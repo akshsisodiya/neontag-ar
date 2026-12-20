@@ -3,7 +3,8 @@ import { DEFAULT_SETTINGS, PROTOCOL_VERSION } from '../../../shared/constants';
 import type { ClientMessage, PlayerState, RoomSnapshot, ServerMessage } from '../../../shared/protocol';
 import type { ConnectionApi, ConnectionStatus } from '../types';
 import { Connection, SOCKET_CONNECTING, SOCKET_OPEN, type SocketLike } from '../net/Connection';
-import { RoomStore, SESSION_STORAGE_KEY, applyRespawn, applyShot, readSession, type KeyValueStorage } from './RoomStore';
+import { RoomStore, SESSION_STORAGE_KEY, applyBonusClaimed, applyRespawn, applyRewardEnd, applyShot, readSession, type KeyValueStorage } from './RoomStore';
+import type { BonusMessage } from '../types';
 import { DEFAULT_LOCAL_SETTINGS, SETTINGS_STORAGE_KEY, clampName, loadSettings, parseSettings, storeSettings } from './settings';
 
 class MemoryStorage implements KeyValueStorage {
@@ -72,6 +73,11 @@ function player(id: string, extra: Partial<PlayerState> = {}): PlayerState {
     signature: null,
     swatch: null,
     joinedAt: 1,
+    protocol: 2,
+    bonusPoints: 0,
+    bonusClaims: 0,
+    shield: null,
+    special: null,
     ...extra,
   };
 }
@@ -86,6 +92,7 @@ function snapshot(extra: Partial<RoomSnapshot> = {}): RoomSnapshot {
     players: [player('p1'), player('p2')],
     teamScores: null,
     results: null,
+    teamPoints: null,
     serverNow: 1000,
     ...extra,
   };
@@ -373,6 +380,106 @@ describe('pure patch helpers', () => {
     expect(out2).not.toBe(room);
     expect(out2.players[1]).toBe(room.players[1]);
     expect(applyRespawn(room, { t: 'respawn', playerId: 'ghost', health: 100, protectedUntil: 1, at: 1 })).toBe(room);
+  });
+});
+
+describe('bonus targets (ADR-0034)', () => {
+  function inMatch() {
+    const t = setup();
+    t.conn.setStatus('open');
+    t.store.create('Alice');
+    t.conn.receive({ t: 'welcome', playerId: 'p1', token: 'tok', room: snapshot({ phase: 'playing', phaseEndsAt: 300_000 }) });
+    const msgs: BonusMessage[] = [];
+    t.store.onBonus((m) => msgs.push(m));
+    return { ...t, msgs };
+  }
+
+  it('keeps myBonus as state: set by bonus_spawn, cleared by bonus_end / claim / death / phase', () => {
+    const { conn, store, msgs, changes } = inMatch();
+    expect(store.myBonus).toBeNull();
+    changes.mockClear();
+    conn.receive({ t: 'bonus_spawn', id: 3, at: 10_000, expiresAt: 20_000 });
+    expect(store.myBonus).toEqual({ id: 3, spawnAt: 10_000, expiresAt: 20_000 });
+    expect(msgs.map((m) => m.t)).toEqual(['bonus_spawn']);
+    expect(changes).toHaveBeenCalled();
+    // A different id does not clear it.
+    conn.receive({ t: 'bonus_end', id: 2, reason: 'expired' });
+    expect(store.myBonus?.id).toBe(3);
+    conn.receive({ t: 'bonus_end', id: 3, reason: 'expired' });
+    expect(store.myBonus).toBeNull();
+
+    conn.receive({ t: 'bonus_spawn', id: 4, at: 30_000, expiresAt: 40_000 });
+    conn.receive({ t: 'bonus_claimed', playerId: 'p1', id: 4, reward: { kind: 'heal', amount: 40, health: 90 }, points: 25, bonusPoints: 25, at: 31_000 });
+    expect(store.myBonus).toBeNull();
+    expect(store.me()).toMatchObject({ bonusPoints: 25, bonusClaims: 1, hits: 1, health: 90 });
+
+    // Death (a kill on me) drops it.
+    conn.receive({ t: 'bonus_spawn', id: 5, at: 50_000, expiresAt: 60_000 });
+    conn.receive({ t: 'shot', shooterId: 'p2', weapon: 'rail', seq: 1, at: 51_000, hit: { targetId: 'p1', zone: 'head', damage: 100, health: 0, killed: true, anchor: null }, blocked: null });
+    expect(store.myBonus).toBeNull();
+
+    // The match ending drops it.
+    conn.receive({ t: 'room', room: snapshot({ phase: 'playing' }) });
+    conn.receive({ t: 'bonus_spawn', id: 6, at: 70_000, expiresAt: 80_000 });
+    conn.receive({ t: 'room', room: snapshot({ phase: 'ended' }) });
+    expect(store.myBonus).toBeNull();
+  });
+
+  it('applies rewards to any player and reward_end clears them', () => {
+    const { conn, store } = inMatch();
+    conn.receive({ t: 'bonus_claimed', playerId: 'p2', id: 1, reward: { kind: 'shield', hp: 50, max: 50, until: 90_000 }, points: 25, bonusPoints: 25, at: 80_000 });
+    expect(store.player('p2')?.shield).toEqual({ hp: 50, max: 50, until: 90_000 });
+    conn.receive({ t: 'bonus_claimed', playerId: 'p2', id: 2, reward: { kind: 'weapon', weapon: 'nova', until: 95_000, charges: 6 }, points: 25, bonusPoints: 50, at: 80_000 });
+    expect(store.player('p2')).toMatchObject({ special: { weapon: 'nova', until: 95_000, charges: 6 }, bonusPoints: 50, bonusClaims: 2 });
+    conn.receive({ t: 'reward_end', playerId: 'p2', kind: 'shield', reason: 'expired', at: 90_000 });
+    expect(store.player('p2')?.shield).toBeNull();
+    expect(store.player('p2')?.special).not.toBeNull();
+    conn.receive({ t: 'reward_end', playerId: 'p2', kind: 'weapon', reason: 'depleted', at: 91_000 });
+    expect(store.player('p2')?.special).toBeNull();
+  });
+
+  it('applyShot: shield HP from the hit, nova charges, a kill clears rewards and adds team points', () => {
+    const room = snapshot({
+      phase: 'playing',
+      teamPoints: [100, 0],
+      players: [
+        player('p1', { team: 0, special: { weapon: 'nova', until: 9e9, charges: 2 } }),
+        player('p2', { team: 1, shield: { hp: 50, max: 50, until: 9e9 }, special: { weapon: 'nova', until: 9e9, charges: 6 } }),
+      ],
+    });
+    const absorbed = applyShot(room, { t: 'shot', shooterId: 'p1', weapon: 'nova', seq: 1, at: 1, hit: { targetId: 'p2', zone: 'limb', damage: 0, health: 100, killed: false, anchor: null, shielded: 45, shield: 5 }, blocked: null });
+    expect(absorbed.players[1].shield?.hp).toBe(5);
+    expect(absorbed.players[0].special?.charges).toBe(1);
+    expect(absorbed.teamPoints).toEqual([100, 0]);
+    const broke = applyShot(absorbed, { t: 'shot', shooterId: 'p1', weapon: 'nova', seq: 2, at: 2, hit: { targetId: 'p2', zone: 'torso', damage: 65, health: 35, killed: false, anchor: null, shielded: 5, shield: 0 }, blocked: null });
+    expect(broke.players[1].shield).toBeNull();
+    expect(broke.players[0].special).toBeNull(); // last charge
+    const kill = applyShot(room, { t: 'shot', shooterId: 'p1', weapon: 'rail', seq: 3, at: 3, hit: { targetId: 'p2', zone: 'head', damage: 100, health: 0, killed: true, anchor: null }, blocked: null });
+    expect(kill.players[1]).toMatchObject({ shield: null, special: null, alive: false });
+    expect(kill.teamPoints).toEqual([200, 0]);
+    // A regular weapon does not touch nova charges.
+    expect(kill.players[0].special?.charges).toBe(2);
+  });
+
+  it('pure helpers return the same room when nothing changes', () => {
+    const room = snapshot({ teamPoints: [0, 0], players: [player('p1', { team: 1 })] });
+    expect(applyRewardEnd(room, { t: 'reward_end', playerId: 'p1', kind: 'shield', reason: 'expired', at: 1 })).toBe(room);
+    expect(applyBonusClaimed(room, { t: 'bonus_claimed', playerId: 'zz', id: 1, reward: { kind: 'heal', amount: 1, health: 2 }, points: 25, bonusPoints: 25, at: 1 })).toBe(room);
+    const next = applyBonusClaimed(room, { t: 'bonus_claimed', playerId: 'p1', id: 1, reward: { kind: 'heal', amount: 0, health: 100 }, points: 25, bonusPoints: 25, at: 1 });
+    expect(next.teamPoints).toEqual([0, 25]);
+  });
+
+  it('a welcome (resume) forgets a stale bonus; leave() too', () => {
+    const { conn, store } = inMatch();
+    conn.receive({ t: 'bonus_spawn', id: 9, at: 1, expiresAt: 2 });
+    conn.receive({ t: 'welcome', playerId: 'p1', token: 'tok', room: snapshot({ phase: 'playing' }) });
+    expect(store.myBonus).toBeNull();
+    conn.receive({ t: 'bonus_spawn', id: 10, at: 1, expiresAt: 2 });
+    store.leave();
+    expect(store.myBonus).toBeNull();
+    // No room: bonus messages are ignored.
+    conn.receive({ t: 'bonus_spawn', id: 11, at: 1, expiresAt: 2 });
+    expect(store.myBonus).toBeNull();
   });
 });
 

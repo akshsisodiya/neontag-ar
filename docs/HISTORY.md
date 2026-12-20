@@ -3,6 +3,18 @@
 Newest first. One entry per working session: what was done, why, and what is next. Keep it short and link
 to ADRs / designs for details.
 
+## 2026-12-20
+- New owner tasks filed under the "Native launch — iOS & Android" milestone: #56 bonus targets, #57 UI
+  refresh (subtle, higher asset quality; mockups first), #58 decision on the native framework (owner chose a
+  full native rewrite), #59 native apps.
+- #55 (WebRTC phone-hosted rooms) closed as not planned after a measured server load test: 100 concurrent
+  4-player matches at nonstop fire used ~13 % of one core and ~65 MB.
+- #56 bonus targets, built by a workflow: design → critic (fixed 13+ issues before coding) → server/protocol
+  v2 → client → three reviewers (rules, client, tests; 16 findings incl. a blocker: unclaimable targets
+  without motion sensors) → repair (with mutation checks on the server rules) → final two-browser check.
+  ADR-0034. Result: 60 test files / 890 tests, E2E 22/22.
+- Next: owner answers #56's open questions (defaults applied); #57 UI refresh mockups.
+
 ## 2026-12-19 (landscape, match length)
 - Pull request #51 merged by the owner's request (#45–#47, #49, #50).
 - #52 landscape-only app (owner): iPhone gets a rotate prompt (owner chose it over software rotation),

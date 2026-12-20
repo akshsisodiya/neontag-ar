@@ -21,6 +21,18 @@
 > now, every task should be created as the issue in github, pickedup from there as i use different claude
 > account on the same project it should pick up from there
 
+> new tasks to pick one by one
+>
+> we will be launching for ios and android so let's start building for the platforms as well now
+>
+> mobile apps should have focus on ui make it more subtle instead of flashy so much like current focus more on
+> improving graphics and asset quality
+>
+> new features to make
+>
+> game will have bonus points target which will get them exclusive weapons for some duration or ability like shield
+> or health
+
 ## Phase 1 — proof of concept (in progress)
 | ID | Requirement | Implemented in |
 |---|---|---|
@@ -31,6 +43,7 @@
 | R5 | Multiplayer with server-authoritative health, kills and match rules | `server/Room.ts` |
 | R6 | Delivered as an installable PWA for Android Chrome and iOS Safari 16.4+ | `client/public/manifest.webmanifest`, `sw.js`, install UI |
 | R7 | Testable on real phones (needs trusted HTTPS) | README "Testing on phones", `docs/deployment.md` |
+| R13 | Bonus targets: each player gets private bonus targets; claiming one gives bonus points and, for a while, an exclusive weapon (Nova Cannon), a shield or health; a lobby toggle; the same rules in practice; a subtle visual style (issue #56, ADR-0034) | `shared/bonus.ts`, `server/Room.ts`; client: `client/src/game/bonusTarget.ts`, `GameController.ts`, `PracticeAuthority.ts`, `WeaponState.ts`, `Hud.ts`, `client/src/fx/bonus.ts`, Lobby / Results |
 
 ## Phase 2 — accounts and social (proposed, `docs/design/accounts-friends-invites.md`)
 | ID | Requirement |

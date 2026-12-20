@@ -8,7 +8,9 @@ import type { AddressInfo } from 'node:net';
 import type { Duplex } from 'node:stream';
 import { WebSocket, WebSocketServer, type RawData } from 'ws';
 import { MAX_MESSAGE_BYTES, SERVER_TICK_MS } from '../shared/constants';
+import type { Rng } from '../shared/bonus';
 import type { IdSource } from './ids';
+import type { BonusConfig } from './Room';
 import { RoomManager, silentLogger, type Logger } from './RoomManager';
 import { applySecurityHeaders, createStaticHandler } from './static';
 
@@ -28,6 +30,10 @@ export interface GameServerOptions {
   maxRooms?: number;
   /** A client whose unsent backlog exceeds this is too slow and gets terminated. */
   maxBufferedBytes?: number;
+  /** Random source of bonus schedules / reward rolls (tests). */
+  random?: Rng;
+  /** Bonus test hooks (server config with NEONTAG_TEST_HOOKS=1 only). */
+  bonusConfig?: BonusConfig | null;
 }
 
 export interface GameServer {
@@ -78,7 +84,14 @@ export function createGameServer(opts: GameServerOptions = {}): GameServer {
   const keepaliveMs = opts.keepaliveMs ?? DEFAULT_KEEPALIVE_MS;
   const maxBuffered = opts.maxBufferedBytes ?? DEFAULT_MAX_BUFFERED_BYTES;
   const startedAt = clock();
-  const rooms = new RoomManager({ clock, ids: opts.ids, maxRooms: opts.maxRooms, logger: log });
+  const rooms = new RoomManager({
+    clock,
+    ids: opts.ids,
+    maxRooms: opts.maxRooms,
+    logger: log,
+    random: opts.random,
+    bonusConfig: opts.bonusConfig ?? undefined,
+  });
   const serveStatic = opts.staticDir ? createStaticHandler({ root: opts.staticDir }) : null;
 
   let closing = false;
