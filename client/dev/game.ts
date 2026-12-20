@@ -147,6 +147,11 @@ class FakeStore implements RoomStoreApi {
     this.respawnListeners.add(cb);
     return () => this.respawnListeners.delete(cb);
   }
+  /** The dev harness simulates no bonus targets (ADR-0034). */
+  readonly myBonus = null;
+  onBonus(): () => void {
+    return () => undefined;
+  }
   serverNow(): number {
     return this.conn.serverNow();
   }
@@ -236,6 +241,11 @@ class FakeServer {
       signature: null,
       swatch: null,
       joinedAt: now - 60_000 + i,
+      protocol: 2,
+      bonusPoints: 0,
+      bonusClaims: 0,
+      shield: null,
+      special: null,
     });
     const players = [mk(ME, 'ACE', 0, 0), mk(BOB, 'BOB', 1, 1)];
     if (others >= 2) players.push(mk(CARA, 'CARA', 2, 0));
@@ -247,6 +257,7 @@ class FakeServer {
       settings,
       players,
       teamScores: teams ? [0, 0] : null,
+      teamPoints: null,
       results: null,
       serverNow: now,
     };
@@ -277,7 +288,8 @@ class FakeServer {
   handle(msg: ClientMessage): void {
     switch (msg.t) {
       case 'shot':
-        this.shot(ME, msg.weapon, msg.hit, msg.seq, false);
+        // The dev harness has no bonus targets: bonus-weapon shots are ignored.
+        if (msg.weapon !== 'nova') this.shot(ME, msg.weapon, msg.hit, msg.seq, false);
         break;
       case 'end':
         if (this.room.hostId === ME && (this.room.phase === 'playing' || this.room.phase === 'countdown')) this.end('host_ended');

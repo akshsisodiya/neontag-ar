@@ -140,7 +140,12 @@ async function main(): Promise<void> {
           });
   }
 
-  const server = createGameServer({ staticDir: cfg.staticDir, tls, logger: consoleLogger });
+  if (cfg.bonusConfig) {
+    consoleLogger.warn(
+      `NEONTAG_TEST_HOOKS is set: bonus test overrides active ${JSON.stringify(cfg.bonusConfig)}. Never set this in production.`,
+    );
+  }
+  const server = createGameServer({ staticDir: cfg.staticDir, tls, logger: consoleLogger, bonusConfig: cfg.bonusConfig });
   const addr = await server.listen(cfg.port, cfg.host);
   printBanner(cfg, addr.port, lan, tls, root);
   installShutdown(server);

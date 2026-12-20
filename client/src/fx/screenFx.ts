@@ -21,6 +21,9 @@ const SCOPE_IN_MS = 150;
 const MAX_CRACKS = 3;
 const CRACK_POINTS = 7;
 
+/** Pearl edge flash after the bonus shield absorbed a hit (ms). */
+const SHIELD_FLASH_MS = 320;
+
 /** Damage vignette intensity for a hit of `amount` HP (bigger hits = stronger). */
 export function damageIntensity(amount: number): number {
   return clamp(0.35 + (Number.isFinite(amount) ? amount : 0) / 60, 0.35, 1);
@@ -59,6 +62,9 @@ export class ScreenFx {
   private crackCount = 0;
   private readonly red: ColorEntry;
   private readonly cyan: ColorEntry;
+  private readonly pearl: ColorEntry;
+  /** Bonus shield absorbed a hit (ADR-0034): soft pearl edge flash instead of the red one. */
+  private shieldT0 = -Infinity;
   private readonly white: ColorEntry;
   private readonly black: ColorEntry;
   private title: TextSprite | null = null;
@@ -87,6 +93,7 @@ export class ScreenFx {
   ) {
     this.red = colors.get('#FF2D4A');
     this.cyan = colors.get('#00E5FF');
+    this.pearl = colors.get('#CFE8FF');
     this.white = colors.get('#FFFFFF');
     this.black = colors.get('#000000');
     this.attacker = this.red;
@@ -114,6 +121,12 @@ export class ScreenFx {
     this.makeCracks(amount);
   }
 
+  /** The local player's bonus shield absorbed a hit: a soft pearl edge flash, a light shake, no cracks. */
+  shieldHit(amount: number, now: number): void {
+    this.shieldT0 = now;
+    this.shake(Math.min(3, shakeAmplitude(amount) * 0.4), 160, now);
+  }
+
   shake(amp: number, ms: number, now: number): void {
     const age = now - this.shakeT0;
     const remaining = age >= 0 && age < this.shakeMs ? this.shakeAmp * (1 - age / this.shakeMs) : 0;
@@ -136,6 +149,7 @@ export class ScreenFx {
     this.shakeT0 = -Infinity;
     this.deathT0 = -Infinity;
     this.respawnT0 = -Infinity;
+    this.shieldT0 = -Infinity;
     this.crackCount = 0;
   }
 
@@ -326,6 +340,16 @@ export class ScreenFx {
       ctx.globalCompositeOperation = 'lighter';
       ctx.globalAlpha = 0.32 + 0.12 * Math.sin(t * 5.5);
       ctx.drawImage(this.sprites.vignette(this.cyan), 0, 0, w, h);
+      ctx.globalCompositeOperation = 'source-over';
+    }
+    // Bonus shield up: a pearl hairline at the edges (fades out with the shield's time); flash on an absorbed hit.
+    const shield = hud.shield ?? 0;
+    const sAge = now - this.shieldT0;
+    if ((shield > 0 || (sAge >= 0 && sAge < SHIELD_FLASH_MS)) && !hud.dead) {
+      ctx.globalCompositeOperation = 'lighter';
+      const flash = sAge >= 0 && sAge < SHIELD_FLASH_MS ? 0.5 * (1 - sAge / SHIELD_FLASH_MS) : 0;
+      ctx.globalAlpha = clamp01(0.1 + 0.1 * clamp01(shield) + flash);
+      ctx.drawImage(this.sprites.vignette(this.pearl), 0, 0, w, h);
       ctx.globalCompositeOperation = 'source-over';
     }
     // Damage: red vignette + attacker-coloured edge flash + crack lines.

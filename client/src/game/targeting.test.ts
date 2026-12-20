@@ -18,7 +18,11 @@ import {
   playerForIdentity,
   playerLabel,
   relationTo,
+  isLegacyClient,
+  shieldLabel,
+  specialLabel,
 } from './targeting';
+import { bonusDistance, bonusWinsAim } from './bonusTarget';
 
 // 1000×1000 screen showing a 1000×1000 video: screen px = normalized × 1000.
 const VIEW = new Viewport({ screenW: 1000, screenH: 1000, videoW: 1000, videoH: 1000, zoom: 1, mirror: false });
@@ -49,6 +53,11 @@ function player(id: string, over: Partial<PlayerState> = {}): PlayerState {
     signature: null,
     swatch: null,
     joinedAt: 0,
+    protocol: 2,
+    bonusPoints: 0,
+    bonusClaims: 0,
+    shield: null,
+    special: null,
     ...over,
   };
 }
@@ -63,6 +72,7 @@ function room(players: PlayerState[], mode: 'ffa' | 'teams' = 'ffa'): RoomSnapsh
     players,
     teamScores: mode === 'teams' ? [0, 0] : null,
     results: null,
+    teamPoints: null,
     serverNow: 0,
   };
 }
@@ -161,6 +171,8 @@ describe('labels and relations', () => {
       respawnInMs: null,
       relation: 'enemy',
       confidence: 0.8,
+      shield: null,
+      special: null,
     });
     expect(playerLabel(bob, r, me, 0.8, 6000).protected).toBe(false);
     const dead = player('bob', { health: 0, alive: false, respawnAt: 9000, protectedUntil: 5000 });
@@ -227,5 +239,44 @@ describe('crosshair and shot claims', () => {
   it('clamps claim anchors to the server range', () => {
     expect(clampAnchor({ u: -7, v: 0.5 })).toEqual({ u: -4, v: 0.5 });
     expect(clampAnchor({ u: Infinity, v: 0 })).toBeNull();
+  });
+});
+
+describe('bonus targets in aiming and labels (ADR-0034)', () => {
+  it('a person beats the bonus target on an inside-tie (drones keep their layer rule)', () => {
+    const b = body(0.5);
+    const centre = { x: 500, y: b.torso[0].y + 30 };
+    const tol = aimTolerancePx('blaster', 1000, 1000);
+    const aim = pickAimedTarget([b], centre, tol);
+    expect(aim?.hit.distance).toBe(0);
+    // The bonus target is right on the crosshair too: the person still wins.
+    const d = bonusDistance(centre.x, centre.y, 80, centre.x, centre.y);
+    expect(d).toBe(0);
+    expect(bonusWinsAim(d, tol, aim!.hit.distance)).toBe(false);
+    // Nobody under the crosshair: the bonus target gets it.
+    expect(bonusWinsAim(d, tol, null)).toBe(true);
+    // A drone (layer 1) still wins its inside-tie over a person as before.
+    const drone = body(0.5, 0.1);
+    const both = pickAimedTarget([b, drone], centre, tol, [0, 1]);
+    expect(both?.index).toBe(1);
+  });
+
+  it('labels a shield and a bonus weapon while they last; flags old clients', () => {
+    const p = player('bob', { shield: { hp: 25, max: 50, until: 10_000 }, special: { weapon: 'nova', until: 12_000, charges: 3 } });
+    expect(shieldLabel(p, 5_000, null)).toEqual({ frac: 0.5, timeFrac: 0.5 });
+    expect(shieldLabel(p, 10_000, null)).toBeNull();
+    expect(shieldLabel({ ...p, alive: false }, 5_000, null)).toBeNull();
+    const out = { frac: 0, timeFrac: 0 };
+    expect(shieldLabel(p, 5_000, out)).toBe(out);
+    expect(specialLabel(p, 5_000)).toBe('nova');
+    expect(specialLabel(p, 12_001)).toBeNull();
+    expect(specialLabel({ ...p, special: { weapon: 'nova', until: 12_000, charges: 0 } }, 5_000)).toBeNull();
+    const r = room([player('me'), p]);
+    const l = playerLabel(p, r, player('me'), 1, 5_000);
+    expect(l.shield).toEqual({ frac: 0.5, timeFrac: 0.5 });
+    expect(l.special).toBe('nova');
+    expect(isLegacyClient(player('old', { protocol: 1 }))).toBe(true);
+    expect(isLegacyClient(player('new', { protocol: 2 }))).toBe(false);
+    expect(aimTolerancePx('nova', 1000, 500)).toBeCloseTo(0.028 * 500);
   });
 });

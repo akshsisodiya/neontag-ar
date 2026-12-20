@@ -1,7 +1,8 @@
 // Lobby: room code (copy / share / QR), match length (host picks up front, guests see it), player list, outfit scan,
 // ready, team switch, the other host settings and start.
 
-import { MAX_PLAYERS, SETTINGS_OPTIONS, TEAM_COLORS, TEAM_NAMES, type GameSettings, type TeamId } from '../../../../shared/constants';
+import { KILL_POINTS, BONUS_POINTS, MAX_PLAYERS, SETTINGS_OPTIONS, TEAM_COLORS, TEAM_NAMES, type GameSettings, type TeamId } from '../../../../shared/constants';
+import { isLegacyClient } from '../../game/targeting';
 import type { PlayerState, RoomSnapshot } from '../../../../shared/protocol';
 import type { Screen } from '../../types';
 import { Disposer, copyText, h, icon, setClass, setText } from '../dom';
@@ -28,12 +29,28 @@ interface Row {
   swatch: HTMLElement;
   outfitText: HTMLElement;
   offline: HTMLElement;
+  /** An old app version in a room with bonus targets (ADR-0034). */
+  legacy: HTMLElement;
   ready: HTMLElement;
   kick: HTMLButtonElement;
   kickArmed: ReturnType<typeof setTimeout> | null;
 }
 
 type SettingKey = keyof GameSettings;
+
+/**
+ * The lobby's rule note. With bonus targets (ADR-0034) the kill limit is a score limit (KILL_POINTS per kill), and the
+ * mild catch-up is disclosed.
+ */
+export function matchRule(settings: GameSettings, teams: boolean): string {
+  const length = durationLabel(settings.durationSec);
+  let rule: string;
+  if (settings.killLimit === 0) rule = `Time limit only: ${length}.`;
+  else if (settings.bonuses) rule = `First to ${settings.killLimit * KILL_POINTS} points${teams ? ' (team total)' : ''} (${KILL_POINTS} per kill, ${BONUS_POINTS} per bonus) or best after ${length}.`;
+  else rule = `First to ${killLimitLabel(settings.killLimit)}${teams ? ' (team total)' : ''} or best after ${length}.`;
+  if (settings.bonuses) rule += ' Shoot your gold ◆ bonus targets for a weapon, shield or heal; trailing players find them slightly more often.';
+  return rule;
+}
 
 export function createLobbyScreen(ctx: ShellContext): Screen {
   const d = new Disposer();
@@ -136,7 +153,18 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
         maxHealth: seg('maxHealth', 'Health', SETTINGS_OPTIONS.maxHealth, (v) => `${v}`),
         respawnSec: seg('respawnSec', 'Respawn', SETTINGS_OPTIONS.respawnSec, (v) => `${v}s`),
       };
-      const hostControls = h('div', { class: 'lobby-settings__grid', attrs: { id: 'lobby-settings-controls' } }, ...Object.values(segs).map((s) => s.el));
+      // Bonus targets (ADR-0034): a boolean setting, so its own two-way picker.
+      const bonusSeg = segmented<'on' | 'off'>({
+        label: 'Bonus targets',
+        options: [
+          { value: 'on', label: 'On' },
+          { value: 'off', label: 'Off' },
+        ],
+        value: 'on',
+        testid: 'lobby-setting-bonuses',
+        onChange: (v) => sendSetting('bonuses', v === 'on'),
+      });
+      const hostControls = h('div', { class: 'lobby-settings__grid', attrs: { id: 'lobby-settings-controls' } }, ...Object.values(segs).map((s) => s.el), bonusSeg.el);
       const summary = h('ul', { class: 'lobby-settings__chips', testid: 'lobby-settings-summary' });
       const settingsNote = h('p', { class: 'ui-note' });
       // The host edits in a collapsible panel so the lobby stays short on phones.
@@ -187,14 +215,21 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
       );
 
       // --- footer -------------------------------------------------------------------------------------------
+      // Bonus targets are world-locked with the motion sensors: iOS asks only inside a tap, so Ready / Start ask
+      // first thing (ADR-0034, A8). Denied or never asked: the targets float on screen instead.
+      const askMotion = (): void => {
+        if (store.room?.settings.bonuses && ctx.motion.needsGesture) void ctx.motion.request().catch(() => undefined);
+      };
       const readyBtn = button('Ready', { variant: 'good', icon: 'check', testid: 'lobby-ready', lockLandscape: true });
       readyBtn.addEventListener('click', () => {
+        askMotion();
         const me = store.me();
         if (me && !conn.send({ t: 'ready', ready: !me.ready })) ctx.toast('Not connected — try again in a moment', 'error');
       });
       const startBtn = button('Start match', { variant: 'primary', icon: 'play', testid: 'lobby-start', lockLandscape: true });
       let startLockedUntil = 0;
       startBtn.addEventListener('click', () => {
+        askMotion();
         if (Date.now() < startLockedUntil) return;
         if (!conn.send({ t: 'start' })) {
           ctx.toast('Not connected — try again in a moment', 'error');
@@ -306,6 +341,8 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
           s.set(settings[key]);
           s.setDisabled(!host || !online);
         }
+        bonusSeg.set(settings.bonuses ? 'on' : 'off');
+        bonusSeg.setDisabled(!host || !online);
         // Match length: the host's picker works without Edit; guests get the value in large type.
         lengthSeg.el.hidden = !host;
         lengthSeg.set(settings.durationSec);
@@ -317,9 +354,7 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
           summary.dataset.value = chips;
           summary.replaceChildren(...settingsSummary(settings).map((t) => h('li', { class: 'ui-chip', text: t })));
         }
-        const rule = settings.killLimit === 0
-          ? `Time limit only: ${durationLabel(settings.durationSec)}.`
-          : `First to ${killLimitLabel(settings.killLimit)}${teams ? ' (team total)' : ''} or best after ${durationLabel(settings.durationSec)}.`;
+        const rule = matchRule(settings, teams);
         setText(settingsNote, host ? rule : `${rule} Only the host (${store.player(room.hostId)?.name ?? '—'}) can change the settings.`);
 
         // Footer
@@ -375,6 +410,7 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
           swatch,
           outfitText,
           offline: h('span', { class: 'ui-tag ui-tag--off', text: 'Offline' }),
+          legacy: h('span', { class: 'ui-tag ui-tag--off', text: 'Update app · no bonuses', testid: 'lobby-player-legacy', attrs: { title: 'This player runs an older app version: no bonus targets for them' } }),
           ready: h('span', { class: 'lobby-player__ready', testid: 'lobby-player-ready' }),
           kick,
           kickArmed: null,
@@ -382,7 +418,7 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
         row.el.dataset.playerId = id;
         row.el.append(
           row.avatar,
-          h('div', { class: 'lobby-player__main' }, h('div', { class: 'lobby-player__line' }, row.name, row.crown, row.you), h('div', { class: 'lobby-player__meta' }, row.team, row.outfit, row.offline)),
+          h('div', { class: 'lobby-player__main' }, h('div', { class: 'lobby-player__line' }, row.name, row.crown, row.you), h('div', { class: 'lobby-player__meta' }, row.team, row.outfit, row.offline, row.legacy)),
           row.ready,
           kick,
         );
@@ -426,6 +462,7 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
         setText(row.outfitText, p.signature ? 'Outfit scanned' : scanMatters ? 'Scan needed' : 'Not scanned');
         row.offline.hidden = p.connected;
         const isHostRow = room.hostId === p.id;
+        row.legacy.hidden = !(room.settings.bonuses && isLegacyClient(p));
         setText(row.ready, isHostRow ? 'Host' : p.ready ? 'Ready' : 'Not ready');
         setClass(row.ready, 'is-host', isHostRow);
         row.kick.hidden = !host || isMe;

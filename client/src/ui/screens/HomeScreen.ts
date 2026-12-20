@@ -311,6 +311,9 @@ export function createHomeScreen(ctx: ShellContext): Screen {
       const pendingKind = (): 'create' | 'join' | null => (store.busy ? lastKind : null);
 
       function submit(kind: 'create' | 'join'): void {
+        // Joining (often from an invite link): iOS grants the motion sensors for world-locked bonus targets only
+        // inside a tap (ADR-0034); the lobby's Ready / Start ask too. Denied: the targets float on screen.
+        if (kind === 'join' && ctx.motion.needsGesture) void ctx.motion.request().catch(() => undefined);
         if (store.busy || store.resuming || store.room) return;
         lastKind = kind;
         const name = sanitizeName(nameInput.value, '');

@@ -12,6 +12,9 @@
 - One Node.js process (`node dist/server/index.mjs`) serves the built PWA (`dist/client`) and the game
   WebSocket at `/ws` on the same port (default 8787). Configuration: `PORT`, `HOST`, `STATIC_DIR`,
   `HTTPS=1` / `--https`, `TLS_CERT`, `TLS_KEY` (see `node dist/server/index.mjs --help`).
+  **Never set `NEONTAG_TEST_HOOKS`** in production (Render, Oracle Cloud): it enables the E2E-only bonus
+  overrides `BONUS_FIRST_MS`, `BONUS_INTERVAL_MS` and `BONUS_FORCE_REWARD` (ADR-0034); the server logs a warning
+  at startup when it is set.
 - Rooms are kept in memory → run **exactly one instance**; restarts end all matches.
 - Needs: trusted HTTPS in front (camera, service worker, install), WebSocket support, health check
   `GET /healthz` (JSON, no-store).

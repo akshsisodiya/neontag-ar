@@ -113,7 +113,7 @@ test('rotate prompt: a match survives a portrait moment (input paused, session k
     // People only: the dummy under the crosshair is the target.
     await page.addInitScript(() => {
       const w = window as unknown as { __neontag?: Record<string, unknown> };
-      w.__neontag = { ...(w.__neontag ?? {}), practiceOptions: { drones: 0 } };
+      w.__neontag = { ...(w.__neontag ?? {}), practiceOptions: { drones: 0, bonus: false } };
     });
 
     // A room: turning the phone upright in the lobby keeps it.

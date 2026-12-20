@@ -44,6 +44,9 @@ interface FakeSensorWindow {
 async function installSensor(page: Page, mode: PermissionMode, touch = false): Promise<void> {
   await page.addInitScript(([m, phone]: readonly [PermissionMode, boolean]) => {
     const w = window as unknown as FakeSensorWindow;
+    // Bonus targets have their own spec (practice-bonus.spec.ts): none here, they would share the screen.
+    const hook = window as unknown as { __neontag?: Record<string, unknown> };
+    hook.__neontag = { ...(hook.__neontag ?? {}), practiceOptions: { bonus: false } };
     // A phone has touch (desktop Chromium answers 'denied' for want of sensors: the game says nothing there).
     if (phone) Object.defineProperty(Navigator.prototype, 'maxTouchPoints', { configurable: true, get: () => 5 });
     w.__permCalls = 0;

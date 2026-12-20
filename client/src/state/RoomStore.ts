@@ -9,7 +9,7 @@
 // Snapshots are treated as immutable: every patch creates new room / player objects, so screens may compare
 // references to detect changes.
 
-import { PROTOCOL_VERSION } from '../../../shared/constants';
+import { KILL_POINTS, PROTOCOL_VERSION } from '../../../shared/constants';
 import type {
   ClientMessage,
   ErrorCode,
@@ -20,8 +20,8 @@ import type {
   ServerMessage,
   ShotEvent,
 } from '../../../shared/protocol';
-import { isValidRoomCode, normalizeRoomCode } from '../../../shared/rules';
-import type { ConnectionApi, ConnectionStatus, RoomStoreApi } from '../types';
+import { isBonusWeaponId, isValidRoomCode, normalizeRoomCode } from '../../../shared/rules';
+import type { ActiveBonus, BonusMessage, ConnectionApi, ConnectionStatus, RoomStoreApi } from '../types';
 
 export const SESSION_STORAGE_KEY = 'neontag.session';
 
@@ -79,7 +79,11 @@ export function removeSession(storage: KeyValueStorage | null): void {
   }
 }
 
-/** Shot event applied to a snapshot (returns a new snapshot; players not involved keep their identity). */
+/**
+ * Shot event applied to a snapshot (returns a new snapshot; players not involved keep their identity).
+ * v2 (ADR-0034): `hit.shield` updates the target's bonus shield (0 = broke), a bonus-weapon shot uses one of the
+ * shooter's charges, a kill clears the victim's shield and bonus weapon, and team points follow kills.
+ */
 export function applyShot(room: RoomSnapshot, e: ShotEvent): RoomSnapshot {
   const hit = e.hit;
   let changed = false;
@@ -93,6 +97,11 @@ export function applyShot(room: RoomSnapshot, e: ShotEvent): RoomSnapshot {
         headshots: next.headshots + (hit && hit.zone === 'head' ? 1 : 0),
         kills: next.kills + (hit && hit.killed ? 1 : 0),
       };
+      const sp = next.special;
+      if (sp && isBonusWeaponId(e.weapon) && sp.weapon === e.weapon) {
+        const charges = Math.max(0, sp.charges - 1);
+        next.special = charges > 0 ? { ...sp, charges } : null;
+      }
     }
     if (hit && p.id === hit.targetId) {
       next = {
@@ -104,9 +113,58 @@ export function applyShot(room: RoomSnapshot, e: ShotEvent): RoomSnapshot {
         respawnAt: hit.killed ? e.at + room.settings.respawnSec * 1000 : next.respawnAt,
         protectedUntil: hit.killed ? null : next.protectedUntil,
       };
+      if (hit.killed) {
+        next.shield = null;
+        next.special = null;
+      } else if (typeof hit.shield === 'number' && next.shield) {
+        next.shield = hit.shield > 0 ? { ...next.shield, hp: hit.shield } : null;
+      }
     }
     if (next !== p) changed = true;
     return next;
+  });
+  if (!changed) return room;
+  let teamPoints = room.teamPoints ?? null;
+  if (teamPoints && hit && hit.killed) {
+    const shooter = room.players.find((p) => p.id === e.shooterId);
+    if (shooter && (shooter.team === 0 || shooter.team === 1)) {
+      teamPoints = shooter.team === 0 ? [teamPoints[0] + KILL_POINTS, teamPoints[1]] : [teamPoints[0], teamPoints[1] + KILL_POINTS];
+    }
+  }
+  return { ...room, players, teamPoints };
+}
+
+/** `bonus_claimed` applied to a snapshot: points, claims (a claim is a hit), and the reward (ADR-0034). */
+export function applyBonusClaimed(room: RoomSnapshot, m: Extract<ServerMessage, { t: 'bonus_claimed' }>): RoomSnapshot {
+  let team: 0 | 1 | null = null;
+  let changed = false;
+  const players = room.players.map((p): PlayerState => {
+    if (p.id !== m.playerId) return p;
+    changed = true;
+    if (p.team === 0 || p.team === 1) team = p.team;
+    const next: PlayerState = { ...p, bonusPoints: m.bonusPoints, bonusClaims: p.bonusClaims + 1, hits: p.hits + 1 };
+    const r = m.reward;
+    if (r.kind === 'weapon') next.special = { weapon: r.weapon, until: r.until, charges: r.charges };
+    else if (r.kind === 'shield') next.shield = { hp: r.hp, max: r.max, until: r.until };
+    else next.health = r.health;
+    return next;
+  });
+  if (!changed) return room;
+  let teamPoints = room.teamPoints ?? null;
+  if (teamPoints && team !== null) {
+    teamPoints = team === 0 ? [teamPoints[0] + m.points, teamPoints[1]] : [teamPoints[0], teamPoints[1] + m.points];
+  }
+  return { ...room, players, teamPoints };
+}
+
+/** `reward_end` applied to a snapshot: the player's bonus weapon or shield is gone. */
+export function applyRewardEnd(room: RoomSnapshot, m: Extract<ServerMessage, { t: 'reward_end' }>): RoomSnapshot {
+  let changed = false;
+  const players = room.players.map((p): PlayerState => {
+    if (p.id !== m.playerId) return p;
+    if (m.kind === 'weapon' ? p.special === null : p.shield === null) return p;
+    changed = true;
+    return m.kind === 'weapon' ? { ...p, special: null } : { ...p, shield: null };
   });
   return changed ? { ...room, players } : room;
 }
@@ -157,6 +215,9 @@ export class RoomStore implements RoomStoreApi {
   private readonly changeListeners = new Set<() => void>();
   private readonly shotListeners = new Set<(e: ShotEvent) => void>();
   private readonly respawnListeners = new Set<(e: RespawnEvent) => void>();
+  private readonly bonusListeners = new Set<(m: BonusMessage) => void>();
+  /** The local player's active bonus target (ADR-0034): state, so a screen mounted later still sees it. */
+  private _myBonus: ActiveBonus | null = null;
   private readonly welcomeListeners = new Set<(info: WelcomeInfo) => void>();
   private readonly leftListeners = new Set<(reason: LeftReason) => void>();
   private readonly errorListeners = new Set<(code: ErrorCode, message: string) => void>();
@@ -207,6 +268,14 @@ export class RoomStore implements RoomStoreApi {
 
   onRespawn(cb: (e: RespawnEvent) => void): () => void {
     return addListener(this.respawnListeners, cb);
+  }
+
+  onBonus(cb: (m: BonusMessage) => void): () => void {
+    return addListener(this.bonusListeners, cb);
+  }
+
+  get myBonus(): ActiveBonus | null {
+    return this._myBonus;
   }
 
   serverNow(): number {
@@ -327,15 +396,37 @@ export class RoomStore implements RoomStoreApi {
       case 'room':
         if (!this._myId || !this._room || msg.room.code !== this._room.code) return;
         this._room = msg.room;
+        this.dropStaleBonus();
         this.emitChange();
         return;
       case 'shot': {
         if (!this._room) return;
         this._room = applyShot(this._room, msg);
+        this.dropStaleBonus();
         emit(this.shotListeners, msg);
         this.emitChange();
         return;
       }
+      case 'bonus_spawn':
+        if (!this._room || !this._myId) return;
+        this._myBonus = { id: msg.id, spawnAt: msg.at, expiresAt: msg.expiresAt };
+        this.emitBonus(msg);
+        return;
+      case 'bonus_end':
+        if (this._myBonus && this._myBonus.id === msg.id) this._myBonus = null;
+        this.emitBonus(msg);
+        return;
+      case 'bonus_claimed':
+        if (!this._room) return;
+        if (msg.playerId === this._myId && this._myBonus && this._myBonus.id === msg.id) this._myBonus = null;
+        this._room = applyBonusClaimed(this._room, msg);
+        this.emitBonus(msg);
+        return;
+      case 'reward_end':
+        if (!this._room) return;
+        this._room = applyRewardEnd(this._room, msg);
+        this.emitBonus(msg);
+        return;
       case 'respawn': {
         if (!this._room) return;
         this._room = applyRespawn(this._room, msg);
@@ -375,6 +466,8 @@ export class RoomStore implements RoomStoreApi {
     this.pending = null;
     this._myId = playerId;
     this._room = room;
+    // A resume re-sends an active bonus after the welcome (and a fresh connection never has one).
+    this._myBonus = null;
     this._session = { code: room.code, playerId, token };
     writeSession(this.storage, this._session);
     this.emitChange();
@@ -412,11 +505,24 @@ export class RoomStore implements RoomStoreApi {
   }
 
   private forget(): void {
+    this._myBonus = null;
     this._room = null;
     this._myId = null;
     this._session = null;
     this._resuming = false;
     removeSession(this.storage);
+  }
+
+  /** The bonus target ends with the match phase or the local player's death (the server withdraws it). */
+  private dropStaleBonus(): void {
+    if (!this._myBonus) return;
+    const me = this.me();
+    if (!this._room || this._room.phase !== 'playing' || !me || !me.alive) this._myBonus = null;
+  }
+
+  private emitBonus(m: BonusMessage): void {
+    emit(this.bonusListeners, m);
+    this.emitChange();
   }
 
   private emitLeft(reason: LeftReason): void {

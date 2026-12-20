@@ -1,7 +1,7 @@
 // Centre crosshair with state colours ("LOCKED · NAME" on enemies), fire spread, hit markers and
 // a reload progress ring.
 
-import type { WeaponId } from '../../../shared/constants';
+import type { AnyWeaponId } from '../../../shared/constants';
 import type { CrosshairState, TargetLabel } from '../types';
 import type { ColorEntry, ColorTable } from './color';
 import type { Spring } from './easing';
@@ -15,9 +15,11 @@ export const CROSSHAIR_COLORS: Record<CrosshairState, string> = {
   ally: '#3DFF8B',
   unknown: '#AAB3C5',
   blocked: '#4DA6FF',
+  /** The local player's bonus target (ADR-0034): bonus gold. */
+  bonus: '#FFC94D',
 };
 
-const SPREAD_KICK: Record<WeaponId, number> = { blaster: 9, rifle: 5.5, rail: 16 };
+const SPREAD_KICK: Record<AnyWeaponId, number> = { blaster: 9, rifle: 5.5, rail: 16, nova: 14 };
 const HIT_MS = 260;
 const KILL_MS = 520;
 
@@ -30,6 +32,8 @@ export function crosshairCaption(state: CrosshairState, label: TargetLabel | nul
       return label ? `ALLY · ${label.name.toUpperCase()}` : 'ALLY';
     case 'unknown':
       return 'UNIDENTIFIED';
+    case 'bonus':
+      return '◆ BONUS';
     case 'blocked':
       if (label && !label.alive) return 'DOWN';
       return label && label.protected ? 'SHIELDED' : 'BLOCKED';
@@ -43,6 +47,7 @@ export class CrosshairRenderer {
   private hitT0 = -Infinity;
   private hitKill = false;
   private hitHead = false;
+  private hitAbsorbed = false;
   private blockT0 = -Infinity;
   private lockT0 = -Infinity;
   private lastState: CrosshairState = 'idle';
@@ -54,6 +59,7 @@ export class CrosshairRenderer {
   private captionGen = -1;
   private readonly entries: Record<CrosshairState, ColorEntry>;
   private readonly gold: ColorEntry;
+  private readonly pearl: ColorEntry;
   private readonly black: ColorEntry;
   private readonly captionStyle: TextStyle = makeStyle({ size: 11, weight: 800, letterSpacing: 1.6, strokeWidth: 3 });
 
@@ -67,19 +73,23 @@ export class CrosshairRenderer {
       ally: colors.get(CROSSHAIR_COLORS.ally),
       unknown: colors.get(CROSSHAIR_COLORS.unknown),
       blocked: colors.get(CROSSHAIR_COLORS.blocked),
+      bonus: colors.get(CROSSHAIR_COLORS.bonus),
     };
     this.gold = colors.get('#FFD23F');
+    this.pearl = colors.get('#CFE8FF');
     this.black = colors.get('#000000');
   }
 
-  fire(weapon: WeaponId): void {
-    this.spread.v += SPREAD_KICK[weapon] * 22;
+  fire(weapon: AnyWeaponId): void {
+    this.spread.v += (SPREAD_KICK[weapon] ?? 9) * 22;
   }
 
-  hit(killed: boolean, headshot: boolean, now: number): void {
+  /** Hit marker; `absorbed` = a bonus shield took all of it (a hollow pearl diamond instead of the X, ADR-0034). */
+  hit(killed: boolean, headshot: boolean, now: number, absorbed = false): void {
     this.hitT0 = now;
     this.hitKill = killed;
     this.hitHead = headshot;
+    this.hitAbsorbed = absorbed && !killed;
   }
 
   blocked(now: number): void {
@@ -183,7 +193,23 @@ export class CrosshairRenderer {
     // Hit marker.
     const hitMs = this.hitKill ? KILL_MS : HIT_MS;
     const hitAge = now - this.hitT0;
-    if (hitAge >= 0 && hitAge < hitMs) {
+    if (hitAge >= 0 && hitAge < hitMs && this.hitAbsorbed) {
+      // Fully absorbed by a bonus shield: a hollow diamond.
+      const k = hitAge / hitMs;
+      const alpha = k < 0.6 ? 1 : 1 - (k - 0.6) / 0.4;
+      const r = 11 * (1 + 0.3 * Math.max(0, 1 - hitAge / 90));
+      for (let pass = 0; pass < 2; pass++) {
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - r);
+        ctx.lineTo(cx + r, cy);
+        ctx.lineTo(cx, cy + r);
+        ctx.lineTo(cx - r, cy);
+        ctx.closePath();
+        ctx.strokeStyle = pass === 0 ? this.black.rgba(0.55 * alpha) : this.pearl.rgba(alpha);
+        ctx.lineWidth = pass === 0 ? 4 : 2;
+        ctx.stroke();
+      }
+    } else if (hitAge >= 0 && hitAge < hitMs) {
       const k = hitAge / hitMs;
       const pop = 1 + 0.35 * Math.max(0, 1 - hitAge / 90);
       const r1 = (this.hitKill ? 9 : 7) * pop;

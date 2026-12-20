@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  chargePips,
+  formatBonusPoints,
+  practiceShieldNote,
+  rewardText,
+  shieldText,
+  specialBadge,
+  timerText,
   calibrationPrompt,
   cameraHelp,
   countdownText,
@@ -83,5 +90,32 @@ describe('hudFormat', () => {
     }
     expect(qualityHint(0.9).good).toBe(true);
     expect(qualityHint(0.2).good).toBe(false);
+  });
+});
+
+describe('bonus HUD text (ADR-0034)', () => {
+  it('formats points, the timer suffix and the shield seconds', () => {
+    expect(formatBonusPoints(75)).toBe('◆ 75');
+    expect(formatBonusPoints(-3)).toBe('◆ 0');
+    expect(timerText(252_000, 8)).toBe('4:12 · ◆ 8');
+    expect(timerText(252_000, null)).toBe('4:12');
+    expect(timerText(null, 8)).toBe('◆ 8');
+    expect(timerText(null, null)).toBe('');
+    expect(shieldText(6_100)).toBe('◇ 7s');
+    expect(specialBadge('nova', 8_200)).toBe('NOVA 9s');
+    expect(chargePips(4, 6)).toBe('◆◆◆◆◇◇');
+    expect(chargePips(9, 6)).toBe('◆◆◆◆◆◆');
+  });
+
+  it('names rewards for the notice slot', () => {
+    expect(rewardText({ kind: 'weapon', weapon: 'nova', until: 16_000, charges: 6 }, 25, 1_000)).toBe('◆ NOVA CANNON · 15 s · +25');
+    expect(rewardText({ kind: 'shield', hp: 50, max: 50, until: 11_000 }, 25, 1_000)).toBe('◆ SHIELD · 10 s · +25');
+    expect(rewardText({ kind: 'heal', amount: 40, health: 90 })).toBe('◆ +40 HEALTH · +25');
+    expect(practiceShieldNote(50)).toBe('◇ PREVIEW · BLOCKS 50 IN MATCHES');
+  });
+
+  it('knows the bonus weapon', () => {
+    expect(weaponName('nova')).toBe('NOVA CANNON');
+    expect(weaponShortName('nova')).toBe('NOVA');
   });
 });

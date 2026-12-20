@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DESCRIPTOR_LENGTH, PROTOCOL_VERSION } from '../shared/constants';
+import { DESCRIPTOR_LENGTH, MIN_PROTOCOL_VERSION, PROTOCOL_VERSION } from '../shared/constants';
 import { MAX_RAW_NAME_LENGTH, parseClientMessage, validateClientMessage } from './validate';
 
 const ok = (v: unknown) => {
@@ -29,6 +29,46 @@ describe('parseClientMessage', () => {
 });
 
 describe('validateClientMessage', () => {
+  it('accepts every protocol version in [MIN_PROTOCOL_VERSION, PROTOCOL_VERSION] and returns it (ADR-0034)', () => {
+    expect(MIN_PROTOCOL_VERSION).toBe(1);
+    expect(PROTOCOL_VERSION).toBe(2);
+    for (let v = MIN_PROTOCOL_VERSION; v <= PROTOCOL_VERSION; v++) {
+      expect(ok({ t: 'create', v, name: 'A' })).toEqual({ t: 'create', v, name: 'A' });
+      expect(ok({ t: 'join', v, code: 'ABCD', name: 'A' })).toMatchObject({ v });
+      expect(ok({ t: 'resume', v, code: 'ABCD', playerId: 'p', token: 't' })).toMatchObject({ v });
+    }
+    for (const v of [0, 3, 1.5, -1, '2', null, Number.NaN, Infinity]) {
+      expect(fail({ t: 'join', v, code: 'ABCD', name: 'A' })).toMatchObject({
+        code: 'VERSION_MISMATCH',
+        message: `Protocol version mismatch (server speaks v${PROTOCOL_VERSION}). Please reload the page.`,
+      });
+    }
+  });
+
+  it('shot: bonus weapons and the optional bonus claim id', () => {
+    expect(ok({ t: 'shot', seq: 1, weapon: 'nova', hit: null })).toEqual({ t: 'shot', seq: 1, weapon: 'nova', hit: null });
+    expect(ok({ t: 'shot', seq: 1, weapon: 'blaster', hit: null, bonus: 7 })).toEqual({
+      t: 'shot',
+      seq: 1,
+      weapon: 'blaster',
+      hit: null,
+      bonus: 7,
+    });
+    // A missing hit counts as null, so a claim without `hit` is fine.
+    expect(ok({ t: 'shot', seq: 1, weapon: 'nova', bonus: 1 })).toEqual({ t: 'shot', seq: 1, weapon: 'nova', hit: null, bonus: 1 });
+    // No `bonus` key when the client did not send one.
+    expect('bonus' in ok({ t: 'shot', seq: 1, weapon: 'rail', hit: null })).toBe(false);
+    for (const bonus of [0, -1, 1.5, '3', null, true, Number.MAX_SAFE_INTEGER + 2, {}]) {
+      expect(fail({ t: 'shot', seq: 1, weapon: 'blaster', hit: null, bonus }).code).toBe('BAD_REQUEST');
+    }
+    // A claim cannot ride on a hit claim.
+    expect(fail({ t: 'shot', seq: 1, weapon: 'blaster', hit: { targetId: 'p', zone: 'head', anchor: null }, bonus: 1 }).code).toBe(
+      'BAD_REQUEST',
+    );
+    expect(fail({ t: 'shot', seq: 1, weapon: 'supernova', hit: null }).code).toBe('BAD_REQUEST');
+    expect(fail({ t: 'shot', seq: 1, weapon: 'toString', hit: null }).code).toBe('BAD_REQUEST');
+  });
+
   it('requires a string discriminator and a known type', () => {
     expect(fail({}).code).toBe('BAD_REQUEST');
     expect(fail({ t: 5 }).code).toBe('BAD_REQUEST');

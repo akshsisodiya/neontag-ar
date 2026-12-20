@@ -39,6 +39,15 @@ export const SFX_NAMES: readonly SfxName[] = [
   'ui_tap',
   'ui_join',
   'scan_done',
+  'shot_nova',
+  'bonus_spawn',
+  'bonus_claim',
+  'bonus_fizzle',
+  'shield_up',
+  'shield_hit',
+  'shield_break',
+  'heal',
+  'reward_end',
 ];
 
 type WebkitWindow = Window & { webkitAudioContext?: typeof AudioContext };
@@ -380,6 +389,50 @@ const RECIPES: Record<SfxName, Recipe> = {
     }
     return end;
   },
+
+  // --- Bonus targets (ADR-0034): soft and short, never louder than a hit ---------------------------------------
+  // Deep, round "thoom" with a gold shimmer: heavier than the rail but not harsher.
+  shot_nova: (v) => {
+    noise(v, { dur: 0.09, vol: 0.22, attack: 0.05, filter: { type: 'bandpass', f0: 500, f1: 2600, q: 1.8 } });
+    tone(v, { type: 'triangle', f0: 880, f1: 110, at: 0.05, dur: 0.32, vol: 0.2, attack: 0.003, filter: { type: 'lowpass', f0: 5200, f1: 600, q: 1.4 } });
+    tone(v, { type: 'sine', f0: 98, f1: 38, at: 0.05, dur: 0.4, vol: 0.5, attack: 0.003 });
+    return tone(v, { type: 'sine', f0: 1975, at: 0.06, dur: 0.42, vol: 0.04, attack: 0.01, vibrato: { rate: 11, depth: 0.008 } });
+  },
+  // Spawn cue: a soft two-note chime (660 -> 990 Hz), low volume.
+  bonus_spawn: (v) => {
+    tone(v, { type: 'sine', f0: 660, dur: 0.16, vol: 0.09, attack: 0.01 });
+    return tone(v, { type: 'sine', f0: 990, at: 0.1, dur: 0.28, vol: 0.08, attack: 0.01 });
+  },
+  // Claim: glassy shatter + a rising bell.
+  bonus_claim: (v) => {
+    noise(v, { dur: 0.16, vol: 0.18, filter: { type: 'highpass', f0: 4200, f1: 2600 } });
+    tone(v, { type: 'sine', f0: 1318.5, dur: 0.3, vol: 0.12, attack: 0.003 });
+    return tone(v, { type: 'triangle', f0: 1975.5, at: 0.07, dur: 0.38, vol: 0.07, attack: 0.003 });
+  },
+  // Expired: a quiet falling blip.
+  bonus_fizzle: (v) => tone(v, { type: 'sine', f0: 700, f1: 260, dur: 0.24, vol: 0.07, attack: 0.004 }),
+  // Shield up: an airy rising swell.
+  shield_up: (v) => {
+    noise(v, { dur: 0.35, vol: 0.08, attack: 0.15, filter: { type: 'bandpass', f0: 900, f1: 3600, q: 1.2 } });
+    return tone(v, { type: 'sine', f0: 523.25, f1: 1046.5, dur: 0.4, vol: 0.1, attack: 0.12 });
+  },
+  // Shield absorbed a hit: a muted glassy tap.
+  shield_hit: (v) => {
+    tone(v, { type: 'sine', f0: 2093, dur: 0.12, vol: 0.09, attack: 0.001 });
+    return noise(v, { dur: 0.03, vol: 0.12, filter: { type: 'bandpass', f0: 5200, q: 3 } });
+  },
+  // Shield broke: a short crystalline crack.
+  shield_break: (v) => {
+    noise(v, { dur: 0.22, vol: 0.22, filter: { type: 'highpass', f0: 3000, f1: 1400 } });
+    return tone(v, { type: 'triangle', f0: 1568, f1: 784, dur: 0.26, vol: 0.08, attack: 0.002 });
+  },
+  // Heal: two warm rising notes.
+  heal: (v) => {
+    tone(v, { type: 'sine', f0: 392, f1: 523.25, dur: 0.3, vol: 0.12, attack: 0.05 });
+    return tone(v, { type: 'sine', f0: 659.25, at: 0.12, dur: 0.34, vol: 0.1, attack: 0.04 });
+  },
+  // A reward ran out: a soft blip down.
+  reward_end: (v) => tone(v, { type: 'sine', f0: 880, f1: 587.3, dur: 0.16, vol: 0.08, attack: 0.004 }),
 };
 
 export class Sfx implements SfxEngineApi {

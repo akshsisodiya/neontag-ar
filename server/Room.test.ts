@@ -18,6 +18,7 @@ import {
   type WeaponId,
 } from '../shared/constants';
 import type { LeftReason, RespawnEvent, RoomSnapshot, ServerMessage, ShotEvent } from '../shared/protocol';
+import { weaponDef } from '../shared/rules';
 import { Room, type RoomCommand, type RoomSink } from './Room';
 
 type Msg<T extends ServerMessage['t']> = Extract<ServerMessage, { t: T }>;
@@ -74,7 +75,7 @@ function makeRoom(playerNames: string[] = ['Host', 'Bob'], settings?: Partial<Ga
     clock: () => clock.now,
     sink,
     ids: { playerId: () => `p${++n}`, token: () => `token-${++tk}` },
-    settings: settings ? { mode: 'ffa', durationSec: 300, killLimit: 10, maxHealth: 100, respawnSec: 5, ...settings } : undefined,
+    settings: settings ? { mode: 'ffa', durationSec: 300, killLimit: 10, maxHealth: 100, respawnSec: 5, bonuses: true, ...settings } : undefined,
   });
   const h: Harness = {
     room,
@@ -166,6 +167,11 @@ describe('Room: membership and lobby', () => {
       signature: null,
       swatch: null,
       joinedAt: h.clock.now,
+      protocol: 2,
+      bonusPoints: 0,
+      bonusClaims: 0,
+      shield: null,
+      special: null,
     });
   });
 
@@ -295,7 +301,7 @@ describe('Room: settings and teams', () => {
     expect(h.room.settings.durationSec).toBe(300);
     h.sink.clear();
     expect(h.cmd(host, { t: 'settings', settings: { durationSec: 600, killLimit: 20, respawnSec: 3 } })).toBeNull();
-    expect(h.room.settings).toEqual({ mode: 'ffa', durationSec: 600, killLimit: 20, maxHealth: 100, respawnSec: 3 });
+    expect(h.room.settings).toEqual({ mode: 'ffa', durationSec: 600, killLimit: 20, maxHealth: 100, respawnSec: 3, bonuses: true });
     expect(h.sink.lastRoom().settings.durationSec).toBe(600);
     startMatch(h);
     expect(h.cmd(host, { t: 'settings', settings: { killLimit: 5 } })?.code).toBe('INVALID_STATE');
@@ -696,7 +702,7 @@ describe('Room: shots', () => {
       h.advance(5);
     }
     const shots = h.sink.shots();
-    const fireTime = shots.reduce((sum, s) => sum + WEAPONS[s.weapon].fireIntervalMs, 0);
+    const fireTime = shots.reduce((sum, s) => sum + weaponDef(s.weapon).fireIntervalMs, 0);
     expect(fireTime).toBeLessThanOrEqual(duration + SHOT_BURST * WEAPONS.rail.fireIntervalMs);
     expect(shots.filter((s) => s.weapon === 'rail').length).toBeLessThanOrEqual(
       Math.floor(duration / WEAPONS.rail.fireIntervalMs) + SHOT_BURST,
@@ -763,7 +769,7 @@ describe('Room: shots', () => {
 
 describe('Room: kill limit, standings and winners', () => {
   it('FFA: reaching the kill limit ends the match; shot event precedes the single final snapshot', () => {
-    const h = makeRoom(['A', 'B', 'C'], { killLimit: 5, respawnSec: 3 });
+    const h = makeRoom(['A', 'B', 'C'], { killLimit: 5, respawnSec: 3, bonuses: false });
     const [a, b, c] = h.ids as [string, string, string];
     startMatch(h);
     for (let k = 1; k <= 5; k++) {

@@ -46,6 +46,12 @@ The tasks themselves are GitHub issues #2–#44 (ADR-0016); this is only the out
 | D8 ([#31](https://github.com/akshsisodiya/neontag-ar/issues/31)) | Profile data | Name/colour/friend code · plus match history and stats | — |
 
 ## Known issues and limitations
+- Bonus targets (#56, ADR-0034), protocol v2 (v1 clients still play without bonuses):
+  - Each player gets their own bonus crystal during a match (phones share no room map). Shooting it gives
+    +25 points and one reward: Nova Cannon (charges, ~15 s), a shield (50 % of max HP for 10 s), or a heal.
+  - With bonuses on, the kill limit becomes a score limit (killLimit × 100). Practice drops only the weapon
+    and the shield.
+  - The engineering defaults for 11 open owner questions are listed on #56. Not yet played on real phones.
 - Landscape-only (#52, ADR-0033): Android locks (manifest; fullscreen + lock in a tab); iPhone shows a
   turn-sideways prompt (no lock API), with a hint to turn off Portrait Orientation Lock. Not yet verified on real
   devices. Match length is now picked up front in the lobby (#53); it is no longer in the Edit panel.

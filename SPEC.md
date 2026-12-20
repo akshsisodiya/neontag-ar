@@ -43,8 +43,14 @@ This document is the contract between modules. Type-level contracts live in
      "de-rez" particle burst + "ELIMINATED". Opponents firing at you flash at *their* hands on your screen.
    - Getting hit: red vignette, screen shake, vibration, sound. At 0 HP: grey screen, "ELIMINATED by X",
      respawn countdown; then 3 s spawn protection.
-5. **Results** — winner banner, standings (rank, name, K, D, accuracy, headshots), team score; host:
-   **Back to lobby**; everyone: **Leave**.
+   - **Bonus targets** (ADR-0034, lobby toggle `bonuses`, default on): every player privately gets a bonus target
+     about every 30–45 s (10 s to shoot it). Claiming it gives 25 points and a timed reward: the **Nova Cannon**
+     (15 s or 6 charges), a **shield** (50 % of max health for 10 s, absorbs damage first) or a **heal**
+     (+40 %). Death takes the rewards. With bonuses on the match ranks by **score = 100 per kill + 25 per bonus**
+     and the kill limit is a **score limit** (killLimit × 100, e.g. "first to 1000 points"); with bonuses off,
+     everything is ranked by kills as before.
+5. **Results** — winner banner, standings (rank, name, K, D, accuracy, headshots; with bonuses: score and claims),
+   team score; host: **Back to lobby**; everyone: **Leave**.
 
 Reconnect: a player who reloads the page or loses the network for < 60 s resumes their slot automatically.
 
@@ -150,7 +156,10 @@ and the outfit-scan screen provides `calibration()` (`{ status, fraction, done, 
 - `create` → new room with a random unused code (`ROOM_CODE_LENGTH` chars of `ROOM_CODE_ALPHABET`,
   crypto RNG), creator = host. `join` → code is normalized (uppercase, trimmed); errors `ROOM_NOT_FOUND`,
   `ROOM_FULL` (`MAX_PLAYERS`). Joining is allowed in any phase; a player joining during `playing` spawns alive
-  with full health and spawn protection. Protocol version mismatch (`v`) → `VERSION_MISMATCH`.
+  with full health and spawn protection. Protocol version (`v`, ADR-0034): any integer in
+  [`MIN_PROTOCOL_VERSION`, `PROTOCOL_VERSION`] (today 1–2) is accepted and stored per player
+  (`PlayerState.protocol`; `addPlayer(name, protocol)`, `reconnect(id, protocol)` — a resume may change it);
+  anything else → `VERSION_MISMATCH` (message unchanged). Protocol-1 clients play without bonus targets.
   Too many failed joins per connection → `RATE_LIMITED`. `create` also takes a token from one server-wide
   bucket (`ROOM_CREATE_RATE_PER_SEC`, `ROOM_CREATE_BURST`): empty → `RATE_LIMITED` (ADR-0017). A connection
   whose player was kicked from a room cannot `join` that room again → `INVALID_STATE` ("The host removed you
@@ -192,14 +201,17 @@ and the outfit-scan screen provides `calibration()` (`{ status, fraction, done, 
   same team in teams mode → `blocked{friendly}`; `protectedUntil > now` → `blocked{protected}`. Otherwise
   `damage = WEAPONS[weapon].damage[zone]`, `health = max(0, health - damage)`, shooter `hits++`
   (`headshots++` if head). Health 0 → killed: target `alive=false`, `deaths++`, `respawnAt = now +
-  respawnSec*1000`; shooter `kills++`; team score update; kill limit reached → end(`kill_limit`).
+  respawnSec*1000`; shooter `kills++`; team score update; kill limit reached → end(`kill_limit`) (with bonuses on:
+  the score limit, and the extra steps of §4.3.1).
   Broadcast `shot` event (always, for accepted shots, including misses) — then a `room` snapshot if someone died.
   Anchor values are clamped to [-4, 4]; non-finite → null.
 - End: phase `ended`, `phaseEndsAt = null`, `results` computed by `rankStandings` (+ winnerIds: all
-  rank-1 players with ≥ 1 kill... if nobody scored, winnerIds = []), teams: winnerTeam = higher team score or
-  null on draw. `lobby` (host) → phase `lobby`, everyone `ready=false`, results kept for display.
+  rank-1 players with a score > 0 — with bonuses off that is ≥ 1 kill; if nobody scored, winnerIds = []), teams:
+  winnerTeam = higher team score (team points with bonuses, §4.3.1) or null on draw. `lobby` (host) → phase `lobby`, everyone `ready=false`, results kept for display.
 - `end` (host, playing/countdown) → end(`host_ended`).
-- `settings` (host, lobby): each key must be a known key with a value from `SETTINGS_OPTIONS`.
+- `settings` (host, lobby): each key must be a known key with a value from `SETTINGS_OPTIONS` (including
+  `bonuses: true | false`, default true; a room whose creator connects with protocol < `BONUS_PROTOCOL_VERSION`
+  starts with `bonuses: false`, because that client's lobby has no bonuses control and shows kill-based rules).
 - `signature`: array of exactly `DESCRIPTOR_LENGTH` finite numbers in [0, 1] (or null); swatch must match
   `^#[0-9a-fA-F]{6}$` (or null).
 - Errors are sent only to the offending connection. Unknown / malformed messages → `BAD_REQUEST`
@@ -208,29 +220,117 @@ and the outfit-scan screen provides `calibration()` (`{ status, fraction, done, 
   occasional `RATE_LIMITED`.
 - `ping` → `pong{id, clientTime, serverTime: Date.now()}` (works without a room).
 
+#### 4.3.1 Bonus targets, rewards and score (ADR-0034)
+Only when `settings.bonuses`. A player is **eligible** while: phase `playing`, `protocol >= BONUS_PROTOCOL_VERSION`
+(2), connected, alive. Server state per player: `bonus {id, spawnedAt, expiresAt} | null` (ids from a per-room
+counter, not secret), `nextBonusAt | null`, `bonusEarliestAt`; public: `bonusPoints`, `bonusClaims`,
+`shield {hp, max, until} | null`, `special {weapon, until, charges} | null`. Randomness is injected
+(`RoomOptions.random`, default `Math.random`).
+- **`start`** additionally resets bonusPoints / bonusClaims / shield / special and the schedule (next delay kind
+  'first'); `teamPoints = [0, 0]` in a teams match with bonuses, else null.
+- **Tick** (phase `playing`), per player, in this order: (1) the respawn step — a respawn sets
+  `bonusEarliestAt = now + BONUS_AFTER_RESPAWN_MS`; (2) reward expiry — `special` when `now > until +
+  BONUS_CLAIM_GRACE_MS`, `shield` when `now >= until` → null + `reward_end{kind, expired}` to every v2 player;
+  (3) bonus expiry — `now > expiresAt + BONUS_CLAIM_GRACE_MS` → `bonus_end{expired}` to the owner, next one in
+  `bonusDelay('next')`; (4) scheduling — eligible, no bonus, nothing scheduled → `nextBonusAt = now +
+  bonusDelay(kind)` (kind 'first' after the match start, 'next' for a mid-match joiner or after a protocol
+  change; afterwards always 'next'); (5) spawn — eligible, no bonus, `now >= nextBonusAt`, `now >=
+  bonusEarliestAt` and more than `BONUS_NO_SPAWN_LAST_MS` of the match left → new bonus (`expiresAt = now +
+  BONUS_LIFETIME_MS`), `bonus_spawn{id, at, expiresAt}` to the **owner only**. Then the match timer / expiry of
+  disconnected players as before. Bonus and reward messages never trigger snapshots.
+- **Delays** (`shared/bonus.ts bonusDelay`): 'first' U(`BONUS_FIRST_MIN_MS`, `BONUS_FIRST_MAX_MS`), 'next'
+  U(`BONUS_INTERVAL_MIN_MS`, `BONUS_INTERVAL_MAX_MS`), × crowd (`min(1.3, 1 + 0.05 × (connected − 2))`) ×
+  catch-up (`1 + 0.15 × (1 − 2 × standing)`, standing 0 = leading … 1 = last, `standingFraction`).
+- **`shot`**, in order: (1) phase `playing`, shooter alive, `isAnyWeaponId`; (2) a bonus weapon must be held:
+  `special.weapon === weapon`, `charges > 0`, `now <= until + BONUS_CLAIM_GRACE_MS` — else dropped **before** the
+  rate check (no token); (3) `takeShotToken` (claims and bonus weapons share the bucket); (4) `shots++`; a bonus
+  weapon uses a charge, the last one → special null + `reward_end{weapon, depleted}`; (5) hit resolution as
+  above with `computeDamage` over `AnyWeaponId`; after the spawn-protection check a shield with `now <
+  shield.until` absorbs first (`absorbDamage`): `hit.damage` = damage that reached health, `hit.shielded` =
+  absorbed, `hit.shield` = shield HP left (both absent without a shield); 0 left → shield null +
+  `reward_end{shield, depleted}`. On a kill the victim's shield and special are cleared **without**
+  `reward_end` (implied by `hit.killed`), and an active bonus is withdrawn: `bonus_end{withdrawn}` to the victim
+  (after the shot event), `nextBonusAt = respawnAt + BONUS_AFTER_RESPAWN_MS + bonusDelay('next')`; team points
+  +100. (6) Claim: `bonus` set (validation guarantees `hit === null`) and the shooter eligible →
+  `claimCheck(bonus, id, now)`: 'ok' → reward (rolled with `rewardWeights` + `rollReward`, or the test hook):
+  weapon → `special = {nova, now + durationMs, charges}`, shield → `{hp = max = round(0.5 × maxHealth), until =
+  now + SHIELD_MS}` (replaces), heal → `applyHeal`; `bonusPoints += BONUS_POINTS`, `bonusClaims++`, `hits++`,
+  team points +25; bonus null; next in `bonusDelay('next')`. 'expired' → `bonus_end{expired}` + reschedule.
+  'too_early' / 'unknown' → nothing. (7) Broadcasts: the `shot` event (to v2 players as is; when the weapon is a
+  bonus weapon, v1 players get a copy with `weapon: legacyAs` in a second send), the victim's
+  `bonus_end{withdrawn}`, queued `reward_end`s (v2), `bonus_claimed{playerId, id, reward, points, bonusPoints,
+  at}` (v2); then `limitReached` → end(`kill_limit`), else a kill → `room`, else after a claim with a v1 player
+  connected → a throttled player-update snapshot.
+- **Score and limit:** `playerScore = KILL_POINTS × kills + bonusPoints` ranks the standings. With bonuses on,
+  `limitReached` is a score limit of `killLimit × KILL_POINTS` (FFA: the player's score; teams: team points), and
+  a claim can end the match (`EndReason` stays 'kill_limit'). With bonuses off: kills / team kills as before.
+- **`disconnect`:** an active bonus is withdrawn silently (nobody to tell), next in `bonusDelay('next')`; reward
+  clocks keep running. **`reconnect`:** `bonusEarliestAt = now + BONUS_AFTER_RESUME_MS`; an active bonus (socket
+  replaced without a disconnect) is withdrawn silently; a protocol change clears the schedule (next kind 'next'),
+  and a downgrade below `BONUS_PROTOCOL_VERSION` also clears the player's shield and bonus weapon (that client can
+  neither show nor use them; the welcome / room snapshots that follow show it to everyone).
+  `sendWelcome` re-sends `bonus_spawn` after `welcome` if a bonus is still active (duplicate resume of the same
+  connection).
+- **End / lobby:** `end()` computes the results (`bonuses`, `teamPoints`) first, then clears every bonus
+  (`bonus_end{match_end}` to v2 owners), shield, special and schedule, then broadcasts `room`. `lobby` clears them
+  again and sets `teamPoints = null`. Host migration has no effect on bonuses.
+- **v1 players:** never scheduled, never sent `bonus_*` / `reward_end`; can be damaged through shields (they see
+  `hit.damage`, the health that was lost).
+- **Test hooks** (`server/config.ts`): only with `NEONTAG_TEST_HOOKS=1` (startup warning; never in production):
+  `BONUS_FIRST_MS` / `BONUS_INTERVAL_MS` (fixed 'first' / 'next' delays, clamped to 500–60 000 ms) and
+  `BONUS_FORCE_REWARD` (weapon | shield | heal, or a comma-separated list such as `weapon,shield` cycled per player
+  claim: the n-th claim of a match gets entry n mod length) → `RoomOptions.bonusConfig`. Invalid values are config
+  errors.
+
 ### 4.4 `shared/rules.ts`
 ```ts
 export function sanitizeName(raw: unknown, fallback: string): string
 export function normalizeRoomCode(raw: string): string         // uppercase, strip non-alphabet chars, max length
 export function isValidRoomCode(code: string): boolean
-export function computeDamage(weapon: WeaponId, zone: HitZone): number
+export function isBonusWeaponId(x: unknown): x is BonusWeaponId
+export function isAnyWeaponId(x: unknown): x is AnyWeaponId
+export function weaponDef(id: AnyWeaponId): AnyWeaponDef      // use instead of WEAPONS[id] for ids from shot events
+export function computeDamage(weapon: AnyWeaponId, zone: HitZone): number
 export interface ShotBucket { credit: number; at: number }      // banked fire time (ms) as of clock time `at`
 export function createShotBucket(): ShotBucket                   // full bucket
 export function resetShotBucket(bucket: ShotBucket): void        // refill to full (match start)
-export function takeShotToken(bucket: ShotBucket, weapon: WeaponId, now: number, burst = SHOT_BURST): boolean
+export function takeShotToken(bucket: ShotBucket, weapon: AnyWeaponId, now: number, burst = SHOT_BURST): boolean
                                                                  // shot rate check (ADR-0019), mutates bucket
 export function isValidSignature(sig: unknown): sig is number[]
 export function isValidSettingsPatch(patch: unknown): patch is Partial<GameSettings>
-export function rankStandings(players: PlayerState[]): Standing[]  // sort + ranks (ties share rank)
+export function playerScore(p: Pick<PlayerState, 'kills' | 'bonusPoints'>): number  // 100 × kills + bonusPoints
+export function rankStandings(players: PlayerState[]): Standing[]  // score desc, deaths asc, hits desc, name, id;
+                                                                   // equal score + deaths + hits share a rank
+export function limitReached(settings, player, teamPoints, teamScores): boolean  // kill limit / score limit (§4.3.1)
+export function computeResults(players, mode, reason, endedAt, teamScores, teamPoints = null, bonuses = false): MatchResults
+                    // FFA winners: rank 1 with score > 0; teams: team points decide with bonuses, else team kills
 export function accuracy(shots: number, hits: number): number      // 0..1, 0 when no shots
 export function clampAnchor(a: unknown): BodyAnchor | null
+```
+`shared/bonus.ts` (pure, `rng: () => number` injected; used by the server and by practice mode):
+```ts
+export function bonusDelay(rng, kind: 'first' | 'next', connected: number, standing: number, practice = false): number
+export function standingFraction(players, meId, mode, teamPoints = null): number   // 0 leading … 1 last, 0.5 unknown
+export function rewardWeights({ health, maxHealth, standing, hasShield, hasSpecial, allowHeal }): Record<RewardKind, number>
+export function rollReward(rng, weights): RewardKind                // 'shield' when every weight is 0
+export function absorbDamage(shieldHp, damage): { shielded; toHealth; shieldLeft }
+export function applyHeal(health, maxHealth): { amount; health }
+export function shieldHpFor(maxHealth): number                      // 50 / 75 / 100
+export function claimCheck(bonus | null, id, now): 'ok' | 'unknown' | 'too_early' | 'expired'
 ```
 
 ### 4.5 Tests (vitest)
 Unit tests for rules + room/match logic with an injected clock (no real waiting), and integration tests that
 start the real server on a random port and drive 2–3 `ws` clients through create → join → ready → start →
 countdown → shots/hits/kill/respawn → end → lobby, reconnect/resume, host migration, kick, error cases,
-static file serving (precompressed + MIME + SPA fallback + traversal).
+static file serving (precompressed + MIME + SPA fallback + traversal). Bonus targets (`server/Room.bonus.test.ts`,
+`shared/bonus.test.ts`, seeded random + fake clock): schedule bounds and gates, owner-only / v2-only delivery,
+claim window and exploits (foreign / fake / duplicate / early / late / rate-limited / dead), nova charges, time,
+its own rate (the shared bucket at 600 ms) and relay to v1 as 'rail', shield absorption / overflow / expiry /
+protection precedence, death and disconnect withdrawal, the respawn gate with a schedule already due, a joiner's
+'next' delay, the crowd and catch-up factors reaching the schedule, score limit, team points, end / lobby clearing,
+protocol 1–2 acceptance (a v1 creator starts with bonuses off, a v1 resume loses shield and nova) and the
+test-hook config.
 
 ---
 
@@ -418,31 +518,51 @@ radial-gradient sprites, crisp 1–2 px cores, colours from the player/team/weap
    magnified more than 2×) (gunmetal hexagon, neon edge strips, glowing core ring, four arms), four rotor blur
    discs (flickering), engine glow under the hull and a pulsing core glow (red while aimed), all placed with
    `setTransform` (bank = tilt towards the direction of motion); warp-in = easeOutBack scale + ring; above 50 %
-   damage a spark or smoke puff every 120 ms.
+   damage a spark or smoke puff every 120 ms. Then the local bonus target (`hud.bonus`, `fx/bonus.ts`
+   `BonusRenderer`, ADR-0034): a faceted octahedral crystal in dark glass with gold (`#FFC94D`) edges, a 1.5 px dark
+   outline and a baked glint — told apart from the orange drones by shape (no rotors), not only colour. 4 rotation
+   frames cross-faded by `spin` (2 drawImage calls), baked at the canvas DPR (≤ 2) for a 140 CSS px hull and cropped
+   to the crystal (1.15 × 1.55 hull widths: 322 × 434 px at DPR 2), so the screen-mode maximum is drawn 1:1 and a near
+   / scoped world-mode target is upscaled at most 1.6×; a 128 px gold halo (brighter while aimed / a claim is in
+   flight), and a thin countdown ring (one 1.5 px arc at 60 %, pulsing 40–80 % at 1 Hz in the last 30 % of its life;
+   reduced motion: no spin, a static lighter colour instead of the pulse). Warp-in = easeOutBack scale + fade;
+   expiry = the grey frame shrinking over 300 ms; claim = 10 gold pixel shards + one ring wave (`fx.bonusClaimed`).
+   All bonus sprites are baked lazily at the first spawn / shield (a DPR change rebakes them): 4 + 1 crystal frames,
+   the halo, a hex shell of 256 CSS px × DPR (line widths scaled with it) and a 64 px chevron, ≈ 3.9 MB at DPR 2 and
+   ≈ 1 MB at DPR 1; no shadowBlur, no per-frame allocation.
 2. Per target: body hit flash (thick translucent glowing capsules along the limbs/torso in the attacker's colour,
    150 ms) ; scorch marks (glowing embers attached by anchor, fade 1.5 s); shield bubble when
-   `label.protected` (hex-pattern translucent ellipse around head+torso, ripple when blocked).
+   `label.protected` (hex-pattern translucent ellipse around head+torso, ripple when blocked). Bonus shield
+   (`label.shield`, people only): the pearl (`#CFE8FF`) hex shell over head + torso at 22 % (slow breathing), flaring
+   to 60 % for 250 ms after an absorbed hit (`fx.shieldHit`: pearl ripple + sparks; 8 shards when it broke).
 3. Nameplates above `body.headTop`: name (white, outlined), health bar (pill, 2 px border in label colour,
    fill colour green→yellow→red by %, a white "damage ghost" segment that drains ~400 ms after a hit,
    segment ticks every 25 HP), small identity-confidence dots; size scaled by `clamp(body.scale/90, 0.6, 1.35)`;
    position smoothed. Dead: grey bar + "ELIMINATED · Ns". Unidentified: small grey "?" pill.
    Aimed target: brackets around the nameplate. Allies: green-tinted, no bracket. Dummies (practice): "DUMMY n";
-   drones: "DRONE n".
+   drones: "DRONE n". Bonus marks (ADR-0034): a pearl strip just above the health bar (shield HP share, dimming as its
+   time runs out) with a hex glyph at its left end (`label.shield`), and a gold "NOVA" text tag right of the bar
+   (`label.special`; sprite cached per plate).
 4. Particles (sparks with gravity + drag, embers, ring shockwaves, de-rez pixels for kills), tracers
    (core line + glow, 90–160 ms, slight taper; rail = thick beam with spiral), floating damage numbers
    (rise + fade 800 ms; headshot = bigger, gold, "HEADSHOT"), opponent muzzle flashes at `body.hands`; kill stamp
    "ELIMINATED" ("DESTROYED" + an extra white ring for a drone). Then `hud.pointers`: an edge chevron (cached sprite
-   per colour + glow, pulsing) for each active pointer to an off-screen drone.
+   per colour + glow, pulsing) for each active pointer to an off-screen drone; a pointer with `kind: 'bonus'` is the
+   slim gold chevron with a small diamond and a progress arc (`progress` = the bonus target's life left).
+   The Nova Cannon's tracer and impact are gold whatever the player colour.
 5. Crosshair at screen centre (state colours: idle white, enemy red + "LOCKED", ally green, unknown grey,
-   blocked blue), expanding on fire, hit marker "X" (white; red + larger on kill).
+   blocked blue, bonus gold + "◆ BONUS"), expanding on fire, hit marker "X" (white; red + larger on kill; a hollow
+   pearl diamond when a bonus shield absorbed the whole hit — `confirmHit(hit, damage, killed, shielded)`).
 6. First-person weapon in the bottom-right corner (mirrored to the bottom-left when `hud.leftHanded`, matching the
    mirrored HUD buttons; slightly smaller on landscape screens): three distinct procedurally drawn sci-fi guns (pistol,
-   rifle, rail) with emissive accent strips in the weapon accent colour; recoil kick, muzzle flash at the
+   rifle, rail; the Nova Cannon is the lance frame in its gold finish, baked on first use) with emissive accent strips in the weapon accent colour; recoil kick, muzzle flash at the
    barrel tip, reload dip/rotate animation, switch lower/raise. Hidden when zoom > 1 (scope vignette instead:
    dark circular vignette with reticle ticks).
 7. Screen effects: damage vignette (red radial edges, intensity by damage), shake (offset applied to the whole
    overlay drawing for 250 ms), low-health pulsing edges, death desaturation tint + "ELIMINATED",
-   respawn white flash, spawn-protection cyan edge glow.
+   respawn white flash, spawn-protection cyan edge glow; while the local player has a bonus shield (`hud.shield` =
+   its life 0..1) a faint pearl edge, and a soft pearl edge flash + light shake (no red, no cracks) when it absorbs a
+   hit (`fx.shieldTaken`).
 
 The local `fire()` must look great even when the network is slow: the predicted impact is drawn immediately;
 `confirmHit()` adds the damage number + hit marker later. Effects bound to a trackId keep their last known
@@ -453,8 +573,12 @@ noisy pulse; rail = charged whoosh + crack; remote_shot = quieter filtered pew; 
 headshot = double tick; kill = descending synth arpeggio + noise burst; blocked = metallic ping; hurt = low
 thump + noise; death = falling tone; respawn = rising shimmer; reload = mechanical clicks; empty = dry click;
 switch = slide; countdown = beep; go = higher long beep; victory/defeat jingles; ui_tap; ui_join; scan_done.
+Bonus targets (ADR-0034), soft and short: shot_nova = deep round "thoom" with a gold shimmer; bonus_spawn = quiet
+two-note chime (660 → 990 Hz); bonus_claim = glassy shatter + bell; bonus_fizzle = falling blip; shield_up = airy
+swell; shield_hit = muted glass tap; shield_break = short crystalline crack; heal = two warm rising notes;
+reward_end = soft blip down. Every sound has a visual cue and a text line in an aria-live region (the HUD notices).
 Master gain + compressor; `unlock()` resumes the AudioContext (iOS). Haptics via `navigator.vibrate` (no-op
-where unsupported).
+where unsupported); `bonus` (12 ms: spawn / claim) and `shield` (15 ms: a hit the shield absorbed).
 
 Tests/harness: unit tests for pure helpers (colour ramps, easing, particle integration); dev harness
 `client/dev/fx.html` rendering every effect over `client/dev/assets/solo_portrait.png` with synthetic body shapes,
@@ -473,6 +597,16 @@ with buttons/auto-play; verified by Playwright screenshots.
   snapshot replaces them), `respawn` (patch), `left` (clear room), emits events. Session persistence: on `welcome` store
   `{code, playerId, token}` in `sessionStorage['neontag.session']`; whenever the connection (re)opens and a
   session exists, send `resume`; on `left`/`SESSION_EXPIRED` clear it.
+- Bonus targets (ADR-0034): `RoomStore.myBonus` (`{id, spawnAt, expiresAt}` in server time, or null) is **state**,
+  so a game screen mounted later (resume, countdown → game, back from Calibrate) still sees it: set by
+  `bonus_spawn`, cleared by `bonus_end` / own `bonus_claimed` with that id, a welcome, `leave`, and whenever a
+  snapshot / shot leaves the local player dead or the phase not `playing`. `applyBonusClaimed` (points, claims,
+  `hits + 1`, the reward: special / shield / healed health; team points + points), `applyRewardEnd` (clears the
+  special or shield) and `applyShot` v2 (`hit.shield` updates or clears the target's shield, a bonus-weapon shot uses
+  a shooter charge, `hit.killed` clears the victim's shield and special, a kill adds 100 team points) patch the
+  snapshot immutably; `onBonus(cb)` emits the four bonus messages after they were applied (practice:
+  `PracticeAuthority.onBonus`, same shapes). `GameAuthority` gains `sendShot(seq, weapon, hit, bonus?)`, `bonus()` and
+  `onBonus()`.
 
 ### 7.2 Screens & routing
 `main.ts` builds `AppContext` (lazy `ensureVision` creating one shared `VisionPipeline` with the user's model
@@ -498,6 +632,16 @@ Guests: the value in large type (`lobby-length-value`, a polite live region) + "
 repeated in the Edit panel or in the settings chips (`settingsSummary` omits it); the rule note ("… or best after
 N min") still names it. No protocol change; the HUD clock shows `durationSec` during the countdown and counts down
 from `phaseEndsAt` once playing.
+Bonus targets in the lobby (ADR-0034): a "Bonus targets On / Off" picker in the host's Edit panel
+(`lobby-setting-bonuses`, sends `{bonuses}`); the chips say "Bonus targets" / "No bonuses" and, with bonuses, the
+limit as points ("1000 points"); the rule note (`matchRule`) says "First to N points (100 per kill, 25 per bonus) or
+best after T", and discloses the catch-up ("… trailing players find them slightly more often"). Players whose app
+speaks protocol 1 get the tag "Update app · no bonuses" while bonuses are on (`isLegacyClient`). Ready, Start and
+Home's Join call `ctx.motion.request()` first thing in the tap when the browser needs a gesture (iOS), so the
+targets can be world-locked; denied / never asked → screen mode.
+Results with bonuses (`results.bonuses`): a SCORE column after the name (score, "◆n" claims in small gold under it);
+teams show "N pts" under their kills; the HS column is hidden when the table is narrower than 360 px (container
+query); the subtitle says "Score limit reached" for `kill_limit`. Bonuses off: unchanged.
 
 ### 7.3 GameController (game screen)
 - Mount: start back camera, `ensureVision` (progress overlay), `pipeline.start(video)`, wake lock, rAF loop.
@@ -547,6 +691,58 @@ from `phaseEndsAt` once playing.
   Tests: `window.__neontag.practiceOptions = { drones?, seed?, fov? }` before load (`drones: 0` = people only);
   debug adds `practiceMotion` ('pending' | 'motion' | 'fallback' | 'denied'), `motionState`, `fov`, `focal`,
   `heading`, `drones[]` (state, life, trackId, onScreen, pointer, x, y, size, az, el).
+- Bonus targets (ADR-0034, `game/bonusTarget.ts`, pure, seeded, no allocation in `update`): the game follows
+  `authority.bonus()` every frame (store state online, practice authority offline) and keeps one `BonusTarget`. The
+  camera pose / projection is shared with the drones (`updateView`, run every frame while bonuses are on, so a new
+  target is placed beside the current heading); motion sensors are started on mount when bonuses are on. The target
+  is placed by the frame (`stepBonus`), never from the `bonus_spawn` handler. **World mode** (sensor pose, back camera): spawned 20–60° to either side of where the camera
+  looked, elevation −5…+12°, 3–4 m; drift ±3° and a 0.4° bob (reduced motion: 1° float); sized by
+  2·f·0.22 m / (distance · depth), 28–220 px; an edge pointer (`kind: 'bonus'`) while off screen. **Screen mode**
+  (no sensors, front camera, desktop; the crosshair cannot move over the picture, so the target comes to it): an
+  eased figure-eight through the screen centre, x = 0.22–0.30 · W · sin u·|sin u|, y = ±0.08–0.11 · H ·
+  sin 2u·|sin 2u|, u = 0.55–0.7 rad/s · t + phase (reduced motion: 0.75× speed), slowing down at the centre and the
+  ends; it starts away from the crosshair and passes under it 1.2–3.5 s after it appears on screen and again about
+  5 s later (unit-tested: every spawn spends ≥ 600 ms within the tightest weapon's tolerance during its life). Kept
+  inside a play band (x 12–88 %, y 20–74 %: never under the HUD panels) and eased away from people's boxes
+  (preallocated `AvoidBoxes`), 20 % of the short side (60–140 px). A frame change keeps id and times; entering
+  screen mode starts a new sweep, and a world → screen → world round trip (sensor stall, hidden page) keeps the
+  world direction. **Hittable** when warp ≥ 0.6, `serverNow >= spawnAt + BONUS_CLIENT_MIN_CLAIM_MS` (450) and before
+  `expiresAt`; hidden locally at `expiresAt` (grey 300 ms fizzle) even if `bonus_end` is late; never shown again
+  once ended (`BonusClaimTracker.doneId`). **Aim (A7):** after `pickAimedTarget`, the bonus target (core circle, radius
+  0.5 · size, the weapon's tolerance) takes the shot only when no person or drone contains the crosshair and it is
+  strictly closer than the best regular target (`bonusWinsAim`); crosshair state `bonus`. **Claim:** that shot
+  goes out as `sendShot(seq, weapon, null, id)` (state 'claiming'); `game/bonusClaim.ts` `BonusClaimTracker`: one
+  claim in flight per id, retried after 700 ms without an answer, at most 3 tries; when the last one times out the
+  target fizzles locally (no gold lock on a target this client will not claim); other shots at it in the meantime
+  are plain misses. `bonus_claimed`
+  (own) → shards at its last position, the reward notice, `bonus_claim` + `shield_up` / `heal` / a soft nova
+  sound; a weapon reward → `weapon.grantSpecial(weapon, charges, untilLocal)` with `untilLocal = now + (until −
+  serverNow)`. A game screen mounted after the claim (reload / resume within the grace, back from Calibrate) seeds
+  the weapon state from the snapshot's `me.special` once (`specialToResume`: alive, 'playing', charges and time
+  left, an `until` not given before). `bonus_end{expired}` → fizzle + `bonus_fizzle`; withdrawn / match_end → hidden silently.
+  `bonus_spawn` → `bonus_spawn` chime + 12 ms haptic. Claims by others show only on their nameplates (no kill feed).
+- `WeaponState` bonus weapon: `grantSpecial` selects it at once when the trigger is up, else on the next release
+  (a held trigger is never interrupted), cancels a reload, remembers the regular weapon; the cycle is
+  `[nova, …WEAPON_IDS]` while held; it fires at its own interval with `ammo = charges`, never reloads; the last
+  charge, its local expiry, `endSpecial` (own `reward_end{weapon}`), death or a new match end it (`special_end`
+  event → soft `reward_end` blip) and switch back to the remembered weapon. Scope zoom resets on the switch.
+- HUD (A11, everything inside existing panels): the bonus shield is a pearl hatched overlay on the HP bar (its HP
+  share of max health) plus "◇ 7s" after HP (practice: in the stats row); a selected bonus weapon turns the weapon
+  panel gold ("NOVA CANNON", diamond pips `◆◆◆◆◇◇` for the charges, the bar shows the time left); while not
+  selected SWITCH carries a gold "NOVA 9s" badge; "◆ 75" follows K/D (practice: the stats row) when bonuses are
+  on; the timer pill gets " · ◆ 8" while the bonus target is alive but off screen (practice: "◆ 8" alone); teams
+  show team points with bonuses. Reward confirmations use the notices slot for 1.4 s ("◆ NOVA CANNON · 15 s · +25",
+  "◆ SHIELD · 10 s · +25", "◆ +40 HEALTH · +25"; "◇ SHIELD BROKEN"); a hit the shield absorbed reads
+  "HIT BY BOB ◇20" (or "−12 ◇20") in pearl, with a pearl edge flash and the `shield_hit` / `shield_break` sound
+  instead of the red damage effects.
+- Practice bonus targets: `PracticeAuthority` runs the server's rules (`shared/bonus.ts`) with practice timing
+  (first after 6 s, then every 15–22 s, 10 s life) and rewards weapon / shield only: the first claim the weapon, the
+  second the shield once as a preview (nothing in practice damages the player; a second notice reads "◇ PREVIEW ·
+  BLOCKS 50 IN MATCHES"), then the weapon; `myRewards` = {shield, special, bonusPoints, bonusClaims}. Test
+  options: `practiceOptions.bonus = false | { firstMs?, intervalMs?, lifetimeMs?, rewards? }`. Debug adds
+  `bonus` ({id, state, onScreen, hittable, aimed, x, y, world} or null), `rewards` (+ `weaponSpecial`), `bonuses`,
+  and per target `shield` / `special`; `window.__neontag.centerBonus()` pins a screen-mode bonus target under the
+  crosshair (tests).
 - Lifecycle: on `visibilitychange` hidden → pause loop and pipeline; no sounds / haptics while paused (main.ts
   also calls `Sfx.setBackground(hidden)`, which suspends the AudioContext on every screen); visible → clear
   queued effects, restart camera if its track ended, resume. Unmount stops everything except the shared pipeline
@@ -686,6 +882,14 @@ title sized by min(10 % of the width, 12 % of the height)). Portrait rules remai
   session kept), in practice (the automatic rifle's held trigger released and not resuming by itself, no input, the
   game keeps running, input back afterwards), in a running online match (same player, socket open, health kept,
   the host hits the guest afterwards) and during the outfit scan (held, then a fresh scan), joining with the
-  keyboard's Go key (fullscreen requested), and the 568×320 layout (no sideways overflow, main actions on screen). All flows run in landscape phone viewports
+  keyboard's Go key (fullscreen requested), and the 568×320 layout (no sideways overflow, main actions on screen); bonus
+  targets (ADR-0034): practice (`practice-bonus.spec.ts`: claim → Nova Cannon panel with pips at 844×390 and
+  568×320; the second target claimed without centring it — its screen-mode sweep brings it under the crosshair and
+  the page fires when the crosshair turns gold — → the shield with its preview note; the weapon expires; the first
+  claim must succeed on the first press) and online (`multiplayer.spec.ts`: the server's test hooks
+  `NEONTAG_TEST_HOOKS=1 BONUS_FIRST_MS=1500 BONUS_INTERVAL_MS=2000 BONUS_FORCE_REWARD=weapon,shield` in the
+  Playwright webServer; the host claims the Nova Cannon, reloads the page and gets it back with 6 charges, claims a
+  shield, the guest sees it on the nameplate and a guest hit is absorbed (a shield that runs out first is claimed
+  again), results show SCORE and the claims, then the host turns bonuses off and none appears); the other practice specs switch bonus targets off. All flows run in landscape phone viewports
   (844×390) with landscape camera fixtures (1280×720: `solo_landscape`, `solo_red_landscape`, `duo_landscape`,
   `empty_room`).

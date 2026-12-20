@@ -60,3 +60,9 @@ Practice mode (`PracticeAuthority`) copied the same rule.
   waits `fireIntervalMs` of the new weapon after the last shot (and the 350 ms switch), so real players are
   not affected.
 - Each player record keeps a two-number bucket. No per-shot allocation.
+
+## Note (2026-12-19, ADR-0034)
+Bonus weapons (the Nova Cannon) and bonus-target claims go through the same bucket: `takeShotToken` takes any
+`AnyWeaponId` and uses `weaponDef(weapon).fireIntervalMs`. It is still one millisecond bank per shooter, so mixing
+regular and bonus weapons cannot raise the rate. A bonus-weapon shot that the server refuses (not held, no
+charges, out of time) is dropped before the bucket and costs no token.

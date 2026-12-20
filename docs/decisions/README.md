@@ -39,6 +39,7 @@ product owner's decision (see the open-decisions table in `docs/STATUS.md` and t
 | [0031](0031-practice-drones-world-locked-with-device-orientation.md) | Practice drones: virtual dummies locked to the room with device orientation, moving on screen without it | Accepted |
 | [0032](0032-boot-rescue-and-strict-precache.md) | Boot rescue for a broken release (inline script activates a waiting worker); install fails when the precache is incomplete | Accepted |
 | [0033](0033-landscape-only-app-with-rotate-prompt.md) | Landscape-only app: manifest + fullscreen lock on Android, "Turn your phone sideways" prompt on phones elsewhere, no software rotation | Accepted |
+| [0034](0034-bonus-targets-and-score.md) | Private server-scheduled bonus targets (Nova Cannon / shield / heal), score = 100 per kill + 25 per bonus with a score limit, protocol 2 accepting v1 clients | Accepted |
 
 ## Template
 ```markdown

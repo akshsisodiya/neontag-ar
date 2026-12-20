@@ -3,8 +3,11 @@
 // See SPEC.md §4.4.
 
 import {
+  BONUS_WEAPONS,
+  BONUS_WEAPON_IDS,
   DESCRIPTOR_LENGTH,
   HIT_ZONES,
+  KILL_POINTS,
   MAX_NAME_LENGTH,
   PLAYER_COLORS,
   ROOM_CODE_ALPHABET,
@@ -13,6 +16,9 @@ import {
   SHOT_BURST,
   WEAPONS,
   WEAPON_IDS,
+  type AnyWeaponDef,
+  type AnyWeaponId,
+  type BonusWeaponId,
   type GameMode,
   type GameSettings,
   type HitZone,
@@ -142,10 +148,28 @@ export function isHitZone(x: unknown): x is HitZone {
   return typeof x === 'string' && (HIT_ZONES as readonly string[]).includes(x);
 }
 
+/** A bonus weapon (ADR-0034), only usable for a limited time after a bonus pickup. */
+export function isBonusWeaponId(x: unknown): x is BonusWeaponId {
+  return typeof x === 'string' && (BONUS_WEAPON_IDS as readonly string[]).includes(x);
+}
+
+/** A regular or a bonus weapon. */
+export function isAnyWeaponId(x: unknown): x is AnyWeaponId {
+  return isWeaponId(x) || isBonusWeaponId(x);
+}
+
+/**
+ * Definition of a regular or a bonus weapon. Use this (not `WEAPONS[id]`) wherever the id can come from a
+ * shot event: bonus weapons are not in WEAPONS.
+ */
+export function weaponDef(id: AnyWeaponId): AnyWeaponDef {
+  return isBonusWeaponId(id) ? BONUS_WEAPONS[id] : WEAPONS[id];
+}
+
 /** Damage of one hit. Unknown weapons / zones (only possible with unvalidated input) deal 0. */
-export function computeDamage(weapon: WeaponId, zone: HitZone): number {
-  if (!isWeaponId(weapon) || !isHitZone(zone)) return 0;
-  return WEAPONS[weapon].damage[zone];
+export function computeDamage(weapon: AnyWeaponId, zone: HitZone): number {
+  if (!isAnyWeaponId(weapon) || !isHitZone(zone)) return 0;
+  return weaponDef(weapon).damage[zone];
 }
 
 // ---------------------------------------------------------------------------
@@ -153,8 +177,8 @@ export function computeDamage(weapon: WeaponId, zone: HitZone): number {
 // ---------------------------------------------------------------------------
 
 /**
- * Per-shooter shot token bucket, kept in milliseconds of "fire time" so that it works across weapons:
- * `credit / WEAPONS[w].fireIntervalMs` is the number of tokens (shots) available with weapon w.
+ * Per-shooter shot token bucket, kept in milliseconds of "fire time" so that it works across weapons
+ * (bonus weapons included, ADR-0034): `credit / weaponDef(w).fireIntervalMs` is the number of tokens (shots) available with weapon w.
  * Mutated in place by takeShotToken (no allocation per shot).
  */
 export interface ShotBucket {
@@ -187,9 +211,9 @@ export function resetShotBucket(bucket: ShotBucket): void {
  * proportionally fewer shots of a slow one. Over any window of length T, the fire intervals of the accepted
  * shots add up to at most T + burst * (longest fireIntervalMs used).
  */
-export function takeShotToken(bucket: ShotBucket, weapon: WeaponId, now: number, burst: number = SHOT_BURST): boolean {
-  if (!isWeaponId(weapon) || !Number.isFinite(now)) return false;
-  const interval = WEAPONS[weapon].fireIntervalMs;
+export function takeShotToken(bucket: ShotBucket, weapon: AnyWeaponId, now: number, burst: number = SHOT_BURST): boolean {
+  if (!isAnyWeaponId(weapon) || !Number.isFinite(now)) return false;
+  const interval = weaponDef(weapon).fireIntervalMs;
   // A clock that went backwards adds nothing (and cannot drain the bank either).
   const elapsed = now > bucket.at ? now - bucket.at : 0;
   const credit = Math.min(burst * interval, bucket.credit + elapsed);
@@ -295,17 +319,23 @@ function compareNames(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
+/** Score that ranks a match (ADR-0034): KILL_POINTS per kill plus bonus points (0 when bonuses are off). */
+export function playerScore(p: Pick<PlayerState, 'kills' | 'bonusPoints'>): number {
+  return KILL_POINTS * p.kills + (Number.isFinite(p.bonusPoints) ? p.bonusPoints : 0);
+}
+
 const sameScore = (a: PlayerState, b: PlayerState): boolean =>
-  a.kills === b.kills && a.deaths === b.deaths && a.hits === b.hits;
+  playerScore(a) === playerScore(b) && a.deaths === b.deaths && a.hits === b.hits;
 
 /**
- * Sorts players best first (kills desc, deaths asc, hits desc, name asc) and assigns 1-based
- * competition ranks: players with equal kills, deaths and hits share a rank ("1, 1, 3").
+ * Sorts players best first (score desc, deaths asc, hits desc, name asc, id) and assigns 1-based
+ * competition ranks: players with equal score, deaths and hits share a rank ("1, 1, 3").
+ * Score = KILL_POINTS * kills + bonusPoints, so with bonuses off this is kills desc as before.
  */
 export function rankStandings(players: PlayerState[]): Standing[] {
   const sorted = players.slice().sort(
     (a, b) =>
-      b.kills - a.kills ||
+      playerScore(b) - playerScore(a) ||
       a.deaths - b.deaths ||
       b.hits - a.hits ||
       compareNames(a.name, b.name) ||
@@ -326,6 +356,9 @@ export function rankStandings(players: PlayerState[]): Standing[] {
       shots: p.shots,
       hits: p.hits,
       headshots: p.headshots,
+      bonusPoints: p.bonusPoints,
+      bonusClaims: p.bonusClaims,
+      score: playerScore(p),
       rank,
     });
   }
@@ -339,10 +372,41 @@ export function teamKillTotals(players: readonly PlayerState[]): [number, number
   return scores;
 }
 
+/** Team points (KILL_POINTS * kills + bonus points of the members) computed from the players. */
+export function teamPointTotals(players: readonly PlayerState[]): [number, number] {
+  const points: [number, number] = [0, 0];
+  for (const p of players) if (p.team === 0 || p.team === 1) points[p.team] += playerScore(p);
+  return points;
+}
+
+/**
+ * True when `player`'s last kill or bonus claim reached the match limit (SPEC §4.3, ADR-0034).
+ * Bonuses off: kills (FFA) or team kills (`teamScores`) >= killLimit.
+ * Bonuses on: a score limit of killLimit * KILL_POINTS on the player's score (FFA) or team points (teams).
+ * killLimit 0 = time only.
+ */
+export function limitReached(
+  settings: Pick<GameSettings, 'mode' | 'killLimit' | 'bonuses'>,
+  player: Pick<PlayerState, 'kills' | 'bonusPoints' | 'team'>,
+  teamPoints: readonly [number, number] | null,
+  teamScores: readonly [number, number] | null,
+): boolean {
+  const limit = settings.killLimit;
+  if (!(limit > 0)) return false;
+  if (settings.mode === 'teams') {
+    const team = player.team;
+    if (team !== 0 && team !== 1) return false;
+    if (settings.bonuses) return teamPoints !== null && teamPoints[team] >= limit * KILL_POINTS;
+    return teamScores !== null && teamScores[team] >= limit;
+  }
+  return settings.bonuses ? playerScore(player) >= limit * KILL_POINTS : player.kills >= limit;
+}
+
 /**
  * Final results of a match.
- * FFA: winners = every rank-1 player with at least one kill (none if nobody scored).
- * Teams: winnerTeam = the team with the higher score (null on a draw), winnerIds empty.
+ * FFA: winners = every rank-1 player with a score above 0 (at least one kill or bonus; none if nobody scored).
+ * Teams: winnerTeam = the team with more team points when bonuses were on, else more kills (null on a draw),
+ * winnerIds empty.
  */
 export function computeResults(
   players: readonly PlayerState[],
@@ -350,13 +414,21 @@ export function computeResults(
   reason: EndReason,
   endedAt: number,
   teamScores: readonly [number, number] | null,
+  teamPoints: readonly [number, number] | null = null,
+  bonuses = false,
 ): MatchResults {
   const standings = rankStandings(players.slice());
   if (mode === 'teams') {
     const scores: [number, number] = teamScores ? [teamScores[0], teamScores[1]] : teamKillTotals(players);
-    const winnerTeam: TeamId | null = scores[0] > scores[1] ? 0 : scores[1] > scores[0] ? 1 : null;
-    return { endedAt, reason, winnerIds: [], winnerTeam, teamScores: scores, standings };
+    const points: [number, number] | null = bonuses
+      ? teamPoints
+        ? [teamPoints[0], teamPoints[1]]
+        : teamPointTotals(players)
+      : null;
+    const decide = points ?? scores;
+    const winnerTeam: TeamId | null = decide[0] > decide[1] ? 0 : decide[1] > decide[0] ? 1 : null;
+    return { endedAt, reason, winnerIds: [], winnerTeam, teamScores: scores, bonuses, teamPoints: points, standings };
   }
-  const winnerIds = standings.filter((s) => s.rank === 1 && s.kills >= 1).map((s) => s.playerId);
-  return { endedAt, reason, winnerIds, winnerTeam: null, teamScores: null, standings };
+  const winnerIds = standings.filter((s) => s.rank === 1 && s.score > 0).map((s) => s.playerId);
+  return { endedAt, reason, winnerIds, winnerTeam: null, teamScores: null, bonuses, teamPoints: null, standings };
 }

@@ -2,13 +2,31 @@
 // SWITCH / SCOPE controls, K/D, match timer, team scores, kill feed, "Hit by X −N" notices, ping, connection
 // banner, countdown, death overlay, spawn-protection tag and the practice header.
 //
+// Bonus targets (ADR-0034) live inside the existing panels, never in new floating rows (the 568×320 budget): the
+// bonus shield is a pearl overlay on the HP bar plus "◇ 7s", the bonus weapon fills the weapon panel (gold name,
+// diamond pips, a time bar) or badges SWITCH while not selected, bonus points follow K/D ("◆ 75"), the bonus
+// countdown is a suffix of the timer pill, and reward confirmations use the notices slot (aria-live).
+//
 // The controller pushes a HudView at ≤ 10 Hz (and right after important events); every field is diffed so
 // the DOM is only touched when something changed. Transient rows (kill feed, notices) expire in tick().
 
-import { TEAM_COLORS, TEAM_NAMES, WEAPONS } from '../../../shared/constants';
-import type { TeamId, WeaponId } from '../../../shared/constants';
+import { TEAM_COLORS, TEAM_NAMES } from '../../../shared/constants';
+import type { AnyWeaponId, BonusWeaponId, TeamId, WeaponId } from '../../../shared/constants';
+import { isAnyWeaponId, weaponDef } from '../../../shared/rules';
 import { Disposer, h, setHidden, setText, toggleClass } from './dom';
-import { formatAccuracy, formatClock, formatPing, healthLevel, pingLevel, weaponName, weaponShortName } from './hudFormat';
+import {
+  chargePips,
+  formatAccuracy,
+  formatBonusPoints,
+  formatPing,
+  healthLevel,
+  pingLevel,
+  shieldText,
+  specialBadge,
+  timerText,
+  weaponName,
+  weaponShortName,
+} from './hudFormat';
 
 export type FireState = 'ready' | 'reloading' | 'switching' | 'locked' | 'dead';
 
@@ -18,12 +36,12 @@ export interface HudView {
   alive: boolean;
   /** Remaining spawn protection (ms), 0 = none. */
   protectedMs: number;
-  weapon: WeaponId;
+  weapon: AnyWeaponId;
   ammo: number;
   magazine: number;
   /** Reload in progress (`id` changes for every new reload so the progress animation restarts). */
   reload: { id: number; durationMs: number; elapsedMs: number } | null;
-  nextWeapon: WeaponId;
+  nextWeapon: AnyWeaponId;
   /** Current zoom (1 = none) and the weapon's scope zoom. */
   zoom: number;
   scopeZoom: number;
@@ -39,6 +57,16 @@ export interface HudView {
   /** Practice statistics (practice mode only). */
   practice: { shots: number; hits: number; kills: number } | null;
   fireState: FireState;
+  /** Bonus shield (ADR-0034): pearl overlay on the HP bar + "◇ 7s". Absent / null = none. */
+  shield?: { hp: number; max: number; msLeft: number } | null;
+  /** Bonus weapon held: weapon panel (selected) or a SWITCH badge (not selected). */
+  special?: { weapon: BonusWeaponId; msLeft: number; totalMs: number; charges: number; maxCharges: number; selected: boolean } | null;
+  /** "◆ 75" after K/D (practice: in the header), only when bonuses are on. */
+  bonusPoints?: number | null;
+  /** Seconds left of the local bonus target while it is off screen (timer pill suffix), else null. */
+  bonusTimer?: number | null;
+  /** Team points (score limit with bonuses on) shown instead of team kills. */
+  teamPoints?: [number, number] | null;
 }
 
 export interface HudCallbacks {
@@ -66,7 +94,7 @@ export interface MotionHudView {
 export interface KillFeedEntry {
   killer: { name: string; color: string };
   victim: { name: string; color: string };
-  weapon: WeaponId;
+  weapon: AnyWeaponId;
   headshot: boolean;
   /** The local player is the killer or the victim (highlighted row). */
   involvesMe: boolean;
@@ -84,11 +112,27 @@ interface Notice {
   amountEl: HTMLElement;
   shooter: string;
   amount: number;
+  /** Damage a bonus shield absorbed (shown as "◇N"). */
+  shielded: number;
   createdAt: number;
   updatedAt: number;
+  /** Reward confirmations stay REWARD_NOTICE_MS instead of NOTICE_MS. */
+  life: number;
 }
 
+/** Reward confirmation ("◆ NOVA CANNON · 15 s · +25") in the notices slot. */
+const REWARD_NOTICE_MS = 1400;
+
 const SVG_NS = 'http://www.w3.org/2000/svg';
+
+/** "−20", "◇20" (all absorbed by a bonus shield) or "−12 ◇20". */
+export function hitAmountText(amount: number, shielded: number): string {
+  const a = Math.round(amount);
+  const s = Math.round(shielded);
+  if (s > 0 && a <= 0) return `◇${s}`;
+  if (s > 0) return `−${a} ◇${s}`;
+  return `−${a}`;
+}
 
 /** Small stroke icon (24×24 viewBox) built with DOM APIs. */
 export function icon(paths: string[], cls = 'nt-icon'): SVGSVGElement {
@@ -124,6 +168,10 @@ export class Hud {
   private readonly hpFill: HTMLElement;
   private readonly hpBar: HTMLElement;
   private readonly shieldTag: HTMLElement;
+  private readonly bonusShieldTag: HTMLElement;
+  private readonly hpShield: HTMLElement;
+  private readonly bonusPts: HTMLElement;
+  private readonly pracBonus: HTMLElement;
   private readonly kd: HTMLElement;
   private readonly kills: HTMLElement;
   private readonly deaths: HTMLElement;
@@ -147,9 +195,11 @@ export class Hud {
   private readonly ammoMag: HTMLElement;
   private readonly ammoFill: HTMLElement;
   private readonly reloadBar: HTMLElement;
+  private readonly pips: HTMLElement;
   private readonly reloadBtn: HTMLButtonElement;
   private readonly switchBtn: HTMLButtonElement;
   private readonly switchLabel: HTMLElement;
+  private readonly switchBadge: HTMLElement;
   private readonly scopeBtn: HTMLButtonElement;
   private readonly scopeLabel: HTMLElement;
   readonly fireBtn: HTMLButtonElement;
@@ -179,15 +229,18 @@ export class Hud {
     // --- Top bar ------------------------------------------------------------------------------------------
     this.hpValue = h('span', { class: 'nt-vitals__value', text: '100' });
     this.hpFill = h('div', { class: 'nt-hpbar__fill' });
-    this.hpBar = h('div', { class: 'nt-hpbar', attrs: { role: 'meter', 'aria-label': 'Health', 'aria-valuemin': '0' } }, this.hpFill);
+    this.hpShield = h('div', { class: 'nt-hpbar__shield', hidden: true, attrs: { 'data-testid': 'hud-shield-bar' } });
+    this.hpBar = h('div', { class: 'nt-hpbar', attrs: { role: 'meter', 'aria-label': 'Health', 'aria-valuemin': '0' } }, this.hpFill, this.hpShield);
     this.shieldTag = h('span', { class: 'nt-shield-tag', text: 'SHIELD', hidden: true });
+    this.bonusShieldTag = h('span', { class: 'nt-bshield-tag', text: '', hidden: true, attrs: { 'data-testid': 'hud-shield', 'aria-label': 'Bonus shield' } });
     this.kills = h('b', { text: '0' });
     this.deaths = h('b', { text: '0' });
-    this.kd = h('div', { class: 'nt-kd' }, 'K ', this.kills, '  D ', this.deaths);
+    this.bonusPts = h('span', { class: 'nt-kd__bonus', text: '', hidden: true, attrs: { 'data-testid': 'hud-bonus-points' } });
+    this.kd = h('div', { class: 'nt-kd' }, 'K ', this.kills, '  D ', this.deaths, this.bonusPts);
     const vitals = h(
       'div',
       { class: 'nt-vitals nt-panel', attrs: { 'data-testid': 'hud-vitals' } },
-      h('div', { class: 'nt-vitals__row' }, h('span', { class: 'nt-vitals__label', text: 'HP' }), this.hpValue, this.shieldTag),
+      h('div', { class: 'nt-vitals__row' }, h('span', { class: 'nt-vitals__label', text: 'HP' }), this.hpValue, this.shieldTag, this.bonusShieldTag),
       this.hpBar,
       this.kd,
     );
@@ -195,12 +248,15 @@ export class Hud {
     this.pracHits = h('b', { text: '0' });
     this.pracKills = h('b', { text: '0' });
     this.pracAcc = h('b', { text: '0%' });
+    this.pracBonus = h('span', { class: 'nt-kd__bonus', text: '', hidden: true, attrs: { 'data-testid': 'hud-practice-bonus' } });
     const practice = h(
       'div',
       { class: 'nt-practice nt-panel', attrs: { 'data-testid': 'hud-practice' } },
       h('div', { class: 'nt-practice__title', text: 'PRACTICE' }),
-      h('div', { class: 'nt-practice__stats' }, 'HITS ', this.pracHits, '  KILLS ', this.pracKills, '  ACC ', this.pracAcc),
+      h('div', { class: 'nt-practice__stats' }, 'HITS ', this.pracHits, '  KILLS ', this.pracKills, '  ACC ', this.pracAcc, this.pracBonus),
     );
+    // Practice has no HP panel: the bonus shield's "◇ 7s" joins the practice stats.
+    if (mode === 'practice') practice.querySelector('.nt-practice__stats')?.append(this.bonusShieldTag);
 
     this.motionChip = h('button', {
       class: 'nt-motion-chip',
@@ -252,18 +308,20 @@ export class Hud {
     this.ammoMag = h('span', { class: 'nt-weapon__mag', text: '/0' });
     this.ammoFill = h('div', { class: 'nt-weapon__fill' });
     this.reloadBar = h('div', { class: 'nt-weapon__reload' });
+    this.pips = h('span', { class: 'nt-weapon__pips', text: '', hidden: true, attrs: { 'data-testid': 'hud-pips', 'aria-hidden': 'true' } });
     this.weaponBox = h(
       'div',
       { class: 'nt-weapon nt-panel', attrs: { 'data-testid': 'hud-weapon' } },
       this.weaponNameEl,
-      h('div', { class: 'nt-weapon__ammo' }, this.ammoCount, this.ammoMag),
+      h('div', { class: 'nt-weapon__ammo' }, this.ammoCount, this.ammoMag, this.pips),
       h('div', { class: 'nt-weapon__bar' }, this.ammoFill, this.reloadBar),
     );
 
     this.reloadBtn = this.actionButton('nt-act nt-act--reload', ICONS.reload, 'RELOAD', 'hud-reload', () => cb.reload());
     this.switchLabel = h('span', { class: 'nt-act__label', text: 'RIFLE' });
     this.switchBtn = this.actionButton('nt-act nt-act--switch', ICONS.swap, null, 'hud-switch', () => cb.switchWeapon());
-    this.switchBtn.append(this.switchLabel);
+    this.switchBadge = h('span', { class: 'nt-act__badge', text: '', hidden: true, attrs: { 'data-testid': 'hud-switch-badge' } });
+    this.switchBtn.append(this.switchLabel, this.switchBadge);
     this.switchBtn.setAttribute('aria-label', 'Switch weapon');
     this.scopeLabel = h('span', { class: 'nt-act__label', text: '×1.5' });
     this.scopeBtn = this.actionButton('nt-act nt-act--scope', ICONS.scope, null, 'hud-scope', () => cb.scope());
@@ -319,7 +377,7 @@ export class Hud {
   // ---------------------------------------------------------------------------------------------------------
 
   update(v: HudView): void {
-    const accent = WEAPONS[v.weapon]?.accent ?? '#00E5FF';
+    const accent = isAnyWeaponId(v.weapon) ? weaponDef(v.weapon).accent : '#00E5FF';
     if (this.changed('accent', accent)) this.el.style.setProperty('--weapon', accent);
 
     // Health.
@@ -342,6 +400,27 @@ export class Hud {
       setText(this.deaths, String(v.deaths));
     }
 
+    // Bonus shield, points (ADR-0034).
+    const bs = v.alive ? (v.shield ?? null) : null;
+    const bsKey = bs ? `${Math.round(bs.hp)}/${bs.max}/${Math.ceil(bs.msLeft / 1000)}/${v.maxHealth}` : '';
+    if (this.changed('bshield', bsKey)) {
+      setHidden(this.bonusShieldTag, !bs);
+      setHidden(this.hpShield, !bs);
+      toggleClass(this.el, 'has-bonus-shield', !!bs);
+      if (bs) {
+        setText(this.bonusShieldTag, shieldText(bs.msLeft));
+        // The pearl overlay covers the share of the bar the shield's HP is worth (capped at the bar).
+        const f = v.maxHealth > 0 ? Math.max(0, Math.min(1, bs.hp / v.maxHealth)) : 0;
+        this.hpShield.style.transform = `scaleX(${f.toFixed(3)})`;
+      }
+    }
+    const pts = v.bonusPoints ?? null;
+    if (this.changed('bpts', pts === null ? '' : pts)) {
+      const el = this.mode === 'practice' ? this.pracBonus : this.bonusPts;
+      setHidden(el, pts === null);
+      if (pts !== null) setText(el, formatBonusPoints(pts));
+    }
+
     // Practice header.
     if (v.practice && this.changed('prac', `${v.practice.shots}/${v.practice.hits}/${v.practice.kills}`)) {
       setText(this.pracHits, String(v.practice.hits));
@@ -349,19 +428,22 @@ export class Hud {
       setText(this.pracAcc, formatAccuracy(v.practice.shots, v.practice.hits));
     }
 
-    // Timer + team scores.
-    const timerText = v.timerMs === null ? '' : formatClock(v.timerMs);
-    if (this.changed('timer', timerText)) {
-      setHidden(this.timer, v.timerMs === null);
-      setText(this.timer, timerText);
+    // Timer (+ the off-screen bonus countdown) + team scores (team points with bonuses on).
+    const bonusSec = v.bonusTimer ?? null;
+    const tText = timerText(v.timerMs, bonusSec);
+    if (this.changed('timer', tText)) {
+      setHidden(this.timer, tText === '');
+      setText(this.timer, tText);
+      toggleClass(this.timer, 'has-bonus', bonusSec !== null);
     }
     toggleClass(this.timer, 'is-urgent', v.timerMs !== null && v.timerMs <= 30_000);
-    const teamsKey = v.teamScores ? `${v.teamScores[0]}:${v.teamScores[1]}:${v.myTeam}` : '';
+    const scores = v.teamPoints ?? v.teamScores;
+    const teamsKey = scores ? `${scores[0]}:${scores[1]}:${v.myTeam}` : '';
     if (this.changed('teams', teamsKey)) {
-      setHidden(this.teams, !v.teamScores);
-      if (v.teamScores) {
-        setText(this.teamScoreEls[0], String(v.teamScores[0]));
-        setText(this.teamScoreEls[1], String(v.teamScores[1]));
+      setHidden(this.teams, !scores);
+      if (scores) {
+        setText(this.teamScoreEls[0], String(scores[0]));
+        setText(this.teamScoreEls[1], String(scores[1]));
         const spans = this.teams.querySelectorAll('.nt-teams__team');
         spans.forEach((s, i) => toggleClass(s, 'is-mine', v.myTeam === i));
       }
@@ -379,9 +461,26 @@ export class Hud {
       toggleClass(this.el, 'has-banner', v.connectionLost); // pushes the kill feed below the banner
     }
 
-    // Weapon panel.
+    // Weapon panel. A selected bonus weapon: gold name, charge pips, and the bar shows the time left.
+    const sp = v.special ?? null;
+    const special = !!sp && sp.selected;
     if (this.changed('weapon', v.weapon)) setText(this.weaponNameEl, weaponName(v.weapon));
-    if (this.changed('ammo', `${v.ammo}/${v.magazine}`)) {
+    if (this.changed('special', special)) {
+      toggleClass(this.weaponBox, 'is-special', special);
+      setHidden(this.pips, !special);
+    }
+    if (special && sp) {
+      if (this.changed('pips', `${sp.charges}/${sp.maxCharges}`)) setText(this.pips, chargePips(sp.charges, sp.maxCharges));
+      const f = sp.totalMs > 0 ? Math.max(0, Math.min(1, sp.msLeft / sp.totalMs)) : 0;
+      if (this.changed('specialTime', Math.round(f * 100))) this.ammoFill.style.transform = `scaleX(${f.toFixed(2)})`;
+      if (this.changed('ammo', `s${v.ammo}/${v.magazine}`)) {
+        setText(this.ammoCount, String(v.ammo));
+        setText(this.ammoMag, `/${v.magazine}`);
+        toggleClass(this.weaponBox, 'is-low', false);
+        toggleClass(this.weaponBox, 'is-empty', false);
+      }
+    } else if (this.changed('ammo', `${v.ammo}/${v.magazine}`)) {
+      this.last.specialTime = undefined;
       setText(this.ammoCount, String(v.ammo));
       setText(this.ammoMag, `/${v.magazine}`);
       const f = v.magazine > 0 ? v.ammo / v.magazine : 0;
@@ -391,6 +490,12 @@ export class Hud {
     }
     this.updateReload(v.reload);
     if (this.changed('next', v.nextWeapon)) setText(this.switchLabel, weaponShortName(v.nextWeapon));
+    const badge = sp && !sp.selected ? specialBadge(sp.weapon, sp.msLeft) : '';
+    if (this.changed('badge', badge)) {
+      setHidden(this.switchBadge, badge === '');
+      setText(this.switchBadge, badge);
+      toggleClass(this.switchBtn, 'has-badge', badge !== '');
+    }
     const scoped = v.zoom > 1.001;
     if (this.changed('scope', `${scoped}/${v.scopeZoom}`)) {
       toggleClass(this.scopeBtn, 'is-active', scoped);
@@ -440,7 +545,7 @@ export class Hud {
     }
     if (this.noticeRows.length) {
       this.noticeRows = this.noticeRows.filter((n) => {
-        if (now - n.updatedAt < NOTICE_MS) return true;
+        if (now - n.updatedAt < n.life) return true;
         n.el.remove();
         return false;
       });
@@ -461,22 +566,38 @@ export class Hud {
     while (this.feedRows.length > KILL_FEED_MAX) this.feedRows.shift()?.el.remove();
   }
 
-  /** "HIT BY BOB −20" (merged with the previous notice of the same shooter if recent). */
-  addHitNotice(shooter: string, color: string, amount: number, now: number): void {
+  /**
+   * "HIT BY BOB −20" (merged with the previous notice of the same shooter if recent). `shielded` = what a bonus
+   * shield absorbed: "HIT BY BOB ◇20" (pearl) or "−12 ◇20".
+   */
+  addHitNotice(shooter: string, color: string, amount: number, now: number, shielded = 0): void {
     const lastNotice = this.noticeRows[this.noticeRows.length - 1];
     if (lastNotice && lastNotice.shooter === shooter && now - lastNotice.updatedAt < NOTICE_MERGE_MS) {
       lastNotice.amount += amount;
+      lastNotice.shielded += shielded;
       lastNotice.updatedAt = now;
-      setText(lastNotice.amountEl, `−${Math.round(lastNotice.amount)}`);
+      setText(lastNotice.amountEl, hitAmountText(lastNotice.amount, lastNotice.shielded));
+      toggleClass(lastNotice.el, 'is-shielded', lastNotice.shielded > 0);
       lastNotice.el.classList.remove('is-bump');
       void lastNotice.el.offsetWidth;
       lastNotice.el.classList.add('is-bump');
       return;
     }
-    const amountEl = h('span', { class: 'nt-notice__amount', text: `−${Math.round(amount)}` });
-    const el = h('div', { class: 'nt-notice' }, 'HIT BY ', this.coloredName(shooter, color), ' ', amountEl);
+    const amountEl = h('span', { class: 'nt-notice__amount', text: hitAmountText(amount, shielded) });
+    const el = h('div', { class: `nt-notice${shielded > 0 ? ' is-shielded' : ''}` }, 'HIT BY ', this.coloredName(shooter, color), ' ', amountEl);
     this.notices.append(el);
-    this.noticeRows.push({ el, amountEl, shooter, amount, createdAt: now, updatedAt: now });
+    this.noticeRows.push({ el, amountEl, shooter, amount, shielded, createdAt: now, updatedAt: now, life: NOTICE_MS });
+    while (this.noticeRows.length > NOTICE_MAX) this.noticeRows.shift()?.el.remove();
+  }
+
+  /**
+   * A short confirmation in the notices slot (bonus reward, "◆ NOVA CANNON · 15 s · +25"; reward ended). Read out
+   * by screen readers (the slot is aria-live). `kind` styles it (gold reward / pearl shield / muted end).
+   */
+  addRewardNotice(text: string, kind: 'reward' | 'shield' | 'end', now: number): void {
+    const el = h('div', { class: `nt-notice nt-notice--${kind}`, text, attrs: { 'data-testid': 'hud-reward' } });
+    this.notices.append(el);
+    this.noticeRows.push({ el, amountEl: el, shooter: '', amount: 0, shielded: 0, createdAt: now, updatedAt: now, life: REWARD_NOTICE_MS });
     while (this.noticeRows.length > NOTICE_MAX) this.noticeRows.shift()?.el.remove();
   }
 

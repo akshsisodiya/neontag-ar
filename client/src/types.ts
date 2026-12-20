@@ -1,19 +1,22 @@
 // Client-side module contracts. Every module implements / consumes these interfaces.
 // CONTRACT FILE: see SPEC.md for behaviour. Do not change signatures without updating every user.
 
-import type { GameSettings, HitZone, TeamId, WeaponId } from '../../shared/constants';
+import type { AnyWeaponId, BonusWeaponId, GameSettings, HitZone, TeamId, WeaponId } from '../../shared/constants';
 import type {
   BodyAnchor,
+  BonusEndReason,
   ClientMessage,
   PlayerState,
   RespawnEvent,
+  Reward,
+  RewardEndReason,
   RoomSnapshot,
   ServerMessage,
   ShotEvent,
   ShotClaim,
 } from '../../shared/protocol';
 
-export type { BodyAnchor, GameSettings, HitZone, TeamId, WeaponId };
+export type { AnyWeaponId, BodyAnchor, BonusWeaponId, GameSettings, HitZone, TeamId, WeaponId };
 
 // ===========================================================================
 // Geometry
@@ -375,6 +378,13 @@ export interface TargetLabel {
   relation: Relation;
   /** Identity confidence 0..1 (low confidence may be drawn dimmer / with '?'). */
   confidence: number;
+  /**
+   * Bonus shield (ADR-0034): `frac` = shield HP / its max, `timeFrac` = time left / its duration (pearl arc above
+   * the health bar and a hex shell on the body). Absent / null = none.
+   */
+  shield?: { frac: number; timeFrac: number } | null;
+  /** Bonus weapon this player holds (gold "NOVA" tag on the nameplate). Absent / null = none. */
+  special?: BonusWeaponId | null;
 }
 
 /** One person to draw this frame. */
@@ -407,6 +417,10 @@ export interface DroneVisual {
 export interface ScreenPointer {
   /** Draw this pointer (pool entries are reused; inactive ones are skipped). */
   active: boolean;
+  /** 'bonus' = the gold chevron (with a progress arc) of a bonus target; default a drone chevron. */
+  kind?: 'drone' | 'bonus';
+  /** Bonus pointer: life left 0..1 (progress arc). */
+  progress?: number;
   /** Position on screen (CSS px). */
   x: number;
   y: number;
@@ -416,11 +430,36 @@ export interface ScreenPointer {
   alpha: number;
 }
 
-export type CrosshairState = 'idle' | 'enemy' | 'ally' | 'unknown' | 'blocked';
+export type CrosshairState = 'idle' | 'enemy' | 'ally' | 'unknown' | 'blocked' | 'bonus';
+
+/**
+ * Per-frame drawing state of the local player's bonus target (ADR-0034): a faceted gold crystal with a countdown
+ * ring. Written in place by the game every frame (no allocation).
+ */
+export interface BonusVisual {
+  /** Draw it this frame (on screen, not hidden). */
+  active: boolean;
+  /** Centre (CSS px) and hull width (CSS px). */
+  x: number;
+  y: number;
+  size: number;
+  /** Warp-in progress 0..1. */
+  warp: number;
+  /** Life left 0..1 (countdown ring). */
+  life: number;
+  /** idle = waiting; claiming = a claim shot is pending; fizzle = expired (grey, shrinking). */
+  state: 'idle' | 'claiming' | 'fizzle';
+  /** Fizzle progress 0..1 (state 'fizzle'). */
+  fizzle: number;
+  /** Spin angle (radians; the renderer cross-fades its rotation frames from it). */
+  spin: number;
+  /** The crosshair is on it. */
+  aimed: boolean;
+}
 
 export interface HudRenderState {
   crosshair: CrosshairState;
-  weapon: WeaponId;
+  weapon: AnyWeaponId;
   /** Current zoom (1 = none). */
   zoom: number;
   /** Reload progress 0..1, or null when not reloading. */
@@ -440,6 +479,12 @@ export interface HudRenderState {
   leftHanded?: boolean;
   /** Practice: pointers towards drones outside the view (inactive entries are skipped). */
   pointers?: readonly ScreenPointer[];
+  /** The local player's bonus target (ADR-0034), or null / absent. */
+  bonus?: BonusVisual | null;
+  /** The local player's bonus shield: life left 0..1 (pearl hairline in the vignette), 0 = none. */
+  shield?: number;
+  /** Respect prefers-reduced-motion (no spin, no pulse). */
+  reducedMotion?: boolean;
 }
 
 export interface LocalHitInfo {
@@ -461,24 +506,33 @@ export interface FxEngineApi {
   render(now: number, targets: RenderTarget[], hud: HudRenderState): void;
 
   /** Local player fired: recoil, muzzle flash, tracer to aimPoint, and an immediate (predicted) impact on the body or a miss spark. */
-  fire(weapon: WeaponId, aimPoint: Vec2, hit: LocalHitInfo | null, color: string): void;
-  /** Server confirmed the local player's hit: hit marker + floating damage number (+ kill burst). */
-  confirmHit(hit: LocalHitInfo | null, damage: number, killed: boolean): void;
+  fire(weapon: AnyWeaponId, aimPoint: Vec2, hit: LocalHitInfo | null, color: string): void;
+  /**
+   * Server confirmed the local player's hit: hit marker + floating damage number (+ kill burst). `shielded` = damage
+   * a bonus shield absorbed (pearl flare / "◇N"; a fully absorbed hit shows a hollow diamond marker).
+   */
+  confirmHit(hit: LocalHitInfo | null, damage: number, killed: boolean, shielded?: number): void;
   /** Local player's shot was blocked (spawn shield etc.): shield ripple on that body. */
   blocked(trackId: number | null, anchor: BodyAnchor | null): void;
   /** Another player fired (they are visible as track `trackId`): muzzle flash at their hands. */
   remoteFire(trackId: number, color: string): void;
   /** Another player's shot hit someone visible as track `trackId`. */
   remoteImpact(trackId: number, anchor: BodyAnchor | null, zone: HitZone, color: string, killed: boolean): void;
+  /** A bonus shield on a visible track absorbed a hit (shell flare, ripple; `broke` = shards). */
+  shieldHit(trackId: number, anchor: BodyAnchor | null, absorbed: number, broke: boolean): void;
   /** The local player took damage: red vignette, screen shake, crack flash. */
   damageTaken(amount: number, attackerColor: string): void;
+  /** The local player's bonus shield absorbed a hit: soft pearl edge flash instead of the red one. */
+  shieldTaken(absorbed: number): void;
+  /** The local player's bonus target was claimed (shards + ring at its last screen position). */
+  bonusClaimed(x: number, y: number, size: number): void;
   /** The local player was eliminated. */
   death(): void;
   /** The local player respawned. */
   respawn(): void;
   /** Reload / weapon-switch animations of the first-person weapon. */
-  reload(weapon: WeaponId, durationMs: number): void;
-  switchWeapon(weapon: WeaponId): void;
+  reload(weapon: AnyWeaponId, durationMs: number): void;
+  switchWeapon(weapon: AnyWeaponId): void;
   /** Remove all transient effects. */
   clear(): void;
 }
@@ -504,7 +558,16 @@ export type SfxName =
   | 'defeat'
   | 'ui_tap'
   | 'ui_join'
-  | 'scan_done';
+  | 'scan_done'
+  | 'shot_nova'
+  | 'bonus_spawn'
+  | 'bonus_claim'
+  | 'bonus_fizzle'
+  | 'shield_up'
+  | 'shield_hit'
+  | 'shield_break'
+  | 'heal'
+  | 'reward_end';
 
 export interface SfxEngineApi {
   /** Must be called from a user gesture (iOS) before sounds can play. */
@@ -516,7 +579,7 @@ export interface SfxEngineApi {
   readonly muted: boolean;
 }
 
-export type HapticPattern = 'shot' | 'hit' | 'hurt' | 'kill' | 'death' | 'tap';
+export type HapticPattern = 'shot' | 'hit' | 'hurt' | 'kill' | 'death' | 'tap' | 'bonus' | 'shield';
 
 export interface HapticsApi {
   pulse(pattern: HapticPattern): void;
@@ -555,16 +618,40 @@ export interface RoomStoreApi {
   subscribe(cb: () => void): () => void;
   onShot(cb: (e: ShotEvent) => void): () => void;
   onRespawn(cb: (e: RespawnEvent) => void): () => void;
+  /** Bonus / reward messages (ADR-0034), after they were applied to the snapshot. */
+  onBonus(cb: (msg: BonusMessage) => void): () => void;
+  /** The local player's active bonus target (kept as state: survives screen changes), or null. */
+  readonly myBonus: ActiveBonus | null;
   /** Estimated server time (epoch ms). */
   serverNow(): number;
 }
 
 /**
+ * The local player's active bonus target (ADR-0034). Times are in the authority's clock (server epoch ms online,
+ * the practice clock offline): the game compares them with `serverNow()`, so the clock offset is applied once.
+ */
+export interface ActiveBonus {
+  id: number;
+  /** Spawn and expiry (authority clock). */
+  spawnAt: number;
+  expiresAt: number;
+}
+
+/** Bonus / reward messages (ADR-0034), the same shapes online (server) and in practice (PracticeAuthority). */
+export type BonusMessage = Extract<ServerMessage, { t: 'bonus_spawn' } | { t: 'bonus_end' } | { t: 'bonus_claimed' } | { t: 'reward_end' }>;
+export type { BonusEndReason, Reward, RewardEndReason };
+
+/**
  * Where shots are sent: the network (online) or a local simulation (practice mode).
  * Results come back as ShotEvent / RespawnEvent through RoomStoreApi-like callbacks.
+ * `bonus` claims the local player's own bonus target (requires hit === null, ADR-0034).
  */
 export interface GameAuthority {
-  sendShot(seq: number, weapon: WeaponId, hit: ShotClaim | null): void;
+  sendShot(seq: number, weapon: AnyWeaponId, hit: ShotClaim | null, bonus?: number): void;
+  /** The local player's active bonus target, or null. */
+  bonus(): ActiveBonus | null;
+  /** Bonus / reward messages, after they were applied to the state. Returns an unsubscribe function. */
+  onBonus(cb: (msg: BonusMessage) => void): () => void;
 }
 
 // ===========================================================================

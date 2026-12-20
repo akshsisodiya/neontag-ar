@@ -36,8 +36,13 @@ Progressive Web App (PWA). This is the first proof of concept.
 - **Effects**: laser tracers, muzzle flash and recoil on a procedural first-person gun, impact sparks,
   glowing scorch marks that stick to the body, damage numbers, kill "de-rez" bursts, damage vignette, screen
   shake, spawn shields; synthesized sound effects and vibration.
+- **Bonus targets** (ADR-0034, lobby setting, on by default): each player privately gets a small gold crystal
+  for 10 s (the first 20–35 s into the match, then every 30–45 s). Shooting it scores 25 points and gives a timed
+  reward: the **Nova Cannon** (6 heavy shots in 15 s), a **shield** that absorbs 50 % of max health for 10 s, or
+  **+40 % health**. With motion sensors it stays put in the room beside you (an edge arrow shows where); without
+  them it sweeps across the screen through your crosshair. A person under the crosshair always wins over the crystal.
 - **Server-authoritative rules**: damage, kills, respawns with spawn protection, friendly fire off in teams,
-  shot-rate checks, kill feed, results with K/D, accuracy and headshots.
+  shot-rate checks, bonus claims and rewards, kill feed, results with score, K/D, accuracy and headshots.
 - **Outfit scan** to tell players apart by their clothes in games with 3+ players.
 - **Practice mode**: offline, every detected person becomes a training dummy, and three hovering **practice
   drones** give you targets even in an empty room. With the phone's motion sensors they stay put in the room as
@@ -138,12 +143,18 @@ do not**, so use (a) or (b) to test installation.
   Rail Lance) and **scope** (zoom) are next to it. Headshots do the most damage; limbs the least.
 - At 0 HP you are eliminated: the screen greys out and shows who got you and a respawn countdown. After the
   respawn you are protected by a shield for 3 seconds.
-- The match ends at the kill limit or when the time is up (or when the host ends it from the menu ☰). The
-  results show the winner and everyone's kills, deaths, accuracy and headshots. The host can go back to the
-  lobby for a rematch.
+- **Bonus targets** (when the host left them on): a gold crystal appears for 10 s that only you can see — turn
+  towards the gold arrow at the screen edge, or wait for it to sweep under your crosshair if the game runs without
+  motion sensors, and shoot it. The crosshair turns gold (**◆ BONUS**). Rewards: the Nova Cannon (gold weapon panel
+  with its charges), a shield (pearl overlay on your health bar, "◇ 10s") or a heal.
+- **Score** = 100 per kill + 25 per bonus. With bonus targets on, the match ends when someone reaches the score
+  limit (kill limit × 100, e.g. 1000 points) or when the time is up (or when the host ends it from the menu ☰);
+  with them off, at the kill limit. The results rank everyone by score and show kills, deaths, accuracy,
+  headshots and bonuses. The host can go back to the lobby for a rematch.
 - **Practice** (on the home screen) needs no server room: every person the camera sees is a training dummy, and
   practice drones hover in the room (60 HP; the glowing core is a critical hit). Destroyed drones come back
-  somewhere else after 3 seconds, a little faster each time.
+  somewhere else after 3 seconds, a little faster each time. Bonus targets come faster in practice (the first
+  after 6 s); they give the Nova Cannon, and once a preview of the match shield.
 - Menu ☰: sound, vibration, left-handed layout (mirrors the controls and the gun), skeleton overlay, leave.
 - Desktop keys (for testing): Space / Enter fire, R reload, Q switch weapon, E or Z scope, Esc menu.
 
@@ -237,8 +248,13 @@ Server options: `node dist/server/index.mjs [--https] [--http] [--port n] [--hos
 | `create {v, name}` · `join {v, code, name}` · `resume {v, code, playerId, token}` · `leave` | `welcome {playerId, token, room}` (keep the token to resume) |
 | `name` · `ready` · `team` · `signature {signature, swatch}` | `room {room}`: full snapshot after every structural change |
 | host: `settings` · `start` · `end` · `lobby` · `kick` | `shot {shooterId, weapon, seq, at, hit, blocked}` for every accepted shot |
-| `shot {seq, weapon, hit: {targetId, zone, anchor} \| null}` | `respawn {playerId, health, protectedUntil, at}` |
+| `shot {seq, weapon, hit: {targetId, zone, anchor} \| null, bonus?}` (`bonus: id` claims a bonus target) | `respawn {playerId, health, protectedUntil, at}` |
 | `ping {id, clientTime}` | `pong {id, clientTime, serverTime}` · `error {code, message}` · `left {reason}` |
+| | v2 only: `bonus_spawn {id, at, expiresAt}` (owner) · `bonus_end {id, reason}` (owner) · `bonus_claimed {playerId, id, reward, points, bonusPoints, at}` · `reward_end {playerId, kind, reason, at}` |
+
+Protocol version 2 (`v` in `create` / `join` / `resume`); the server still accepts version 1 clients (installed
+apps that have not updated): they get no bonus targets or bonus messages, see a Nova shot as a Rail Lance shot, and
+a room they create starts with bonus targets off (ADR-0034).
 
 ## Testing
 ```bash
@@ -254,10 +270,14 @@ npm run e2e              # production build + Playwright
   landscape-only, ADR-0033):
   - `multiplayer` — host and guest: create + join by code, lobby, start, countdown; the host's camera person
     is labelled as the guest; the host fires until the guest is eliminated; respawn; kill feeds; host ends
-    the match; both see the right results.
+    the match; both see the right results. Bonus targets (server test hooks, never in production): the host
+    claims the Nova Cannon and keeps it across a page reload, claims a shield that absorbs the guest's hit, the
+    results show the score, and the host turns bonus targets off.
   - `identity` — three players: two guests scan black and red outfits through the real scan screen; the
     host's landscape camera shows both people and must label left = black guest, right = red guest.
   - `practice` — dummy nameplate, hits reduce its health, elimination and respawn.
+  - `practice-bonus` — practice bonus targets: claim → Nova Cannon panel (844×390 and 568×320), a second target
+    claimed through its screen-mode sweep (no help from the test) → the shield preview, the weapon runs out.
   - `practice-drones` — practice drones in an empty room: on-screen fallback without sensors (hit, destroyed,
     respawn), simulated iPhone permission granted (the drones stay put while the phone turns, scope, a flip to the
     other landscape side), denied, a late grant from the in-game chip, and drones next to a real person.

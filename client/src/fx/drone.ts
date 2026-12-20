@@ -116,7 +116,7 @@ export class DroneRenderer {
     const t = now / 1000;
     for (let i = 0; i < pointers.length; i++) {
       const p = pointers[i];
-      if (!p.active) continue;
+      if (!p.active || p.kind === 'bonus') continue; // bonus pointers: BonusRenderer
       const col = this.colors.get(p.color);
       const pulse = 0.75 + 0.25 * Math.sin(t * 5 + i);
       const size = 30 * (0.9 + 0.1 * pulse);

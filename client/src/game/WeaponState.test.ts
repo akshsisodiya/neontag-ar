@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { WEAPON_SWITCH_MS, WEAPONS } from '../../../shared/constants';
-import type { WeaponId } from '../../../shared/constants';
+import { BONUS_WEAPONS, WEAPON_SWITCH_MS, WEAPONS } from '../../../shared/constants';
+import type { AnyWeaponId, WeaponId } from '../../../shared/constants';
 import { createShotBucket, takeShotToken } from '../../../shared/rules';
 import { PRESS_BUFFER_MS, WeaponState, type WeaponEvent } from './WeaponState';
 
@@ -17,7 +17,7 @@ function types(events: WeaponEvent[]): string[] {
  * How many of these shots the server's shot rate check (shared token bucket, ADR-0019) accepts when each one
  * reaches it `delays[i % delays.length]` ms late (in order: a late shot holds up the ones behind it).
  */
-function serverAccepted(times: readonly number[], weapon: WeaponId, delays: readonly number[] = [0]): number {
+function serverAccepted(times: readonly number[], weapon: AnyWeaponId, delays: readonly number[] = [0]): number {
   const bucket = createShotBucket();
   let last = Number.NEGATIVE_INFINITY;
   let n = 0;
@@ -265,7 +265,7 @@ describe('WeaponState and the server shot rate check (ADR-0019)', () => {
         return x / 2 ** 32;
       };
       const w = new WeaponState({ weapon: 'rifle' });
-      const fired: { t: number; w: WeaponId }[] = [];
+      const fired: { t: number; w: AnyWeaponId }[] = [];
       let t = 0;
       for (const weapon of ['rifle', 'rail', 'blaster', 'rifle', 'blaster', 'rail', 'rifle'] as WeaponId[]) {
         if (weapon !== w.weapon) w.switchTo(weapon, t);
@@ -296,5 +296,116 @@ describe('WeaponState and the server shot rate check (ADR-0019)', () => {
       expect(fired.length).toBeGreaterThan(20);
       expect(accepted).toBe(fired.length);
     }
+  });
+
+  describe('bonus weapon (ADR-0034)', () => {
+    const nova = BONUS_WEAPONS.nova;
+
+    it('switches at once when the trigger is up, cycles [nova, ...] and returns on expiry', () => {
+      const w = new WeaponState({ weapon: 'rifle' });
+      const ev = w.grantSpecial('nova', 6, 15_000, 0);
+      expect(ev).toContainEqual({ type: 'switch_start', from: 'rifle', to: 'nova', durationMs: WEAPON_SWITCH_MS });
+      expect(w.weapon).toBe('nova');
+      expect(w.cycle).toEqual(['nova', 'blaster', 'rifle', 'rail']);
+      expect(w.ammo()).toBe(6);
+      expect(w.magazine()).toBe(nova.magazine);
+      expect(w.specialWeapon?.prev).toBe('rifle');
+      const end = w.update(15_000);
+      expect(types(end)).toContain('special_end');
+      expect(w.weapon).toBe('rifle');
+      expect(w.specialWeapon).toBeNull();
+      expect(w.cycle).toEqual(['blaster', 'rifle', 'rail']);
+    });
+
+    it('defers the switch while the trigger is held, until it is released', () => {
+      const w = new WeaponState({ weapon: 'rifle' });
+      w.pressTrigger(0);
+      const ev = w.grantSpecial('nova', 6, 15_000, 50);
+      expect(types(ev)).not.toContain('switch_start');
+      expect(w.weapon).toBe('rifle');
+      expect(w.specialWeapon?.deferred).toBe(true);
+      expect(types(w.update(100))).not.toContain('switch_start');
+      w.releaseTrigger();
+      expect(types(w.update(120))).toContain('switch_start');
+      expect(w.weapon).toBe('nova');
+    });
+
+    it('cancels a reload in progress (the base weapon keeps its ammo)', () => {
+      const w = new WeaponState({ weapon: 'blaster' });
+      w.pressTrigger(0);
+      w.releaseTrigger();
+      w.reload(400);
+      const ev = w.grantSpecial('nova', 6, 15_000, 500);
+      expect(types(ev)).toEqual(['reload_cancel', 'switch_start']);
+      expect(w.ammo('blaster')).toBe(WEAPONS.blaster.magazine - 1);
+    });
+
+    it('fires at the nova interval, never reloads, and returns after the last charge', () => {
+      const w = new WeaponState({ weapon: 'blaster' });
+      w.grantSpecial('nova', 6, 60_000, 0);
+      let t = WEAPON_SWITCH_MS;
+      const fired: number[] = [];
+      let last: WeaponEvent[] = [];
+      for (let i = 0; i < 6; i++) {
+        last = w.pressTrigger(t);
+        w.releaseTrigger();
+        if (shots(last)) fired.push(t);
+        // Too early for the next one: dropped.
+        expect(shots(w.pressTrigger(t + 100))).toBe(0);
+        w.releaseTrigger();
+        t += nova.fireIntervalMs;
+      }
+      expect(fired.length).toBe(6);
+      expect(types(last)).toEqual(['shot', 'special_end', 'switch_start']);
+      expect(w.weapon).toBe('blaster');
+      expect(types(w.reload(t))).not.toContain('reload_start'); // the blaster's magazine is still full
+      expect(serverAccepted(fired, 'nova')).toBe(6);
+    });
+
+    it('reload is a no-op on the nova', () => {
+      const w = new WeaponState({ weapon: 'blaster' });
+      w.grantSpecial('nova', 6, 60_000, 0);
+      w.pressTrigger(WEAPON_SWITCH_MS);
+      w.releaseTrigger();
+      expect(types(w.reload(WEAPON_SWITCH_MS + 10))).toEqual([]);
+    });
+
+    it('death drops it instantly; a refill (new match) too; endSpecial switches back', () => {
+      const w = new WeaponState({ weapon: 'rail' });
+      w.grantSpecial('nova', 6, 60_000, 0);
+      const ev = w.setAlive(false, 10);
+      expect(types(ev)).toContain('special_end');
+      expect(w.weapon).toBe('rail');
+      w.setAlive(true, 20);
+      w.grantSpecial('nova', 6, 60_000, 30);
+      w.refill();
+      expect(w.weapon).toBe('rail');
+      expect(w.specialWeapon).toBeNull();
+      w.grantSpecial('nova', 6, 60_000, 40);
+      const e2 = w.endSpecial(1000);
+      expect(types(e2)).toEqual(['switch_done', 'special_end', 'switch_start']);
+      expect(w.weapon).toBe('rail');
+    });
+
+    it('a second grant refreshes charges and time without switching', () => {
+      const w = new WeaponState({ weapon: 'blaster' });
+      w.grantSpecial('nova', 6, 15_000, 0);
+      w.pressTrigger(WEAPON_SWITCH_MS);
+      w.releaseTrigger();
+      expect(w.ammo()).toBe(5);
+      const ev = w.grantSpecial('nova', 6, 20_000, 1000);
+      expect(types(ev)).not.toContain('switch_start');
+      expect(w.ammo()).toBe(6);
+      expect(w.specialWeapon?.until).toBe(20_000);
+    });
+
+    it('ignores invalid grants (dead, no charges, already expired)', () => {
+      const w = new WeaponState();
+      expect(w.grantSpecial('nova', 0, 1000, 0)).toEqual([]);
+      expect(w.grantSpecial('nova', 6, 0, 10)).toEqual([]);
+      w.setAlive(false, 0);
+      expect(w.grantSpecial('nova', 6, 9000, 10)).toEqual([]);
+      expect(w.specialWeapon).toBeNull();
+    });
   });
 });

@@ -10,6 +10,7 @@ import {
   WEAPONS,
   WEAPON_IDS,
   HIT_ZONES,
+  BONUS_WEAPONS,
   type WeaponId,
   type HitZone,
 } from './constants';
@@ -23,6 +24,8 @@ import {
   createShotBucket,
   defaultPlayerName,
   firstFreeColor,
+  isAnyWeaponId,
+  isBonusWeaponId,
   isHitZone,
   isValidRoomCode,
   isValidSettingsPatch,
@@ -31,12 +34,15 @@ import {
   isWeaponId,
   normalizeRoomCode,
   pickTeam,
+  limitReached,
+  playerScore,
   rankStandings,
   resetShotBucket,
   sanitizeName,
   takeShotToken,
   teamKillTotals,
   uniqueName,
+  weaponDef,
 } from './rules';
 
 function player(over: Partial<PlayerState> & { id: string }): PlayerState {
@@ -58,6 +64,11 @@ function player(over: Partial<PlayerState> & { id: string }): PlayerState {
     signature: null,
     swatch: null,
     joinedAt: 0,
+    protocol: 2,
+    bonusPoints: 0,
+    bonusClaims: 0,
+    shield: null,
+    special: null,
     ...over,
   };
 }
@@ -338,6 +349,9 @@ describe('rankStandings', () => {
       shots: 9,
       hits: 3,
       headshots: 1,
+      bonusPoints: 0,
+      bonusClaims: 0,
+      score: 100,
       rank: 1,
     });
     expect(input).toEqual(copy);
@@ -535,5 +549,158 @@ describe('shot rate token bucket (ADR-0019)', () => {
     expect(takeShotToken(b, 'blaster', 5_000)).toBe(false);
     expect(takeShotToken(b, 'blaster', 5_000 + WEAPONS.blaster.fireIntervalMs - 1)).toBe(false);
     expect(takeShotToken(b, 'blaster', 5_000 + WEAPONS.blaster.fireIntervalMs)).toBe(true);
+  });
+});
+
+describe('bonus weapons and score (ADR-0034)', () => {
+  it('weapon ids and definitions', () => {
+    expect(isBonusWeaponId('nova')).toBe(true);
+    expect(isBonusWeaponId('rail')).toBe(false);
+    expect(isAnyWeaponId('nova')).toBe(true);
+    expect(isAnyWeaponId('blaster')).toBe(true);
+    expect(isAnyWeaponId('toString')).toBe(false);
+    expect(isAnyWeaponId(undefined)).toBe(false);
+    expect(isWeaponId('nova')).toBe(false); // the regular list is unchanged
+    expect(weaponDef('nova')).toBe(BONUS_WEAPONS.nova);
+    for (const w of WEAPON_IDS) expect(weaponDef(w)).toBe(WEAPONS[w]);
+    expect(BONUS_WEAPONS.nova).toMatchObject({ fireIntervalMs: 600, charges: 6, magazine: 6, reloadMs: 0, durationMs: 15_000, legacyAs: 'rail' });
+    expect(isWeaponId(BONUS_WEAPONS.nova.legacyAs)).toBe(true);
+  });
+
+  it('computeDamage(nova)', () => {
+    expect(computeDamage('nova', 'head')).toBe(100);
+    expect(computeDamage('nova', 'torso')).toBe(70);
+    expect(computeDamage('nova', 'limb')).toBe(45);
+  });
+
+  it('takeShotToken: nova uses its own 600 ms interval in the shared bank', () => {
+    const b = createShotBucket();
+    let t = 0;
+    for (let i = 0; i < SHOT_BURST; i++) expect(takeShotToken(b, 'nova', t)).toBe(true);
+    expect(takeShotToken(b, 'nova', t)).toBe(false);
+    t += 599;
+    expect(takeShotToken(b, 'nova', t)).toBe(false);
+    t += 1;
+    expect(takeShotToken(b, 'nova', t)).toBe(true);
+  });
+
+  it('takeShotToken: mixing nova with a regular weapon cannot raise the rate', () => {
+    const b = createShotBucket();
+    const cycle = ['nova', 'rifle', 'blaster', 'rail'] as const;
+    let fireTime = 0;
+    const duration = 20_000;
+    for (let t = 0, k = 0; t <= duration; t += 7, k++) {
+      const w = cycle[k % cycle.length]!;
+      if (takeShotToken(b, w, t)) fireTime += weaponDef(w).fireIntervalMs;
+    }
+    expect(fireTime).toBeLessThanOrEqual(duration + SHOT_BURST * WEAPONS.rail.fireIntervalMs);
+    // Rifle credit is not worth nova shots.
+    const c = createShotBucket();
+    for (let i = 0; i < SHOT_BURST; i++) expect(takeShotToken(c, 'rifle', 0)).toBe(true);
+    expect(takeShotToken(c, 'nova', WEAPONS.rifle.fireIntervalMs)).toBe(false);
+  });
+
+  it('playerScore = 100 x kills + bonus points', () => {
+    expect(playerScore({ kills: 3, bonusPoints: 50 })).toBe(350);
+    expect(playerScore({ kills: 0, bonusPoints: 0 })).toBe(0);
+  });
+
+  it('rankStandings: by score; without bonus points the order is the same as by kills', () => {
+    const ps = [
+      player({ id: 'a', kills: 2, deaths: 3 }),
+      player({ id: 'b', kills: 3, deaths: 5 }),
+      player({ id: 'c', kills: 2, deaths: 1 }),
+    ];
+    expect(rankStandings(ps).map((s) => s.playerId)).toEqual(['b', 'c', 'a']);
+    // 2 kills + 5 bonuses (325) beat 3 kills (300).
+    const withBonus = [
+      player({ id: 'a', kills: 3 }),
+      player({ id: 'b', kills: 2, bonusPoints: 125, bonusClaims: 5 }),
+    ];
+    const st = rankStandings(withBonus);
+    expect(st.map((s) => [s.playerId, s.score, s.rank])).toEqual([
+      ['b', 325, 1],
+      ['a', 300, 2],
+    ]);
+    expect(st[0]).toMatchObject({ bonusPoints: 125, bonusClaims: 5 });
+  });
+
+  it('rankStandings: equal score (any mix of kills and bonuses), deaths and hits share a rank', () => {
+    const st = rankStandings([
+      player({ id: 'a', kills: 1, bonusPoints: 0, hits: 4 }),
+      player({ id: 'b', kills: 0, bonusPoints: 100, bonusClaims: 4, hits: 4 }),
+      player({ id: 'c', kills: 0, bonusPoints: 100, hits: 5 }),
+    ]);
+    expect(st.map((s) => [s.playerId, s.rank])).toEqual([
+      ['c', 1],
+      ['a', 2],
+      ['b', 2],
+    ]);
+  });
+
+  it('limitReached: bonuses off = kill limit as before', () => {
+    const s = { mode: 'ffa' as const, killLimit: 10, bonuses: false };
+    expect(limitReached(s, { kills: 9, bonusPoints: 500, team: null }, null, null)).toBe(false);
+    expect(limitReached(s, { kills: 10, bonusPoints: 0, team: null }, null, null)).toBe(true);
+    const t = { mode: 'teams' as const, killLimit: 5, bonuses: false };
+    expect(limitReached(t, { kills: 0, bonusPoints: 0, team: 1 }, null, [0, 5])).toBe(true);
+    expect(limitReached(t, { kills: 0, bonusPoints: 0, team: 0 }, null, [0, 5])).toBe(false);
+    expect(limitReached({ ...s, killLimit: 0 }, { kills: 99, bonusPoints: 0, team: null }, null, null)).toBe(false);
+  });
+
+  it('limitReached: bonuses on = score limit of killLimit x 100 (FFA score, team points)', () => {
+    const s = { mode: 'ffa' as const, killLimit: 10, bonuses: true };
+    expect(limitReached(s, { kills: 9, bonusPoints: 75, team: null }, null, null)).toBe(false);
+    expect(limitReached(s, { kills: 9, bonusPoints: 100, team: null }, null, null)).toBe(true);
+    expect(limitReached(s, { kills: 10, bonusPoints: 0, team: null }, null, null)).toBe(true);
+    const t = { mode: 'teams' as const, killLimit: 5, bonuses: true };
+    expect(limitReached(t, { kills: 0, bonusPoints: 0, team: 0 }, [499, 0], [9, 0])).toBe(false);
+    expect(limitReached(t, { kills: 0, bonusPoints: 0, team: 0 }, [500, 0], [0, 0])).toBe(true);
+    expect(limitReached(t, { kills: 0, bonusPoints: 0, team: null }, [900, 900], null)).toBe(false);
+    expect(limitReached({ ...t, killLimit: 0 }, { kills: 0, bonusPoints: 0, team: 0 }, [9999, 0], null)).toBe(false);
+  });
+
+  it('computeResults with bonuses: score winners, team points decide the teams winner', () => {
+    const ffa = computeResults(
+      [player({ id: 'a', kills: 1 }), player({ id: 'b', kills: 0, bonusPoints: 125, bonusClaims: 5 })],
+      'ffa',
+      'time',
+      1,
+      null,
+      null,
+      true,
+    );
+    expect(ffa.winnerIds).toEqual(['b']);
+    expect(ffa.bonuses).toBe(true);
+    expect(ffa.teamPoints).toBeNull();
+    // Only bonuses, no kills: still a winner (score > 0).
+    const onlyBonus = computeResults([player({ id: 'a', bonusPoints: 25 }), player({ id: 'b' })], 'ffa', 'time', 1, null, null, true);
+    expect(onlyBonus.winnerIds).toEqual(['a']);
+    const nobody = computeResults([player({ id: 'a' }), player({ id: 'b' })], 'ffa', 'time', 1, null, null, true);
+    expect(nobody.winnerIds).toEqual([]);
+
+    const players = [
+      player({ id: 'a', team: 0, kills: 3 }),
+      player({ id: 'b', team: 1, kills: 2, bonusPoints: 150 }),
+    ];
+    const teams = computeResults(players, 'teams', 'time', 1, [3, 2], [300, 350], true);
+    expect(teams.winnerTeam).toBe(1); // more points despite fewer kills
+    expect(teams.teamScores).toEqual([3, 2]);
+    expect(teams.teamPoints).toEqual([300, 350]);
+    // Without a running total the points are computed from the players.
+    expect(computeResults(players, 'teams', 'time', 1, null, null, true).teamPoints).toEqual([300, 350]);
+    // Bonuses off: kills decide, no team points.
+    const off = computeResults(players, 'teams', 'time', 1, [3, 2]);
+    expect(off.winnerTeam).toBe(0);
+    expect(off.teamPoints).toBeNull();
+    expect(off.bonuses).toBe(false);
+  });
+
+  it('isValidSettingsPatch accepts the bonuses toggle (booleans only)', () => {
+    expect(isValidSettingsPatch({ bonuses: false })).toBe(true);
+    expect(isValidSettingsPatch({ bonuses: true, killLimit: 5 })).toBe(true);
+    expect(isValidSettingsPatch({ bonuses: 'yes' })).toBe(false);
+    expect(isValidSettingsPatch({ bonuses: 1 })).toBe(false);
+    expect(SETTINGS_OPTIONS.bonuses).toEqual([true, false]);
   });
 });
