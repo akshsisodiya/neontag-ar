@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Arena — Match HUD</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&amp;family=Barlow:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+.cd{font-family:'Barlow Condensed',sans-serif;text-transform:uppercase;letter-spacing:.05em}
+.hud{position:absolute;box-sizing:border-box;background:rgba(17,18,21,0.8);border:1px solid rgba(255,255,255,0.09);border-radius:4px}
+.kf{display:flex;align-items:center;gap:8px;height:24px;padding:0 10px;font-family:'Barlow Condensed',sans-serif;font-weight:700;font-size:14px;letter-spacing:.05em;text-transform:uppercase}
+.sq{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;width:52px;height:52px;padding:0;cursor:pointer;color:#F2F0EC;font-family:'Barlow Condensed',sans-serif;font-weight:700;font-size:11px;letter-spacing:.1em}
+button:focus-visible{outline:2px solid #FFA51F;outline-offset:2px}
+@keyframes hit{0%,100%{opacity:1}50%{opacity:.55}}
+.pulse{animation:hit 1.6s ease-in-out infinite}
+@media (prefers-reduced-motion: reduce){.pulse{animation:none}}
+</style>
+</helmet>
+<div style="position: relative; width: 844px; height: 390px; overflow: hidden; background: #2A2C2F; color: #F2F0EC; font-family: 'Barlow', sans-serif;">
+  <div aria-hidden="true" style="position: absolute; inset: 0;">
+    <div style="position: absolute; left: 0; top: 0; width: 844px; height: 252px; background: #2B2D30;"></div>
+    <div style="position: absolute; left: 118px; top: 80px; width: 86px; height: 172px; box-sizing: border-box; border: 5px solid #222427; border-bottom: 0; background: #26282B;"></div>
+    <div style="position: absolute; left: 186px; top: 168px; width: 6px; height: 6px; border-radius: 3px; background: #3A3D41;"></div>
+    <div style="position: absolute; left: 594px; top: 56px; width: 116px; height: 112px; box-sizing: border-box; border: 5px solid #232528; background: #3B3E42;"></div>
+    <div style="position: absolute; left: 649px; top: 56px; width: 5px; height: 112px; background: #232528;"></div>
+    <div style="position: absolute; left: 594px; top: 108px; width: 116px; height: 5px; background: #232528;"></div>
+    <div style="position: absolute; left: 0; top: 252px; width: 844px; height: 5px; background: #202124;"></div>
+    <div style="position: absolute; left: 0; top: 257px; width: 844px; height: 133px; background: #1D1E20;"></div>
+    <svg width="844" height="133" viewBox="0 0 844 133" style="position: absolute; left: 0; top: 257px;" fill="none" stroke="#FFFFFF" stroke-opacity="0.04" stroke-width="1"><path d="M0 44 H844 M0 98 H844 M300 0 L180 133 M560 0 L690 133"></path></svg>
+    <div style="position: absolute; left: 378px; top: 346px; width: 92px; height: 14px; border-radius: 50%; background: rgba(0,0,0,0.45);"></div>
+    <svg width="120" height="240" viewBox="0 0 120 240" style="position: absolute; left: 362px; top: 116px;"><circle cx="60" cy="18" r="15" fill="#111214"></circle><path d="M53 31 H67 V38 H53 Z M44 38 Q60 34 76 38 L86 43 Q91 46 91 53 L95 108 Q95 116 90 118 H86 L82 70 H80 L80 128 L84 230 H68 L62 140 H58 L52 230 H36 L40 128 L40 70 H38 L34 118 H30 Q25 116 25 108 L29 53 Q29 46 34 43 Z" fill="#111214"></path></svg>
+    <div style="position: absolute; inset: 0; box-shadow: inset 0 0 150px 30px rgba(0,0,0,0.6);"></div>
+  </div>
+
+  <div class="hud" role="group" aria-label="Opponent Raven, 64 health, shield up" style="left: 358px; top: 62px; width: 128px; padding: 6px 8px; border-color: rgba(255,90,78,0.45);">
+    <div style="display: flex; align-items: center; gap: 6px; height: 18px;">
+      <span aria-hidden="true" style="width: 4px; height: 12px; background: #FF5A4E;"></span>
+      <span class="cd" style="flex: 1; font-weight: 700; font-size: 16px; line-height: 18px;">Raven</span>
+      <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#9FD3FF" stroke-width="2.6" stroke-linejoin="round"><path d="M12 2.5 L20 5.5 V11.5 C20 16.5 16.5 20 12 21.5 C7.5 20 4 16.5 4 11.5 V5.5 Z"></path></svg>
+      <span class="cd" style="font-weight: 600; font-size: 13px; line-height: 18px; color: #D9DBDF;">64</span>
+    </div>
+    <div aria-hidden="true" style="margin-top: 5px; width: 110px; height: 2px; background: rgba(159,211,255,0.18);"><div style="width: 45%; height: 2px; background: #9FD3FF;"></div></div>
+    <div aria-hidden="true" style="margin-top: 2px; width: 110px; height: 5px; background: rgba(255,255,255,0.16);"><div class="pulse" style="width: 64%; height: 5px; background: #FF5A4E;"></div></div>
+  </div>
+  <svg aria-hidden="true" width="12" height="6" viewBox="0 0 12 6" style="position: absolute; left: 416px; top: 108px;"><path d="M0 0 H12 L6 6 Z" fill="rgba(17,18,21,0.8)"></path></svg>
+
+  <svg aria-hidden="true" width="48" height="48" viewBox="0 0 48 48" style="position: absolute; left: 398px; top: 171px;" fill="none" stroke-linecap="square"><g stroke="#000000" stroke-opacity="0.55" stroke-width="4.5"><path d="M24 4 V15 M24 33 V44 M4 24 H15 M33 24 H44"></path></g><g stroke="#F2F0EC" stroke-width="2"><path d="M24 4 V15 M24 33 V44 M4 24 H15 M33 24 H44"></path></g><circle cx="24" cy="24" r="2.5" fill="#FFA51F" stroke="#000000" stroke-opacity="0.55" stroke-width="1"></circle></svg>
+
+  <div class="hud" role="group" aria-label="Your health 82, 3 kills, 1 death" style="left: 28px; top: 14px; width: 196px; height: 66px; padding: 10px 12px;">
+    <div style="display: flex; align-items: baseline; gap: 6px; height: 30px;">
+      <span class="cd" style="font-weight: 700; font-size: 32px; line-height: 30px; letter-spacing: .01em;">82</span>
+      <span class="cd" style="font-weight: 600; font-size: 13px; color: #A9ADB4;">HP</span>
+      <span class="cd" style="margin-left: auto; font-weight: 600; font-size: 15px; color: #A9ADB4;">K <span style="color: #F2F0EC;">3</span>&#160;&#160;D <span style="color: #F2F0EC;">1</span></span>
+    </div>
+    <div aria-hidden="true" style="margin-top: 8px; height: 6px; background: rgba(255,255,255,0.14);"><div style="width: 82%; height: 6px; background: #F2F0EC;"></div></div>
+  </div>
+  <div class="hud" role="status" aria-label="Bonus active, 8 seconds left" style="left: 28px; top: 86px; height: 26px; padding: 0 10px; display: flex; align-items: center; gap: 6px; border-color: rgba(255,165,31,0.4);">
+    <svg aria-hidden="true" width="10" height="10" viewBox="0 0 10 10"><path d="M5 0 L10 5 L5 10 L0 5 Z" fill="#FFA51F"></path></svg>
+    <span class="cd" style="font-weight: 700; font-size: 14px; color: #FFB648;">8 s</span>
+  </div>
+
+  <div class="hud" role="timer" aria-label="4 minutes 12 seconds left; Blue 12, Red 9" style="left: 342px; top: 14px; width: 160px; height: 34px; display: flex; align-items: stretch; overflow: hidden;">
+    <span class="cd" style="width: 40px; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 17px; background: rgba(77,163,255,0.2); color: #8CC4FF;">12</span>
+    <span class="cd" style="flex: 1; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 22px; letter-spacing: .04em; font-variant-numeric: tabular-nums;">4:12</span>
+    <span class="cd" style="width: 40px; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 17px; background: rgba(255,90,78,0.2); color: #FF8A80;">9</span>
+  </div>
+
+  <div class="hud" role="status" aria-label="Ping 24 milliseconds" style="right: 80px; top: 20px; height: 32px; padding: 0 10px; display: flex; align-items: center; gap: 6px;">
+    <svg aria-hidden="true" width="14" height="12" viewBox="0 0 14 12"><rect x="0" y="8" width="3" height="4" fill="#3DD68C"></rect><rect x="5" y="4" width="3" height="8" fill="#3DD68C"></rect><rect x="10" y="0" width="3" height="12" fill="#3DD68C"></rect></svg>
+    <span class="cd" style="font-weight: 600; font-size: 14px; color: #D9DBDF;">24 ms</span>
+  </div>
+  <button type="button" class="hud" aria-label="Pause menu" style="right: 28px; top: 14px; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; padding: 0; color: #F2F0EC; cursor: pointer;">
+    <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="square"><path d="M8 5 V19 M16 5 V19"></path></svg>
+  </button>
+  <div role="log" aria-label="Kill feed" style="position: absolute; right: 28px; top: 66px; display: flex; flex-direction: column; align-items: flex-end; gap: 4px;">
+    <div class="kf" style="background: rgba(17,18,21,0.8); border-radius: 3px;"><span style="color: #8CC4FF;">Mako</span><svg aria-hidden="true" width="22" height="9" viewBox="0 0 22 9" fill="none" stroke="#A9ADB4" stroke-width="1.4" stroke-linejoin="round"><path d="M1 3 H16 V5 H21 M1 3 V7 H4 L5 5 H10 V3"></path></svg><span style="color: #FF8A80;">Viper</span></div>
+    <div class="kf" style="background: rgba(17,18,21,0.8); border-radius: 3px; box-shadow: inset 0 0 0 1px rgba(255,165,31,0.45);"><span style="color: #FFB648;">You</span><svg aria-hidden="true" width="22" height="9" viewBox="0 0 22 9" fill="none" stroke="#A9ADB4" stroke-width="1.4" stroke-linejoin="round"><path d="M1 3 H16 V5 H21 M1 3 V7 H4 L5 5 H10 V3"></path></svg><span style="color: #FF8A80;">Jinx</span></div>
+  </div>
+
+  <div class="hud" role="group" aria-label="Pulse Rifle, 24 of 30 rounds" style="left: 28px; top: 276px; width: 264px; height: 96px; padding: 10px 12px;">
+    <div style="display: flex; align-items: center; gap: 8px; height: 18px;">
+      <span class="cd" style="font-weight: 700; font-size: 16px; line-height: 18px; letter-spacing: .08em;">Pulse Rifle</span>
+      <span class="cd" style="height: 16px; padding: 0 5px; border: 1px solid #4A4E55; border-radius: 2px; font-weight: 600; font-size: 11px; line-height: 15px; color: #A9ADB4;">Auto</span>
+    </div>
+    <div style="display: flex; align-items: center; justify-content: space-between; height: 40px; margin-top: 4px;">
+      <svg aria-hidden="true" width="124" height="40" viewBox="0 0 124 40" fill="none" stroke="#F2F0EC" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">
+        <path d="M3 15 L24 13 H29 V27 H22 L5 31 Q2 31.5 2 28.5 V18 Q2 15.2 3 15 Z"></path><path d="M8 19 H22"></path>
+        <path d="M29 12 H74 Q76 12 76 14 V25 Q76 27 74 27 H29 Z"></path><path d="M34 16 H44 M34 20 H44 M34 24 H44"></path>
+        <path d="M40 11 V9 M58 11 V9"></path><rect x="36" y="4" width="26" height="5" rx="2.5"></rect><path d="M62 6.5 H65"></path>
+        <path d="M76 14 H102 L104 16 V23 L102 25 H76"></path><path d="M102 18.5 H116"></path><rect x="114" y="16" width="5" height="5" rx="1"></rect>
+        <path d="M40 27 L36.5 37 H43 L47 27"></path><path d="M47 27 Q48.5 31.5 53 31.5 Q55 31.5 55 27"></path><path d="M57 27 L59 37 H66 L64 27"></path>
+        <path d="M80 19.5 H98" stroke="#FFA51F" stroke-width="2.2"></path>
+      </svg>
+      <div style="display: flex; align-items: baseline; gap: 3px;">
+        <span class="cd" style="font-weight: 700; font-size: 34px; line-height: 34px; letter-spacing: 0; font-variant-numeric: tabular-nums;">24</span>
+        <span class="cd" style="font-weight: 600; font-size: 16px; color: #A9ADB4;">/ 30</span>
+      </div>
+    </div>
+    <svg aria-hidden="true" width="238" height="6" viewBox="0 0 238 6" style="display: block; margin-top: 6px;"><defs><pattern id="pipOn" width="8" height="6" patternUnits="userSpaceOnUse"><rect width="5.5" height="6" fill="#F2F0EC"></rect></pattern><pattern id="pipOff" width="8" height="6" patternUnits="userSpaceOnUse"><rect width="5.5" height="6" fill="#4A4E55"></rect></pattern></defs><rect x="0" y="0" width="192" height="6" fill="url(#pipOn)"></rect><rect x="192" y="0" width="46" height="6" fill="url(#pipOff)"></rect></svg>
+  </div>
+
+  <button type="button" class="hud sq" aria-label="Reload" style="left: 656px; top: 260px;">
+    <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12 A8 8 0 1 1 17.5 6.2"></path><path d="M20 3 V8 H15"></path></svg>Reload
+  </button>
+  <button type="button" class="hud sq" aria-label="Scope, zoom 1.5 times" style="left: 656px; top: 320px;">
+    <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="8"></circle><path d="M12 2 V7 M12 17 V22 M2 12 H7 M17 12 H22"></path></svg>Scope
+  </button>
+  <button type="button" aria-label="Fire" class="cd" style="position: absolute; left: 720px; top: 276px; width: 96px; height: 96px; border-radius: 48px; border: 0; padding: 0; background: #FFA51F; color: #141518; box-shadow: inset 0 0 0 3px rgba(20,21,24,0.22), 0 4px 14px rgba(0,0,0,0.45); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; cursor: pointer; font-weight: 700; font-size: 20px; letter-spacing: .12em;">
+    <svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="square"><circle cx="12" cy="12" r="6.5"></circle><path d="M12 1.5 V6 M12 18 V22.5 M1.5 12 H6 M18 12 H22.5"></path></svg>Fire
+  </button>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":844,"height":390}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

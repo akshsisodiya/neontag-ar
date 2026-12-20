@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Arena — Home</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&amp;family=Barlow:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+.cd{font-family:'Barlow Condensed',sans-serif;text-transform:uppercase;letter-spacing:.04em}
+.tile{display:flex;align-items:center;gap:14px;width:100%;height:56px;padding:0 14px 0 10px;box-sizing:border-box;background:#1C1E22;border:1px solid #2C2F35;border-radius:4px;color:#F2F0EC;cursor:pointer;text-align:left;font-family:'Barlow',sans-serif}
+.ico{display:flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:3px;background:#26292E;flex:none}
+.code{width:52px;height:52px;box-sizing:border-box;border:1px solid #34383F;border-radius:4px;background:#141518;color:#F2F0EC;text-align:center;font-family:'Barlow Condensed',sans-serif;font-weight:700;font-size:28px;padding:0}
+.tile:focus-visible,.code:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #FFA51F;outline-offset:2px}
+</style>
+</helmet>
+<div style="position: relative; width: 844px; height: 390px; overflow: hidden; box-sizing: border-box; padding: 18px 40px 22px; background: #121316; color: #F2F0EC; font-family: 'Barlow', sans-serif; display: flex; flex-direction: column; gap: 16px;">
+  <svg aria-hidden="true" width="844" height="390" viewBox="0 0 844 390" style="position: absolute; left: 0; top: 0; pointer-events: none;" fill="none" stroke="#FFFFFF" stroke-opacity="0.035" stroke-width="1"><circle cx="190" cy="250" r="150"></circle><circle cx="190" cy="250" r="96"></circle><line x1="190" y1="60" x2="190" y2="390"></line><line x1="0" y1="250" x2="420" y2="250"></line></svg>
+  <header style="position: relative; display: flex; align-items: center; justify-content: space-between; height: 44px; flex: none;">
+    <div style="display: flex; align-items: center; gap: 10px;">
+      <svg aria-hidden="true" width="30" height="30" viewBox="0 0 30 30" fill="none" stroke-width="2.2" stroke-linejoin="round"><path d="M15 2.5 L26 8.75 V21.25 L15 27.5 L4 21.25 V8.75 Z" stroke="#F2F0EC"></path><path d="M15 9.5 V12.5 M15 17.5 V20.5 M9.5 15 H12.5 M17.5 15 H20.5" stroke="#FFA51F" stroke-linecap="square"></path></svg>
+      <div class="cd" style="font-weight: 700; font-size: 26px; line-height: 1; letter-spacing: .06em;">NeonTag<span style="color: #FFA51F; margin-left: 4px;">AR</span></div>
+    </div>
+    <div style="display: flex; align-items: center; gap: 10px;">
+      <div role="status" style="display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 12px; border: 1px solid #2C2F35; border-radius: 14px; background: #1A1C20; font-size: 13px; font-weight: 500; color: #D9DBDF;">
+        <span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 4px; background: #3DD68C;"></span>AR ready<span style="color: #9A9EA6;">· camera + pose</span>
+      </div>
+      <button type="button" aria-label="Settings" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; background: #1C1E22; border: 1px solid #2C2F35; border-radius: 4px; color: #F2F0EC; cursor: pointer; padding: 0;">
+        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7 H14 M18 7 H20 M4 17 H6 M10 17 H20"></path><circle cx="16" cy="7" r="2.2"></circle><circle cx="8" cy="17" r="2.2"></circle></svg>
+      </button>
+    </div>
+  </header>
+  <main style="position: relative; display: flex; gap: 32px; height: 290px; flex: none;">
+    <section style="width: 330px; display: flex; flex-direction: column; flex: none;">
+      <div class="cd" style="font-size: 12px; font-weight: 600; letter-spacing: .18em; color: #FFA51F; line-height: 16px;">Multiplayer AR laser tag</div>
+      <h1 class="cd" style="margin: 6px 0 0; font-weight: 700; font-size: 42px; line-height: 40px; letter-spacing: .01em;">Any room.<br>Your arena.</h1>
+      <p style="margin: 10px 0 0; font-size: 15px; line-height: 21px; color: #A9ADB4; max-width: 310px;">Point your phone and tag friends in the real world.</p>
+      <div style="margin-top: auto; display: flex; flex-direction: column; gap: 8px;">
+        <button type="button" class="tile">
+          <span class="ico"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFA51F" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="8"></circle><circle cx="12" cy="12" r="3.5"></circle><path d="M12 1.5 V5 M12 19 V22.5 M1.5 12 H5 M19 12 H22.5"></path></svg></span>
+          <span style="flex: 1; display: flex; flex-direction: column; gap: 1px;"><span class="cd" style="font-weight: 700; font-size: 17px; line-height: 20px;">Practice range</span><span style="font-size: 12px; line-height: 16px; color: #9A9EA6;">Solo · drones and pop-up targets</span></span>
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#9A9EA6" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5 L16 12 L9 19"></path></svg>
+        </button>
+        <button type="button" class="tile">
+          <span class="ico"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#F2F0EC" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8 V4 H7 M17 4 H21 V8 M21 16 V20 H17 M7 20 H3 V16"></path><path d="M9 10 L12 7.5 L15 10 L14 17 H10 Z"></path></svg></span>
+          <span style="flex: 1; display: flex; flex-direction: column; gap: 1px;"><span class="cd" style="font-weight: 700; font-size: 17px; line-height: 20px;">Outfit scan</span><span style="font-size: 12px; line-height: 16px; color: #9A9EA6;">Help rivals' phones recognise you</span></span>
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#9A9EA6" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5 L16 12 L9 19"></path></svg>
+        </button>
+      </div>
+    </section>
+    <section aria-label="Play" style="width: 402px; flex: none; box-sizing: border-box; padding: 20px; background: #1A1C20; border: 1px solid #2C2F35; border-radius: 6px; display: flex; flex-direction: column; gap: 14px; align-self: flex-end;">
+      <div style="display: flex; flex-direction: column; gap: 6px;">
+        <label for="callsign" class="cd" style="font-size: 12px; line-height: 16px; font-weight: 600; letter-spacing: .16em; color: #A9ADB4;">Callsign</label>
+        <div style="position: relative;">
+          <input id="callsign" type="text" value="Kestrel" maxlength="16" autocomplete="nickname" style="width: 100%; height: 48px; box-sizing: border-box; padding: 0 56px 0 14px; background: #141518; border: 1px solid #34383F; border-radius: 4px; color: #F2F0EC; font-family: 'Barlow', sans-serif; font-size: 17px; font-weight: 600;">
+          <span style="position: absolute; right: 14px; top: 15px; font-size: 12px; line-height: 18px; color: #8F939B;">7/16</span>
+        </div>
+      </div>
+      <button type="button" class="cd" style="height: 52px; display: flex; align-items: center; justify-content: center; gap: 10px; background: #FFA51F; color: #141518; border: 0; border-radius: 4px; font-weight: 700; font-size: 20px; letter-spacing: .08em; cursor: pointer;">
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="square"><path d="M12 4 V20 M4 12 H20"></path></svg>Create room
+      </button>
+      <div aria-hidden="true" style="display: flex; align-items: center; gap: 10px; height: 16px;">
+        <span style="flex: 1; height: 1px; background: #2C2F35;"></span><span class="cd" style="font-size: 12px; font-weight: 600; letter-spacing: .16em; color: #8F939B;">or join with code</span><span style="flex: 1; height: 1px; background: #2C2F35;"></span>
+      </div>
+      <div role="group" aria-label="Room code" style="display: flex; align-items: center; gap: 8px; height: 52px;">
+        <input class="code" type="text" maxlength="1" value="Q" aria-label="Room code letter 1">
+        <input class="code" type="text" maxlength="1" value="T" aria-label="Room code letter 2">
+        <input class="code" type="text" maxlength="1" value="R" aria-label="Room code letter 3">
+        <input class="code" type="text" maxlength="1" value="" aria-label="Room code letter 4" style="border-color: #FFA51F; box-shadow: inset 0 -3px 0 #FFA51F;">
+        <button type="button" class="cd" style="flex: 1; height: 52px; margin-left: 2px; display: flex; align-items: center; justify-content: center; gap: 8px; background: transparent; color: #F2F0EC; border: 1.5px solid #F2F0EC; border-radius: 4px; font-weight: 700; font-size: 19px; letter-spacing: .08em; cursor: pointer;">Join
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12 H19 M13 6 L19 12 L13 18"></path></svg>
+        </button>
+      </div>
+    </section>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":844,"height":390}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

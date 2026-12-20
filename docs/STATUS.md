@@ -1,6 +1,6 @@
 # Project status
 
-_Last updated: 2026-12-18. Update this file at every milestone (see `CLAUDE.md` → Rules)._
+_Last updated: 2026-12-20. Update this file at every milestone (see `CLAUDE.md` → Rules)._
 
 ## Where we are
 **Phase 1 — core proof of concept (PWA)** is functionally complete (see ADR-0009 for how it was built).
@@ -44,6 +44,27 @@ The tasks themselves are GitHub issues #2–#44 (ADR-0016); this is only the out
 | D6 ([#29](https://github.com/akshsisodiya/neontag-ar/issues/29)) | Database | PostgreSQL on the game VM · Oracle-managed MySQL HeatWave Always Free | PostgreSQL on the VM |
 | D7 ([#30](https://github.com/akshsisodiya/neontag-ar/issues/30)) | Push notifications for invites when the app is closed | Now · later | Now |
 | D8 ([#31](https://github.com/akshsisodiya/neontag-ar/issues/31)) | Profile data | Name/colour/friend code · plus match history and stats | — |
+
+## Handoff (2026-12-20): where to continue
+The owner handed the project to another developer. Everything is on `main` up to pull request #60, plus this
+handoff's docs.
+- **Live:** Render free plan, Singapore (ADR-0026), auto-deploys from `main`.
+- **In progress, #57 UI refresh:** three design directions (Graphite / Glass / Arena) are ready for the owner to
+  choose from: `docs/design/ui-refresh/README.md`. Nothing is implemented yet. Next: the owner picks one on #57.
+- **Next, in the owner's order:**
+  - #57 UI refresh;
+  - #58 decision: native framework (the owner chose a full native rewrite; Flutter vs Swift + Kotlin vs React
+    Native is still open);
+  - #59 native iOS / Android apps.
+- **Waiting for the owner:**
+  - #56's 13 balance questions (defaults are implemented);
+  - real-phone checks #8 and #20: iPhone black borders (ADR-0030), drone field of view (ADR-0031), rotate prompt
+    and Android lock (ADR-0033), install sheet and update prompt.
+- **Other ready backlog** (`ready` label): #3 TRUST_PROXY, #4 rejoin after relaunch, #5 per-IP limits, #17 CI,
+  and the rest.
+- **Process used in this project:** every task is an issue → branch → pull request with `Closes #n` → the owner
+  merges (ADR-0016). Larger tasks ran as multi-agent workflows: implement → independent reviewers → repair →
+  final check. The reusable review script is `docs/process/briefs/review.workflow.js`.
 
 ## Known issues and limitations
 - Bonus targets (#56, ADR-0034), protocol v2 (v1 clients still play without bonuses):

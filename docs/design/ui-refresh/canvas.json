@@ -1,0 +1,96 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-20T09:00:00Z"
+ },
+ "title": "NeonTag UI refresh \u2014 design directions",
+ "launch": {
+  "view": "canvas"
+ },
+ "pages": [],
+ "boards": {
+  "A-Home.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 844,
+   "h": 390,
+   "title": "A \u00b7 Graphite \u2014 Home"
+  },
+  "A-Match.dc.html": {
+   "x": 924,
+   "y": 0,
+   "w": 844,
+   "h": 390,
+   "title": "A \u00b7 Graphite \u2014 Match HUD"
+  },
+  "B-Home.dc.html": {
+   "x": 0,
+   "y": 770,
+   "w": 844,
+   "h": 390,
+   "title": "B \u00b7 Glass \u2014 Home"
+  },
+  "B-Match.dc.html": {
+   "x": 924,
+   "y": 770,
+   "w": 844,
+   "h": 390,
+   "title": "B \u00b7 Glass \u2014 Match HUD"
+  },
+  "C-Home.dc.html": {
+   "x": 0,
+   "y": 1540,
+   "w": 844,
+   "h": 390,
+   "title": "C \u00b7 Arena \u2014 Home"
+  },
+  "C-Match.dc.html": {
+   "x": 924,
+   "y": 1540,
+   "w": 844,
+   "h": 390,
+   "title": "C \u00b7 Arena \u2014 Match HUD"
+  }
+ },
+ "order": [
+  "A-Home.dc.html",
+  "A-Match.dc.html",
+  "B-Home.dc.html",
+  "B-Match.dc.html",
+  "C-Home.dc.html",
+  "C-Match.dc.html"
+ ],
+ "notes": {
+  "rowA": {
+   "x": 0,
+   "y": -250,
+   "text": "Direction A: Graphite \u2014 tactical minimal",
+   "kind": "title1",
+   "maxW": 1768
+  },
+  "rowB": {
+   "x": 0,
+   "y": 520,
+   "text": "Direction B: Glass \u2014 frosted, native-feeling",
+   "kind": "title1",
+   "maxW": 1768
+  },
+  "rowC": {
+   "x": 0,
+   "y": 1290,
+   "text": "Direction C: Arena \u2014 esports broadcast",
+   "kind": "title1",
+   "maxW": 1768
+  },
+  "brief": {
+   "x": 1860,
+   "y": -250,
+   "text": "NeonTag AR UI refresh (#57). Owner brief: more subtle instead of flashy, better graphics and asset quality, for the iOS/Android launch. Three directions, each as Home and the in-match HUD at 844\u00d7390 (a phone in landscape). Pick one (or mix), then Lobby and Results follow it.",
+   "w": 360,
+   "size": "m",
+   "fill": "blue"
+  }
+ },
+ "designSystems": []
+}

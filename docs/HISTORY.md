@@ -13,7 +13,11 @@ to ADRs / designs for details.
   v2 → client → three reviewers (rules, client, tests; 16 findings incl. a blocker: unclaimable targets
   without motion sensors) → repair (with mutation checks on the server rules) → final two-browser check.
   ADR-0034. Result: 60 test files / 890 tests, E2E 22/22.
-- Next: owner answers #56's open questions (defaults applied); #57 UI refresh mockups.
+- Pull request #60 (bonus targets) merged by the owner's request. #57 started: three directions (Graphite,
+  Glass, Arena), each as Home and in-match HUD at 844×390, drawn by three designers in parallel and checked
+  by a QA reviewer; rendered and looked at. Sources and previews: `docs/design/ui-refresh/`.
+- The owner stopped new work here and handed over to another developer: STATUS has a handoff section. Next:
+  the owner picks a UI direction on #57, then #58 / #59 (native apps).
 
 ## 2026-12-19 (landscape, match length)
 - Pull request #51 merged by the owner's request (#45–#47, #49, #50).
