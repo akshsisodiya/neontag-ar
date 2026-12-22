@@ -113,6 +113,48 @@ describe('Tracker', () => {
     expect(ts).toHaveLength(2);
   });
 
+  it('keeps people on their own tracks by outfit when they cross', () => {
+    const red = syntheticDescriptor(0, 26);
+    const blue = syntheticDescriptor(16, 5);
+    const tr = new Tracker();
+    tr.update(makeFrame([makeDetected(BASE, red), makeDetected(at(BASE, 0.08), blue)], 0));
+    // Next frame: they swapped places. Position alone would swap the ids.
+    tr.update(makeFrame([makeDetected(at(BASE, 0.03), blue), makeDetected(at(BASE, 0.05), red)], DT));
+    const ts = tr.tracks(DT + 5);
+    expect(ts).toHaveLength(2);
+    const redTrack = ts.find((t) => t.id === 1)!;
+    expect(redTrack.descriptor![0]).toBeCloseTo(red[0], 6);
+    expect(ts.find((t) => t.id === 2)!.descriptor![16]).toBeCloseTo(blue[16], 6);
+  });
+
+  it('a full outfit view replaces partial ones and is never altered by them', () => {
+    const red = syntheticDescriptor(0, 26);
+    const blue = syntheticDescriptor(16, 5);
+    const tr = new Tracker();
+    const step = (i: number, d: number[] | null, partial: boolean): Track => {
+      tr.update(makeFrame([makeDetected(BASE, d, partial)], i * DT));
+      return tr.tracks(i * DT + 5)[0];
+    };
+    expect(step(0, blue, true)).toMatchObject({ descriptorPartial: true, descriptorSeq: 1 });
+    const full = step(1, red, false);
+    expect(full).toMatchObject({ descriptorPartial: false, descriptorSeq: 2 });
+    red.forEach((v, i) => expect(full.descriptor![i]).toBeCloseTo(v, 9));
+    expect(step(2, null, false).descriptorSeq).toBe(2);
+    const kept = step(3, blue, true);
+    expect(kept).toMatchObject({ descriptorPartial: false, descriptorSeq: 2 });
+    expect(kept.descriptor![0]).toBeCloseTo(red[0], 9);
+  });
+
+  it('does not pass a track on to the next person when they wear something else', () => {
+    const red = syntheticDescriptor(0, 26);
+    const tr = new Tracker();
+    for (let i = 0; i < 3; i++) tr.update(makeFrame([makeDetected(BASE, red)], i * DT));
+    // The red person is gone; somebody in a blue shirt and the same trousers stands one step aside.
+    for (let i = 3; i < 5; i++) tr.update(makeFrame([makeDetected(at(BASE, 0.08), syntheticDescriptor(16, 26))], i * DT));
+    const now = tr.tracks(4 * DT + 5).filter((t) => !t.stale);
+    expect(now.map((t) => t.id)).toEqual([2]);
+  });
+
   it('rejects a size jump that pushes the cost over the gate', () => {
     const tr = new Tracker();
     tr.update(makeFrame([makeDetected(BASE)], 0));

@@ -43,7 +43,7 @@ Progressive Web App (PWA). This is the first proof of concept.
   them it sweeps across the screen through your crosshair. A person under the crosshair always wins over the crystal.
 - **Server-authoritative rules**: damage, kills, respawns with spawn protection, friendly fire off in teams,
   shot-rate checks, bonus claims and rewards, kill feed, results with score, K/D, accuracy and headshots.
-- **Outfit scan** to tell players apart by their clothes in games with 3+ players.
+- **Outfit scan** to tell players apart, and from other people in the room, by their clothes.
 - **Practice mode**: offline, every detected person becomes a training dummy, and three hovering **practice
   drones** give you targets even in an empty room. With the phone's motion sensors they stay put in the room as
   you turn (iPhone asks for "Motion & Orientation" access when you tap Practice); without them they fly around on
@@ -123,7 +123,7 @@ do not**, so use (a) or (b) to test installation.
    how). Start it from the new icon: it runs full screen.
 3. Enter a callsign. One player taps **Create room**; the others type the 4-character code and tap **Join**
    (or scan the QR code / open the shared link).
-4. With 3 or more players: everyone taps **Scan** in the lobby to scan their outfit (see below).
+4. Everyone taps **Scan** in the lobby to scan their outfit (see below).
 5. Players tap **Ready** (optional); the host taps **Start match** (needs at least 2 connected players).
 
 <p>
@@ -166,16 +166,17 @@ do not**, so use (a) or (b) to test installation.
 ## Outfit scan and player identification
 The camera sees *people*, not *players*: the game has to decide which detected person is which player.
 
-- **Two players** need nothing: the only other player must be the person in your camera.
-- **Three or more players** must scan their outfits. **Scan** in the lobby opens the selfie camera (or the
-  back camera, so a friend can scan you). Stand back until your whole upper body and hips are in view and
+- **Everyone should scan their outfit**, so that the game can tell players apart and leave other people in the room
+  alone. Two players can play without a scan, but then only somebody who is alone in the picture is taken for the opponent.
+  Look at a player's shirt once; the name then stays on them when you aim at the face.
+- **Scan** in the lobby opens the selfie camera (or the back camera, so a friend can scan you). Stand back until your whole upper body and hips are in view and
   hold still for about two seconds. The game samples colours on your shirt and trousers into a colour
   histogram (12 hues × 2 saturation levels + 4 grey levels, per region), averages 12 good frames and uploads
   this **signature** to the room. The swatch next to your name shows the colour it saw.
 - During the match every phone computes the same histogram for each person it sees, compares it with the
-  signatures of the other players (Hellinger distance, shirt 65 % / trousers 35 %), accumulates evidence over
-  several frames and picks the best one-to-one assignment (Hungarian algorithm). A label only switches after
-  the new answer wins three updates in a row, so labels do not flicker. Unsure people get a grey **?** and
+  signatures of the other players (Hellinger distance, shirt 65 % / trousers 35 %) and gives a name to a person who
+  clearly matches that player best for three readings in a row. The name then stays until the clothes say
+  otherwise. Unsure people get a grey **?** and
   cannot be shot for points.
 
 **Tips**
@@ -303,7 +304,7 @@ npm run e2e              # production build + Playwright
 | Stuck on "Loading pose model" | The AR data (~21 MB: model + WASM) downloads once, right after the app first opens (progress on the home screen; **Retry** there if it failed); later starts use the cache. On a server, make sure `npm install` downloaded the models (`npm run assets` retries). |
 | Low frame rate / hot phone | Home → settings → Model **Lite** (the default). Close other apps; keep the phone out of power-saving mode. |
 | People not detected | More light, avoid backlight (windows behind people), keep the head, shoulders and hips in view. Far away: use the **scope**, which analyses only the zoomed area. |
-| Wrong names on people | Everyone scans their outfit (3+ players), in the playing light, wearing clearly different colours; rescan after changing clothes. |
+| Wrong names on people | Everyone scans their outfit, in the playing light, wearing clearly different colours; rescan after changing clothes. |
 | Others cannot join | Everyone must use the same server URL (not `localhost`); check the code; a room without connected players is deleted after 2 minutes. |
 | Install / offline does not work | Service workers need a *trusted* certificate: use the Cloudflare tunnel or a deployed HTTPS URL, not `npm run lan`. |
 

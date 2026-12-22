@@ -50,6 +50,24 @@ const GRID = 9;
 const MIN_REGION_SAMPLES = 12;
 const SHOULDER_MIN_V = 0.5;
 const JOINT_MIN_V = 0.3;
+/** Shirt patch depth (0 = shoulder line, 1 = hips) of a fully visible torso. */
+const SHIRT_T0 = 0.12;
+const SHIRT_T1 = 0.6;
+/**
+ * When less of the torso than this is in the picture (the camera frames the face), the patch is spread over the
+ * visible band below the shoulders instead (a "partial" view: collar, straps and an open jacket weigh more there).
+ */
+const SHIRT_FULL_DEPTH = 0.5;
+const PARTIAL_T0 = 0.04;
+const PARTIAL_MIN_DEPTH = 0.05;
+const PARTIAL_S0 = 0.06;
+/**
+ * The pose model sometimes squeezes a whole body into a face. When the face is clearly visible, real shoulders are
+ * at least this far below the nose (in shoulder widths). Shoulder width itself proves nothing: it shrinks when a
+ * person stands sideways.
+ */
+const FACE_MIN_V = 0.5;
+const MIN_NOSE_HEIGHT = 0.4;
 /** Estimated hip distance below the shoulders (in shoulder widths) when the hips are not visible. */
 const HIP_ESTIMATE_FACTOR = 1.3;
 
@@ -225,6 +243,13 @@ interface DescriptorQuads {
   knees: { LK: P2; RK: P2 } | null;
 }
 
+function bodyInsideFace(landmarks: readonly Landmark[], LS: P2, RS: P2, sw: number, W: number, H: number): boolean {
+  const nose = landmarks[LM.NOSE];
+  if (vis(nose) < FACE_MIN_V || vis(landmarks[LM.LEFT_EAR]) < FACE_MIN_V || vis(landmarks[LM.RIGHT_EAR]) < FACE_MIN_V) return false;
+  const noseHeight = Math.hypot((LS.x + RS.x) / 2 - nose.x * W, (LS.y + RS.y) / 2 - nose.y * H);
+  return noseHeight < MIN_NOSE_HEIGHT * sw;
+}
+
 function descriptorQuads(landmarks: readonly Landmark[], W: number, H: number): DescriptorQuads | null {
   const ls = landmarks[LM.LEFT_SHOULDER];
   const rs = landmarks[LM.RIGHT_SHOULDER];
@@ -232,7 +257,7 @@ function descriptorQuads(landmarks: readonly Landmark[], W: number, H: number): 
   const LS: P2 = { x: ls.x * W, y: ls.y * H };
   const RS: P2 = { x: rs.x * W, y: rs.y * H };
   const sw = Math.hypot(RS.x - LS.x, RS.y - LS.y);
-  if (!(sw >= 1)) return null;
+  if (!(sw >= 1) || bodyInsideFace(landmarks, LS, RS, sw, W, H)) return null;
 
   const lh = landmarks[LM.LEFT_HIP];
   const rh = landmarks[LM.RIGHT_HIP];
@@ -269,6 +294,30 @@ function descriptorQuads(landmarks: readonly Landmark[], W: number, H: number): 
       ? { LK: { x: lk.x * W, y: lk.y * H }, RK: { x: rk.x * W, y: rk.y * H } }
       : null;
   return { LS, RS, LH, RH, sw, knees };
+}
+
+/** How far down the torso (0 = shoulders, up to SHIRT_T1) its centre line stays inside the picture. */
+function visibleTorsoDepth(q: DescriptorQuads, W: number, H: number): number {
+  const x0 = (q.LS.x + q.RS.x) / 2;
+  const y0 = (q.LS.y + q.RS.y) / 2;
+  const dx = (q.LH.x + q.RH.x) / 2 - x0;
+  const dy = (q.LH.y + q.RH.y) / 2 - y0;
+  if (!(x0 >= 0 && x0 < W && y0 >= 0 && y0 < H)) return 0;
+  let t = SHIRT_T1;
+  if (dx > 0) t = Math.min(t, (W - 1 - x0) / dx);
+  else if (dx < 0) t = Math.min(t, -x0 / dx);
+  if (dy > 0) t = Math.min(t, (H - 1 - y0) / dy);
+  else if (dy < 0) t = Math.min(t, -y0 / dy);
+  return Math.max(0, t);
+}
+
+/**
+ * True when computeDescriptor can only sample part of the shirt because the torso is cut off (the camera frames the
+ * face). Such a descriptor can recognise a player but must not be saved as a scan or overrule a full view.
+ */
+export function isPartialView(landmarks: readonly Landmark[], W: number, H: number): boolean {
+  const q = descriptorQuads(landmarks, W, H);
+  return q !== null && visibleTorsoDepth(q, W, H) < SHIRT_FULL_DEPTH;
 }
 
 /**
@@ -328,7 +377,14 @@ export function computeDescriptor(img: ImageDataLike, landmarks: readonly Landma
   const out = new Array<number>(DESCRIPTOR_LENGTH).fill(0);
   const torsoLen = Math.hypot((LH.x + RH.x) / 2 - (LS.x + RS.x) / 2, (LH.y + RH.y) / 2 - (LS.y + RS.y) / 2);
   const shirtStep = neighbourhoodStep(sw * 0.6, torsoLen * 0.48);
-  const n0 = sampleRegion(img, LS, RS, LH, RH, 0.2, 0.8, 0.12, 0.6, shirtStep, out, SHIRT_OFFSET);
+  const depth = visibleTorsoDepth(q, W, H);
+  let n0: number;
+  if (depth >= SHIRT_FULL_DEPTH) {
+    n0 = sampleRegion(img, LS, RS, LH, RH, 0.2, 0.8, SHIRT_T0, SHIRT_T1, shirtStep, out, SHIRT_OFFSET);
+  } else if (depth >= PARTIAL_MIN_DEPTH) {
+    const step = neighbourhoodStep(sw * (1 - 2 * PARTIAL_S0), torsoLen * (depth - PARTIAL_T0));
+    n0 = sampleRegion(img, LS, RS, LH, RH, PARTIAL_S0, 1 - PARTIAL_S0, PARTIAL_T0, depth, step, out, SHIRT_OFFSET);
+  } else return null;
   if (n0 < MIN_REGION_SAMPLES) return null;
   normalizeRegion(out, SHIRT_OFFSET);
 
@@ -354,8 +410,9 @@ export function isDescriptor(d: unknown): d is number[] {
 }
 
 /**
- * Weighted Hellinger distance between two descriptors in [0,1].
- * Regions empty in either descriptor are skipped and the weights renormalised; null when no region is shared.
+ * Outfit distance in [0,1]: weighted root mean square of the regions' Hellinger distances, so a clearly different
+ * shirt cannot be averaged away by similar trousers. Trousers missing in either descriptor are skipped; null
+ * without a shirt in both.
  */
 export function descriptorDistance(
   a: readonly number[] | null | undefined,
@@ -368,20 +425,23 @@ export function descriptorDistance(
     const off = r * DESCRIPTOR_REGION_BINS;
     const sa = regionSum(a, off);
     const sb = regionSum(b, off);
-    if (!(sa > 1e-9) || !(sb > 1e-9)) continue;
+    if (!(sa > 1e-9) || !(sb > 1e-9)) {
+      if (off === SHIRT_OFFSET) return null;
+      continue;
+    }
     let bc = 0;
     for (let i = 0; i < DESCRIPTOR_REGION_BINS; i++) {
       const va = a[off + i];
       const vb = b[off + i];
       if (va > 0 && vb > 0 && Number.isFinite(va) && Number.isFinite(vb)) bc += Math.sqrt((va / sa) * (vb / sb));
     }
-    const h = Math.sqrt(Math.max(0, 1 - bc));
     const w = REGION_WEIGHTS[r] ?? 0;
-    num += w * h;
+    // Hellinger distance squared = 1 − Bhattacharyya coefficient.
+    num += w * Math.max(0, 1 - bc);
     wsum += w;
   }
   if (wsum <= 0) return null;
-  return Math.min(1, Math.max(0, num / wsum));
+  return Math.min(1, Math.sqrt(num / wsum));
 }
 
 /** Mean per bin, then per-region renormalisation. Null when nothing usable was given. */

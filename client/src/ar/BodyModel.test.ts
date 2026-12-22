@@ -78,8 +78,12 @@ describe('buildBody', () => {
     }
   });
 
-  it('requires both shoulders with v ≥ 0.2', () => {
-    expect(buildBody(withVis(uprightPose(SPEC), { [LM.LEFT_SHOULDER]: 0.15 }), VIEW)).toBeNull();
+  it('requires both shoulders with v ≥ 0.2, or a clearly visible face', () => {
+    expect(buildBody(withVis(uprightPose(SPEC), { [LM.LEFT_SHOULDER]: 0.15, [LM.NOSE]: 0.4 }), VIEW)).toBeNull();
+    expect(buildBody(withVis(uprightPose(SPEC), { [LM.LEFT_SHOULDER]: 0.15, [LM.LEFT_EAR]: 0.4, [LM.RIGHT_EAR]: 0.4 }), VIEW)).toBeNull();
+    expect(buildBody(withVis(uprightPose(SPEC), { [LM.LEFT_SHOULDER]: 0.15, [LM.LEFT_EAR]: 0.1 }), VIEW)).not.toBeNull();
+    const closeUp = buildBody(withVis(uprightPose(SPEC), { [LM.LEFT_SHOULDER]: 0.03, [LM.RIGHT_SHOULDER]: 0.03 }), VIEW);
+    expect(closeUp && hitTestBody(closeUp, closeUp.head.c, 0)?.zone).toBe('head');
     expect(buildBody(withVis(uprightPose(SPEC), { [LM.RIGHT_SHOULDER]: 0.2 }), VIEW)).not.toBeNull();
     expect(buildBody([], VIEW)).toBeNull();
   });

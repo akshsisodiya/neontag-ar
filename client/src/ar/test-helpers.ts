@@ -156,8 +156,8 @@ export function makeFrame(poses: DetectedPose[], captureTime: number, videoWidth
   return { poses, captureTime, videoWidth, videoHeight, crop: { ...FULL_FRAME }, inferenceMs: 20 };
 }
 
-export function makeDetected(landmarks: Landmark[], descriptor: number[] | null = null): DetectedPose {
-  return { landmarks, descriptor };
+export function makeDetected(landmarks: Landmark[], descriptor: number[] | null = null, descriptorPartial = false): DetectedPose {
+  return { landmarks, descriptor, descriptorPartial };
 }
 
 /** A synthetic descriptor whose shirt region is concentrated on `shirtBin` and trousers on `trouserBin`. */

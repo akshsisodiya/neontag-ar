@@ -3,6 +3,22 @@
 Newest first. One entry per working session: what was done, why, and what is next. Keep it short and link
 to ADRs / designs for details.
 
+## 2026-12-22
+- Owner report: bystanders in a full room are labelled as players, and a scanned player is recognised only while the
+  camera points at the outfit, not at the face. Tracked and fixed as #61, ADR-0036.
+- A first version (tighter thresholds, shoulder strips) passed all tests, but the owner asked for a redo. Two blind
+  redesigns, three fault-finders and a judge followed: 15 faults confirmed, 2 of them blockers (name lost when panning to the
+  face with an open jacket or tank top; badly framed scans saved as good). It was replaced, not patched.
+- Final version: `IdentityResolver` rewritten as locks (acquire / hold / release / carry over / assume), RMS outfit
+  distance, partial outfit views, implausible bodies ignored, tracker separates people by outfit, face-only bodies. The
+  lobby asks for a scan from 2 players on. `Hungarian.ts` removed.
+- A last review of the final version found 3 more faults, fixed with tests: a face-only stranger could keep a player's name
+  from them, two players lost side by side could swap names, and people standing sideways had no outfit.
+- Lesson: the crowd limit was dead code with 3 opponents (the view rarely shows more people than opponents); only the
+  simulation showed it.
+- Next: owner tries it in a crowd (#8), limits tuned from that (#9). Open question for the owner: naming an unscanned
+  opponent by shooting them (ADR-0036, alternatives). #7 (show uncertain identities) is still open.
+
 ## 2026-12-20
 - New owner tasks filed under the "Native launch — iOS & Android" milestone: #56 bonus targets, #57 UI
   refresh (subtle, higher asset quality; mockups first), #58 decision on the native framework (owner chose a
