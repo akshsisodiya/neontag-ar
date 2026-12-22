@@ -6,7 +6,7 @@
 
 import type { DetectedPose, DetectionFrame, Track, TrackerApi } from '../types';
 import { NUM_LANDMARKS } from '../types';
-import { blendDescriptors } from './descriptor';
+import { blendDescriptors, descriptorDistance } from './descriptor';
 import { DEFAULT_ONE_EURO, OneEuroVector, type OneEuroParams } from './OneEuro';
 import { measurePose, suppressNearDuplicates } from './poseGeometry';
 
@@ -15,6 +15,11 @@ export interface TrackerOptions {
   gate: number;
   /** Weight of |ln(size ratio)| added to the association cost. */
   scalePenalty: number;
+  /**
+   * Weight of the outfit distance (0..1) in the association order, so people who cross paths keep their own
+   * track. It only ranks matches; the gate looks at position and scale alone.
+   */
+  appearancePenalty: number;
   /** Floor of the body size used for gating (fraction of the frame's longest side). */
   minSize: number;
   /** An unmatched track coasts this long (ms since it was last matched) before removal. */
@@ -36,6 +41,7 @@ export interface TrackerOptions {
 export const DEFAULT_TRACKER_OPTIONS: Readonly<TrackerOptions> = Object.freeze({
   gate: 1.5,
   scalePenalty: 0.5,
+  appearancePenalty: 0.6,
   minSize: 0.04,
   coastMs: 450,
   fadeMs: 300,
@@ -125,7 +131,9 @@ export class Tracker implements TrackerApi {
         const d = dets[di];
         const dist = Math.min(Math.hypot(d.cx - px, d.cy - py), Math.hypot(d.cx - s.cx, d.cy - s.cy));
         const cost = dist / s.size + this.opts.scalePenalty * Math.abs(Math.log(d.size / s.size));
-        if (cost < this.opts.gate) pairs.push({ ti, di, cost });
+        if (!(cost < this.opts.gate)) continue;
+        const outfit = descriptorDistance(s.pub.descriptor, d.pose.descriptor) ?? 0;
+        pairs.push({ ti, di, cost: cost + this.opts.appearancePenalty * outfit });
       }
     }
     pairs.sort((a, b) => a.cost - b.cost);

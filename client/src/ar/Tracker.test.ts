@@ -113,6 +113,20 @@ describe('Tracker', () => {
     expect(ts).toHaveLength(2);
   });
 
+  it('keeps people on their own tracks by outfit when they cross', () => {
+    const red = syntheticDescriptor(0, 26);
+    const blue = syntheticDescriptor(16, 5);
+    const tr = new Tracker();
+    tr.update(makeFrame([makeDetected(BASE, red), makeDetected(at(BASE, 0.08), blue)], 0));
+    // Next frame: they swapped places. Position alone would swap the ids.
+    tr.update(makeFrame([makeDetected(at(BASE, 0.03), blue), makeDetected(at(BASE, 0.05), red)], DT));
+    const ts = tr.tracks(DT + 5);
+    expect(ts).toHaveLength(2);
+    const redTrack = ts.find((t) => t.id === 1)!;
+    expect(redTrack.descriptor![0]).toBeCloseTo(red[0], 6);
+    expect(ts.find((t) => t.id === 2)!.descriptor![16]).toBeCloseTo(blue[16], 6);
+  });
+
   it('rejects a size jump that pushes the cost over the gate', () => {
     const tr = new Tracker();
     tr.update(makeFrame([makeDetected(BASE)], 0));

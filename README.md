@@ -43,7 +43,7 @@ Progressive Web App (PWA). This is the first proof of concept.
   them it sweeps across the screen through your crosshair. A person under the crosshair always wins over the crystal.
 - **Server-authoritative rules**: damage, kills, respawns with spawn protection, friendly fire off in teams,
   shot-rate checks, bonus claims and rewards, kill feed, results with score, K/D, accuracy and headshots.
-- **Outfit scan** to tell players apart by their clothes in games with 3+ players.
+- **Outfit scan** to tell players apart, and from other people in the room, by their clothes.
 - **Practice mode**: offline, every detected person becomes a training dummy, and three hovering **practice
   drones** give you targets even in an empty room. With the phone's motion sensors they stay put in the room as
   you turn (iPhone asks for "Motion & Orientation" access when you tap Practice); without them they fly around on
@@ -303,7 +303,7 @@ npm run e2e              # production build + Playwright
 | Stuck on "Loading pose model" | The AR data (~21 MB: model + WASM) downloads once, right after the app first opens (progress on the home screen; **Retry** there if it failed); later starts use the cache. On a server, make sure `npm install` downloaded the models (`npm run assets` retries). |
 | Low frame rate / hot phone | Home → settings → Model **Lite** (the default). Close other apps; keep the phone out of power-saving mode. |
 | People not detected | More light, avoid backlight (windows behind people), keep the head, shoulders and hips in view. Far away: use the **scope**, which analyses only the zoomed area. |
-| Wrong names on people | Everyone scans their outfit (3+ players), in the playing light, wearing clearly different colours; rescan after changing clothes. |
+| Wrong names on people | Everyone scans their outfit, in the playing light, wearing clearly different colours; rescan after changing clothes. |
 | Others cannot join | Everyone must use the same server URL (not `localhost`); check the code; a room without connected players is deleted after 2 minutes. |
 | Install / offline does not work | Service workers need a *trusted* certificate: use the Cloudflare tunnel or a deployed HTTPS URL, not `npm run lan`. |
 

@@ -1,5 +1,5 @@
 # ADR-0004: Tell players apart by outfit colour signatures
-- Status: Accepted
+- Status: Accepted (matching rules refined by ADR-0035)
 - Date: 2026-12-17
 - Decided by: engineering
 

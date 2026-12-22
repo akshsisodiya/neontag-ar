@@ -16,7 +16,7 @@ import {
   unionRect,
   type PixelRect,
 } from './descriptor';
-import { addNoise, makeImage, paintPerson, type RGB, syntheticDescriptor, uprightPose } from './test-helpers';
+import { addNoise, fillRect, makeImage, paintPerson, type RGB, syntheticDescriptor, uprightPose } from './test-helpers';
 
 const WALL: RGB = [205, 203, 200];
 const BLACK: RGB = [18, 18, 20];
@@ -163,6 +163,22 @@ describe('computeDescriptor', () => {
     expect(computeDescriptor(img, pose)).toBeNull();
     const pose2 = uprightPose({ cx: -0.4, shoulderY: 0.3, shoulderW: 0.3, torsoH: 0.25, thighH: 0.18 });
     expect(computeDescriptor(img, pose2)).toBeNull();
+  });
+
+  it('samples the shirt at the shoulders, not the neck, when the camera frames the face', () => {
+    const SKIN: RGB = [205, 150, 125];
+    const reference = person(BLUE, JEANS);
+    for (const shoulderY of [0.6, 0.75, 0.85]) {
+      const img = makeImage(640, 360, WALL);
+      const spec = { cx: 0.5, shoulderY, shoulderW: 0.35, torsoH: 0.9, thighH: 0.7 };
+      const pose = uprightPose({ ...spec, vis: { [LM.LEFT_HIP]: 0, [LM.RIGHT_HIP]: 0, [LM.LEFT_KNEE]: 0, [LM.RIGHT_KNEE]: 0 } });
+      paintPerson(img, pose, BLUE, null);
+      // Open collar: bare skin between the strips, down to the lower edge of the picture.
+      fillRect(img, 0.43 * 640, 0, 0.57 * 640, 360, SKIN);
+      const d = computeDescriptor(img, pose);
+      expect(d, `shoulders at ${shoulderY}`).not.toBeNull();
+      expect(dist(d!, reference)).toBeLessThan(0.15);
+    }
   });
 
   it('leaves the trousers region empty when the knees are not visible', () => {

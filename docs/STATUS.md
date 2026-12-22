@@ -1,6 +1,6 @@
 # Project status
 
-_Last updated: 2026-12-18. Update this file at every milestone (see `CLAUDE.md` → Rules)._
+_Last updated: 2026-12-22. Update this file at every milestone (see `CLAUDE.md` → Rules)._
 
 ## Where we are
 **Phase 1 — core proof of concept (PWA)** is functionally complete (see ADR-0009 for how it was built).
@@ -77,9 +77,11 @@ The tasks themselves are GitHub issues #2–#44 (ADR-0016); this is only the out
 - Fonts (Rajdhani / Orbitron) are not bundled; system fallback fonts are used.
 - Fixed during integration: the gun is smaller in landscape and mirrors to the left in left-handed mode
   (ADR-0014); the service-worker cache version is stamped on every build (ADR-0015); the lobby's "scan
-  needed" warning only appears with 3+ players.
-- With a single opponent, any person within outfit distance 0.6 is labelled as that opponent (confidence can
-  be as low as 0.3); the UI should treat low confidence as uncertain.
+  needed" warning appears from 2 players on (ADR-0035).
+- Identity (#61, ADR-0035), not yet verified on real phones: a player labels one person at most and needs outfit
+  evidence. A person seen first in a pure face close-up is "?" until the shirt has been visible once; somebody dressed
+  like a player can still be mistaken for them. Two players who did not scan see "?" in a crowd until the opponent has
+  been alone in view.
 - The damage vignette is tinted with the attacker's colour (deliberate, strong for big hits).
 - Kill-feed rows can briefly cover a nameplate when a head is at the very top of the frame.
 - On localhost the lobby QR / invite link points to localhost; use the server's Network URL on a LAN.

@@ -50,6 +50,18 @@ const GRID = 9;
 const MIN_REGION_SAMPLES = 12;
 const SHOULDER_MIN_V = 0.5;
 const JOINT_MIN_V = 0.3;
+/** Shirt patch depth (0 = shoulder line, 1 = hips) of a fully visible torso. */
+const SHIRT_T0 = 0.12;
+const SHIRT_T1 = 0.6;
+/**
+ * When less of the torso than this is in the picture (the camera frames the face), the middle of the patch is
+ * mostly neck and neckline: sample two strips just below the shoulder joints instead.
+ */
+const SHIRT_FULL_DEPTH = 0.5;
+const STRIP_T0 = 0.04;
+/** Strip position across the shoulders (mirrored for the other shoulder). */
+const STRIP_S0 = 0.06;
+const STRIP_S1 = 0.26;
 /** Estimated hip distance below the shoulders (in shoulder widths) when the hips are not visible. */
 const HIP_ESTIMATE_FACTOR = 1.3;
 
@@ -271,6 +283,21 @@ function descriptorQuads(landmarks: readonly Landmark[], W: number, H: number): 
   return { LS, RS, LH, RH, sw, knees };
 }
 
+/** How far down the torso (0 = shoulders, up to SHIRT_T1) its centre line stays inside the picture. */
+function visibleTorsoDepth(q: DescriptorQuads, W: number, H: number): number {
+  const x0 = (q.LS.x + q.RS.x) / 2;
+  const y0 = (q.LS.y + q.RS.y) / 2;
+  const dx = (q.LH.x + q.RH.x) / 2 - x0;
+  const dy = (q.LH.y + q.RH.y) / 2 - y0;
+  if (!(x0 >= 0 && x0 < W && y0 >= 0 && y0 < H)) return 0;
+  let t = SHIRT_T1;
+  if (dx > 0) t = Math.min(t, (W - 1 - x0) / dx);
+  else if (dx < 0) t = Math.min(t, -x0 / dx);
+  if (dy > 0) t = Math.min(t, (H - 1 - y0) / dy);
+  else if (dy < 0) t = Math.min(t, -y0 / dy);
+  return Math.max(0, t);
+}
+
 /**
  * The pixel rectangle (clamped to the W×H frame) that holds every pixel computeDescriptor may read for this
  * pose, or null when no descriptor is possible. Lets the caller read back only that part of the frame
@@ -328,7 +355,15 @@ export function computeDescriptor(img: ImageDataLike, landmarks: readonly Landma
   const out = new Array<number>(DESCRIPTOR_LENGTH).fill(0);
   const torsoLen = Math.hypot((LH.x + RH.x) / 2 - (LS.x + RS.x) / 2, (LH.y + RH.y) / 2 - (LS.y + RS.y) / 2);
   const shirtStep = neighbourhoodStep(sw * 0.6, torsoLen * 0.48);
-  const n0 = sampleRegion(img, LS, RS, LH, RH, 0.2, 0.8, 0.12, 0.6, shirtStep, out, SHIRT_OFFSET);
+  const depth = visibleTorsoDepth(q, W, H);
+  let n0: number;
+  if (depth >= SHIRT_FULL_DEPTH) {
+    n0 = sampleRegion(img, LS, RS, LH, RH, 0.2, 0.8, SHIRT_T0, SHIRT_T1, shirtStep, out, SHIRT_OFFSET);
+  } else if (depth > STRIP_T0) {
+    const step = neighbourhoodStep(sw * (STRIP_S1 - STRIP_S0), torsoLen * (depth - STRIP_T0));
+    n0 = sampleRegion(img, LS, RS, LH, RH, STRIP_S0, STRIP_S1, STRIP_T0, depth, step, out, SHIRT_OFFSET);
+    n0 += sampleRegion(img, LS, RS, LH, RH, 1 - STRIP_S1, 1 - STRIP_S0, STRIP_T0, depth, step, out, SHIRT_OFFSET);
+  } else return null;
   if (n0 < MIN_REGION_SAMPLES) return null;
   normalizeRegion(out, SHIRT_OFFSET);
 
@@ -382,6 +417,19 @@ export function descriptorDistance(
   }
   if (wsum <= 0) return null;
   return Math.min(1, Math.max(0, num / wsum));
+}
+
+/** Hellinger distance of the shirt region alone in [0,1]; null when either descriptor has no shirt. */
+export function shirtDistance(a: readonly number[] | null | undefined, b: readonly number[] | null | undefined): number | null {
+  if (!a || !b || a.length !== DESCRIPTOR_LENGTH || b.length !== DESCRIPTOR_LENGTH) return null;
+  const sa = regionSum(a, SHIRT_OFFSET);
+  const sb = regionSum(b, SHIRT_OFFSET);
+  if (!(sa > 1e-9) || !(sb > 1e-9)) return null;
+  let bc = 0;
+  for (let i = SHIRT_OFFSET; i < SHIRT_OFFSET + DESCRIPTOR_REGION_BINS; i++) {
+    if (a[i] > 0 && b[i] > 0) bc += Math.sqrt((a[i] / sa) * (b[i] / sb));
+  }
+  return Math.sqrt(Math.max(0, 1 - bc));
 }
 
 /** Mean per bin, then per-region renormalisation. Null when nothing usable was given. */

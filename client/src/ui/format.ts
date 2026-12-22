@@ -76,20 +76,20 @@ export function startBlockReason(room: RoomSnapshot): string | null {
   return null;
 }
 
-/** Players who have not scanned their outfit, when that matters (3+ players). */
 /**
- * Outfit scans only matter from 3 players on: with a single opponent every detected person is that opponent
- * (SPEC §5.5), so a 2-player game needs no scan.
+ * Outfit scans matter as soon as there is an opponent: they tell players apart, and tell players from other
+ * people in the room (SPEC §5.5, ADR-0035).
  */
 export function outfitScanMatters(playerCount: number): boolean {
-  return playerCount >= 3;
+  return playerCount >= 2;
 }
 
+/** Players who have not scanned their outfit, when that matters. */
 export function unscannedWarning(players: readonly PlayerState[]): string | null {
   if (!outfitScanMatters(players.length)) return null;
   const missing = players.filter((p) => !p.signature).length;
   if (missing === 0) return null;
-  return `${missing} of ${players.length} players still need to scan their outfit — with 3+ players the game can only tell people apart by their clothes.`;
+  return `${missing} of ${players.length} players still need to scan their outfit — the game tells players from other people by their clothes.`;
 }
 
 /** Why the match ended. With bonus targets the kill limit is a score limit (the wire keeps 'kill_limit', ADR-0034). */

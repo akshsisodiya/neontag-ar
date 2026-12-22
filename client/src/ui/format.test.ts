@@ -144,16 +144,17 @@ describe('lobby rules', () => {
     expect(startBlockReason(room([player('a'), player('b')], { phase: 'playing' }))).toBe('Match in progress');
   });
 
-  it('warns about unscanned outfits with 3+ players only', () => {
-    expect(unscannedWarning([player('a'), player('b')])).toBeNull();
+  it('warns about unscanned outfits as soon as there is an opponent', () => {
+    expect(unscannedWarning([player('a')])).toBeNull();
+    expect(unscannedWarning([player('a'), player('b')])).toMatch(/^2 of 2 players/);
     const sig = new Array<number>(56).fill(0);
     expect(unscannedWarning([player('a', { signature: sig }), player('b', { signature: sig }), player('c', { signature: sig })])).toBeNull();
     expect(unscannedWarning([player('a'), player('b', { signature: sig }), player('c')])).toMatch(/^2 of 3 players/);
   });
 
-  it('outfit scans only matter from 3 players on', () => {
+  it('outfit scans matter from 2 players on', () => {
     expect(outfitScanMatters(1)).toBe(false);
-    expect(outfitScanMatters(2)).toBe(false);
+    expect(outfitScanMatters(2)).toBe(true);
     expect(outfitScanMatters(3)).toBe(true);
     expect(outfitScanMatters(8)).toBe(true);
   });

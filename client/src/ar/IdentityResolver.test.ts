@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { IdentityCandidate, Track } from '../types';
 import { blendDescriptors, descriptorDistance } from './descriptor';
 import { IdentityResolver } from './IdentityResolver';
-import { syntheticDescriptor } from './test-helpers';
+import { syntheticDescriptor, uprightPose } from './test-helpers';
 
 // Shirt bins: 0 = red, 8 = green, 16 = blue (low saturation level); trousers bin 26 = grey, 5 = orange.
 // Different shirts + same trousers → distance 0.65; different shirts AND trousers → distance 1.
@@ -42,30 +42,54 @@ describe('IdentityResolver — no / one candidate', () => {
     expect(t.identity).toEqual({ playerId: null, confidence: 0 });
   });
 
-  it('assigns the single candidate when the distance is below 0.6, with confidence 1 − d/0.6 (min 0.3)', () => {
-    const r = new IdentityResolver();
+  it('assigns the single candidate below distance 0.5, with confidence 1 − d/0.6 (min 0.3)', () => {
     const near = track(1, RED);
-    const mid = track(2, blendDescriptors(RED, BLUE, 0.3));
-    const far = track(3, BLUE);
-    r.update([near, mid, far], [cand('alice', RED)], 0);
+    const mid = track(1, blendDescriptors(RED, BLUE, 0.3));
+    const far = track(1, BLUE);
+    for (const t of [near, mid, far]) new IdentityResolver().update([t], [cand('alice', RED)], 0);
     expect(near.identity).toEqual({ playerId: 'alice', confidence: 1 });
     const d = descriptorDistance(RED, mid.descriptor) as number;
     expect(d).toBeGreaterThan(0.05);
-    expect(d).toBeLessThan(0.6);
+    expect(d).toBeLessThan(0.5);
     expect(mid.identity.playerId).toBe('alice');
     expect(mid.identity.confidence).toBeCloseTo(Math.max(0.3, 1 - d / 0.6), 9);
-    // d = 0.65 ≥ 0.6: not this player.
     expect(far.identity).toEqual({ playerId: null, confidence: 0 });
   });
 
-  it('assigns with confidence 0.6 when the signature or the track descriptor is missing', () => {
+  it('without a scan, assigns the only person in view with confidence 0.6', () => {
+    const a = track(1, RED);
+    new IdentityResolver().update([a], [cand('alice', null)], 0);
+    expect(a.identity).toEqual({ playerId: 'alice', confidence: 0.6 });
+  });
+
+  it('without a scan, names nobody in a crowd, but keeps a person identified while alone', () => {
     const r = new IdentityResolver();
     const a = track(1, RED);
+    const b = track(2, BLUE);
+    r.update([a, b], [cand('alice', null)], 0);
+    expect([a.identity.playerId, b.identity.playerId]).toEqual([null, null]);
+    observe(a);
     r.update([a], [cand('alice', null)], 0);
-    expect(a.identity).toEqual({ playerId: 'alice', confidence: 0.6 });
+    expect(a.identity.playerId).toBe('alice');
+    for (let i = 0; i < 5; i++) {
+      observe(a, b);
+      r.update([a, b], [cand('alice', null)], 0);
+    }
+    expect([a.identity.playerId, b.identity.playerId]).toEqual(['alice', null]);
+  });
+
+  it('does not name a person whose outfit was never seen when the candidate is scanned', () => {
     const b = track(2, null);
     new IdentityResolver().update([b], [cand('bob', BLUE)], 0);
-    expect(b.identity).toEqual({ playerId: 'bob', confidence: 0.6 });
+    expect(b.identity.playerId).toBeNull();
+  });
+
+  it('does not accept matching trousers as a match when the shirt is different', () => {
+    // Shirt mostly different, same trousers: the overall distance is under 0.5, the shirt distance is not under 0.6.
+    const t = track(1, blendDescriptors(RED, BLUE, 0.75));
+    expect(descriptorDistance(RED, t.descriptor) as number).toBeLessThan(0.5);
+    new IdentityResolver().update([t], [cand('alice', RED)], 0);
+    expect(t.identity.playerId).toBeNull();
   });
 
   it('treats a malformed signature as missing', () => {
@@ -75,13 +99,26 @@ describe('IdentityResolver — no / one candidate', () => {
     expect(a.identity).toEqual({ playerId: 'alice', confidence: 0.6 });
   });
 
-  it('lets several people show the same single candidate', () => {
+  it('labels only the best match among several similar people', () => {
     const r = new IdentityResolver();
-    const a = track(1, RED);
-    const b = track(2, RED);
-    r.update([a, b], [cand('alice', RED)], 0);
-    expect(a.identity.playerId).toBe('alice');
-    expect(b.identity.playerId).toBe('alice');
+    const crowd = [track(1, blendDescriptors(RED, BLUE, 0.3)), track(2, RED), track(3, blendDescriptors(RED, BLUE, 0.4)), track(4, null)];
+    r.update(crowd, [cand('alice', RED)], 0);
+    expect(crowd.map((t) => t.identity.playerId)).toEqual([null, 'alice', null, null]);
+  });
+
+  it('moves the name to a clearly better match at once, and keeps it between equal ones', () => {
+    const r = new IdentityResolver();
+    const stranger = track(1, blendDescriptors(RED, BLUE, 0.3));
+    r.update([stranger], [cand('alice', RED)], 0);
+    expect(stranger.identity.playerId).toBe('alice');
+    const alice = track(2, RED);
+    const twin = track(3, RED);
+    observe(stranger);
+    r.update([stranger, alice], [cand('alice', RED)], 0);
+    expect([stranger.identity.playerId, alice.identity.playerId]).toEqual([null, 'alice']);
+    observe(stranger, alice);
+    r.update([twin, stranger, alice], [cand('alice', RED)], 0);
+    expect([twin.identity.playerId, alice.identity.playerId]).toEqual([null, 'alice']);
   });
 
   it('drops an identity only after 3 consecutive new observations disagree (hysteresis)', () => {
@@ -212,6 +249,7 @@ describe('IdentityResolver — several candidates', () => {
     const t = track(1, blendDescriptors(RED, BLUE, 0.2));
     r.update([t], [cand('alice', RED), cand('bob', BLUE), cand('carol', GREEN_ORANGE)], 0);
     expect(t.identity.playerId).toBe('alice');
+    t.descriptor = BLUE;
     observe(t);
     r.update([t], [cand('bob', BLUE), cand('carol', GREEN_ORANGE)], 0);
     expect(t.identity.playerId).toBe('bob');
@@ -234,13 +272,20 @@ describe('IdentityResolver — several candidates', () => {
     expect(t.identity.playerId).toBeNull();
   });
 
-  it('gives the unscanned player to one person only (the clearest mismatch)', () => {
+  it('names no stranger as the unscanned player when several people match nobody', () => {
     const r = new IdentityResolver();
     const a = track(1, GREEN_ORANGE);
     const b = track(2, syntheticDescriptor(10, 5));
-    r.update([a, b], [cand('alice', RED), cand('bob', BLUE), cand('ghost', null)], 0);
-    const ghosts = [a, b].filter((t) => t.identity.playerId === 'ghost');
-    expect(ghosts).toHaveLength(1);
+    const cands = [cand('alice', RED), cand('bob', BLUE), cand('ghost', null)];
+    r.update([a, b], cands, 0);
+    expect([a.identity.playerId, b.identity.playerId]).toEqual([null, null]);
+    // Identified while alone: keeps the name when the other person comes back.
+    observe(a);
+    r.update([a], cands, 0);
+    expect(a.identity.playerId).toBe('ghost');
+    observe(a, b);
+    r.update([a, b], cands, 0);
+    expect([a.identity.playerId, b.identity.playerId]).toEqual(['ghost', null]);
   });
 
   it('does not eliminate with two unscanned players, and unscanned players get no direct assignment', () => {
@@ -303,4 +348,71 @@ describe('IdentityResolver — bookkeeping', () => {
     r.update([t], cands, 0);
     expect(t.identity).toBe(before);
   });
+});
+
+describe('IdentityResolver — only the face visible', () => {
+  /** A track at horizontal position `cx`, first and last seen at `time`. */
+  const at = (id: number, descriptor: number[] | null, cx: number, time: number): Track => ({
+    ...track(id, descriptor),
+    landmarks: uprightPose({ cx, shoulderY: 0.9, shoulderW: 0.2, torsoH: 0.6, thighH: 0.4 }),
+    firstSeen: time,
+    lastSeen: time,
+  });
+  const single = [cand('alice', RED)];
+  const several = [cand('alice', RED), cand('bob', BLUE)];
+
+  for (const [name, cands] of [['one candidate', single], ['several candidates', several]] as const) {
+    it(`hands the identity to the track that replaces a lost person (${name})`, () => {
+      const r = new IdentityResolver();
+      const seen = at(1, RED, 0.5, 1000);
+      r.update([seen], [...cands], 1000);
+      expect(seen.identity.playerId).toBe('alice');
+      seen.stale = true;
+      const face = at(2, null, 0.55, 1200);
+      r.update([seen, face], [...cands], 1200);
+      expect([seen.identity.playerId, face.identity.playerId]).toEqual([null, 'alice']);
+      expect(face.identity.confidence).toBeLessThanOrEqual(0.5);
+      // Kept for as long as no outfit is seen ...
+      for (let i = 0; i < 10; i++) {
+        observe(face);
+        r.update([face], [...cands], 1300 + i * 100);
+      }
+      expect(face.identity.playerId).toBe('alice');
+      // ... and dropped once the outfit says it is somebody else.
+      face.descriptor = GREEN_ORANGE;
+      for (let i = 0; i < 20; i++) {
+        observe(face);
+        r.update([face], [...cands], 3000 + i * 100);
+      }
+      expect(face.identity.playerId).toBeNull();
+    });
+
+    it(`does not hand over to far, late, ambiguous or already present people (${name})`, () => {
+      const heirs: Track[][] = [
+        [at(2, null, 0.9, 1200)],
+        [at(2, null, 0.5, 2600)],
+        [at(2, null, 0.45, 1200), at(3, null, 0.55, 1200)],
+        [at(2, null, 0.5, 900)],
+      ];
+      for (const others of heirs) {
+        const r = new IdentityResolver();
+        r.update([at(1, RED, 0.5, 1000)], [...cands], 1000);
+        r.update(others, [...cands], 1200);
+        expect(others.map((t) => t.identity.playerId)).toEqual(others.map(() => null));
+      }
+    });
+
+    it(`an outfit match wins over an identity kept without outfit (${name})`, () => {
+      const r = new IdentityResolver();
+      const seen = at(1, RED, 0.5, 1000);
+      r.update([seen], [...cands], 1000);
+      const face = at(2, null, 0.5, 1200);
+      r.update([face], [...cands], 1200);
+      expect(face.identity.playerId).toBe('alice');
+      const alice = at(3, RED, 0.8, 1300);
+      observe(face);
+      r.update([face, alice], [...cands], 1300);
+      expect([face.identity.playerId, alice.identity.playerId]).toEqual([null, 'alice']);
+    });
+  }
 });

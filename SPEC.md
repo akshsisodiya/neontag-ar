@@ -24,8 +24,8 @@ This document is the contract between modules. Type-level contracts live in
    other host-only match settings behind **Edit** (mode FFA/Teams, kill limit, max health, respawn time; a
    read-only chip summary otherwise), host-only **Start** (needs ≥ 2 connected players) and kick buttons. The
    in-game HUD clock starts at the chosen length.
-   Tip text: *"Wear different coloured tops. With 3+ players everyone should scan their outfit so the game
-   can tell you apart."*
+   Tip text: *"Wear different coloured tops. Everyone should scan their outfit so the game can tell you
+   apart, and from other people in the room."*
 3. **Outfit scan (calibration)** — selfie camera by default (toggle: back camera, "let a friend scan you").
    Live mirrored preview with a skeleton guide; status prompts (step back / come closer / hold still /
    only one person please); progress ring; result swatch; **Save** uploads the signature (`signature` msg).
@@ -385,7 +385,9 @@ backgrounding) — `active` becomes false.
   - Region 0 "shirt": bilinear patch between shoulders (LS, RS) and hips (LH, RH):
     `P(s,t) = lerp(lerp(LS,RS,s), lerp(LH,RH,s), t)` for s ∈ [0.2, 0.8], t ∈ [0.12, 0.6]. If hips are
     unreliable (v < 0.3) estimate them as shoulders + down × 1.3 × shoulderWidth (down ⟂ shoulder line,
-    pointing away from the nose).
+    pointing away from the nose). When the torso's centre line leaves the picture at t < 0.5 (the camera frames the
+    face), sample two strips below the shoulder joints instead: s ∈ [0.06, 0.26] and [0.74, 0.94], t from 0.04 to
+    where the picture ends (9 × 9 each).
   - Region 1 "trousers": patch between hips (LH, RH) and knees (LK, RK) for s ∈ [0.15, 0.85],
     t ∈ [0.15, 0.6]; only if both knees have v ≥ 0.3, else the region is all zeros.
   - Sample a 9 × 9 grid of (s,t) per region, skipping pixels outside the image; average a 3 × 3 pixel
@@ -408,7 +410,8 @@ backgrounding) — `active` becomes false.
 ### 5.4 Tracker
 - Match detections to existing tracks greedily by cost = distance between shoulder midpoints divided by
   max(shoulder width, 0.04) (normalized coords, aspect-corrected using videoWidth/videoHeight), gated at cost
-  < 1.5; plus a small penalty for scale change. Unmatched detections → new tracks (ids increasing from 1).
+  < 1.5; plus a small penalty for scale change. Among matches within the gate, 0.6 · outfit distance is added to the
+  cost, so people who cross paths keep their track. Unmatched detections → new tracks (ids increasing from 1).
 - Smoothing: One Euro filter per landmark coordinate (implement in `OneEuro.ts`; tuned so a still person's
   jitter is strongly reduced while a walking person lags < ~1 frame). Visibility smoothed with a simple EMA.
 - Coasting: an unmatched track stays for 450 ms with `stale = true`; `alpha` fades from 1 to 0 over the last
@@ -420,16 +423,24 @@ backgrounding) — `active` becomes false.
 ### 5.5 IdentityResolver
 Given tracks and candidates (= the *other* players in the room, see §7.3):
 - No candidates → all identities null.
-- **One candidate**: if both the candidate's signature and the track's descriptor exist, assign when
-  distance < 0.6 (confidence = 1 − d/0.6, min 0.3), otherwise null; if either is missing → assign with
-  confidence 0.6. (Several tracks may then show the same player — fine.)
+- A player labels **at most one person** (ADR-0035). "Held" below = the track already has that identity.
+- **One candidate, scanned**: a track qualifies when distance < 0.5 and shirt-only distance < 0.6 (held: 0.6 and
+  0.75). The closest one wins; a held, non-stale track gets a 0.1 bonus. Confidence = 1 − d/0.6, min 0.3. A track
+  without descriptor is never newly assigned.
+- **One candidate, not scanned**: assigned (confidence 0.6) only to a person who is alone in view (one non-stale
+  track); that track keeps the identity when others appear.
 - **Several candidates**: per (track, candidate) keep an evidence EMA `e ← 0.8·e + 0.2·(1 − d)` (d =
   descriptor distance; candidates without signature contribute evidence 0.4). Each update, solve a
   one-to-one assignment maximizing total evidence (Hungarian, `Hungarian.ts`). Accept a pair when
-  `e ≥ 0.45` and it beats the track's runner-up by ≥ 0.03 (runner-up = the best alternative assignment for that track,
-  counting the evidence lost by moving another track out of the way); confidence = clamp((e − 0.35)/0.4, 0, 1).
-  Elimination: if exactly one candidate has no signature and a track's best signed distance > 0.65, assign it
-  that candidate with confidence 0.4.
+  `e ≥ 0.5` (held: 0.45), the shirt-only distance is < 0.6 (held: 0.75) and it beats the track's runner-up by ≥ 0.03
+  (runner-up = the best alternative assignment for that track, counting the evidence lost by moving another track
+  out of the way); confidence = clamp((e − 0.35)/0.4, 0, 1).
+  Elimination: if exactly one candidate has no signature, the only unmatched person in view gets it with confidence
+  0.4 when their best signed distance is > 0.65; a held track keeps it when others appear.
+- **No outfit visible** (track without descriptor): a held identity is kept unless another track matches that player.
+  **Hand-over**: a track without descriptor and identity takes over a player's identity (confidence ≤ 0.5) when it
+  first appeared ≤ 1.5 s after that player's track was last seen and within 1.5 body widths of it, and it is the only
+  such track.
 - Hysteresis: an existing identity is replaced only after the new choice wins 3 consecutive updates
   (immediate when the current identity is null or no longer a candidate).
 - Evidence for tracks that disappeared is dropped.
@@ -443,7 +454,8 @@ The game applies the same zoom to the `<video>` via CSS `transform: scale(zoom)`
 calibration screen mirrors the video via CSS `scaleX(-1)` and uses `mirror: true`.
 
 ### 5.7 BodyModel (screen space)
-Built from smoothed landmarks mapped with the viewport. Requires both shoulders with v ≥ 0.2 (else null).
+Built from smoothed landmarks mapped with the viewport. Requires both shoulders with v ≥ 0.2, or the
+nose and both ears with v ≥ 0.5 (face close-up; the predicted shoulder positions are used), else null.
 - `scale` = shoulder distance, robustified: `max(|LS−RS|, 0.45·|shoulderMid − hipMid|, 1.5·|LE−RE|, 10px)`
   (only reliable parts, v ≥ 0.3).
 - `down` = unit(hipMid − shoulderMid) if hips reliable, else unit vector from nose to shoulderMid, else (0,1).
