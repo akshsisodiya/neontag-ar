@@ -193,6 +193,16 @@ describe('computeDescriptor', () => {
     expect(computeDescriptor(img, pose)).not.toBeNull();
   });
 
+  it('reads the outfit of a person standing sideways with the face to the camera', () => {
+    const img = makeImage(640, 360, WALL);
+    const pose = uprightPose({ cx: 0.5, shoulderY: 0.3, shoulderW: 0.03, torsoH: 0.3, thighH: 0.25 });
+    // Turning the body narrows the shoulders, not the head.
+    pose[LM.LEFT_EAR].x = 0.525;
+    pose[LM.RIGHT_EAR].x = 0.475;
+    paintPerson(img, pose, BLUE, JEANS);
+    expect(dist(computeDescriptor(img, pose)!, person(BLUE, JEANS))).toBeLessThan(0.3);
+  });
+
   it('leaves the trousers region empty when the knees are not visible', () => {
     const img = makeImage(240, 400, WALL);
     const pose = uprightPose({

@@ -400,7 +400,7 @@ backgrounding) — `active` becomes false.
   - Region layout: `[24 chromatic bins][4 achromatic bins]`; region 0 at offset 0, region 1 at offset 28.
 - Each region L1-normalized; a region with < 12 valid samples is all zeros. `computeDescriptor` returns null
   if region 0 is empty, shoulders are unreliable (v < 0.5), or the body is squeezed into a face: nose and both ears
-  v ≥ 0.5, and nose to shoulder line < 0.4 shoulder widths or shoulder width < 2 ear distances.
+  v ≥ 0.5, and nose to shoulder line < 0.4 shoulder widths.
 - `descriptorDistance(a, b)`: per region Hellinger `h = sqrt(max(0, 1 − Σ sqrt(aᵢ·bᵢ)))`; result
   `sqrt((0.65·h_shirt² + 0.35·h_trousers²) / Σ weights)`; trousers empty in either descriptor are skipped; no shirt in
   both → null. Range [0, 1].
@@ -432,12 +432,14 @@ once per new detection; a *reading* is a new outfit view (`descriptorSeq` change
 - **Limit**: 0.5; 0.6 with one opponent and no bystanders around.
 - **Acquire**: 3 consecutive readings (partial views count) of a non-stale track with d ≤ limit, 0.05 better than to any
   other player and 0.05 better than any other person in view is to this player (people / players already locked by outfit
-  elsewhere and duplicate poses are left out). It takes 6 readings when the player is locked by outfit to another track or
+  elsewhere and duplicate poses are left out). An outfit not seen for 10 detections is outdated: it no longer counts
+  among the other people, and its holder only blocks someone who fits worse by > 0.15. It takes 6 readings when the player is locked by outfit to another track or
   the track already has another name; never while the player's outfit-locked track is stale.
 - **Release**: d > 0.7 on 4 consecutive full views (2 for a carried or assumed lock); partial views and frames without an
   outfit never count. That track gets the name again only by outfit.
 - **Carry-over**: a track without name and without full view takes the name of a stale or lost track (not an assumed one)
-  if it first appeared ≤ 1.5 s after that one was last seen, within 1.5 body widths, size ratio ≤ 1.6, and no other track fits.
+  if it first appeared ≤ 1.5 s after that one was last seen, within 1.5 body widths, size ratio ≤ 1.6, if it is by far (half the
+  distance) the nearest such track for that player and that player by far the nearest lost one for the track.
 - **Assume** (3 detections): exactly one person without a name is in view and nobody holds the player. One scanned
   opponent: only without any outfit view and without bystanders around (dropped when some appear). One unscanned opponent:
   always. Several opponents, exactly one unscanned: no bystanders around, full view, d > 0.65 to all others.

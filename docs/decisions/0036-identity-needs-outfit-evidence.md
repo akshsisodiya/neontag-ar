@@ -27,14 +27,16 @@ One rule set for any number of opponents (`IdentityResolver`, SPEC §5.5):
 - **Seeing no outfit, or only part of it, never speaks against a lock.** Four full views of a clearly different outfit
   (> 0.7) end it.
 - **Carry-over:** a new track without a full outfit view takes the name of the person lost at the same place and size
-  within 1.5 s, if it is the only one that fits.
+  within 1.5 s, if both are by far the nearest fit for each other.
 - **Assumption** (confidence 0.4): only a person who is alone in view can be the opponent without any comparison. For a
   scanned opponent it ends as soon as somebody else shows up. The outfit of an unscanned opponent is learned on the
   phone (never sent), so they are found again among others.
 - **Outfit distance** is a root mean square of shirt and trousers: a different shirt alone gives 0.8, not 0.65.
 - **Partial views:** with the torso cut off, the visible band below the shoulders is sampled and flagged as partial. It
   can identify a player, but it never alters a full view and is not accepted by the outfit scan.
-- Implausible bodies (shoulders at nose height or barely wider than the face) give no outfit.
+- An outfit not seen for 10 detections no longer keeps the name from somebody else who matches (nearly) as well.
+- Implausible bodies (shoulders at nose height) give no outfit. Shoulder width is not used: it shrinks when a real person
+  stands sideways.
 - The tracker keeps people who cross paths apart by outfit. A clearly visible face makes a body without shoulders.
 - The lobby asks for scans from 2 players on.
 
@@ -58,14 +60,15 @@ do not predict accuracy in a real room):
 | 1, scanned | strangers labelled | 22 % | 5 % |
 | | player named on body / face views | 84 / 93 % (*) | 68 / 61 % |
 | 1, not scanned | strangers labelled | 100 % | 9 % |
-| 3, scanned | strangers labelled | 13 % | 11 % |
-| | player named on body / face views | 76 / 14 % | 66 / 52 % |
+| 3, scanned | strangers labelled | 14 % | 12 % |
+| | player named on body / face views | 77 / 13 % | 67 / 48 % |
 
 (*) Before, anyone without a visible outfit was named, so the face figure includes every stranger's face too.
 
 - In a crowd, a face seen before any of the shirt stays "?". One look at the shirt is enough.
 - Someone dressed like a player can still be labelled, above all in black, white or grey.
-- If another person's face replaces the player's in the same spot at once, the name stays until a shirt is seen.
+- If another person's face replaces the player's in the same spot at once, the name stays until a shirt is seen (theirs, or the
+  player's elsewhere in view).
 - Two players without scans: a stranger who is alone in view is taken for the opponent and keeps the name while they
   stay in view; with a spectator always in view nobody is named. Scanning solves both.
 - The real player is missed somewhat more often in very different light: scan in the room where you play.

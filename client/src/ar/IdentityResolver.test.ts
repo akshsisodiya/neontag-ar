@@ -250,6 +250,36 @@ describe('IdentityResolver — only the face visible', () => {
     });
   }
 
+  it('gives each of two lost players their own name back, whatever the room order', () => {
+    const a = { x: 0.43, w: 0.12, outfit: RED };
+    const b = { x: 0.57, w: 0.12, outfit: BLUE };
+    const faceA = { ...a, outfit: null };
+    const faceB = { ...b, outfit: null };
+    for (const cands of [several(), several().reverse()]) {
+      const oneByOne = new Room(cands).see({ a, b }, 5).see({}, 7).see({ faceB }, 3).see({ faceB, faceA }, 5);
+      expect([oneByOne.who('faceA'), oneByOne.who('faceB')]).toEqual(['alice', 'bob']);
+      const together = new Room(cands).see({ a, b }, 5).see({}, 7).see({ faceB, faceA }, 5);
+      expect([together.who('faceA'), together.who('faceB')]).toEqual(['alice', 'bob']);
+      // A face halfway between them could be either.
+      const middle = new Room(cands).see({ a, b }, 5).see({}, 7).see({ m: { x: 0.5, w: 0.12, outfit: null } }, 5);
+      expect(middle.who('m')).toBeNull();
+    }
+  });
+
+  it('gives the name back to the player when a stranger took over their track and shows only the face', () => {
+    for (const cands of [scanned(), several()]) {
+      const r = new Room(cands).see({ track: { x: 0.4, outfit: RED } }, 8);
+      // The same track now shows a stranger's face; the player stands beside them in full view.
+      r.see({ track: { x: 0.45, outfit: null }, player: { x: 0.7, outfit: reddish(0.05) } }, 20);
+      expect([r.who('track'), r.who('player')]).toEqual([null, 'alice']);
+      // Somebody who only resembles the player does not get it that way.
+      const s = new Room(cands).see({ track: { x: 0.4, outfit: RED } }, 8);
+      s.see({ track: { x: 0.45, outfit: null }, other: { x: 0.7, outfit: reddish(0.4) } }, 40);
+      expect(s.who('track')).toBe('alice');
+      expect(s.who('other')).not.toBe('alice');
+    }
+  });
+
   it('assumes a lone face is the only opponent, until somebody else shows up', () => {
     const r = new Room(scanned()).see({ a: { x: 0.4, outfit: null } }, 3);
     expect(r.who('a')).toBe('alice');

@@ -12,6 +12,8 @@ to ADRs / designs for details.
 - Final version: `IdentityResolver` rewritten as locks (acquire / hold / release / carry over / assume), RMS outfit
   distance, partial outfit views, implausible bodies ignored, tracker separates people by outfit, face-only bodies. The
   lobby asks for a scan from 2 players on. `Hungarian.ts` removed.
+- A last review of the final version found 3 more faults, fixed with tests: a face-only stranger could keep a player's name
+  from them, two players lost side by side could swap names, and people standing sideways had no outfit.
 - Lesson: the crowd limit was dead code with 3 opponents (the view rarely shows more people than opponents); only the
   simulation showed it.
 - Next: owner tries it in a crowd (#8), limits tuned from that (#9). Open question for the owner: naming an unscanned

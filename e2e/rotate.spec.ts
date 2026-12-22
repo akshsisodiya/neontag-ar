@@ -282,7 +282,10 @@ test('rotate prompt: the outfit scan pauses while the phone is upright', async (
     await page.getByTestId('home-scan').click();
     await waitRoute(page, 'calibrate');
     await turn(page, ANDROID_LANDSCAPE);
-    await expect.poll(async () => (await calibrationState(page))?.status ?? null, { timeout: 90_000 }).toBe('capturing');
+    // Capturing lasts only a second or two: poll fast enough not to miss it on a busy machine.
+    await expect
+      .poll(async () => (await calibrationState(page))?.status ?? null, { timeout: 90_000, intervals: [50] })
+      .toBe('capturing');
     await turn(page, ANDROID_PORTRAIT);
     await expect(page.getByTestId('rotate-prompt')).toBeVisible();
     await expect.poll(async () => (await calibrationState(page))?.paused ?? null).toBe(true);

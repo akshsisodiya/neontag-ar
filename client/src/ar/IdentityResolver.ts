@@ -21,6 +21,10 @@ export interface IdentityOptions {
   keepDistance: number;
   /** Required lead over the next best player and over the next best person. */
   lead: number;
+  /** An outfit not seen for this many detections is outdated: it no longer blocks somebody who fits (nearly) as well. */
+  outdatedAfter: number;
+  /** How much worse than that outdated reading the other person may fit (the same person varies by about this much). */
+  outdatedTolerance: number;
   /** Consecutive winning readings to name a person / to take a name from a person identified by outfit. */
   acquireAfter: number;
   takeOverAfter: number;
@@ -48,6 +52,8 @@ export const DEFAULT_IDENTITY_OPTIONS: Readonly<IdentityOptions> = Object.freeze
   acceptAlone: 0.6,
   keepDistance: 0.7,
   lead: 0.05,
+  outdatedAfter: 10,
+  outdatedTolerance: 0.15,
   acquireAfter: 3,
   takeOverAfter: 6,
   releaseAfter: 4,
@@ -103,6 +109,8 @@ interface Person extends Place {
   seenOutfits: number;
   newFrame: boolean;
   newOutfit: boolean;
+  /** Detections since the last outfit reading. */
+  outfitAge: number;
   /** Outfit distance to each player (only players with a known outfit). */
   distances: Map<Player, number>;
   /** Players this person was shown not to be: only an outfit match can name them so again. */
@@ -218,6 +226,8 @@ export class IdentityResolver implements IdentityResolverApi {
       p.seenFrames = t.matchedFrames;
       p.seenOutfits = t.descriptorSeq;
       if (p.newFrame) measurePlace(t.landmarks, p);
+      if (p.newOutfit) p.outfitAge = 0;
+      else if (p.newFrame) p.outfitAge++;
     }
     if (this.byTrack.size > tracks.length) {
       for (const [id, p] of this.byTrack) {
@@ -318,7 +328,11 @@ export class IdentityResolver implements IdentityResolverApi {
       const d = p.distances.get(pl);
       if (d === undefined || d > bestD) continue;
       // Already identified on somebody who fits clearly better.
-      if (heldByOther(pl, p) && (pl.holder?.distances.get(pl) ?? 0) + lead < d) continue;
+      const { holder } = pl;
+      if (holder && heldByOther(pl, p)) {
+        const tolerance = holder.outfitAge >= this.opts.outdatedAfter ? this.opts.outdatedTolerance : lead;
+        if ((holder.distances.get(pl) ?? 0) + tolerance < d) continue;
+      }
       best = pl;
       bestD = d;
     }
@@ -330,7 +344,7 @@ export class IdentityResolver implements IdentityResolverApi {
       if ((p.distances.get(pl) ?? 1) < bestD + lead) return null;
     }
     for (const q of this.people) {
-      if (q === p || q.track.stale || samePlace(p, q)) continue;
+      if (q === p || q.track.stale || q.outfitAge >= this.opts.outdatedAfter || samePlace(p, q)) continue;
       if (q.lock && q.lock !== best && q.kind === 'outfit') continue;
       if ((q.distances.get(best) ?? 1) < bestD + lead) return null;
     }
@@ -339,29 +353,45 @@ export class IdentityResolver implements IdentityResolverApi {
 
   /**
    * The detector sometimes drops a person for a moment (fast pans, close-ups) and the tracker starts a new track.
-   * If it shows no full outfit, it takes the name of the person lost at that place, unless two tracks could be them.
+   * If it shows no full outfit, it takes the name of the person lost at that place, unless it is unclear who it is:
+   * the track must be by far the nearest for this player, and this player by far the nearest for the track.
    */
   private carryOver(pl: Player, now: number): void {
+    let heir: Person | null = null;
+    let best = Number.POSITIVE_INFINITY;
+    let second = Number.POSITIVE_INFINITY;
+    for (const p of this.people) {
+      const d = this.heirDistance(pl, p, now);
+      if (d < best) {
+        second = best;
+        best = d;
+        heir = p;
+      } else if (d < second) second = d;
+    }
+    if (!heir || !clearlyNearer(best, second)) return;
+    for (const other of this.players) {
+      if (other !== pl && !clearlyNearer(best, this.heirDistance(other, heir, now))) return;
+    }
+    lock(heir, pl, 'carried');
+  }
+
+  /** How far (body widths) this new track is from where the player was lost; Infinity when it cannot be them. */
+  private heirDistance(pl: Player, p: Person, now: number): number {
     const { carryMs, carryDistance, carrySizeRatio } = this.opts;
+    const none = Number.POSITIVE_INFINITY;
     const old = pl.holder;
-    if (old && (!old.track.stale || old.kind === 'assumed')) return;
+    if (old && (!old.track.stale || old.kind === 'assumed')) return none;
     const from: Place = old ?? pl.lost;
     const at = old ? old.track.lastSeen : pl.lostAt;
-    // The new track shows up a little after it was born (Tracker confirmation), hence the margin.
-    if (now - at > carryMs + 500) return;
-    let heir: Person | null = null;
-    for (const p of this.people) {
-      const { track } = p;
-      if (p === old || p.lock || track.stale || p.rejected.has(pl)) continue;
-      if (track.descriptor && !track.descriptorPartial) continue;
-      if (track.firstSeen <= at || track.firstSeen - at > carryMs) continue;
-      const big = Math.max(p.w, from.w);
-      if (big > carrySizeRatio * Math.min(p.w, from.w)) continue;
-      if (Math.hypot(p.x - from.x, p.y - from.y) > carryDistance * big) continue;
-      if (heir) return;
-      heir = p;
-    }
-    if (heir) lock(heir, pl, 'carried');
+    const { track } = p;
+    // A new track shows up a little after it was born (Tracker confirmation), hence the margin.
+    if (now - at > carryMs + 500 || p === old || p.lock || track.stale || p.rejected.has(pl)) return none;
+    if (track.descriptor && !track.descriptorPartial) return none;
+    if (track.firstSeen <= at || track.firstSeen - at > carryMs) return none;
+    const big = Math.max(p.w, from.w);
+    if (big > carrySizeRatio * Math.min(p.w, from.w)) return none;
+    const d = Math.hypot(p.x - from.x, p.y - from.y) / big;
+    return d <= carryDistance ? d : none;
   }
 
   /** Nothing to compare with: only a person alone in view can be the opponent. */
@@ -443,6 +473,7 @@ function newPerson(track: Track): Person {
     seenOutfits: -1,
     newFrame: false,
     newOutfit: false,
+    outfitAge: 0,
     distances: new Map(),
     rejected: new Set(),
     contradictions: 0,
@@ -471,6 +502,11 @@ function unlock(p: Person): void {
   p.wins = 0;
   p.alone = 0;
   p.lockedViews = 0;
+}
+
+/** At most half as far; false when both are practically the same distance away. */
+function clearlyNearer(d: number, other: number): boolean {
+  return other === Number.POSITIVE_INFINITY || (d < 0.5 * other && other - d > 0.25);
 }
 
 /** Identified by outfit on somebody else. */

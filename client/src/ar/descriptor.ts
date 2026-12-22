@@ -63,11 +63,11 @@ const PARTIAL_MIN_DEPTH = 0.05;
 const PARTIAL_S0 = 0.06;
 /**
  * The pose model sometimes squeezes a whole body into a face. When the face is clearly visible, real shoulders are
- * at least this far below the nose (in shoulder widths) and this many ear distances wide.
+ * at least this far below the nose (in shoulder widths). Shoulder width itself proves nothing: it shrinks when a
+ * person stands sideways.
  */
 const FACE_MIN_V = 0.5;
 const MIN_NOSE_HEIGHT = 0.4;
-const MIN_SHOULDERS_PER_EARS = 2;
 /** Estimated hip distance below the shoulders (in shoulder widths) when the hips are not visible. */
 const HIP_ESTIMATE_FACTOR = 1.3;
 
@@ -245,12 +245,9 @@ interface DescriptorQuads {
 
 function bodyInsideFace(landmarks: readonly Landmark[], LS: P2, RS: P2, sw: number, W: number, H: number): boolean {
   const nose = landmarks[LM.NOSE];
-  const le = landmarks[LM.LEFT_EAR];
-  const re = landmarks[LM.RIGHT_EAR];
-  if (vis(nose) < FACE_MIN_V || vis(le) < FACE_MIN_V || vis(re) < FACE_MIN_V) return false;
+  if (vis(nose) < FACE_MIN_V || vis(landmarks[LM.LEFT_EAR]) < FACE_MIN_V || vis(landmarks[LM.RIGHT_EAR]) < FACE_MIN_V) return false;
   const noseHeight = Math.hypot((LS.x + RS.x) / 2 - nose.x * W, (LS.y + RS.y) / 2 - nose.y * H);
-  const ears = Math.hypot((le.x - re.x) * W, (le.y - re.y) * H);
-  return noseHeight < MIN_NOSE_HEIGHT * sw || sw < MIN_SHOULDERS_PER_EARS * ears;
+  return noseHeight < MIN_NOSE_HEIGHT * sw;
 }
 
 function descriptorQuads(landmarks: readonly Landmark[], W: number, H: number): DescriptorQuads | null {
