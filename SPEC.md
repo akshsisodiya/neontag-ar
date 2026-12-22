@@ -386,8 +386,8 @@ backgrounding) — `active` becomes false.
     `P(s,t) = lerp(lerp(LS,RS,s), lerp(LH,RH,s), t)` for s ∈ [0.2, 0.8], t ∈ [0.12, 0.6]. If hips are
     unreliable (v < 0.3) estimate them as shoulders + down × 1.3 × shoulderWidth (down ⟂ shoulder line,
     pointing away from the nose). When the torso's centre line leaves the picture at t < 0.5 (the camera frames the
-    face), sample two strips below the shoulder joints instead: s ∈ [0.06, 0.26] and [0.74, 0.94], t from 0.04 to
-    where the picture ends (9 × 9 each).
+    face), the grid covers s ∈ [0.06, 0.94], t from 0.04 to where the picture ends (at least 0.05, else null). This is
+    a **partial** view (`isPartialView`, `DetectedPose.descriptorPartial`, never sent to the server).
   - Region 1 "trousers": patch between hips (LH, RH) and knees (LK, RK) for s ∈ [0.15, 0.85],
     t ∈ [0.15, 0.6]; only if both knees have v ≥ 0.3, else the region is all zeros.
   - Sample a 9 × 9 grid of (s,t) per region, skipping pixels outside the image; average a 3 × 3 pixel
@@ -399,10 +399,11 @@ backgrounding) — `active` becomes false.
     the 12 hue bin centres (`30°·k + 15°`), circular; bin index `sl * 12 + hueBin`.
   - Region layout: `[24 chromatic bins][4 achromatic bins]`; region 0 at offset 0, region 1 at offset 28.
 - Each region L1-normalized; a region with < 12 valid samples is all zeros. `computeDescriptor` returns null
-  if region 0 is empty or shoulders are unreliable (v < 0.5).
-- `descriptorDistance(a, b)`: per region Hellinger `h = sqrt(max(0, 1 − Σ sqrt(aᵢ·bᵢ)))`; weights shirt 0.65,
-  trousers 0.35; regions that are empty in either descriptor are skipped and weights renormalized; no common
-  region → null. Range [0, 1].
+  if region 0 is empty, shoulders are unreliable (v < 0.5), or the body is squeezed into a face: nose and both ears
+  v ≥ 0.5, and nose to shoulder line < 0.4 shoulder widths or shoulder width < 2 ear distances.
+- `descriptorDistance(a, b)`: per region Hellinger `h = sqrt(max(0, 1 − Σ sqrt(aᵢ·bᵢ)))`; result
+  `sqrt((0.65·h_shirt² + 0.35·h_trousers²) / Σ weights)`; trousers empty in either descriptor are skipped; no shirt in
+  both → null. Range [0, 1].
 - `averageDescriptors`: mean per bin, then per-region renormalization. `descriptorSwatch`: dominant colour of
   region 0 as `#RRGGBB` (chromatic mass > 0.35 → hue of the heaviest chromatic bin pair with s = 0.45/0.8,
   v = 0.85; else the heaviest achromatic bin → `#141414`, `#555555`, `#9a9a9a`, `#e6e6e6`).
@@ -411,39 +412,38 @@ backgrounding) — `active` becomes false.
 - Match detections to existing tracks greedily by cost = distance between shoulder midpoints divided by
   max(shoulder width, 0.04) (normalized coords, aspect-corrected using videoWidth/videoHeight), gated at cost
   < 1.5; plus a small penalty for scale change. Among matches within the gate, 0.6 · outfit distance is added to the
-  cost, so people who cross paths keep their track. Unmatched detections → new tracks (ids increasing from 1).
+  cost (full with full, partial with partial views), so people who cross paths keep their track. Two full views with
+  distance > 0.7 never match when the person would have moved > 0.5 body sizes. Unmatched detections → new tracks (ids increasing from 1).
 - Smoothing: One Euro filter per landmark coordinate (implement in `OneEuro.ts`; tuned so a still person's
   jitter is strongly reduced while a walking person lags < ~1 frame). Visibility smoothed with a simple EMA.
 - Coasting: an unmatched track stays for 450 ms with `stale = true`; `alpha` fades from 1 to 0 over the last
   300 ms; then removed. A track is only *returned* by `tracks()` after it has been matched in ≥ 2 frames OR
   exists for ≥ 150 ms (suppresses one-frame false positives), except that the very first detection frame
   ever shows immediately.
-- Descriptor: running average `0.8·old + 0.2·new` (per-region renormalized) when a new descriptor exists.
+- Descriptor: running average `0.8·old + 0.2·new` (per-region renormalized) when a new descriptor exists. The first full view
+  replaces partial ones; a partial view never alters a full one. `descriptorPartial`, `descriptorSeq` (+1 per view used).
 
 ### 5.5 IdentityResolver
 Given tracks and candidates (= the *other* players in the room, see §7.3):
 - No candidates → all identities null.
-- A player labels **at most one person** (ADR-0036). "Held" below = the track already has that identity.
-- **One candidate, scanned**: a track qualifies when distance < 0.5 and shirt-only distance < 0.6 (held: 0.6 and
-  0.75). The closest one wins; a held, non-stale track gets a 0.1 bonus. Confidence = 1 − d/0.6, min 0.3. A track
-  without descriptor is never newly assigned.
-- **One candidate, not scanned**: assigned (confidence 0.6) only to a person who is alone in view (one non-stale
-  track); that track keeps the identity when others appear.
-- **Several candidates**: per (track, candidate) keep an evidence EMA `e ← 0.8·e + 0.2·(1 − d)` (d =
-  descriptor distance; candidates without signature contribute evidence 0.4). Each update, solve a
-  one-to-one assignment maximizing total evidence (Hungarian, `Hungarian.ts`). Accept a pair when
-  `e ≥ 0.5` (held: 0.45), the shirt-only distance is < 0.6 (held: 0.75) and it beats the track's runner-up by ≥ 0.03
-  (runner-up = the best alternative assignment for that track, counting the evidence lost by moving another track
-  out of the way); confidence = clamp((e − 0.35)/0.4, 0, 1).
-  Elimination: if exactly one candidate has no signature, the only unmatched person in view gets it with confidence
-  0.4 when their best signed distance is > 0.65; a held track keeps it when others appear.
-- **No outfit visible** (track without descriptor): a held identity is kept unless another track matches that player.
-  **Hand-over**: a track without descriptor and identity takes over a player's identity (confidence ≤ 0.5) when it
-  first appeared ≤ 1.5 s after that player's track was last seen and within 1.5 body widths of it, and it is the only
-  such track.
-- Hysteresis: an existing identity is replaced only after the new choice wins 3 consecutive updates
-  (immediate when the current identity is null or no longer a candidate).
-- Evidence for tracks that disappeared is dropped.
+A name is a **lock** between one player and one track (ADR-0036); a player labels at most one person. State advances
+once per new detection; a *reading* is a new outfit view (`descriptorSeq` changed), `d` its outfit distance to a player.
+- **Bystanders around**: more people than opponents were in view at once (duplicate poses count once) in the last 10 s.
+- **Limit**: 0.5; 0.6 with one opponent and no bystanders around.
+- **Acquire**: 3 consecutive readings (partial views count) of a non-stale track with d ≤ limit, 0.05 better than to any
+  other player and 0.05 better than any other person in view is to this player (people / players already locked by outfit
+  elsewhere and duplicate poses are left out). It takes 6 readings when the player is locked by outfit to another track or
+  the track already has another name; never while the player's outfit-locked track is stale.
+- **Release**: d > 0.7 on 4 consecutive full views (2 for a carried or assumed lock); partial views and frames without an
+  outfit never count. That track gets the name again only by outfit.
+- **Carry-over**: a track without name and without full view takes the name of a stale or lost track (not an assumed one)
+  if it first appeared ≤ 1.5 s after that one was last seen, within 1.5 body widths, size ratio ≤ 1.6, and no other track fits.
+- **Assume** (3 detections): exactly one person without a name is in view and nobody holds the player. One scanned
+  opponent: only without any outfit view and without bystanders around (dropped when some appear). One unscanned opponent:
+  always. Several opponents, exactly one unscanned: no bystanders around, full view, d > 0.65 to all others.
+- **Learned outfit**: after 10 full views under a lock, an unscanned player's outfit is kept locally and used like a scan;
+  forgotten after 10 s without that person, on a scan, or on `reset()`.
+- **Confidence**: outfit 1 − d (min 0.3), carried 0.5, assumed 0.4. A re-scan or leaving clears the player's lock.
 
 ### 5.6 Viewport (`object-fit: cover` mapping)
 `s0 = max(screenW/videoW, screenH/videoH)`, `ox = (screenW − videoW·s0)/2`, `oy = (screenH − videoH·s0)/2`,
@@ -455,7 +455,7 @@ calibration screen mirrors the video via CSS `scaleX(-1)` and uses `mirror: true
 
 ### 5.7 BodyModel (screen space)
 Built from smoothed landmarks mapped with the viewport. Requires both shoulders with v ≥ 0.2, or the
-nose and both ears with v ≥ 0.5 (face close-up; the predicted shoulder positions are used), else null.
+nose and one ear with v ≥ 0.5 (face close-up; the predicted shoulder positions are used), else null.
 - `scale` = shoulder distance, robustified: `max(|LS−RS|, 0.45·|shoulderMid − hipMid|, 1.5·|LE−RE|, 10px)`
   (only reliable parts, v ≥ 0.3).
 - `down` = unit(hipMid − shoulderMid) if hips reliable, else unit vector from nose to shoulderMid, else (0,1).
@@ -486,9 +486,9 @@ average, quality = clamp(1 − 2·mean distance to the average, 0, 1), swatch = 
 ### 5.9 Vision tests & harness
 Vitest unit tests for Viewport (round trips, mirror, zoom, crop), BodyModel (shapes, hit zones, tolerance,
 anchors round trip, rotated bodies), OneEuro, Tracker (id stability, coasting, fade, gating, new tracks),
-Hungarian (rectangular, optimality), descriptor (synthetic images: red vs blue vs black shirts → distances
-ordered correctly; region math; swatch), IdentityResolver (1/2/3 candidates, hysteresis, elimination,
-missing signatures). Dev harness `client/dev/vision.html` (+ `.ts`): camera → pipeline → tracker →
+descriptor (synthetic images: red vs blue vs black shirts → distances
+ordered correctly; region math; swatch), IdentityResolver (crowds, look-alikes, missed frames,
+face only, no scan). Dev harness `client/dev/vision.html` (+ `.ts`): camera → pipeline → tracker →
 identity → draws skeletons, track ids, identity labels on a canvas; verified with Playwright using the
 fake camera fixtures (`duo_landscape.y4m` must yield 2 stable tracks; black-shirt vs red-shirt signatures
 from `solo`/`duo` frames must be told apart).

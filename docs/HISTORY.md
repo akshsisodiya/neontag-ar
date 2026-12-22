@@ -6,15 +6,16 @@ to ADRs / designs for details.
 ## 2026-12-22
 - Owner report: bystanders in a full room are labelled as players, and a scanned player is recognised only while the
   camera points at the outfit, not at the face. Tracked and fixed as #61, ADR-0036.
-- Measured with the real pose model on the fixture person: with the shoulders in the lowest 10 % of the picture no
-  outfit was read, and with the shoulders outside it the person had no body (no nameplate, no hits). The matching
-  rule named several people at once, and people without a visible outfit.
-- Changed: one person per player, stricter thresholds with a separate shirt check, no guessing in a crowd without a
-  scan, shirt read at the shoulders when the face is framed, identity kept and handed over while only the face
-  shows, body from the face alone, tracker ranks matches by outfit. The lobby asks for a scan from 2 players on.
-- Checked: typecheck, 60 test files / 902 tests, E2E 22/22; pan from outfit to face with the real model keeps the
-  name throughout. Not possible here: a real crowd and real phones.
-- Next: owner tries it in a crowd (#8), thresholds tuned from that (#9); #7 (show uncertain identities) is still open.
+- A first version (tighter thresholds, shoulder strips) passed all tests, but the owner asked for a redo. Two blind
+  redesigns, three fault-finders and a judge followed: 15 faults confirmed, 2 of them blockers (name lost when panning to the
+  face with an open jacket or tank top; badly framed scans saved as good). It was replaced, not patched.
+- Final version: `IdentityResolver` rewritten as locks (acquire / hold / release / carry over / assume), RMS outfit
+  distance, partial outfit views, implausible bodies ignored, tracker separates people by outfit, face-only bodies. The
+  lobby asks for a scan from 2 players on. `Hungarian.ts` removed.
+- Lesson: the crowd limit was dead code with 3 opponents (the view rarely shows more people than opponents); only the
+  simulation showed it.
+- Next: owner tries it in a crowd (#8), limits tuned from that (#9). Open question for the owner: naming an unscanned
+  opponent by shooting them (ADR-0036, alternatives). #7 (show uncertain identities) is still open.
 
 ## 2026-12-20
 - New owner tasks filed under the "Native launch — iOS & Android" milestone: #56 bonus targets, #57 UI

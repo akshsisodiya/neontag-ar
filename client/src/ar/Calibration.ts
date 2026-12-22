@@ -98,8 +98,8 @@ export function evaluateCalibrationFrame(
   if (prevMid && bestMid && Math.hypot(bestMid.x - prevMid.x, bestMid.y - prevMid.y) > opts.maxMove) {
     return out('hold_still');
   }
-  // Shoulders are visible but the shirt region is (mostly) outside the picture: the torso is cut off.
-  if (!best.descriptor) return out('too_close');
+  // Shoulders are visible but the torso is cut off: a scan needs the whole shirt patch.
+  if (!best.descriptor || best.descriptorPartial) return out('too_close');
   return out('capturing', best.descriptor);
 }
 

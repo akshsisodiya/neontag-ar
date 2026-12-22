@@ -8,7 +8,7 @@ import { LM } from '../types';
 
 const SHOULDER_MIN_V = 0.2;
 const RELIABLE_V = 0.3;
-/** Nose and ears at least this visible make a body even when the shoulders are out of the picture. */
+/** Nose and one ear at least this visible make a body even when the shoulders are out of the picture. */
 const FACE_MIN_V = 0.5;
 const MIN_SCALE_PX = 10;
 
@@ -36,14 +36,14 @@ function add(a: Vec2, d: Vec2, k: number): Vec2 {
 
 /**
  * Builds the body shapes of one person. Returns null unless both shoulders have v ≥ 0.2 or the face is clearly
- * visible (nose and both ears v ≥ 0.5: a close-up; the pose model still predicts where the shoulders are).
+ * visible (nose and one ear v ≥ 0.5: a close-up; the pose model still predicts where the shoulders are).
  * All outputs are in screen CSS px (the viewport applies cover-fit, zoom and mirroring).
  */
 export function buildBody(landmarks: readonly Landmark[], viewport: ViewportApi): BodyShapes | null {
   const ls = landmarks[LM.LEFT_SHOULDER];
   const rs = landmarks[LM.RIGHT_SHOULDER];
   if (vis(ls) < SHOULDER_MIN_V || vis(rs) < SHOULDER_MIN_V) {
-    const face = Math.min(vis(landmarks[LM.NOSE]), vis(landmarks[LM.LEFT_EAR]), vis(landmarks[LM.RIGHT_EAR]));
+    const face = Math.min(vis(landmarks[LM.NOSE]), Math.max(vis(landmarks[LM.LEFT_EAR]), vis(landmarks[LM.RIGHT_EAR])));
     if (!ls || !rs || face < FACE_MIN_V) return null;
   }
   const LS = viewport.toScreen(ls);

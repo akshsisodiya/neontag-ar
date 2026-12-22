@@ -17,9 +17,12 @@ export interface TrackerOptions {
   scalePenalty: number;
   /**
    * Weight of the outfit distance (0..1) in the association order, so people who cross paths keep their own
-   * track. It only ranks matches; the gate looks at position and scale alone.
+   * track. Only like is compared with like (full / partial views).
    */
   appearancePenalty: number;
+  /** Two full views farther apart than this are different people, unless the person hardly moved (body sizes). */
+  otherOutfitDistance: number;
+  otherOutfitMinMove: number;
   /** Floor of the body size used for gating (fraction of the frame's longest side). */
   minSize: number;
   /** An unmatched track coasts this long (ms since it was last matched) before removal. */
@@ -42,6 +45,8 @@ export const DEFAULT_TRACKER_OPTIONS: Readonly<TrackerOptions> = Object.freeze({
   gate: 1.5,
   scalePenalty: 0.5,
   appearancePenalty: 0.6,
+  otherOutfitDistance: 0.7,
+  otherOutfitMinMove: 0.5,
   minSize: 0.04,
   coastMs: 450,
   fadeMs: 300,
@@ -132,7 +137,9 @@ export class Tracker implements TrackerApi {
         const dist = Math.min(Math.hypot(d.cx - px, d.cy - py), Math.hypot(d.cx - s.cx, d.cy - s.cy));
         const cost = dist / s.size + this.opts.scalePenalty * Math.abs(Math.log(d.size / s.size));
         if (!(cost < this.opts.gate)) continue;
-        const outfit = descriptorDistance(s.pub.descriptor, d.pose.descriptor) ?? 0;
+        const partial = !!d.pose.descriptorPartial;
+        const outfit = partial === s.pub.descriptorPartial ? (descriptorDistance(s.pub.descriptor, d.pose.descriptor) ?? 0) : 0;
+        if (!partial && outfit > this.opts.otherOutfitDistance && dist > this.opts.otherOutfitMinMove * s.size) continue;
         pairs.push({ ti, di, cost: cost + this.opts.appearancePenalty * outfit });
       }
     }
@@ -211,6 +218,8 @@ export class Tracker implements TrackerApi {
       id: this.nextId++,
       landmarks,
       descriptor: d.pose.descriptor ? d.pose.descriptor.slice() : null,
+      descriptorPartial: d.pose.descriptor !== null && !!d.pose.descriptorPartial,
+      descriptorSeq: d.pose.descriptor ? 1 : 0,
       firstSeen: t,
       lastSeen: t,
       matchedFrames: 1,
@@ -259,11 +268,22 @@ export class Tracker implements TrackerApi {
       const v = src[i].v;
       if (Number.isFinite(v)) tr.landmarks[i].v += a * (v - tr.landmarks[i].v);
     }
-    if (d.pose.descriptor) tr.descriptor = blendDescriptors(tr.descriptor, d.pose.descriptor, this.opts.descriptorWeight);
+    this.takeOutfit(tr, d.pose);
     tr.matchedFrames++;
     tr.lastSeen = Math.max(tr.lastSeen, t);
     tr.stale = false;
     if (tr.matchedFrames >= 2) s.confirmed = true;
+  }
+
+  /** A full view of the outfit replaces partial ones; a partial view never alters a full one. */
+  private takeOutfit(tr: Track, pose: DetectedPose): void {
+    if (!pose.descriptor) return;
+    const partial = !!pose.descriptorPartial;
+    if (partial && tr.descriptor && !tr.descriptorPartial) return;
+    const base = !partial && tr.descriptorPartial ? null : tr.descriptor;
+    tr.descriptor = blendDescriptors(base, pose.descriptor, this.opts.descriptorWeight);
+    tr.descriptorPartial = partial;
+    tr.descriptorSeq++;
   }
 
   /** Runs the One Euro filter on aspect-corrected coords and writes x/y/z into the public landmarks. */

@@ -1,44 +1,72 @@
-# ADR-0036: A player labels one person at most, on outfit evidence, and keeps the name while only the face shows
+# ADR-0036: A name is a lock between one player and one person, made on outfit evidence and kept on the face
 - Status: Accepted
 - Date: 2026-12-22
 - Decided by: engineering, after an owner report from play (#61). Refines ADR-0004.
 
 ## Context
 In a room full of people the game labelled non-players as players, and a scanned player was recognised only while
-the camera pointed at the outfit, not at the face. In the code:
-- With one opponent, everybody within outfit distance 0.6 got the name, several people at once. Matching trousers
-  alone contribute a third of the score. People whose outfit was not visible were named without any evidence.
+the camera pointed at the outfit, not at the face. Causes, checked with the real pose model and simulated crowds:
+- Shirt and trousers distances were averaged, so matching trousers excused a different shirt. With one opponent
+  everybody under 0.6 got the name, several people at once, on the first frame, and also without any visible outfit.
 - With several opponents, the only unscanned player's name went to any stranger ("elimination").
-- With the shoulders in the lowest 10 % of the picture no outfit was read. With the shoulders outside it the person
-  had no body at all: no nameplate and no hits. A track lost for a moment came back without a name.
+- With the shoulders low in the picture no outfit was read. A new track on a face had no name, and with the shoulders
+  outside the picture the person had no body (no nameplate, no hits).
+- The pose model sometimes squeezes a whole body into a face; the "outfit" read there is noise.
+
+A first version of the fix (tighter thresholds on the old evidence average + Hungarian assignment, shirt read from two
+shoulder strips) passed its tests, but an adversarial review broke it: one missed frame gave the name to a look-alike
+for good, an open jacket or tank top lost the name when panning to the face, and a badly framed scan was saved as good.
+It was replaced by the rules below before the merge.
 
 ## Decision
-- **One person per player**, also with a single opponent: the best match wins, and the person already identified
-  wins ties.
-- **Stricter to get a name than to keep it.** One opponent: distance < 0.5 (0.6 to keep). Several: evidence ≥ 0.5
-  (0.45 to keep). In both cases the shirt alone must be within 0.6 (0.75 to keep).
-- **No scan, no guessing in a crowd.** An unscanned single opponent is assumed only for a person who is alone in
-  view. Elimination needs exactly one unmatched person in view. The lobby asks for scans from 2 players on.
-- **Framing the face:** when less than half of the torso is in the picture, the shirt is read from two strips just
-  below the shoulder joints. A clearly visible face makes a body even without visible shoulders.
-- **Seeing no outfit is not evidence against an identity**: it is kept, and handed to a new track without visible
-  outfit that appears within 1.5 s and 1.5 body widths of where the person was lost (never if two tracks qualify).
-  Outfit evidence always overrides it.
-- The tracker also ranks matches by outfit, so people who cross paths keep their own track.
+One rule set for any number of opponents (`IdentityResolver`, SPEC §5.5):
+- **A name is a lock** between one player and one track. Getting it takes 3 consecutive outfit readings under the
+  limit that beat every other player and every other person in view by 0.05. In doubt nobody is named. Taking it from
+  somebody identified by outfit takes 6, and never while that person is only briefly undetected.
+- **Limit** 0.5; 0.6 with one opponent and no bystanders seen in the last 10 s.
+- **Seeing no outfit, or only part of it, never speaks against a lock.** Four full views of a clearly different outfit
+  (> 0.7) end it.
+- **Carry-over:** a new track without a full outfit view takes the name of the person lost at the same place and size
+  within 1.5 s, if it is the only one that fits.
+- **Assumption** (confidence 0.4): only a person who is alone in view can be the opponent without any comparison. For a
+  scanned opponent it ends as soon as somebody else shows up. The outfit of an unscanned opponent is learned on the
+  phone (never sent), so they are found again among others.
+- **Outfit distance** is a root mean square of shirt and trousers: a different shirt alone gives 0.8, not 0.65.
+- **Partial views:** with the torso cut off, the visible band below the shoulders is sampled and flagged as partial. It
+  can identify a player, but it never alters a full view and is not accepted by the outfit scan.
+- Implausible bodies (shoulders at nose height or barely wider than the face) give no outfit.
+- The tracker keeps people who cross paths apart by outfit. A clearly visible face makes a body without shoulders.
+- The lobby asks for scans from 2 players on.
 
 ## Alternatives considered
 - Face recognition would identify somebody from the face alone. It is biometric data; ADR-0004 rejected it for
   consent and privacy reasons. Changing that is the owner's decision.
 - Hair / skin colour as an extra cue: weak, and unfair to rely on.
-- Naming anyone whose outfit is not visible (the old rule for one opponent): that is how bystanders got names.
-- Blurring the colour histograms so that light changes matter less: in a simulation it found more true matches but
-  also roughly doubled the false ones.
+- Letting the player pick an unscanned opponent (three shots at the same "?" person name them): it would solve the case
+  "an unscanned opponent with a spectator always in view", but it is a new game mechanic and can be abused. Left to the owner.
+- Naming whoever is under the crosshair: labelled 15-22 % of strangers in the simulation.
+- A stricter limit (0.45) with several opponents: strangers 8.7 % instead of 10.5 %, but the real player's body is
+  recognised in 59 % instead of 66 % of the views.
+- Smoothed colour histograms: no gain at the same rate of false matches.
 
 ## Consequences
-- In a synthetic test (19 shirts × 4 trousers × 7 lightings) bystanders in the same trousers matched in 2.5 % of the
-  cases instead of 8.8 %. The real player's first match in very different light fell from 81 % to 72 %; most of the
-  misses are strong light changes, so scan in the playing light. These numbers compare rules; they do not predict
-  accuracy on real cameras (#9).
-- A person seen first in a pure face close-up stays "?" until the shirt has been visible once.
-- Someone dressed like a player can still be mistaken for them while that player is not in view.
-- Two players who did not scan, in a crowd, see "?" until the opponent has been alone in view.
+Simulated rooms with 6 strangers and strong lighting differences between the scan and the game (compare columns; they
+do not predict accuracy in a real room):
+
+| Opponents | Measure | Before | Now |
+|---|---|---|---|
+| 1, scanned | strangers labelled | 22 % | 5 % |
+| | player named on body / face views | 84 / 93 % (*) | 68 / 61 % |
+| 1, not scanned | strangers labelled | 100 % | 9 % |
+| 3, scanned | strangers labelled | 13 % | 11 % |
+| | player named on body / face views | 76 / 14 % | 66 / 52 % |
+
+(*) Before, anyone without a visible outfit was named, so the face figure includes every stranger's face too.
+
+- In a crowd, a face seen before any of the shirt stays "?". One look at the shirt is enough.
+- Someone dressed like a player can still be labelled, above all in black, white or grey.
+- If another person's face replaces the player's in the same spot at once, the name stays until a shirt is seen.
+- Two players without scans: a stranger who is alone in view is taken for the opponent and keeps the name while they
+  stay in view; with a spectator always in view nobody is named. Scanning solves both.
+- The real player is missed somewhat more often in very different light: scan in the room where you play.
+- Names appear after 3 detections instead of at once. `Hungarian.ts` is gone.
