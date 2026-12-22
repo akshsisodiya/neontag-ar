@@ -1,0 +1,63 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Graphite — Results</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+main{position:relative;flex:1;display:grid;grid-template-columns:252px 1fr;gap:16px;min-height:0}
+.left{display:flex;flex-direction:column;gap:10px}
+.outcome{flex:1;padding:16px;display:flex;flex-direction:column;gap:6px;position:relative;overflow:hidden}
+.outcome::before{content:'';position:absolute;left:0;top:16px;bottom:16px;width:2px;background:var(--accent);border-radius:0 2px 2px 0}
+.big{font:600 34px/1 var(--font-d);letter-spacing:-.01em;color:var(--text);margin-top:4px}
+.sub{font:400 12.5px/17px var(--font);color:var(--text-3)}
+.stats{margin-top:auto;display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid var(--line);padding-top:12px}
+.stats div{display:flex;flex-direction:column;gap:5px}
+.stats b{font:600 18px/1 var(--font-d);color:var(--text)}
+.stats span{font:500 10px/1 var(--font);letter-spacing:.12em;text-transform:uppercase;color:var(--text-4)}
+.actions{display:flex;gap:8px}
+.actions .btn-primary{flex:1}
+.actions .btn{height:48px}
+table{width:100%;border-collapse:collapse}
+.tbl{padding:6px 4px 4px}
+th{font:600 10px/1 var(--font);letter-spacing:.12em;text-transform:uppercase;color:var(--text-4);text-align:right;padding:10px 12px 8px;font-weight:600}
+th:nth-child(2){text-align:left}
+td{height:44px;border-top:1px solid var(--line);text-align:right;padding:0 12px;font:500 13.5px/1 var(--font);color:var(--text-2)}
+td.rk{width:28px;text-align:center;color:var(--text-4);font:600 13px/1 var(--font-d)}
+td.pl{text-align:left}
+td.pl b{display:inline-flex;align-items:center;gap:9px;font:600 14px/1 var(--font-d);color:var(--text)}
+td.pl i{width:8px;height:8px;border-radius:4px;background:var(--c)}
+td.sc{font:600 15px/1 var(--font-d);color:var(--text)}
+td.bn{color:var(--warn)}
+tr.me td{background:#13181A}
+tr.me td.rk{color:var(--accent)}
+tr.me td:first-child{box-shadow:inset 2px 0 0 var(--accent)}
+.foot{font:400 11px/1 var(--font);color:var(--text-4);padding:10px 12px 6px;display:flex;justify-content:space-between}
+</style></head><body>
+<div class="frame"><div class="grid-bg"></div>
+<header class="hdr">
+  <div class="hdr-l"><span class="title">Match over</span><span class="tag">Score limit · 4:12</span></div>
+  <div class="pill"><span class="dot"></span>Online</div>
+</header>
+<main>
+  <div class="left">
+    <section class="card outcome">
+      <span class="eb" style="color:var(--accent)">Victory</span>
+      <span class="big num">1st <span style="font-size:18px;color:var(--text-4);font-weight:500">of 4</span></span>
+      <span class="sub">First to 1,000 points. Two bonus targets claimed.</span>
+      <div class="stats num"><div><b>1,050</b><span>Score</span></div><div><b>9 / 3</b><span>K / D</span></div><div><b>64%</b><span>Accuracy</span></div></div>
+    </section>
+    <div class="actions">
+      <button class="btn-primary"><span style="display:flex;align-items:center;gap:10px"><svg class="i" viewBox="0 0 24 24"><circle cx="9" cy="9" r="3"/><path d="M3.5 19c.8-3 2.8-4.5 5.5-4.5s4.7 1.5 5.5 4.5M16 6.5a3 3 0 0 1 0 5.5M17.5 14.8c1.6.6 2.6 2 3 4.2"/></svg>Back to lobby</span></button>
+      <button class="btn" style="width:48px;padding:0" aria-label="Leave" title="Leave"><svg class="i" viewBox="0 0 24 24"><path d="M15 5h3a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1h-3M10 8l-4 4 4 4M6 12h10"/></svg></button>
+    </div>
+  </div>
+  <section class="card tbl" aria-label="Standings">
+    <table class="num">
+      <thead><tr><th style="text-align:center">#</th><th>Player</th><th>Score</th><th>K</th><th>D</th><th>Acc</th><th>HS</th><th title="Bonus targets">◇</th></tr></thead>
+      <tbody>
+        <tr class="me"><td class="rk">1</td><td class="pl"><b style="--c:var(--p1)"><i></i>ORION <span class="tag acc" style="font-size:9px">You</span></b></td><td class="sc">1,050</td><td>9</td><td>3</td><td>64%</td><td>2</td><td class="bn">2</td></tr>
+        <tr><td class="rk">2</td><td class="pl"><b style="--c:var(--p2)"><i></i>KITE</b></td><td class="sc">825</td><td>8</td><td>5</td><td>58%</td><td>1</td><td class="bn">1</td></tr>
+        <tr><td class="rk">3</td><td class="pl"><b style="--c:var(--p4)"><i></i>VEGA</b></td><td class="sc">500</td><td>5</td><td>7</td><td>41%</td><td>0</td><td style="color:var(--text-4)">—</td></tr>
+        <tr><td class="rk">4</td><td class="pl"><b style="--c:var(--p3)"><i></i>NOVA</b></td><td class="sc">325</td><td>3</td><td>8</td><td>37%</td><td>1</td><td class="bn">1</td></tr>
+      </tbody>
+    </table>
+    <div class="foot"><span>Score: 100 per kill, 25 per bonus target</span><span>HS = headshots</span></div>
+  </section>
+</main></div></body></html>

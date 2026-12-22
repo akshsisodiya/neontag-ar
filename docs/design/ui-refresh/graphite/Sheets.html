@@ -1,0 +1,37 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Graphite — Update banner + install sheet</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+.dim{position:absolute;inset:0;background:#07080AB3}
+.ghost{position:absolute;inset:0;padding:20px 44px;opacity:.5}
+.banner{position:absolute;left:50%;top:14px;transform:translateX(-50%);display:flex;align-items:center;gap:14px;height:44px;padding:0 6px 0 14px;border-radius:12px;background:var(--raise);border:1px solid var(--line-2);font:500 13px/1 var(--font);color:var(--text-2);white-space:nowrap;z-index:2}
+.banner .btn{height:32px;font-size:12.5px}
+.banner .btn.pri{background:var(--accent-fill);color:var(--on-accent);border:0;font-weight:600}
+.sheet{position:absolute;left:50%;bottom:0;transform:translateX(-50%);width:560px;background:var(--surface);border:1px solid var(--line-2);border-bottom:0;border-radius:18px 18px 0 0;padding:10px 22px 18px}
+.grab{width:36px;height:4px;border-radius:2px;background:var(--line-3);margin:0 auto 12px}
+.sh-h{display:flex;align-items:center;gap:12px}
+.appi{width:44px;height:44px;border-radius:11px;background:var(--bg);border:1px solid var(--line-2);display:flex;align-items:center;justify-content:center}
+.sh-h b{font:600 16px/1.2 var(--font-d)} .sh-h span{font:400 12px/16px var(--font);color:var(--text-3)}
+ol{list-style:none;margin:14px 0 0;padding:0;display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+li{border:1px solid var(--line);border-radius:var(--r);padding:10px 12px;display:flex;flex-direction:column;gap:8px;font:400 12px/16px var(--font);color:var(--text-2)}
+li em{font:600 10px/1 var(--font);font-style:normal;letter-spacing:.12em;color:var(--accent)}
+li .k{display:inline-flex;align-items:center;gap:5px;padding:3px 6px;border-radius:5px;background:var(--field);border:1px solid var(--line-2);font-weight:500;color:var(--text)}
+</style></head><body>
+<div class="frame" style="padding:0">
+  <div class="grid-bg"></div>
+  <div class="ghost"><span class="title">NeonTag</span><div style="margin-top:80px;font:600 30px/34px var(--font-d)">Your room is<br>the arena.</div></div>
+  <div class="dim"></div>
+  <div class="banner" role="status"><span class="dot"></span>A new version is ready<button class="btn">Later</button><button class="btn pri">Update</button></div>
+  <section class="sheet" role="dialog" aria-label="Add to Home Screen">
+    <div class="grab"></div>
+    <div class="sh-h">
+      <div class="appi"><svg width="26" height="26" viewBox="0 0 30 30" fill="none" stroke="#8FD3CA" stroke-width="1.6" stroke-linecap="round"><circle cx="15" cy="15" r="13.3" stroke="#3A4248"/><circle cx="15" cy="15" r="6.5"/><path d="M15 1.7v5.2M15 23.1v5.2M1.7 15h5.2M23.1 15h5.2"/></svg></div>
+      <div style="display:flex;flex-direction:column;gap:3px"><b>Add NeonTag to your Home Screen</b><span>Full screen, works offline, keeps your AR data.</span></div>
+      <button class="icon-btn" style="margin-left:auto;width:36px;height:36px" aria-label="Close"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+    <ol>
+      <li><em>STEP 1</em><span>Tap <span class="k">•••</span> in Safari's address bar</span></li>
+      <li><em>STEP 2</em><span>Choose <span class="k"><svg class="i" viewBox="0 0 24 24" style="width:13px;height:13px"><path d="M12 4v11M8 8l4-4 4 4M5 13v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/></svg>Share</span></span></li>
+      <li><em>STEP 3</em><span>Tap <span class="k">Add to Home Screen</span></span></li>
+    </ol>
+  </section>
+</div></body></html>

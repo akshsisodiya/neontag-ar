@@ -1,0 +1,84 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Graphite — Lobby (host)</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+main{position:relative;flex:1;display:grid;grid-template-columns:262px 1fr;gap:16px;min-height:0}
+.left{display:flex;flex-direction:column;gap:10px}
+.code-card{padding:14px 14px 12px;display:flex;flex-direction:column;flex:1}
+.code-top{display:flex;justify-content:space-between;gap:12px;flex:1}
+.code-l{display:flex;flex-direction:column;gap:6px}
+.qr-wrap{display:flex;flex-direction:column;align-items:center;gap:6px}
+.code{font:600 38px/1 var(--font-d);letter-spacing:.16em;color:var(--text);margin-top:6px}
+.hint{font:400 11.5px/15px var(--font);color:var(--text-4)}
+.qr{background:#E9ECEE;border-radius:8px;padding:4px;width:92px;height:92px}
+.qr-cap{font:500 10.5px/1 var(--font);color:var(--text-4)}
+.share{display:flex;gap:8px;margin-top:10px}
+.share .btn{flex:1;height:38px;white-space:nowrap;padding:0 10px}
+.right{display:flex;flex-direction:column;gap:10px;min-height:0}
+.settings{padding:10px 12px;display:grid;grid-template-columns:1fr auto;gap:6px 16px;align-items:center}
+.toggle{display:flex;align-items:center;gap:10px;font:500 12.5px/1 var(--font);color:var(--text-2)}
+.sw{width:36px;height:20px;border-radius:10px;background:var(--accent);position:relative}
+.sw::after{content:'';position:absolute;right:2px;top:2px;width:16px;height:16px;border-radius:8px;background:var(--on-accent)}
+.ph{display:flex;align-items:center;justify-content:space-between;padding:2px 2px 0}
+.ph .num{font:500 12px/1 var(--font);color:var(--text-3)}
+.list{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:var(--r-lg);overflow:hidden;background:var(--surface)}
+.row{height:46px;display:grid;grid-template-columns:30px 1fr auto auto;gap:12px;align-items:center;padding:0 12px;border-top:1px solid var(--line)}
+.row:first-child{border-top:0}
+.row.me{background:#13181A}
+.av{width:30px;height:30px;border-radius:15px;border:1.5px solid var(--c);display:flex;align-items:center;justify-content:center;font:600 12px/1 var(--font-d);color:var(--c);position:relative}
+.av i{position:absolute;right:-2px;bottom:-2px;width:9px;height:9px;border-radius:5px;background:var(--ok);border:2px solid var(--surface)}
+.nm{display:flex;flex-direction:column;gap:4px;min-width:0}
+.nm b{font:600 14px/1 var(--font-d);letter-spacing:.01em;display:flex;align-items:center;gap:8px}
+.nm span{font:400 11.5px/1 var(--font);color:var(--text-4);display:flex;align-items:center;gap:5px}
+.nm span.ok{color:var(--text-3)}
+.ready{font:500 12px/1 var(--font);display:flex;align-items:center;gap:6px;color:var(--text-4);width:74px;justify-content:flex-end}
+.ready.on{color:var(--accent)}
+.more{width:28px;color:var(--text-4);display:flex;justify-content:center}
+</style></head><body>
+<div class="frame"><div class="grid-bg"></div>
+<header class="hdr">
+  <div class="hdr-l">
+    <button class="icon-btn" aria-label="Leave"><svg class="i" viewBox="0 0 24 24"><path d="M15 5h3a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1h-3M10 8l-4 4 4 4M6 12h10"/></svg></button>
+    <span class="title">Lobby</span>
+    <span class="tag acc">You host</span>
+  </div>
+  <div class="pill"><span class="dot"></span>Online<span style="width:1px;height:12px;background:#2C3237"></span><span class="num" style="color:#8E979F">32 ms</span></div>
+</header>
+<main>
+  <div class="left">
+    <section class="card code-card" aria-label="Room code">
+      <div class="code-top">
+        <div class="code-l"><span class="eb">Room code</span><span class="code num">K7QX</span><span class="hint">Tap the code to copy it</span></div>
+        <div class="qr-wrap"><svg class="qr" data-qr aria-label="QR code to join"></svg><span class="qr-cap">Scan to join</span></div>
+      </div>
+      <p class="hint" style="margin:0;display:flex;gap:7px;align-items:flex-start;color:var(--text-3)"><svg class="i" viewBox="0 0 24 24" style="width:14px;height:14px;margin-top:1px;color:var(--text-4)"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8v.01"/></svg>Wear different coloured tops. With 3+ players everyone scans their outfit.</p>
+      <div class="share">
+        <button class="btn"><svg class="i" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>Copy link</button>
+        <button class="btn"><svg class="i" viewBox="0 0 24 24"><path d="M12 4v11M8 8l4-4 4 4M5 13v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/></svg>Share</button>
+      </div>
+    </section>
+    <button class="btn-primary"><span style="display:flex;align-items:center;gap:10px"><svg class="i" viewBox="0 0 24 24" style="width:16px;height:16px"><path d="M7 5l12 7-12 7z" fill="currentColor"/></svg>Start match</span><small class="num">3 players · 2 ready</small></button>
+  </div>
+  <div class="right">
+    <section class="card settings" aria-label="Match settings">
+      <span class="eb">Match length</span><span class="eb">Bonus targets</span>
+      <div class="seg num"><span>2 min</span><span>3 min</span><span class="on">5 min</span><span>10 min</span></div>
+      <div class="toggle"><span class="sw" role="switch" aria-checked="true"></span>On</div>
+    </section>
+    <div class="ph"><span class="eb">Players</span><span class="num">3 / 8 · 2 ready</span></div>
+    <section class="list" aria-label="Players">
+      <div class="row me"><span class="av" style="--c:var(--p1)">OR<i></i></span>
+        <div class="nm"><b>ORION <span class="tag acc" style="font-size:9px">You</span> <span class="tag" style="font-size:9px">Host</span></b>
+          <span class="ok"><svg class="i" viewBox="0 0 24 24" style="width:13px;height:13px;color:var(--accent)"><path d="M5 12l5 5 9-10"/></svg>Outfit scanned · <u style="text-underline-offset:2px;color:var(--text-2)">Rescan</u></span></div>
+        <span class="ready on"><svg class="i" viewBox="0 0 24 24" style="width:14px;height:14px"><path d="M5 12l5 5 9-10"/></svg>Ready</span><span class="more"></span></div>
+      <div class="row"><span class="av" style="--c:var(--p2)">KI<i></i></span>
+        <div class="nm"><b>KITE</b><span class="ok"><svg class="i" viewBox="0 0 24 24" style="width:13px;height:13px;color:var(--accent)"><path d="M5 12l5 5 9-10"/></svg>Outfit scanned</span></div>
+        <span class="ready on"><svg class="i" viewBox="0 0 24 24" style="width:14px;height:14px"><path d="M5 12l5 5 9-10"/></svg>Ready</span>
+        <span class="more"><svg class="i" viewBox="0 0 24 24"><circle cx="5" cy="12" r=".9" fill="currentColor"/><circle cx="12" cy="12" r=".9" fill="currentColor"/><circle cx="19" cy="12" r=".9" fill="currentColor"/></svg></span></div>
+      <div class="row"><span class="av" style="--c:var(--p4)">VE<i style="background:var(--text-4)"></i></span>
+        <div class="nm"><b>VEGA <span class="tag warn" style="font-size:9px">Old app · no bonuses</span></b><span><svg class="i" viewBox="0 0 24 24" style="width:13px;height:13px"><rect x="4" y="4" width="16" height="16" rx="3" stroke-dasharray="3 3"/></svg>Not scanned</span></div>
+        <span class="ready">Not ready</span>
+        <span class="more"><svg class="i" viewBox="0 0 24 24"><circle cx="5" cy="12" r=".9" fill="currentColor"/><circle cx="12" cy="12" r=".9" fill="currentColor"/><circle cx="19" cy="12" r=".9" fill="currentColor"/></svg></span></div>
+    </section>
+  </div>
+</main></div>
+<script src="qr.js"></script></body></html>
