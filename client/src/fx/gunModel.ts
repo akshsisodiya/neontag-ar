@@ -1,5 +1,7 @@
 // Procedural low-poly 3D models of the three first-person weapons, plus a tiny flat-shading
 // renderer used ONCE per weapon / screen size to bake them into sprites (see gun.ts).
+// Graphite (#57): matte graphite bodies, hairline edge highlights and one small accent detail per weapon (a side
+// strip and a sight dot) instead of neon emissive strips; no glow layer.
 //
 // Model space: x = right, y = up, z = forward (barrel direction). Units are ~10 cm.
 // Parts are convex extrusions, drawn in authored order (back/bottom first); faces inside a part
@@ -21,7 +23,7 @@ export interface Part {
   /** Vertex index loops (any winding; orientation is fixed from the part centroid). */
   faces: number[][];
   color: RGB;
-  /** Self-lit accent part: drawn flat in the accent colour and into the glow layer. */
+  /** Accent detail: drawn flat (matte) in the weapon's accent colour. */
   emissive: boolean;
   /** Specular strength 0..1. */
   gloss: number;
@@ -143,7 +145,7 @@ function box(x0: number, x1: number, y0: number, y1: number, z0: number, z1: num
   return makePart(extrude(bevelRect(x0, x1, y0, y1, bevel), 'z', z0, z1), color, false, gloss);
 }
 
-function glowBox(x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, accent: string): Part {
+function accentBox(x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, accent: string): Part {
   return makePart(extrude(bevelRect(x0, x1, y0, y1, 0), 'z', z0, z1), accent, true, 0);
 }
 
@@ -152,13 +154,13 @@ function cylinder(cx: number, cy: number, r0: number, r1: number, z0: number, z1
 }
 
 /**
- * Thin glowing ring around a barrel / housing: side faces only. Its cap discs would be painted
+ * Thin ring around a barrel / housing (machined groove, or an accent ring): side faces only. Its cap discs would be painted
  * over the part it wraps (parts are drawn in order, not depth-sorted), so they are dropped.
  */
-function band(cx: number, cy: number, r: number, z0: number, z1: number, sides: number, accent: string): Part {
+function band(cx: number, cy: number, r: number, z0: number, z1: number, sides: number, color: string, accent = false): Part {
   const geom = extrude(ngon(cx, cy, r, sides, Math.PI / sides), 'z', z0, z1);
   geom.faces.length -= 2;
-  return makePart(geom, accent, true, 0);
+  return makePart(geom, color, accent, accent ? 0 : 0.3);
 }
 
 /** Rotates a part about the x axis around a pivot (positive = front tips up). */
@@ -179,14 +181,14 @@ function rotateX(part: Part, angle: number, py: number, pz: number): Part {
 // ---------------------------------------------------------------------------
 
 function voltPistol(accent: string): GunModel {
-  const plate = '#E3E9F1';
-  const frame = '#2B3342';
-  const dark = '#181C24';
-  const metal = '#3B4352';
+  const plate = '#5C656C';
+  const frame = '#2A3035';
+  const dark = '#181B1E';
+  const metal = '#394046';
   const parts: Part[] = [
-    // Grip (raked back), with a glowing power cell window on its side.
+    // Grip (raked back) with a grip panel.
     rotateX(box(-0.15, 0.15, -1.15, 0.0, 0.0, 0.44, dark, 0.06, 0.15), 0.3, 0, 0.22),
-    rotateX(glowBox(-0.158, -0.15, -0.85, -0.3, 0.12, 0.3, accent), 0.3, 0, 0.22),
+    rotateX(box(-0.158, -0.15, -0.85, -0.3, 0.12, 0.3, frame, 0, 0.1), 0.3, 0, 0.22),
     // Trigger guard + trigger.
     box(-0.05, 0.05, -0.4, -0.32, 0.4, 1.0, frame, 0.02),
     box(-0.05, 0.05, -0.4, -0.04, 0.92, 1.0, frame, 0.02),
@@ -195,24 +197,21 @@ function voltPistol(accent: string): GunModel {
     box(-0.17, 0.17, -0.2, 0.04, -0.05, 1.6, frame, 0.05),
     // Slide (white armour plate) with a slight taper.
     makePart(extrude(bevelRect(-0.21, 0.21, 0.02, 0.4, 0.08), 'z', -0.12, 1.75, 0.93, [0, -0.01]), plate, false, 0.55),
-    // Slide side vents (dark inlays) and accent strip on the visible left side.
+    // Slide side vents (dark inlays) and the one accent line on the visible left side.
     box(-0.214, -0.205, 0.1, 0.16, 0.05, 0.55, dark, 0, 0.1),
-    glowBox(-0.218, -0.207, 0.2, 0.25, 0.62, 1.55, accent),
-    // Top energy window.
+    accentBox(-0.216, -0.207, 0.215, 0.24, 0.7, 1.45, accent),
+    // Top inlay.
     box(-0.1, 0.1, 0.395, 0.41, 0.3, 0.85, dark, 0.02, 0.1),
-    glowBox(-0.075, 0.075, 0.405, 0.418, 0.35, 0.8, accent),
     // Dark back plate on the slide (reads as machined depth from behind).
     box(-0.155, 0.155, 0.07, 0.33, -0.135, -0.118, dark, 0.04, 0.2),
-    // Rear sight (two posts with glowing dots) and glowing front sight.
+    // Rear sight (two posts) and the front sight dot (accent).
     box(-0.13, -0.05, 0.4, 0.5, -0.1, 0.06, dark, 0.015),
     box(0.05, 0.13, 0.4, 0.5, -0.1, 0.06, dark, 0.015),
-    glowBox(-0.105, -0.075, 0.435, 0.465, -0.108, -0.1, accent),
-    glowBox(0.075, 0.105, 0.435, 0.465, -0.108, -0.1, accent),
-    glowBox(-0.025, 0.025, 0.39, 0.46, 1.52, 1.6, accent),
-    // Muzzle shroud with two glowing rings.
-    cylinder(0, 0.2, 0.15, 0.14, 1.75, 2.05, 10, metal, false, 0.6),
-    band(0, 0.2, 0.156, 1.86, 1.91, 10, accent),
-    band(0, 0.2, 0.152, 1.97, 2.0, 10, accent),
+    accentBox(-0.025, 0.025, 0.39, 0.46, 1.52, 1.6, accent),
+    // Muzzle shroud with two machined grooves.
+    cylinder(0, 0.2, 0.15, 0.14, 1.75, 2.05, 10, metal, false, 0.3),
+    band(0, 0.2, 0.156, 1.86, 1.91, 10, dark),
+    band(0, 0.2, 0.152, 1.97, 2.0, 10, dark),
   ];
   return {
     id: 'blaster',
@@ -226,38 +225,38 @@ function voltPistol(accent: string): GunModel {
 }
 
 function pulseRifle(accent: string): GunModel {
-  const body = '#2A303C';
-  const plate = '#C9D1DC';
-  const dark = '#161A21';
-  const metal = '#3A414E';
+  const body = '#2A3035';
+  const plate = '#555E65';
+  const dark = '#171A1D';
+  const metal = '#394046';
   const parts: Part[] = [
     // Grip.
     rotateX(box(-0.14, 0.14, -1.05, 0.0, 0.15, 0.55, dark, 0.05, 0.15), 0.26, 0, 0.35),
     // Magazine (forward angled) with ammo window.
     rotateX(box(-0.13, 0.13, -0.95, -0.1, 0.95, 1.38, metal, 0.04, 0.3), -0.18, -0.1, 1.15),
-    rotateX(glowBox(-0.137, -0.129, -0.78, -0.28, 1.05, 1.15, accent), -0.18, -0.1, 1.15),
+    rotateX(box(-0.137, -0.129, -0.78, -0.28, 1.05, 1.15, dark, 0, 0.1), -0.18, -0.1, 1.15),
     // Lower receiver (dark) and upper receiver (light armour).
     box(-0.23, 0.23, -0.22, 0.1, -0.7, 1.95, body, 0.06, 0.3),
     makePart(extrude(bevelRect(-0.25, 0.25, 0.08, 0.36, 0.09), 'z', -0.75, 1.95, 0.97), plate, false, 0.5),
-    // Receiver accent strip + side panel line.
-    glowBox(-0.258, -0.247, 0.17, 0.22, -0.5, 1.75, accent),
+    // The one accent line on the receiver + a side panel line.
+    accentBox(-0.256, -0.247, 0.185, 0.21, -0.2, 1.5, accent),
     box(-0.236, -0.229, -0.12, -0.04, -0.4, 1.6, dark, 0, 0.1),
-    // Handguard with glowing vents.
+    // Handguard with dark vents.
     makePart(extrude(bevelRect(-0.2, 0.2, -0.14, 0.27, 0.08), 'z', 1.95, 3.0, 0.9), body, false, 0.3),
-    glowBox(-0.207, -0.195, 0.03, 0.12, 2.05, 2.25, accent),
-    glowBox(-0.205, -0.193, 0.03, 0.12, 2.38, 2.58, accent),
-    glowBox(-0.203, -0.19, 0.03, 0.12, 2.71, 2.9, accent),
-    // Barrel + muzzle brake with glowing band.
-    cylinder(0, 0.07, 0.08, 0.075, 3.0, 3.55, 10, metal, false, 0.6),
-    cylinder(0, 0.07, 0.12, 0.115, 3.5, 3.8, 8, dark, false, 0.4),
-    band(0, 0.07, 0.124, 3.6, 3.66, 8, accent),
+    box(-0.207, -0.195, 0.03, 0.12, 2.05, 2.25, dark, 0, 0.1),
+    box(-0.205, -0.193, 0.03, 0.12, 2.38, 2.58, dark, 0, 0.1),
+    box(-0.203, -0.19, 0.03, 0.12, 2.71, 2.9, dark, 0, 0.1),
+    // Barrel + muzzle brake with a machined groove.
+    cylinder(0, 0.07, 0.08, 0.075, 3.0, 3.55, 10, metal, false, 0.3),
+    cylinder(0, 0.07, 0.12, 0.115, 3.5, 3.8, 8, dark, false, 0.3),
+    band(0, 0.07, 0.124, 3.6, 3.66, 8, metal),
     // Top rail + holographic sight.
     box(-0.08, 0.08, 0.36, 0.41, 0.1, 1.6, dark, 0.02, 0.2),
     box(-0.11, 0.11, 0.41, 0.48, 0.75, 1.25, dark, 0.02, 0.2),
     box(-0.11, -0.085, 0.48, 0.76, 1.1, 1.2, dark, 0.01, 0.2),
     box(0.085, 0.11, 0.48, 0.76, 1.1, 1.2, dark, 0.01, 0.2),
     box(-0.11, 0.11, 0.73, 0.77, 1.1, 1.2, dark, 0.01, 0.2),
-    glowBox(-0.016, 0.016, 0.6, 0.632, 1.14, 1.16, accent),
+    accentBox(-0.016, 0.016, 0.6, 0.632, 1.14, 1.16, accent),
   ];
   return {
     id: 'rifle',
@@ -271,39 +270,39 @@ function pulseRifle(accent: string): GunModel {
 }
 
 function railLance(accent: string): GunModel {
-  const body = '#211C2B';
-  const plate = '#E8EAF1';
-  const dark = '#14111A';
-  const metal = '#3A3346';
+  const body = '#262B30';
+  const plate = '#5A636A';
+  const dark = '#16191C';
+  const metal = '#394046';
   const parts: Part[] = [
     // Grip.
     rotateX(box(-0.14, 0.14, -1.05, 0.0, 0.05, 0.45, dark, 0.05, 0.15), 0.26, 0, 0.25),
     // Main body: dark lower, white armour upper.
     box(-0.25, 0.25, -0.28, 0.04, -0.9, 1.62, body, 0.07, 0.3),
     makePart(extrude(bevelRect(-0.27, 0.27, 0.02, 0.32, 0.1), 'z', -0.95, 1.62, 0.95), plate, false, 0.55),
-    glowBox(-0.278, -0.266, 0.1, 0.15, -0.7, 1.5, accent),
-    // Energy coil housing with three glowing rings.
-    cylinder(0, 0.02, 0.21, 0.19, 1.62, 2.28, 12, metal, false, 0.6),
-    band(0, 0.02, 0.212, 1.72, 1.77, 12, accent),
-    band(0, 0.02, 0.206, 1.9, 1.95, 12, accent),
-    band(0, 0.02, 0.2, 2.08, 2.13, 12, accent),
-    // Lower rail prong + its glowing inner edge.
-    box(-0.075, 0.075, -0.17, -0.07, 2.25, 4.3, plate, 0.025, 0.5),
-    glowBox(-0.05, 0.05, -0.072, -0.055, 2.3, 4.2, accent),
-    // Charge core between the rails.
-    cylinder(0, 0.03, 0.022, 0.022, 2.3, 4.15, 6, accent, true, 0),
+    accentBox(-0.276, -0.266, 0.115, 0.14, -0.4, 1.3, accent),
+    // Coil housing with three machined rings.
+    cylinder(0, 0.02, 0.21, 0.19, 1.62, 2.28, 12, metal, false, 0.3),
+    band(0, 0.02, 0.212, 1.72, 1.77, 12, dark),
+    band(0, 0.02, 0.206, 1.9, 1.95, 12, dark),
+    band(0, 0.02, 0.2, 2.08, 2.13, 12, dark),
+    // Lower rail prong + its dark inner edge.
+    box(-0.075, 0.075, -0.17, -0.07, 2.25, 4.3, plate, 0.025, 0.3),
+    box(-0.05, 0.05, -0.072, -0.055, 2.3, 4.2, dark, 0, 0.1),
+    // Thin core rod between the rails.
+    cylinder(0, 0.03, 0.022, 0.022, 2.3, 4.15, 6, metal, false, 0.2),
     // Rail bridges.
     box(-0.1, 0.1, -0.19, 0.25, 3.05, 3.18, dark, 0.02, 0.2),
     box(-0.1, 0.1, -0.19, 0.25, 4.12, 4.3, dark, 0.02, 0.2),
-    // Upper rail prong + glowing inner edge (drawn after: it is nearer to the camera).
-    glowBox(-0.05, 0.05, 0.115, 0.132, 2.3, 4.2, accent),
-    box(-0.075, 0.075, 0.13, 0.23, 2.25, 4.3, plate, 0.025, 0.5),
-    // Scope: mounts, tube with glowing rings; the rear ring frames the dark eyepiece.
+    // Upper rail prong + dark inner edge (drawn after: it is nearer to the camera).
+    box(-0.05, 0.05, 0.115, 0.132, 2.3, 4.2, dark, 0, 0.1),
+    box(-0.075, 0.075, 0.13, 0.23, 2.25, 4.3, plate, 0.025, 0.3),
+    // Scope: mounts, tube with a thin accent ring at the objective; the rear ring frames the dark eyepiece.
     box(-0.05, 0.05, 0.3, 0.4, 0.45, 0.62, dark, 0.01),
     box(-0.05, 0.05, 0.3, 0.4, 1.1, 1.27, dark, 0.01),
-    cylinder(0, 0.5, 0.13, 0.145, 0.15, 1.5, 10, dark, false, 0.55),
-    band(0, 0.5, 0.136, 0.15, 0.21, 10, accent),
-    band(0, 0.5, 0.15, 1.4, 1.45, 10, accent),
+    cylinder(0, 0.5, 0.13, 0.145, 0.15, 1.5, 10, dark, false, 0.35),
+    band(0, 0.5, 0.136, 0.15, 0.21, 10, metal),
+    band(0, 0.5, 0.15, 1.42, 1.45, 10, accent, true),
   ];
   return {
     id: 'rail',
@@ -391,7 +390,7 @@ function normalize(v: V3): V3 {
 }
 
 const LIGHT: V3 = normalize({ x: -0.55, y: 0.85, z: -0.35 });
-const FOG: RGB = { r: 14, g: 18, b: 30 };
+const FOG: RGB = { r: 13, g: 15, b: 17 };
 
 export interface GunBakeResult {
   /** Bounding box of the projected model in sprite-local CSS px (relative to the principal point). */
@@ -469,9 +468,12 @@ export function shadeModel(model: GunModel, focal: number, cx: number, cy: numbe
       const proj = pts.map((p) => project(p, focal, cx, cy, { x: 0, y: 0 }));
       let fill: string;
       if (part.emissive) {
-        // Bright accent, slightly hotter on faces turned towards the viewer.
-        const k = clamp01(0.75 + 0.25 * -n.z);
-        mixRgb(accent, { r: 255, g: 255, b: 255 }, 0.15 + 0.25 * k, col);
+        // Matte accent detail: flat colour, a little darker on faces turned away from the light.
+        const diff = Math.max(0, n.x * LIGHT.x + n.y * LIGHT.y + n.z * LIGHT.z);
+        const lit = 0.72 + 0.28 * clamp01(diff + 0.3 * -n.z);
+        col.r = accent.r * lit;
+        col.g = accent.g * lit;
+        col.b = accent.b * lit;
         fill = `rgb(${col.r | 0},${col.g | 0},${col.b | 0})`;
       } else {
         const diff = Math.max(0, n.x * LIGHT.x + n.y * LIGHT.y + n.z * LIGHT.z);
@@ -482,13 +484,13 @@ export function shadeModel(model: GunModel, focal: number, cx: number, cy: numbe
         const hz = LIGHT.z - fcz / vl;
         const hl = Math.hypot(hx, hy, hz) || 1;
         const spec = part.gloss * Math.pow(Math.max(0, (n.x * hx + n.y * hy + n.z * hz) / hl), 18);
-        // Rim light (cool blue) on faces seen at grazing angles.
+        // Soft neutral rim on faces seen at grazing angles (matte: low specular, no coloured rim light).
         const facing = Math.abs((n.x * fcx + n.y * fcy + n.z * fcz) / vl);
-        const rim = Math.pow(1 - facing, 3) * 0.35;
-        const lit = 0.3 + 0.82 * diff;
-        col.r = part.color.r * lit + 255 * spec + 60 * rim;
-        col.g = part.color.g * lit + 255 * spec + 110 * rim;
-        col.b = part.color.b * lit + 255 * spec + 160 * rim;
+        const rim = Math.pow(1 - facing, 3) * 0.3;
+        const lit = 0.42 + 0.7 * diff;
+        col.r = part.color.r * lit + 150 * spec + 70 * rim;
+        col.g = part.color.g * lit + 150 * spec + 76 * rim;
+        col.b = part.color.b * lit + 150 * spec + 80 * rim;
         // Distance fog towards the muzzle gives depth.
         const fog = clamp01((fcz - 2.2) / 4) * 0.35;
         mixRgb(col, FOG, fog, col);
@@ -497,7 +499,7 @@ export function shadeModel(model: GunModel, focal: number, cx: number, cy: numbe
       out.push({
         pts: proj,
         fill,
-        edge: part.emissive ? 'rgba(255,255,255,0.35)' : 'rgba(4,6,10,0.55)',
+        edge: 'rgba(8,10,12,0.6)',
         emissive: part.emissive,
         top: n.y > 0.55,
       });
@@ -529,29 +531,10 @@ export function drawGunBody(ctx: CanvasRenderingContext2D, faces: readonly Shade
     ctx.lineWidth = edgeWidth;
     ctx.stroke();
     if (f.top && !f.emissive) {
-      // Subtle highlight on upward faces reads as a crisp machined edge.
-      ctx.strokeStyle = 'rgba(255,255,255,0.16)';
-      ctx.lineWidth = edgeWidth * 0.8;
+      // Hairline highlight on upward faces reads as a crisp machined edge.
+      ctx.strokeStyle = 'rgba(241,243,244,0.2)';
+      ctx.lineWidth = edgeWidth * 0.6;
       ctx.stroke();
     }
   }
-}
-
-/**
- * Bakes only the visible emissive regions (faces of other parts erase what they cover), so the
- * glow layer respects occlusion.
- */
-export function drawGunEmissive(ctx: CanvasRenderingContext2D, faces: readonly ShadedFace[]): void {
-  for (const f of faces) {
-    tracePoly(ctx, f.pts);
-    if (f.emissive) {
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.fillStyle = f.fill;
-    } else {
-      ctx.globalCompositeOperation = 'destination-out';
-      ctx.fillStyle = '#000';
-    }
-    ctx.fill();
-  }
-  ctx.globalCompositeOperation = 'source-over';
 }

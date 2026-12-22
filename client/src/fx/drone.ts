@@ -1,15 +1,16 @@
-// Practice drone drawing (SPEC §6, ADR-0031): a hovering combat drone (dark hull, neon edge strips, glowing core,
-// four blurred rotors) and the edge-of-screen chevrons that point at drones outside the view.
+// Practice drone drawing (SPEC §6, ADR-0031): a hovering drone in the Graphite look (#57) — matte graphite hull
+// with a crisp outline in the drone colour, line-art arms and rotor discs, a small sensor eye — and the
+// edge-of-screen chevrons that point at drones outside the view. No glow.
 //
-// Everything with gradients or paths is drawn ONCE per colour into small offscreen sprites; per frame a drone is
-// ~7 drawImage calls positioned with setTransform numbers (no shadowBlur, no gradients, no allocation).
+// Everything with paths is drawn ONCE per colour into small offscreen sprites; per frame a drone is 5 drawImage
+// calls positioned with setTransform numbers plus one small arc (no shadowBlur, no gradients, no allocation).
 
 import type { RenderTarget, ScreenPointer } from '../types';
 import type { CanvasFactory } from './canvas';
 import { get2d } from './canvas';
 import type { ColorEntry, ColorTable } from './color';
 import { clamp01, easeOutBack } from './easing';
-import type { SpriteCache } from './sprites';
+import { ACCENT, PANEL_BG, PANEL_LINE } from './palette';
 
 /** Hull sprite size (px) and the span it covers in hull widths (arms + rotor discs included). */
 export const DRONE_SPRITE = 192;
@@ -24,7 +25,8 @@ const CHEVRON = 48;
 /** Rotor disc centres (hull widths) — the arm tips of droneBody.ts. */
 const ROTOR_U = 0.75;
 const ROTOR_V = 0.32;
-const LOCK_COLOR = '#FF3B5C';
+/** Sensor eye colour while the crosshair is on the drone (the lock accent). */
+const LOCK_COLOR = ACCENT;
 
 type Slot = Array<HTMLCanvasElement | undefined>;
 
@@ -40,7 +42,6 @@ export class DroneRenderer {
   constructor(
     private readonly create: CanvasFactory,
     private readonly colors: ColorTable,
-    private readonly sprites: SpriteCache,
   ) {
     this.lock = colors.get(LOCK_COLOR);
   }
@@ -51,6 +52,7 @@ export class DroneRenderer {
    */
   draw(ctx: CanvasRenderingContext2D, targets: readonly RenderTarget[], now: number, dpr: number, ox: number, oy: number): void {
     const t = now / 1000;
+    ctx.globalCompositeOperation = 'source-over';
     for (let i = 0; i < targets.length; i++) {
       const tg = targets[i];
       const dv = tg.drone;
@@ -70,68 +72,61 @@ export class DroneRenderer {
       const ex = dpr * cx + ox;
       const ey = dpr * cy + oy;
 
-      // Engine glow under the hull.
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = alpha * (0.45 + 0.15 * Math.sin(t * 9 + i));
-      ctx.setTransform(k, 0, 0, k, ex, ey);
-      const glow = this.sprites.glow(col);
-      ctx.drawImage(glow, -0.9, -0.55, 1.8, 1.4);
-
       // Hull.
-      ctx.globalCompositeOperation = 'source-over';
       ctx.globalAlpha = alpha;
       ctx.setTransform(k * cos, k * sin, -k * sin, k * cos, ex, ey);
       const half = DRONE_SPAN / 2;
       ctx.drawImage(this.hull(col, k * DRONE_SPAN > DRONE_LARGE_FROM), -half, -half, DRONE_SPAN, DRONE_SPAN);
 
-      // Rotor blur discs at the arm tips (flicker with the spin).
+      // Rotor discs at the arm tips (a faint shimmer with the spin).
       const rotor = this.rotorSprite();
-      ctx.globalCompositeOperation = 'lighter';
       for (let r = 0; r < 4; r++) {
         const su = r === 0 || r === 3 ? -1 : 1;
         const sv = r < 2 ? -1 : 1;
-        ctx.globalAlpha = alpha * (0.5 + 0.3 * Math.sin(t * 47 + r * 1.9));
+        ctx.globalAlpha = alpha * (0.75 + 0.1 * Math.sin(t * 47 + r * 1.9));
         ctx.drawImage(rotor, su * ROTOR_U - 0.24, sv * ROTOR_V - 0.075, 0.48, 0.15);
       }
 
-      // Core glow (red-tinted while the crosshair locks onto it).
-      ctx.setTransform(k, 0, 0, k, ex, ey);
-      ctx.globalAlpha = alpha * (0.75 + 0.25 * Math.sin(t * 6 + i * 2));
-      ctx.drawImage(this.sprites.glow(tg.aimed ? this.lock : col), -0.36, -0.36, 0.72, 0.72);
+      // Sensor eye: a small dot in the drone colour (the lock accent while the crosshair is on it).
+      ctx.globalAlpha = alpha;
+      ctx.beginPath();
+      ctx.arc(0, 0, tg.aimed ? 0.085 : 0.065, 0, Math.PI * 2);
+      ctx.fillStyle = (tg.aimed ? this.lock : col).css;
+      ctx.fill();
 
-      // Warp-in ring.
+      // Warp-in ring: one thin outline opening out.
       if (warp < 1) {
-        const rr = 0.6 + 1.4 * warp;
-        ctx.globalAlpha = (1 - warp) * clamp01(tg.alpha);
-        ctx.drawImage(this.sprites.ring(col), -rr, -rr, rr * 2, rr * 2);
+        ctx.setTransform(dpr, 0, 0, dpr, ex, ey);
+        const rr = (0.6 + 1.4 * warp) * s;
+        ctx.globalAlpha = (1 - warp) * clamp01(tg.alpha) * 0.8;
+        ctx.beginPath();
+        ctx.arc(0, 0, Math.max(1, rr), 0, Math.PI * 2);
+        ctx.strokeStyle = col.css;
+        ctx.lineWidth = 1;
+        ctx.stroke();
       }
     }
     ctx.globalAlpha = 1;
-    ctx.globalCompositeOperation = 'source-over';
     ctx.setTransform(dpr, 0, 0, dpr, ox, oy);
   }
 
   /** Edge chevrons for off-screen drones. Same transform contract as draw(). */
   drawPointers(ctx: CanvasRenderingContext2D, pointers: readonly ScreenPointer[], now: number, dpr: number, ox: number, oy: number): void {
     const t = now / 1000;
+    ctx.globalCompositeOperation = 'source-over';
     for (let i = 0; i < pointers.length; i++) {
       const p = pointers[i];
       if (!p.active || p.kind === 'bonus') continue; // bonus pointers: BonusRenderer
       const col = this.colors.get(p.color);
-      const pulse = 0.75 + 0.25 * Math.sin(t * 5 + i);
-      const size = 30 * (0.9 + 0.1 * pulse);
+      const pulse = 0.85 + 0.15 * Math.sin(t * 3 + i);
+      const size = 28;
       const cos = Math.cos(p.angle) * dpr;
       const sin = Math.sin(p.angle) * dpr;
       ctx.setTransform(cos, sin, -sin, cos, dpr * p.x + ox, dpr * p.y + oy);
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = clamp01(p.alpha) * 0.55 * pulse;
-      ctx.drawImage(this.sprites.glow(col), -size * 0.9, -size * 0.9, size * 1.8, size * 1.8);
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.globalAlpha = clamp01(p.alpha) * (0.7 + 0.3 * pulse);
+      ctx.globalAlpha = clamp01(p.alpha) * pulse;
       ctx.drawImage(this.chevron(col), -size / 2, -size / 2, size, size);
     }
     ctx.globalAlpha = 1;
-    ctx.globalCompositeOperation = 'source-over';
     ctx.setTransform(dpr, 0, 0, dpr, ox, oy);
   }
 
@@ -155,41 +150,34 @@ export class DroneRenderer {
     this.created++;
     const g = get2d(s);
     const px = size / DRONE_SPAN; // sprite px per hull width
+    // Line widths in hull widths that come out at ~1-1.5 sprite px.
+    const hair = 1.25 / px;
     g.translate(size / 2, size / 2);
     g.scale(px, px);
     g.lineCap = 'round';
     g.lineJoin = 'round';
-    // Rotor arms.
+    // Rotor arms: matte graphite struts with a hairline highlight, motor hubs outlined in the drone colour.
     for (let r = 0; r < 4; r++) {
       const su = r === 0 || r === 3 ? -1 : 1;
       const sv = r < 2 ? -1 : 1;
-      g.strokeStyle = '#1B1F27';
-      g.lineWidth = 0.13;
+      g.strokeStyle = '#22272B';
+      g.lineWidth = 0.1;
       g.beginPath();
       g.moveTo(su * 0.3, sv * 0.12);
       g.lineTo(su * ROTOR_U, sv * ROTOR_V);
       g.stroke();
-      g.strokeStyle = c.rgba(0.85);
-      g.lineWidth = 0.025;
-      g.beginPath();
-      g.moveTo(su * 0.34, sv * 0.13);
-      g.lineTo(su * (ROTOR_U - 0.06), sv * (ROTOR_V - 0.025));
+      g.strokeStyle = 'rgba(241,243,244,0.18)';
+      g.lineWidth = hair;
       g.stroke();
-      // Motor hub.
-      g.fillStyle = '#2A303B';
+      g.fillStyle = '#2A3035';
       g.beginPath();
-      g.arc(su * ROTOR_U, sv * ROTOR_V, 0.075, 0, Math.PI * 2);
+      g.arc(su * ROTOR_U, sv * ROTOR_V, 0.07, 0, Math.PI * 2);
       g.fill();
       g.strokeStyle = c.rgba(0.9);
-      g.lineWidth = 0.02;
+      g.lineWidth = hair;
       g.stroke();
     }
-    // Hull: elongated hexagon, gunmetal gradient.
-    const hullGrad = g.createLinearGradient(0, -0.3, 0, 0.3);
-    hullGrad.addColorStop(0, '#4A5262');
-    hullGrad.addColorStop(0.45, '#252A34');
-    hullGrad.addColorStop(1, '#0E1117');
-    g.fillStyle = hullGrad;
+    // Hull: elongated hexagon, two matte tones (upper facet lighter), outlined in the drone colour.
     g.beginPath();
     g.moveTo(-0.5, 0);
     g.lineTo(-0.3, -0.28);
@@ -198,35 +186,38 @@ export class DroneRenderer {
     g.lineTo(0.3, 0.28);
     g.lineTo(-0.3, 0.28);
     g.closePath();
+    g.fillStyle = '#1A1E21';
     g.fill();
+    g.save();
+    g.clip();
+    g.fillStyle = '#262B30';
+    g.fillRect(-0.6, -0.4, 1.2, 0.4);
+    g.restore();
     g.strokeStyle = c.rgba(1);
-    g.lineWidth = 0.03;
+    g.lineWidth = hair * 1.4;
     g.stroke();
-    // Neon edge strips.
-    g.strokeStyle = c.hotRgba(0.9);
-    g.lineWidth = 0.022;
+    // Panel lines.
+    g.strokeStyle = '#3A4248';
+    g.lineWidth = hair;
     g.beginPath();
-    g.moveTo(-0.44, -0.04);
-    g.lineTo(-0.28, -0.22);
-    g.moveTo(0.44, -0.04);
-    g.lineTo(0.28, -0.22);
-    g.moveTo(-0.2, 0.22);
-    g.lineTo(0.2, 0.22);
+    g.moveTo(-0.5, 0);
+    g.lineTo(-0.26, 0);
+    g.moveTo(0.26, 0);
+    g.lineTo(0.5, 0);
+    g.moveTo(-0.18, 0.22);
+    g.lineTo(0.18, 0.22);
     g.stroke();
-    // Eye ring + core.
-    const eye = g.createRadialGradient(0, 0, 0, 0, 0, 0.2);
-    eye.addColorStop(0, '#FFFFFF');
-    eye.addColorStop(0.3, c.hotRgba(1));
-    eye.addColorStop(0.65, c.rgba(0.9));
-    eye.addColorStop(1, 'rgba(10,12,16,1)');
-    g.fillStyle = eye;
+    // Sensor housing: dark disc with a hairline ring in the drone colour.
     g.beginPath();
-    g.arc(0, 0, 0.19, 0, Math.PI * 2);
+    g.arc(0, 0, 0.17, 0, Math.PI * 2);
+    g.fillStyle = '#0D0F11';
     g.fill();
-    g.strokeStyle = 'rgba(230,240,255,0.85)';
-    g.lineWidth = 0.02;
+    g.strokeStyle = c.rgba(0.85);
+    g.lineWidth = hair;
+    g.stroke();
     g.beginPath();
-    g.arc(0, 0, 0.215, 0, Math.PI * 2);
+    g.arc(0, 0, 0.12, 0, Math.PI * 2);
+    g.strokeStyle = '#3A4248';
     g.stroke();
     slot[c.id] = s;
     return s;
@@ -238,30 +229,27 @@ export class DroneRenderer {
     this.created++;
     const g = get2d(s);
     g.translate(ROTOR_W / 2, ROTOR_H / 2);
-    g.scale(ROTOR_W / 2, ROTOR_H / 2);
-    const grad = g.createRadialGradient(0, 0, 0, 0, 0, 1);
-    grad.addColorStop(0, 'rgba(255,255,255,0.55)');
-    grad.addColorStop(0.6, 'rgba(200,215,235,0.28)');
-    grad.addColorStop(0.92, 'rgba(220,230,245,0.42)');
-    grad.addColorStop(1, 'rgba(220,230,245,0)');
-    g.fillStyle = grad;
+    // A faint disc with a crisp rim and two blade lines (line art, no blur).
     g.beginPath();
-    g.arc(0, 0, 1, 0, Math.PI * 2);
+    g.ellipse(0, 0, ROTOR_W / 2 - 1.5, ROTOR_H / 2 - 1.5, 0, 0, Math.PI * 2);
+    g.fillStyle = 'rgba(201,208,212,0.1)';
     g.fill();
-    // Blade streaks.
-    g.strokeStyle = 'rgba(255,255,255,0.35)';
-    g.lineWidth = 0.05;
-    for (let k = 0; k < 3; k++) {
-      const a = (k * Math.PI) / 3;
-      g.beginPath();
-      g.moveTo(-Math.cos(a) * 0.95, -Math.sin(a) * 0.95);
-      g.lineTo(Math.cos(a) * 0.95, Math.sin(a) * 0.95);
-      g.stroke();
-    }
+    g.strokeStyle = 'rgba(201,208,212,0.55)';
+    g.lineWidth = 1.5;
+    g.stroke();
+    g.strokeStyle = 'rgba(201,208,212,0.35)';
+    g.lineWidth = 1.5;
+    g.beginPath();
+    g.moveTo(-ROTOR_W * 0.42, -ROTOR_H * 0.12);
+    g.lineTo(ROTOR_W * 0.42, ROTOR_H * 0.12);
+    g.moveTo(-ROTOR_W * 0.3, ROTOR_H * 0.3);
+    g.lineTo(ROTOR_W * 0.3, -ROTOR_H * 0.3);
+    g.stroke();
     this.rotor = s;
     return s;
   }
 
+  /** Off-screen pointer: a small dark round panel with a line chevron in the colour. */
   private chevron(c: ColorEntry): HTMLCanvasElement {
     let s = this.chevrons[c.id];
     if (s) return s;
@@ -270,17 +258,21 @@ export class DroneRenderer {
     const g = get2d(s);
     const h = CHEVRON / 2;
     g.translate(h, h);
-    g.lineJoin = 'round';
     g.beginPath();
-    g.moveTo(h * 0.8, 0);
-    g.lineTo(-h * 0.5, -h * 0.7);
-    g.lineTo(-h * 0.15, 0);
-    g.lineTo(-h * 0.5, h * 0.7);
-    g.closePath();
-    g.fillStyle = c.rgba(0.95);
+    g.arc(0, 0, h - 2, 0, Math.PI * 2);
+    g.fillStyle = PANEL_BG;
     g.fill();
-    g.strokeStyle = 'rgba(255,255,255,0.9)';
-    g.lineWidth = 2.5;
+    g.strokeStyle = PANEL_LINE;
+    g.lineWidth = 1.5;
+    g.stroke();
+    g.lineJoin = 'round';
+    g.lineCap = 'round';
+    g.beginPath();
+    g.moveTo(-h * 0.22, -h * 0.42);
+    g.lineTo(h * 0.3, 0);
+    g.lineTo(-h * 0.22, h * 0.42);
+    g.strokeStyle = c.rgba(1);
+    g.lineWidth = 3;
     g.stroke();
     this.chevrons[c.id] = s;
     return s;

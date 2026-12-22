@@ -39,7 +39,7 @@ This document is the contract between modules. Type-level contracts live in
    - HUD: own health bar, ammo / magazine, weapon name, kills & deaths, match timer, team scores, kill feed,
      ping indicator, "Hit by ALEX −20" notices.
    - Shooting: muzzle flash + recoil on the first-person weapon, laser tracer to the crosshair, impact burst
-     + glowing scorch mark that sticks to the body, floating damage number, hit marker; kill = body
+     + hit mark (ring + dot) that sticks to the body, floating damage number, hit marker; kill = body
      "de-rez" particle burst + "ELIMINATED". Opponents firing at you flash at *their* hands on your screen.
    - Getting hit: red vignette, screen shake, vibration, sound. At 0 HP: grey screen, "ELIMINATED by X",
      respawn countdown; then 3 s spawn protection.
@@ -75,7 +75,8 @@ Reconnect: a player who reloads the page or loses the network for < 60 s resumes
 - Sounds are synthesized with WebAudio (no audio files). Icons are generated PNGs.
 - Performance rules (mobile): render loop at display rate via `requestAnimationFrame`; never block it on
   detection; avoid per-frame allocations in hot paths where easy; **no `shadowBlur`** in per-frame drawing
-  (use cached glow sprites / additive `'lighter'` compositing); canvas DPR capped at 2.
+  (use small cached sprites; since the Graphite refresh (#57, ADR-0035) only normal `source-over` compositing);
+  canvas DPR capped at 2.
 - Security: render user-provided strings (names) with `textContent` only; server validates every message.
 
 ---
@@ -508,61 +509,70 @@ samples — desktop / headless Chromium sends one all-null event — or a stall)
 
 ## 6. Effects & audio (`client/src/fx/**`, `client/src/audio/**`)
 
-Visual style: dark neon sci-fi. Additive glows (`globalCompositeOperation = 'lighter'`) with pre-rendered
-radial-gradient sprites, crisp 1–2 px cores, colours from the player/team/weapon palette. Font stack:
-`"Rajdhani", "Orbitron", "Segoe UI", system-ui, sans-serif`, uppercase, letter-spaced; numbers tabular.
+Visual style: Graphite (#57, ADR-0035), tactical minimal. Matte effects with normal (`source-over`) compositing
+only, no glow and no `shadowBlur`; small cached sprites (hit mark, muzzle burst, vignette, smoke, text); crisp
+1–2 px lines; colours from the muted player/team/weapon palette (`shared/constants.ts`) and the canvas tokens in
+`fx/palette.ts`. Canvas text uses the bundled fonts: `'Inter Tight Variable'` (names, numbers) and
+`'Inter Variable'` (captions), fallback `system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif`; numbers
+tabular. Cached text sprites are redrawn once the fonts have loaded (`fx.fontsLoaded()`, `document.fonts`
+`loadingdone`).
 
 `FxEngine` draws, in order, every frame:
 1. Debug skeletons (if `showSkeleton`), then practice drones (`fx/drone.ts`, targets with `drone` set, ADR-0031):
    cached hull sprite per colour in two sizes (192 px; 512 px, built on first need, once the small one would be
-   magnified more than 2×) (gunmetal hexagon, neon edge strips, glowing core ring, four arms), four rotor blur
-   discs (flickering), engine glow under the hull and a pulsing core glow (red while aimed), all placed with
-   `setTransform` (bank = tilt towards the direction of motion); warp-in = easeOutBack scale + ring; above 50 %
+   magnified more than 2×) (matte two-tone graphite hull outlined in the drone colour, line-art arms and rotor discs,
+   a small sensor dot, teal `#8FD3CA` while aimed), all placed with
+   `setTransform` (bank = tilt towards the direction of motion); warp-in = easeOutBack scale + a thin ring; above 50 %
    damage a spark or smoke puff every 120 ms. Then the local bonus target (`hud.bonus`, `fx/bonus.ts`
-   `BonusRenderer`, ADR-0034): a faceted octahedral crystal in dark glass with gold (`#FFC94D`) edges, a 1.5 px dark
-   outline and a baked glint — told apart from the orange drones by shape (no rotors), not only colour. 4 rotation
+   `BonusRenderer`, ADR-0034): a faceted octahedral crystal of matte graphite facets with crisp sand (`#E2C48F`) edges and
+   one sand dot, no halo — told apart from the coral drones by shape (no rotors), not only colour. 4 rotation
    frames cross-faded by `spin` (2 drawImage calls), baked at the canvas DPR (≤ 2) for a 140 CSS px hull and cropped
    to the crystal (1.15 × 1.55 hull widths: 322 × 434 px at DPR 2), so the screen-mode maximum is drawn 1:1 and a near
-   / scoped world-mode target is upscaled at most 1.6×; a 128 px gold halo (brighter while aimed / a claim is in
-   flight), and a thin countdown ring (one 1.5 px arc at 60 %, pulsing 40–80 % at 1 Hz in the last 30 % of its life;
+   / scoped world-mode target is upscaled at most 1.6×; and a thin countdown ring (1 px; 1.5 px and firmer while aimed or claiming; at 60 %, pulsing 40–80 % at 1 Hz in the last 30 % of its life;
    reduced motion: no spin, a static lighter colour instead of the pulse). Warp-in = easeOutBack scale + fade;
-   expiry = the grey frame shrinking over 300 ms; claim = 10 gold pixel shards + one ring wave (`fx.bonusClaimed`).
+   expiry = the grey frame shrinking over 300 ms; claim = 10 sand pixel shards + one ring wave (`fx.bonusClaimed`).
    All bonus sprites are baked lazily at the first spawn / shield (a DPR change rebakes them): 4 + 1 crystal frames,
-   the halo, a hex shell of 256 CSS px × DPR (line widths scaled with it) and a 64 px chevron, ≈ 3.9 MB at DPR 2 and
+   a hex shell of 256 CSS px × DPR (line widths scaled with it) and a 64 px chevron, ≈ 3.9 MB at DPR 2 and
    ≈ 1 MB at DPR 1; no shadowBlur, no per-frame allocation.
-2. Per target: body hit flash (thick translucent glowing capsules along the limbs/torso in the attacker's colour,
-   150 ms) ; scorch marks (glowing embers attached by anchor, fade 1.5 s); shield bubble when
-   `label.protected` (hex-pattern translucent ellipse around head+torso, ripple when blocked). Bonus shield
-   (`label.shield`, people only): the pearl (`#CFE8FF`) hex shell over head + torso at 22 % (slow breathing), flaring
-   to 60 % for 250 ms after an absorbed hit (`fx.shieldHit`: pearl ripple + sparks; 8 shards when it broke).
-3. Nameplates above `body.headTop`: name (white, outlined), health bar (pill, 2 px border in label colour,
-   fill colour green→yellow→red by %, a white "damage ghost" segment that drains ~400 ms after a hit,
-   segment ticks every 25 HP), small identity-confidence dots; size scaled by `clamp(body.scale/90, 0.6, 1.35)`;
+2. Per target: body hit flash (a brief matte tint of the attacker colour at about 16 %, normal blending, 150 ms);
+   hit marks (a crisp ring and dot in the shooter colour attached by anchor, held then faded over 1.5 s); spawn
+   protection when `label.protected`: a hairline teal ellipse with a faint fill around head + torso (ripple when
+   blocked). Bonus shield (`label.shield`, people only): a hairline teal (`#8FD3CA`) hex shell over head + torso
+   (slow breathing), firmer for 250 ms after an absorbed hit (`fx.shieldHit`: ring + sparks; 8 shards when it broke).
+3. Nameplates above `body.headTop`: a dark translucent rounded panel with a hairline border; name in Inter Tight
+   600, letter-spaced, after a player-colour dot (ally: green chevron; dummy: target ring; spawn protection: teal
+   hexagon outline); a white 4 px health bar (near-white → sand → coral as it drops) with 1 px segment cuts every
+   25 HP and a coral "damage ghost" that drains ~400 ms after a hit; small identity-confidence dots; a 1 px leader
+   tick down to the head; size scaled by `clamp(body.scale/90, 0.6, 1.35)`;
    position smoothed. Dead: grey bar + "ELIMINATED · Ns". Unidentified: small grey "?" pill.
-   Aimed target: brackets around the nameplate. Allies: green-tinted, no bracket. Dummies (practice): "DUMMY n";
-   drones: "DRONE n". Bonus marks (ADR-0034): a pearl strip just above the health bar (shield HP share, dimming as its
-   time runs out) with a hex glyph at its left end (`label.shield`), and a gold "NOVA" text tag right of the bar
+   Aimed target: thin accent corner brackets (about 50 % alpha) around the body's bounding box. Allies: no bracket. Dummies (practice): "DUMMY n";
+   drones: "DRONE n". Bonus marks (ADR-0034): a thin teal shield bar under the health bar (shield HP share, dimming as
+   its time runs out) plus a line shield glyph (`label.shield`), and a "NOVA" tag on a small sand panel
    (`label.special`; sprite cached per plate).
-4. Particles (sparks with gravity + drag, embers, ring shockwaves, de-rez pixels for kills), tracers
-   (core line + glow, 90–160 ms, slight taper; rail = thick beam with spiral), floating damage numbers
-   (rise + fade 800 ms; headshot = bigger, gold, "HEADSHOT"), opponent muzzle flashes at `body.hands`; kill stamp
-   "ELIMINATED" ("DESTROYED" + an extra white ring for a drone). Then `hud.pointers`: an edge chevron (cached sprite
-   per colour + glow, pulsing) for each active pointer to an off-screen drone; a pointer with `kind: 'bonus'` is the
-   slim gold chevron with a small diamond and a progress arc (`progress` = the bonus target's life left).
-   The Nova Cannon's tracer and impact are gold whatever the player colour.
-5. Crosshair at screen centre (state colours: idle white, enemy red + "LOCKED", ally green, unknown grey,
-   blocked blue, bonus gold + "◆ BONUS"), expanding on fire, hit marker "X" (white; red + larger on kill; a hollow
-   pearl diamond when a bonus shield absorbed the whole hit — `confirmHit(hit, damage, killed, shielded)`).
+4. Particles (matte, batched per colour: thin streaks, small squares and dots, thin rings; kills dissolve into
+   about 120 small squares), tracers (short thin streaks, 1.4–2.4 px, in the shooter colour at 75 % with a light
+   hairline core, 90–160 ms; the rail draws the full line), floating damage numbers in Inter Tight 600
+   (rise + fade 800 ms; headshot = bigger, sand, "HEADSHOT"), opponent muzzle bursts at `body.hands`; kill stamp
+   "ELIMINATED" on a small dark panel with a coral underline ("DESTROYED" + an extra ring for a drone). Then
+   `hud.pointers`: a small dark round panel with a line chevron for each active pointer to an off-screen drone; a
+   pointer with `kind: 'bonus'` is sand with a small diamond and a progress arc (`progress` = the bonus target's
+   life left). The Nova Cannon's tracer and impact are sand whatever the player colour.
+5. Crosshair at screen centre: a thin white gapped cross, a teal centre dot and a dashed ring in the state colour
+   that closes in when locked (idle `#F1F3F4`, enemy `#8FD3CA` + "LOCKED · NAME" on a small dark panel, ally
+   `#9FD39A`, unknown `#9AA3AA`, blocked `#8FB6EE`, bonus `#E2C48F` + "◆ BONUS"), a hairline reload ring, thin hit
+   marker "X" (white; sand for headshots; coral + larger on kill; a teal diamond when a bonus shield absorbed the whole hit — `confirmHit(hit, damage, killed, shielded)`).
 6. First-person weapon in the bottom-right corner (mirrored to the bottom-left when `hud.leftHanded`, matching the
-   mirrored HUD buttons; slightly smaller on landscape screens): three distinct procedurally drawn sci-fi guns (pistol,
-   rifle, rail; the Nova Cannon is the lance frame in its gold finish, baked on first use) with emissive accent strips in the weapon accent colour; recoil kick, muzzle flash at the
+   mirrored HUD buttons; slightly smaller on landscape screens): three distinct procedurally drawn guns (pistol, rifle,
+   rail; the Nova Cannon is the lance frame in its sand finish, baked on first use) with matte graphite bodies,
+   hairline edge highlights and one small detail in the weapon accent colour; recoil kick, a short crisp muzzle burst at the
    barrel tip, reload dip/rotate animation, switch lower/raise. Hidden when zoom > 1 (scope vignette instead:
-   dark circular vignette with reticle ticks).
-7. Screen effects: damage vignette (red radial edges, intensity by damage), shake (offset applied to the whole
-   overlay drawing for 250 ms), low-health pulsing edges, death desaturation tint + "ELIMINATED",
-   respawn white flash, spawn-protection cyan edge glow; while the local player has a bonus shield (`hud.shield` =
-   its life 0..1) a faint pearl edge, and a soft pearl edge flash + light shake (no red, no cracks) when it absorbs a
-   hit (`fx.shieldTaken`).
+   graphite-tinted circular vignette with a hairline accent rim and reticle ticks).
+7. Screen effects (all normal blending): a subtle coral damage vignette plus a short attacker-colour edge tint
+   (intensity by damage), shake (offset applied to the whole overlay drawing for 250 ms), low-health edges, spawn
+   protection: faint teal edges; respawn: soft fade plus one thin teal ring; death: graphite tint plus "ELIMINATED"
+   in Inter Tight with a 1 px coral underline; while the local player has a bonus shield (`hud.shield` = its life
+   0..1) a faint teal edge, and a soft teal edge flash + light shake (no red) when it absorbs a hit
+   (`fx.shieldTaken`).
 
 The local `fire()` must look great even when the network is slow: the predicted impact is drawn immediately;
 `confirmHit()` adds the damage number + hit marker later. Effects bound to a trackId keep their last known
@@ -639,7 +649,7 @@ best after T", and discloses the catch-up ("… trailing players find them sligh
 speaks protocol 1 get the tag "Update app · no bonuses" while bonuses are on (`isLegacyClient`). Ready, Start and
 Home's Join call `ctx.motion.request()` first thing in the tap when the browser needs a gesture (iOS), so the
 targets can be world-locked; denied / never asked → screen mode.
-Results with bonuses (`results.bonuses`): a SCORE column after the name (score, "◆n" claims in small gold under it);
+Results with bonuses (`results.bonuses`): a SCORE column after the name (score, "◆n" claims in small sand under it);
 teams show "N pts" under their kills; the HS column is hidden when the table is narrower than 360 px (container
 query); the subtitle says "Score limit reached" for `kill_limit`. Bonuses off: unchanged.
 
@@ -665,7 +675,7 @@ query); the subtitle says "Score limit reached" for `kill_limit`. Bonuses off: u
   dummy (`playerId = 'dummy-<trackId>'`, name `DUMMY <n>`, 100 HP, respawn 3 s, no protection); emits the same
   ShotEvent/RespawnEvent shapes; HUD shows hits/kills instead of a timer.
 - Practice drones (ADR-0031, `game/drones.ts`, `game/droneBody.ts`, `game/pointers.ts`): `DRONE_COUNT` = 3 virtual
-  dummies (`PracticeAuthority.addVirtual`: `drone-<n>`, "DRONE n", 60 HP, `#FF7A1A`; never bound to tracks or
+  dummies (`PracticeAuthority.addVirtual`: `drone-<n>`, "DRONE n", 60 HP, `#E5867A`; never bound to tracks or
   forgotten; same damage, bucket, respawn and stats). Each frame after the person targets: camera basis = motion
   sensor pose 50 ms ago (`motion.state === 'active'`, back camera) else the fixed basis; `DroneField.update` follows
   the authority (dead → destroyed and removed; revived → relocated, `life + 1`, 450 ms warp-in) and switches frames
@@ -713,7 +723,7 @@ query); the subtitle says "Score limit reached" for `kill_limit`. Bonuses off: u
   strictly closer than the best regular target (`bonusWinsAim`); crosshair state `bonus`. **Claim:** that shot
   goes out as `sendShot(seq, weapon, null, id)` (state 'claiming'); `game/bonusClaim.ts` `BonusClaimTracker`: one
   claim in flight per id, retried after 700 ms without an answer, at most 3 tries; when the last one times out the
-  target fizzles locally (no gold lock on a target this client will not claim); other shots at it in the meantime
+  target fizzles locally (no bonus lock on a target this client will not claim); other shots at it in the meantime
   are plain misses. `bonus_claimed`
   (own) → shards at its last position, the reward notice, `bonus_claim` + `shield_up` / `heal` / a soft nova
   sound; a weapon reward → `weapon.grantSpecial(weapon, charges, untilLocal)` with `untilLocal = now + (until −
@@ -726,14 +736,14 @@ query); the subtitle says "Score limit reached" for `kill_limit`. Bonuses off: u
   `[nova, …WEAPON_IDS]` while held; it fires at its own interval with `ammo = charges`, never reloads; the last
   charge, its local expiry, `endSpecial` (own `reward_end{weapon}`), death or a new match end it (`special_end`
   event → soft `reward_end` blip) and switch back to the remembered weapon. Scope zoom resets on the switch.
-- HUD (A11, everything inside existing panels): the bonus shield is a pearl hatched overlay on the HP bar (its HP
+- HUD (A11, everything inside existing panels): the bonus shield is a 2 px teal line under the HP bar (its HP
   share of max health) plus "◇ 7s" after HP (practice: in the stats row); a selected bonus weapon turns the weapon
-  panel gold ("NOVA CANNON", diamond pips `◆◆◆◆◇◇` for the charges, the bar shows the time left); while not
-  selected SWITCH carries a gold "NOVA 9s" badge; "◆ 75" follows K/D (practice: the stats row) when bonuses are
+  panel sand-edged ("Nova Cannon", diamond pips `◆◆◆◆◇◇` for the charges, the bar shows the time left); while not
+  selected SWITCH carries a small sand "NOVA 9s" tag; "◆ 75" follows K/D (practice: the stats row) when bonuses are
   on; the timer pill gets " · ◆ 8" while the bonus target is alive but off screen (practice: "◆ 8" alone); teams
   show team points with bonuses. Reward confirmations use the notices slot for 1.4 s ("◆ NOVA CANNON · 15 s · +25",
   "◆ SHIELD · 10 s · +25", "◆ +40 HEALTH · +25"; "◇ SHIELD BROKEN"); a hit the shield absorbed reads
-  "HIT BY BOB ◇20" (or "−12 ◇20") in pearl, with a pearl edge flash and the `shield_hit` / `shield_break` sound
+  "HIT BY BOB ◇20" (or "−12 ◇20") in teal, with a teal edge flash and the `shield_hit` / `shield_break` sound
   instead of the red damage effects.
 - Practice bonus targets: `PracticeAuthority` runs the server's rules (`shared/bonus.ts`) with practice timing
   (first after 6 s, then every 15–22 s, 10 s life) and rewards weapon / shield only: the first claim the weapon, the
@@ -756,15 +766,15 @@ Front camera (toggle back), mirrored preview, guide skeleton (own small canvas d
 (`signature` message, or local storage only when not in a room) → navigate back; Retry; Cancel.
 
 ### 7.5 PWA
-`manifest.webmanifest` (name "NeonTag AR", display fullscreen, orientation landscape (ADR-0033), theme `#070B14`, icons 192,
+`manifest.webmanifest` (name "NeonTag AR", display fullscreen, orientation landscape (ADR-0033), theme `#0D0F11`, icons 192,
 512, maskable 512, apple-touch-icon 180), `sw.js` (cache-first for `/models/`, `/mediapipe/`, `/assets/`, icons;
 navigations to app routes — extension-less paths and `/index.html` — answered from the worker's own shell cache
 `/`, see Updates below; versioned cache name — the production build stamps a hash of the build output into
 `VERSION`, so each release installs a new worker and drops the previous shell cache; skip `/ws`). The model cache
 is `neontag-models-${MODEL_VERSION}`, where the build stamps `MODEL_VERSION` = hash of the tasks-vision version and
 the shipped `/mediapipe/` + `/models/` bytes: it survives ordinary releases and is replaced when the runtime or a
-model changes. Install also precaches `PRECACHE` = every built JS/CSS file, including the lazily loaded vision
-chunks (ADR-0022; helpers in `client/src/ui/swBuild.ts`); install fails (and the half-filled shell cache is
+model changes. Install also precaches `PRECACHE` = every built JS/CSS file and the bundled `.woff2` fonts, including the
+lazily loaded vision chunks (ADR-0022; helpers in `client/src/ui/swBuild.ts`); install fails (and the half-filled shell cache is
 deleted) when `/`, a file it references or a `PRECACHE` file cannot be stored, so the browser retries at its next
 update check (icons and the manifest are optional). iOS meta tags (`apple-mobile-web-app-capable`,
 status bar style). Viewport meta `width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no`.
@@ -826,9 +836,17 @@ link). Dismissing the sheet that opened by itself stores `{ dismissedAt, count }
 stays. Android / desktop Chrome keep the `beforeinstallprompt` "Install app" button.
 
 ### 7.6 Design tokens (CSS variables)
-`--bg #070B14`, `--panel rgba(12,20,38,0.78)`, `--panel-border rgba(0,229,255,0.28)`, `--accent #00E5FF`,
-`--accent-2 #FF2BD6`, `--good #3DFF8B`, `--warn #FFB300`, `--bad #FF3B5C`, `--text #E8F6FF`, `--muted #7F90AD`;
-radius 14px; buttons ≥ 48 px tall with neon border + glow on press; safe-area insets respected.
+Graphite (#57, ADR-0035); source of truth `docs/design/ui-refresh/graphite/tokens.css`. Surfaces: bg `#0D0F11`,
+surface `#111417`, field `#121518`, raise `#16191C`; hairlines `#23292D` / `#2C3237` / `#3A4248`; text `#F1F3F4`,
+`#C9D0D4`, `#9AA3AA`, `#7E878F`; one accent `#8FD3CA` (line `#2E4744`, primary fill `#D8ECE8` with `#0D1513` text);
+ok `#9FD39A`, warn `#E2C48F`, danger `#E5867A`. HUD panels over the camera: `#0C0E10B8` + 1 px `#FFFFFF14` border
+(no backdrop blur in the match). The pre-Graphite aliases (`--panel`, `--accent-2`, `--good`, ...) are gone. Radii 6 / 10 / 16; 1 px hairlines; no
+glow, no gradients; primary button filled light teal, secondary outlined; uppercase letter-spaced eyebrow labels;
+tabular numbers; line icons (1.5 px stroke, round caps). Fonts bundled from `@fontsource-variable` (latin subset):
+`'Inter Variable'` (UI) and `'Inter Tight Variable'` (display, big numbers, names), fallback
+`system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif` (`ui/fonts.ts` loads them; canvas stacks in `fx/text.ts`). Brand mark: crosshair in a circle
+(outer `#3A4248`, inner ring + ticks + dot `#8FD3CA`); icons are generated by `npm run icons`
+(`scripts/make-icons.mjs`). Buttons ≥ 44 px tall; safe-area insets respected.
 
 ### 7.7 Landscape only (ADR-0033, `ui/orientation.ts`)
 The whole app (Home, Lobby, Results, outfit scan, game) is laid out for a phone held sideways; landscape is the main
@@ -837,7 +855,7 @@ match length, players — the length card in view without scrolling; one column:
 length card first, compact in one row, above the invite so it is tapped without scrolling, then the players;
 portrait desktop windows: match length and players right after the invite) / Results, sheets ≤ 640 px wide; ≤ 500 px tall: compact
 headers, buttons, banners, toasts, sheet actions kept at the bottom of the panel, a two-column in-game menu, the scan
-panel in the bottom-right corner — narrower below 720 px wide, clear of the framing guide; the canvas "ELIMINATED"
+panel in the bottom-left corner (Graphite, ADR-0035; it was bottom-right) — narrower below 720 px wide, clear of the framing guide; the canvas "ELIMINATED"
 title sized by min(10 % of the width, 12 % of the height)). Portrait rules remain for desktop windows. Checked at 568×320, 667×375, 740×360, 844×390.
 - **Lock (Android).** The manifest locks the installed app (`orientation: landscape`). In a tab, a click on a
   button with `data-lock-landscape` (`button(…, { lockLandscape: true })`: Create, Join, Return, Practice, Scan,
@@ -885,7 +903,7 @@ title sized by min(10 % of the width, 12 % of the height)). Portrait rules remai
   keyboard's Go key (fullscreen requested), and the 568×320 layout (no sideways overflow, main actions on screen); bonus
   targets (ADR-0034): practice (`practice-bonus.spec.ts`: claim → Nova Cannon panel with pips at 844×390 and
   568×320; the second target claimed without centring it — its screen-mode sweep brings it under the crosshair and
-  the page fires when the crosshair turns gold — → the shield with its preview note; the weapon expires; the first
+  the page fires when the crosshair turns sand (bonus) — → the shield with its preview note; the weapon expires; the first
   claim must succeed on the first press) and online (`multiplayer.spec.ts`: the server's test hooks
   `NEONTAG_TEST_HOOKS=1 BONUS_FIRST_MS=1500 BONUS_INTERVAL_MS=2000 BONUS_FORCE_REWARD=weapon,shield` in the
   Playwright webServer; the host claims the Nova Cannon, reloads the page and gets it back with 6 charges, claims a

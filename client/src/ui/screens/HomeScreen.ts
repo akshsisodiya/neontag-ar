@@ -38,21 +38,19 @@ export function createHomeScreen(ctx: ShellContext): Screen {
       // --- header -------------------------------------------------------------------------------------------
       const chip = connectionChip();
       const settingsBtn = iconButton('settings', 'Settings', { testid: 'home-settings', onClick: () => openSettings() });
-      const header = h('header', { class: 'home-top' }, chip.el, settingsBtn);
-
-      // --- hero ---------------------------------------------------------------------------------------------
-      const hero = h(
-        'section',
-        { class: 'home-hero' },
-        h('div', { class: 'home-hero__logo' }, logoMark()),
+      // Brand mark + word mark on the left; status chips and Settings on the right (the "AR ready" chip joins them).
+      const headerEnd = h('div', { class: 'home-top__end' }, chip.el, settingsBtn);
+      const header = h(
+        'header',
+        { class: 'home-top' },
         h(
-          'h1',
-          { class: 'home-title', attrs: { 'aria-label': 'NeonTag AR' } },
-          h('span', { class: 'home-title__neon', text: 'Neon' }),
-          h('span', { class: 'home-title__tag', text: 'Tag' }),
-          h('span', { class: 'home-title__ar', text: 'AR' }),
+          'div',
+          { class: 'home-brand', attrs: { role: 'img', 'aria-label': 'NeonTag AR' } },
+          logoMark('home-brand__mark'),
+          h('span', { class: 'home-brand__name', text: 'NeonTag', attrs: { 'aria-hidden': 'true' } }),
+          h('span', { class: 'home-brand__ar', text: 'AR', attrs: { 'aria-hidden': 'true' } }),
         ),
-        h('p', { class: 'home-tagline', text: 'Laser tag in the real world — through your phone camera' }),
+        headerEnd,
       );
 
       // --- name ---------------------------------------------------------------------------------------------
@@ -79,15 +77,33 @@ export function createHomeScreen(ctx: ShellContext): Screen {
       nameInput.addEventListener('keydown', (ev) => {
         if (ev.key === 'Enter') nameInput.blur();
       });
+      const nameCount = h('span', { class: 'ui-field__count', attrs: { 'aria-hidden': 'true' } });
+      const renderNameCount = (): void => {
+        const text = `${Array.from(nameInput.value).length}/${MAX_NAME_LENGTH}`;
+        if (nameCount.textContent !== text) nameCount.textContent = text;
+      };
+      nameInput.addEventListener('input', renderNameCount);
+      renderNameCount();
       const nameField = h(
         'div',
-        { class: 'ui-field' },
+        { class: 'ui-field home-name' },
         h('label', { class: 'ui-field__label', text: 'Callsign', attrs: { for: 'home-name' } }),
-        nameInput,
+        h('div', { class: 'ui-field__box' }, nameInput, nameCount),
+      );
+
+      // --- hero: what the game is, and your callsign ------------------------------------------------------------
+      const hero = h(
+        'section',
+        { class: 'home-hero' },
+        h('span', { class: 'ui-kicker', text: 'Augmented-reality laser tag' }),
+        h('h1', { class: 'home-title' }, h('span', { text: 'Your room is' }), ' ', h('span', { text: 'the arena.' })),
+        h('p', { class: 'home-tagline', text: 'Point your phone at friends and tag them out. Two to eight players, one room code.' }),
+        nameField,
       );
 
       // --- create / join ------------------------------------------------------------------------------------
       const createBtn = button('Create room', { variant: 'primary', icon: 'plus', testid: 'home-create', lockLandscape: true, onClick: () => submit('create') });
+      createBtn.querySelector('.ui-btn__text')?.append(h('span', { class: 'ui-btn__aside', text: 'You host' }));
 
       const codeInput = h('input', {
         class: 'codebox__input',
@@ -106,7 +122,8 @@ export function createHomeScreen(ctx: ShellContext): Screen {
       });
       const cells = Array.from({ length: ROOM_CODE_LENGTH }, () => h('span', { class: 'codebox__cell', attrs: { 'aria-hidden': 'true' } }));
       const codeBox = h('div', { class: 'codebox' }, h('div', { class: 'codebox__cells' }, ...cells), codeInput);
-      const joinBtn = button('Join room', { variant: 'accent', icon: 'users', testid: 'home-join', lockLandscape: true, onClick: () => submit('join') });
+      const joinBtn = button('Join', { variant: 'accent', testid: 'home-join', lockLandscape: true, onClick: () => submit('join') });
+      joinBtn.append(icon('arrow', 'ui-btn__trail'));
       const joinSection = h('div', { class: 'home-join' }, h('div', { class: 'ui-divider' }, h('span', { text: 'or join with a code' })), codeBox, joinBtn);
 
       const renderCode = (): void => {
@@ -151,7 +168,8 @@ export function createHomeScreen(ctx: ShellContext): Screen {
         }
       });
 
-      const mainCard = h('section', { class: 'ui-card home-card' }, nameField, createBtn, joinSection);
+      // Practice / Outfit scan join the card at its foot (built below).
+      const mainCard = h('section', { class: 'ui-card home-card', attrs: { 'aria-label': 'Play' } }, createBtn, joinSection);
 
       // --- rejoin / in-room notice --------------------------------------------------------------------------
       const noticeText = h('span', { class: 'home-notice__text' });
@@ -189,7 +207,8 @@ export function createHomeScreen(ctx: ShellContext): Screen {
         sw.style.setProperty('--swatch', saved.swatch);
         scanBtn.append(sw);
       }
-      const tools = h('section', { class: 'home-tools' }, practiceBtn, scanBtn);
+      const tools = h('div', { class: 'home-tools' }, practiceBtn, scanBtn);
+      mainCard.append(tools);
 
       // --- AR data (first-load download, ADR-0027) -----------------------------------------------------------
       const assetsText = h('span', { class: 'home-assets__text' });
@@ -240,6 +259,11 @@ export function createHomeScreen(ctx: ShellContext): Screen {
         assetsRetry.hidden = retry === null;
         if (retry) setButtonLabel(assetsRetry, retry);
         assetsBar.style.transform = `scaleX(${s.state === 'ready' ? 1 : s.fraction})`;
+        // Ready: a small "AR ready" chip in the header, next to the connection chip; otherwise a full-width row
+        // right under the header (the download progress must be visible without scrolling, #46).
+        const inHeader = assets.parentElement === headerEnd;
+        if (s.state === 'ready' && !inHeader) headerEnd.insertBefore(assets, chip.el);
+        else if (s.state !== 'ready' && inHeader) header.after(assets);
       };
 
       // --- install (PWA) ------------------------------------------------------------------------------------
@@ -298,7 +322,6 @@ export function createHomeScreen(ctx: ShellContext): Screen {
         hero,
         notice,
         mainCard,
-        tools,
         installSection,
         howTo,
         h('footer', { class: 'home-foot', text: 'NeonTag AR · on-device pose detection, nothing leaves your phone but the game.' }),
@@ -349,7 +372,7 @@ export function createHomeScreen(ctx: ShellContext): Screen {
         setClass(createBtn, 'is-busy', busy && pendingKind() === 'create');
         setClass(joinBtn, 'is-busy', busy && pendingKind() === 'join');
         setButtonLabel(createBtn, 'Create room', pendingKind() === 'create' ? pending : undefined);
-        setButtonLabel(joinBtn, 'Join room', pendingKind() === 'join' ? pending : undefined);
+        setButtonLabel(joinBtn, 'Join', pendingKind() === 'join' ? pending : undefined);
 
         const room = store.room;
         if (room) {

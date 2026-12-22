@@ -58,8 +58,33 @@ export function weaponShortName(id: AnyWeaponId): string {
 }
 
 export function weaponName(id: AnyWeaponId): string {
-  const known = isBonusWeaponId(id) || Object.prototype.hasOwnProperty.call(WEAPONS, id);
-  return (known ? weaponDef(id).name : String(id)).toUpperCase();
+  return weaponTitle(id).toUpperCase();
+}
+
+function isKnownWeapon(id: AnyWeaponId): boolean {
+  return isBonusWeaponId(id) || Object.prototype.hasOwnProperty.call(WEAPONS, id);
+}
+
+/** Weapon panel title in the weapon's own casing ("Pulse Rifle"). */
+export function weaponTitle(id: AnyWeaponId): string {
+  return isKnownWeapon(id) ? weaponDef(id).name : String(id);
+}
+
+/** Weapon panel caption: fire mode and body-hit damage ("Auto · 10 dmg", "Bonus · 70 dmg"). */
+export function weaponCaption(id: AnyWeaponId): string {
+  if (!isKnownWeapon(id)) return '';
+  const def = weaponDef(id);
+  const mode = isBonusWeaponId(id) ? 'Bonus' : def.automatic ? 'Auto' : 'Semi';
+  return `${mode} · ${def.damage.torso} dmg`;
+}
+
+/** Magazine meter: one cell per round up to 10 cells; `filled` rounds up so the last round still shows a cell. */
+export function ammoCells(ammo: number, magazine: number): { cells: number; filled: number } {
+  const mag = Number.isFinite(magazine) ? Math.max(0, Math.floor(magazine)) : 0;
+  if (mag <= 0) return { cells: 1, filled: 0 };
+  const cells = Math.min(10, mag);
+  const a = Math.max(0, Math.min(mag, Number.isFinite(ammo) ? ammo : 0));
+  return { cells, filled: Math.max(0, Math.min(cells, Math.ceil((a / mag) * cells - 1e-9))) };
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -226,6 +251,30 @@ const PROMPTS: Record<CalibrationStatus, string> = {
 
 export function calibrationPrompt(status: CalibrationStatus): string {
   return PROMPTS[status] ?? '';
+}
+
+/** Accent of the scan guide, progress ring and skeleton per status (Graphite palette). */
+export function calibrationColor(status: CalibrationStatus): string {
+  switch (status) {
+    case 'done':
+      return '#9FD39A';
+    case 'too_close':
+    case 'too_far':
+      return '#E2C48F';
+    case 'multiple_people':
+      return '#E5867A';
+    default:
+      return '#8FD3CA';
+  }
+}
+
+/** Scan quality as a 4-step meter (1..4 lit bars; 3+ = a good scan, matching qualityHint). */
+export function qualityBars(quality: number): number {
+  const q = Number.isFinite(quality) ? quality : 0;
+  if (q >= 0.8) return 4;
+  if (q >= 0.55) return 3;
+  if (q >= 0.3) return 2;
+  return 1;
 }
 
 /** Quality hint shown with the scan result. */

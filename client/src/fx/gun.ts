@@ -1,6 +1,6 @@
-// First-person weapon view: bakes each gun model (gunModel.ts) into a body sprite + glow sprite
-// for the current screen size, then animates it every frame with cheap 2D transforms
-// (idle sway, recoil springs, muzzle flash, reload dip, switch lower/raise, death drop).
+// First-person weapon view: bakes each gun model (gunModel.ts) into one matte sprite for the current screen size
+// (Graphite, #57: no glow layer), then animates it every frame with cheap 2D transforms (idle sway, recoil springs,
+// a short muzzle burst, reload dip, switch lower/raise, death drop).
 //
 // The sprite is placed so that its projection centre lies on the screen centre: the barrel then
 // converges on the crosshair by perspective alone, exactly like a gun held in front of the camera.
@@ -14,13 +14,12 @@ import { get2d } from './canvas';
 import type { ColorEntry, ColorTable } from './color';
 import type { Spring } from './easing';
 import { clamp, clamp01, easeInCubic, easeInOutCubic, easeOutCubic, springStep } from './easing';
-import { buildGunModel, drawGunBody, drawGunEmissive, modelBounds, placePoint, project, shadeModel } from './gunModel';
+import { buildGunModel, drawGunBody, modelBounds, placePoint, project, shadeModel } from './gunModel';
 import type { Rng } from './rng';
 import type { SpriteCache } from './sprites';
 
 interface GunSprite {
   body: HTMLCanvasElement;
-  glow: HTMLCanvasElement;
   /** Sprite size in CSS px. */
   w: number;
   h: number;
@@ -47,14 +46,14 @@ interface RecoilProfile {
 }
 
 const RECOIL: Record<AnyWeaponId, RecoilProfile> = {
-  blaster: { kick: 0.07, rise: 0.11, stiffness: 340, damping: 24, flashSize: 0.42, flashMs: 70 },
-  rifle: { kick: 0.045, rise: 0.05, stiffness: 560, damping: 34, flashSize: 0.34, flashMs: 55 },
-  rail: { kick: 0.13, rise: 0.2, stiffness: 150, damping: 15, flashSize: 0.75, flashMs: 110 },
+  blaster: { kick: 0.07, rise: 0.11, stiffness: 340, damping: 24, flashSize: 0.2, flashMs: 60 },
+  rifle: { kick: 0.045, rise: 0.05, stiffness: 560, damping: 34, flashSize: 0.16, flashMs: 45 },
+  rail: { kick: 0.13, rise: 0.2, stiffness: 150, damping: 15, flashSize: 0.3, flashMs: 90 },
   // Bonus weapon (ADR-0034): a heavy, slow push rather than a snap.
-  nova: { kick: 0.11, rise: 0.15, stiffness: 170, damping: 17, flashSize: 0.62, flashMs: 120 },
+  nova: { kick: 0.11, rise: 0.15, stiffness: 170, damping: 17, flashSize: 0.28, flashMs: 100 },
 };
 
-/** Geometry a weapon is built from: the Nova Cannon (ADR-0034) is the lance frame in its gold finish. */
+/** Geometry a weapon is built from: the Nova Cannon (ADR-0034) is the lance frame with its sand accent. */
 function modelOf(id: AnyWeaponId): WeaponId {
   return isBonusWeaponId(id) ? 'rail' : id;
 }
@@ -118,7 +117,6 @@ export class GunView {
   private visible = false;
   /** Left-handed layout: drawn mirrored around the vertical centre line (bottom-left corner). */
   private mirrored = false;
-  private glowAlpha = 1;
   private readonly accents: Record<AnyWeaponId, ColorEntry>;
 
   constructor(
@@ -175,19 +173,6 @@ export class GunView {
     bctx.scale(dpr, dpr);
     drawGunBody(bctx, faces, Math.max(0.75, G / 260));
 
-    // Glow: visible emissive regions, blurred once with shadowBlur (bake time only).
-    const emissive = this.create(w * dpr, h * dpr);
-    const ectx = get2d(emissive);
-    ectx.scale(dpr, dpr);
-    drawGunEmissive(ectx, faces);
-    const glow = this.create(w * dpr, h * dpr);
-    const gctx = get2d(glow);
-    gctx.shadowColor = weaponDef(id).accent;
-    gctx.shadowBlur = 0.05 * G * dpr;
-    gctx.drawImage(emissive, 0, 0);
-    gctx.shadowBlur = 0.018 * G * dpr;
-    gctx.drawImage(emissive, 0, 0);
-
     const v = { x: 0, y: 0, z: 0 };
     const p = { x: 0, y: 0 };
     placePoint(model.muzzle, model.placement, v);
@@ -196,7 +181,7 @@ export class GunView {
     const muzzleY = p.y;
     placePoint(model.grip, model.placement, v);
     project(v, focal, ox, oy, p);
-    return { body, glow, w, h, ppX: ox, ppY: oy, gripX: p.x, gripY: p.y, muzzleX, muzzleY };
+    return { body, w, h, ppX: ox, ppY: oy, gripX: p.x, gripY: p.y, muzzleX, muzzleY };
   }
 
   /** Local shot: kick the springs and start the muzzle flash. */
@@ -302,20 +287,6 @@ export class GunView {
     this.px = restX + swayX + backX * back + dip * 0.06 * G;
     this.py = restY + swayY + backY * back + dip * 0.34 * G - jolt * 0.035 * G + switchLower * 0.95 * G + this.drop.x * 1.1 * G;
     this.rot = swayRot + this.rise.x - dip * 0.42 + switchLower * 0.3;
-
-    // Emissive glow: breathes, flashes on fire, drains + recharges during reload, rail recharge.
-    let glow = 0.82 + 0.18 * Math.sin(t * 3.2);
-    const sinceFire = now - this.lastFireT;
-    if (sinceFire >= 0 && sinceFire < 140) glow += 0.6 * (1 - sinceFire / 140);
-    if (this.shown === 'rail' && sinceFire >= 0 && sinceFire < WEAPONS.rail.fireIntervalMs) {
-      glow *= 0.25 + 0.75 * easeInCubic(sinceFire / WEAPONS.rail.fireIntervalMs);
-    }
-    if (reloadP !== null) {
-      const p = clamp01(reloadP);
-      const charge = p < 0.45 ? 0.15 : 0.15 + 0.85 * ((p - 0.45) / 0.55);
-      glow *= charge * (0.85 + 0.15 * Math.sin(now * 0.09));
-    }
-    this.glowAlpha = clamp(glow, 0, 1.4);
   }
 
   /** Screen position of the current weapon's muzzle (CSS px). */
@@ -345,7 +316,7 @@ export class GunView {
     return this.shown;
   }
 
-  /** Draws the weapon (body, glow, muzzle flash). Context transform = CSS px (+ shake). */
+  /** Draws the weapon (body, muzzle burst). Context transform = CSS px (+ shake). */
   draw(ctx: CanvasRenderingContext2D, now: number, muzzleOut: Vec2): void {
     if (!this.visible) return;
     const sprite = this.sprites.get(this.shown);
@@ -359,36 +330,22 @@ export class GunView {
     ctx.rotate(this.rot);
     ctx.translate(-sprite.gripX, -sprite.gripY);
     ctx.drawImage(sprite.body, 0, 0, sprite.w, sprite.h);
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.globalAlpha = Math.min(1, this.glowAlpha);
-    ctx.drawImage(sprite.glow, 0, 0, sprite.w, sprite.h);
-    if (this.glowAlpha > 1) {
-      ctx.globalAlpha = this.glowAlpha - 1;
-      ctx.drawImage(sprite.glow, 0, 0, sprite.w, sprite.h);
-    }
     ctx.restore();
 
-    // Muzzle flash (screen space at the transformed muzzle point).
+    // Muzzle burst (screen space at the transformed muzzle point): short, crisp, no glow.
     const prof = RECOIL[this.flashWeapon];
     const age = now - this.flashT0;
     if (age >= 0 && age < prof.flashMs && this.flashWeapon === this.shown) {
       this.muzzle(muzzleOut);
       const k = age / prof.flashMs;
-      const accent = this.accents[this.flashWeapon];
-      const size = prof.flashSize * this.ref * (k < 0.35 ? 0.75 + k : 1.1 - 0.4 * k);
-      ctx.globalCompositeOperation = 'lighter';
+      const size = prof.flashSize * this.ref * (0.8 + 0.4 * easeOutCubic(Math.min(1, k * 2)));
       ctx.globalAlpha = 1 - k * k;
-      const glowSprite = this.spritesCache.glow(accent);
-      const gs = size * 1.5;
-      ctx.drawImage(glowSprite, muzzleOut.x - gs / 2, muzzleOut.y - gs / 2, gs, gs);
       ctx.save();
       ctx.translate(muzzleOut.x, muzzleOut.y);
-      ctx.rotate(this.flashRot + k * 0.6);
-      const flare = this.spritesCache.flare(accent);
-      ctx.drawImage(flare, -size / 2, -size / 2, size, size);
+      ctx.rotate(this.flashRot);
+      ctx.drawImage(this.spritesCache.burst(this.accents[this.flashWeapon]), -size / 2, -size / 2, size, size);
       ctx.restore();
       ctx.globalAlpha = 1;
-      ctx.globalCompositeOperation = 'source-over';
     }
   }
 }

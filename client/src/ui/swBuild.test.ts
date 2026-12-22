@@ -28,7 +28,7 @@ describe('modelVersion', () => {
 });
 
 describe('precacheUrls', () => {
-  it('lists every built JS / CSS file, including the lazily loaded vision chunks, and nothing else', () => {
+  it('lists every built JS / CSS file, including the lazily loaded vision chunks, and the bundled fonts, and nothing else', () => {
     const urls = precacheUrls([
       'index.html',
       'assets/main-abc.js',
@@ -39,8 +39,11 @@ describe('precacheUrls', () => {
       'assets/main-abc.js.br',
       'assets/main-abc.js.gz',
       'assets/font-1.woff2',
+      'assets/font-1.woff2.br',
+      'assets/old-font.woff',
+      'assets/logo.png',
     ]);
-    expect(urls).toEqual(['/assets/main-abc.js', '/assets/main-def.css', '/assets/mainThreadBackend-456.js', '/assets/vision.worker-123.js']);
+    expect(urls).toEqual(['/assets/font-1.woff2', '/assets/main-abc.js', '/assets/main-def.css', '/assets/mainThreadBackend-456.js', '/assets/vision.worker-123.js']);
   });
 });
 

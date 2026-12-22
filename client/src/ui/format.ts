@@ -137,3 +137,10 @@ export function didIWin(results: MatchResults, myId: string | null, myTeam: Team
   if (results.teamScores) return myTeam !== null && results.winnerTeam === myTeam;
   return myId !== null && results.winnerIds.includes(myId);
 }
+
+/** 1 → "1st", 2 → "2nd", 11 → "11th" … */
+export function ordinal(n: number): string {
+  const tens = n % 100;
+  const suffix = tens >= 11 && tens <= 13 ? 'th' : n % 10 === 1 ? 'st' : n % 10 === 2 ? 'nd' : n % 10 === 3 ? 'rd' : 'th';
+  return `${n}${suffix}`;
+}

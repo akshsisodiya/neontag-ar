@@ -1,13 +1,14 @@
-// Bonus target drawing (SPEC §6, ADR-0034): the local player's bonus target is a faceted octahedral crystal in dark
-// glass with gold edges and a thin countdown ring; it is told apart from the orange practice drones by shape (no
-// rotors), not only by colour. A bonus shield is a pearl hex shell over the body.
+// Bonus target drawing (SPEC §6, ADR-0034): the local player's bonus target is a faceted octahedral crystal — Graphite
+// (#57): matte graphite facets with crisp sand edges, line-art, no glow — and a thin countdown ring; it is told apart
+// from the practice drones by shape (no rotors), not only by colour. A bonus shield is a hairline hex shell over the
+// body.
 //
 // Subtle by design: no strobing, a slow 1 Hz ring pulse only in the last 3 s (reduced motion: a static colour step
 // instead), no shadowBlur. Everything with gradients or paths is baked once, lazily, at the first spawn / shield, at
 // the resolution the screen needs (device px, canvas DPR <= 2) so the crystal and the shell are never stretched
-// much: 4 rotation frames + 1 grey fizzle frame cropped to the crystal (hull BONUS_HULL_CSS x DPR px wide), a 128 px
-// halo, a hex shell of HEX_SHELL_CSS x DPR px and a 64 px chevron: about 3.9 MB at DPR 2, 1 MB at DPR 1.
-// Per frame the crystal is 2 cross-faded drawImage calls, the halo one, the ring one arc stroke (no allocation).
+// much: 4 rotation frames + 1 grey fizzle frame cropped to the crystal (hull BONUS_HULL_CSS x DPR px wide), a hex
+// shell of HEX_SHELL_CSS x DPR px and a 64 px pointer: about 3.8 MB at DPR 2, 1 MB at DPR 1.
+// Per frame the crystal is 2 cross-faded drawImage calls and the ring one arc stroke (no allocation).
 
 import type { BonusVisual, ScreenPointer } from '../types';
 import type { CanvasFactory } from './canvas';
@@ -21,7 +22,6 @@ export const BONUS_FRAMES = 4;
  * (a 0.22 m crystal 3-4 m away is about 75-100 px). Larger (near / scoped) targets are upscaled at most 1.6x.
  */
 export const BONUS_HULL_CSS = 140;
-export const BONUS_HALO = 128;
 /** Hex shell width (CSS px) it is baked for: about a body's shell (1.2 x 2 x body scale) at mid range. */
 export const HEX_SHELL_CSS = 256;
 export const BONUS_CHEVRON = 64;
@@ -47,8 +47,11 @@ export function hexShellSize(dpr: number): number {
 /** The countdown ring pulses during the last part of the life (ms at the default 10 s life → 3 s). */
 export const RING_PULSE_FROM = 0.3;
 
-export const BONUS_GOLD = '#FFC94D';
-export const PEARL = '#CFE8FF';
+/** Bonus colour (sand, = the Nova Cannon accent) and its lighter late-countdown step (reduced motion). */
+export const BONUS_GOLD = '#E2C48F';
+const BONUS_LIGHT = '#EFDDBA';
+/** Bonus shield tone (historically "pearl"): the one accent, as on the nameplate's shield bar. */
+export const PEARL = '#8FD3CA';
 
 const QUARTER = Math.PI / 2;
 
@@ -68,7 +71,6 @@ export function ringAlpha(life: number, t: number, reducedMotion: boolean): numb
 export class BonusRenderer {
   private frames: HTMLCanvasElement[] = [];
   private grey: HTMLCanvasElement | null = null;
-  private halo: HTMLCanvasElement | null = null;
   private shell: HTMLCanvasElement | null = null;
   private chevron: HTMLCanvasElement | null = null;
   /** DPR the crystal / shell sprites were baked for (a different DPR rebakes them). */
@@ -89,7 +91,6 @@ export class BonusRenderer {
     this.crystalDpr = k;
     for (let i = 0; i < BONUS_FRAMES; i++) this.frames.push(this.bakeCrystal((i / BONUS_FRAMES) * QUARTER, false, k));
     this.grey = this.bakeCrystal(0, true, k);
-    this.halo = this.bakeHalo();
     this.chevron = this.bakeChevron();
   }
 
@@ -108,17 +109,8 @@ export class BonusRenderer {
     const s = b.size * grow;
     const sx = s * BONUS_SPAN_X;
     const sy = s * BONUS_SPAN_Y;
-    const span = s * 1.7; // halo reference size
     const k = dpr;
     ctx.setTransform(k, 0, 0, k, k * b.x + ox, k * b.y + oy);
-
-    // Soft halo (additive), a little brighter while aimed / claiming.
-    const halo = this.halo!;
-    const boost = b.state === 'claiming' ? 0.25 : b.aimed ? 0.12 : 0;
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.globalAlpha = alpha * (0.32 + boost) * (fizz > 0 ? 0.3 : 1);
-    const hs = span * 1.35;
-    ctx.drawImage(halo, -hs / 2, -hs / 2, hs, hs);
     ctx.globalCompositeOperation = 'source-over';
 
     if (fizz > 0) {
@@ -141,9 +133,11 @@ export class BonusRenderer {
       if (life > 0 && warp >= 1) {
         const r = s * 0.95;
         const late = life <= RING_PULSE_FROM;
-        ctx.globalAlpha = alpha * ringAlpha(life, t, reducedMotion);
-        ctx.strokeStyle = late && reducedMotion ? '#FFE3A3' : BONUS_GOLD;
-        ctx.lineWidth = 1.5;
+        // Aimed / claiming: the ring firms up (no halo).
+        const firm = b.state === 'claiming' ? 0.3 : b.aimed ? 0.15 : 0;
+        ctx.globalAlpha = alpha * Math.min(1, ringAlpha(life, t, reducedMotion) + firm);
+        ctx.strokeStyle = late && reducedMotion ? BONUS_LIGHT : BONUS_GOLD;
+        ctx.lineWidth = b.aimed || b.state === 'claiming' ? 1.5 : 1;
         ctx.lineCap = 'round';
         ctx.beginPath();
         ctx.arc(0, 0, r, -QUARTER, -QUARTER + life * Math.PI * 2);
@@ -155,7 +149,7 @@ export class BonusRenderer {
     ctx.setTransform(dpr, 0, 0, dpr, ox, oy);
   }
 
-  /** Gold chevron at the screen edge pointing at an off-screen bonus target, with its life as a progress arc. */
+  /** Sand chevron on a small dark panel at the screen edge pointing at an off-screen bonus target, with its life as a progress arc. */
   drawPointer(ctx: CanvasRenderingContext2D, p: ScreenPointer, t: number, dpr: number, ox: number, oy: number, reducedMotion: boolean): void {
     if (!p.active) return;
     this.ensureCrystal(dpr);
@@ -164,9 +158,6 @@ export class BonusRenderer {
     const cos = Math.cos(p.angle) * dpr;
     const sin = Math.sin(p.angle) * dpr;
     ctx.setTransform(cos, sin, -sin, cos, dpr * p.x + ox, dpr * p.y + oy);
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.globalAlpha = clamp01(p.alpha) * 0.35 * breathe;
-    ctx.drawImage(this.halo!, -size, -size, size * 2, size * 2);
     ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = clamp01(p.alpha) * (0.8 + 0.2 * breathe);
     ctx.drawImage(this.chevron!, -size / 2, -size / 2, size, size);
@@ -174,17 +165,17 @@ export class BonusRenderer {
     if (prog > 0) {
       ctx.setTransform(dpr, 0, 0, dpr, dpr * p.x + ox, dpr * p.y + oy);
       ctx.strokeStyle = BONUS_GOLD;
-      ctx.globalAlpha = clamp01(p.alpha) * 0.7;
-      ctx.lineWidth = 1.5;
+      ctx.globalAlpha = clamp01(p.alpha) * 0.8;
+      ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.arc(0, 0, size * 0.62, -QUARTER, -QUARTER + prog * Math.PI * 2);
+      ctx.arc(0, 0, size * 0.6, -QUARTER, -QUARTER + prog * Math.PI * 2);
       ctx.stroke();
     }
     ctx.globalAlpha = 1;
     ctx.setTransform(dpr, 0, 0, dpr, ox, oy);
   }
 
-  /** Pearl hex-pattern shell, baked on the first shield for the canvas DPR (HEX_SHELL_CSS x DPR px). */
+  /** Hairline hex-pattern shell in the shield tone, baked on the first shield for the canvas DPR (HEX_SHELL_CSS x DPR px). */
   hexShell(dpr = 1): HTMLCanvasElement {
     const k = bakeScale(dpr);
     if (this.shell && this.shellDpr === k) return this.shell;
@@ -198,20 +189,16 @@ export class BonusRenderer {
     const cy = n / 2;
     const rx = n * 0.46;
     const ry = n * 0.47;
-    // Faint fill, brighter towards the rim.
-    const grad = g.createRadialGradient(cx, cy, 0, cx, cy, rx);
-    grad.addColorStop(0, 'rgba(207,232,255,0.05)');
-    grad.addColorStop(0.75, 'rgba(207,232,255,0.16)');
-    grad.addColorStop(1, 'rgba(207,232,255,0.55)');
+    // A very faint flat fill (matte, no fresnel glow).
     g.save();
     g.beginPath();
     g.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
-    g.fillStyle = grad;
+    g.fillStyle = 'rgba(143,211,202,0.06)';
     g.fill();
     g.clip();
-    // Hex grid lines.
-    g.strokeStyle = 'rgba(207,232,255,0.42)';
-    g.lineWidth = 1.4 * lw;
+    // Hex grid hairlines.
+    g.strokeStyle = 'rgba(143,211,202,0.32)';
+    g.lineWidth = 1 * lw;
     const R = n / 14;
     const w = Math.sqrt(3) * R;
     for (let row = -1; row * 1.5 * R < n + R; row++) {
@@ -234,8 +221,8 @@ export class BonusRenderer {
     // Rim.
     g.beginPath();
     g.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
-    g.strokeStyle = 'rgba(207,232,255,0.85)';
-    g.lineWidth = 2.5 * lw;
+    g.strokeStyle = 'rgba(143,211,202,0.9)';
+    g.lineWidth = 1.5 * lw;
     g.stroke();
     this.shell = c;
     return c;
@@ -244,7 +231,6 @@ export class BonusRenderer {
   clear(): void {
     this.frames = [];
     this.grey = null;
-    this.halo = null;
     this.shell = null;
     this.chevron = null;
     this.crystalDpr = 0;
@@ -256,11 +242,9 @@ export class BonusRenderer {
   private dropCrystal(): void {
     for (const f of this.frames) this.bytes -= f.width * f.height * 4;
     if (this.grey) this.bytes -= this.grey.width * this.grey.height * 4;
-    if (this.halo) this.bytes -= this.halo.width * this.halo.height * 4;
     if (this.chevron) this.bytes -= this.chevron.width * this.chevron.height * 4;
     this.frames = [];
     this.grey = null;
-    this.halo = null;
     this.chevron = null;
   }
 
@@ -298,8 +282,7 @@ export class BonusRenderer {
     }
     const topY = -H;
     const botY = H * 0.92;
-    // Dark outline of the silhouette first (contrast on bright camera images).
-    g.beginPath();
+    // Silhouette: a soft dark underlay so the line art reads on bright camera images.
     let minX = 0;
     let maxX = 0;
     let li = 0;
@@ -314,80 +297,58 @@ export class BonusRenderer {
         ri = k;
       }
     }
+    const hair = 1.25 / px; // ~1.25 sprite px
+    g.beginPath();
     g.moveTo(0, topY);
     g.lineTo(ex[ri], ey[ri]);
     g.lineTo(0, botY);
     g.lineTo(ex[li], ey[li]);
     g.closePath();
-    g.strokeStyle = 'rgba(10,6,0,0.85)';
-    g.lineWidth = 0.075;
+    g.strokeStyle = 'rgba(12,14,16,0.6)';
+    g.lineWidth = hair * 4;
     g.stroke();
-    // Faces: upper and lower triangle per equator edge; draw those facing the viewer (edge mid depth > 0).
+    // Faces: upper and lower triangle per equator edge; back faces first (unseen, only their edges show through
+    // faintly), then the front ones in two matte graphite tones by the light, with crisp edges.
     const light = { x: -0.45, y: -0.75, z: 0.5 };
     for (let pass = 0; pass < 2; pass++) {
       for (let k = 0; k < 4; k++) {
         const j = (k + 1) % 4;
         const midZ = (ez[k] + ez[j]) / 2;
         const front = midZ > 0;
-        if ((pass === 0) === front) continue; // back faces first (seen through the glass, dim), then front ones
+        if ((pass === 0) === front) continue;
         for (let half = 0; half < 2; half++) {
           const apexY = half === 0 ? topY : botY;
-          // Face normal (approximate): outward along the edge midpoint direction, tilted up / down.
           const mx = (Math.cos(rot + (k * Math.PI) / 2 + Math.PI / 4) + Math.cos(rot + (j * Math.PI) / 2 + Math.PI / 4)) / 2;
-          const mz = midZ;
           const ny = half === 0 ? -0.55 : 0.55;
-          const len = Math.hypot(mx, ny, mz) || 1;
-          let shade = (mx * light.x + ny * light.y + mz * light.z) / len;
-          shade = 0.5 + 0.5 * shade;
-          if (!front) shade *= 0.35;
+          const len = Math.hypot(mx, ny, midZ) || 1;
+          const shade = 0.5 + 0.5 * ((mx * light.x + ny * light.y + midZ * light.z) / len);
           g.beginPath();
           g.moveTo(0, apexY);
           g.lineTo(ex[k], ey[k]);
           g.lineTo(ex[j], ey[j]);
           g.closePath();
-          const lum = grey ? 0 : 1;
-          const grad = g.createLinearGradient(0, apexY, (ex[k] + ex[j]) / 2, (ey[k] + ey[j]) / 2);
-          if (lum) {
-            grad.addColorStop(0, `rgba(${Math.round(70 + 185 * shade)},${Math.round(48 + 150 * shade)},${Math.round(14 + 60 * shade)},${front ? 0.92 : 0.6})`);
-            grad.addColorStop(1, `rgba(${Math.round(26 + 60 * shade)},${Math.round(18 + 40 * shade)},${Math.round(6 + 12 * shade)},${front ? 0.94 : 0.6})`);
-          } else {
-            const v = Math.round(60 + 110 * shade);
-            grad.addColorStop(0, `rgba(${v},${v},${v + 6},0.85)`);
-            grad.addColorStop(1, `rgba(${Math.round(v * 0.4)},${Math.round(v * 0.4)},${Math.round(v * 0.45)},0.85)`);
-          }
-          g.fillStyle = grad;
-          g.fill();
           if (front) {
-            g.strokeStyle = grey ? 'rgba(200,205,215,0.7)' : `rgba(255,${Math.round(205 + 30 * shade)},${Math.round(110 + 60 * shade)},${0.55 + 0.4 * shade})`;
-            g.lineWidth = 0.03;
+            const v = Math.round(26 + 34 * shade);
+            g.fillStyle = grey ? `rgb(${v},${v},${v + 2})` : `rgb(${v + 4},${v + 2},${v - 2})`;
+            g.fill();
+            g.strokeStyle = grey ? 'rgba(154,163,170,0.8)' : `rgba(226,196,143,${(0.7 + 0.3 * shade).toFixed(3)})`;
+            g.lineWidth = hair;
+            g.stroke();
+          } else {
+            g.strokeStyle = grey ? 'rgba(154,163,170,0.25)' : 'rgba(226,196,143,0.28)';
+            g.lineWidth = hair;
             g.stroke();
           }
         }
       }
     }
-    // Specular glint near the top (baked: no per-frame gradient).
+    // One small sand facet mark on the upper-left face (the crystal's "accent detail").
     if (!grey) {
-      const glint = g.createRadialGradient(-0.12, -0.32, 0, -0.12, -0.32, 0.22);
-      glint.addColorStop(0, 'rgba(255,248,220,0.75)');
-      glint.addColorStop(1, 'rgba(255,248,220,0)');
-      g.fillStyle = glint;
       g.beginPath();
-      g.arc(-0.12, -0.32, 0.22, 0, Math.PI * 2);
+      g.arc(-0.1, -0.3, 0.035, 0, Math.PI * 2);
+      g.fillStyle = BONUS_GOLD;
       g.fill();
     }
-    return c;
-  }
-
-  private bakeHalo(): HTMLCanvasElement {
-    const n = BONUS_HALO;
-    const c = this.make(n, n);
-    const g = get2d(c);
-    const grad = g.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n / 2);
-    grad.addColorStop(0, 'rgba(255,201,77,0.55)');
-    grad.addColorStop(0.45, 'rgba(255,201,77,0.18)');
-    grad.addColorStop(1, 'rgba(255,201,77,0)');
-    g.fillStyle = grad;
-    g.fillRect(0, 0, n, n);
     return c;
   }
 
@@ -396,27 +357,32 @@ export class BonusRenderer {
     const c = this.make(n, n);
     const g = get2d(c);
     g.translate(n / 2, n / 2);
+    // Dark round panel with a hairline border (the progress arc is drawn around it per frame).
+    g.beginPath();
+    g.arc(0, 0, n * 0.4, 0, Math.PI * 2);
+    g.fillStyle = 'rgba(12,14,16,0.72)';
+    g.fill();
+    g.strokeStyle = 'rgba(255,255,255,0.12)';
+    g.lineWidth = 2;
+    g.stroke();
     g.lineJoin = 'round';
     g.lineCap = 'round';
-    // A slim chevron pointing along +x, with a small diamond (the bonus glyph) behind it.
+    // A slim line chevron pointing along +x, with a small diamond (the bonus glyph) behind it.
     g.beginPath();
-    g.moveTo(-n * 0.1, -n * 0.24);
-    g.lineTo(n * 0.2, 0);
-    g.lineTo(-n * 0.1, n * 0.24);
-    g.strokeStyle = 'rgba(20,12,0,0.85)';
-    g.lineWidth = n * 0.12;
-    g.stroke();
+    g.moveTo(-n * 0.02, -n * 0.17);
+    g.lineTo(n * 0.17, 0);
+    g.lineTo(-n * 0.02, n * 0.17);
     g.strokeStyle = BONUS_GOLD;
-    g.lineWidth = n * 0.06;
+    g.lineWidth = n * 0.05;
     g.stroke();
     g.beginPath();
-    g.moveTo(-n * 0.3, -n * 0.1);
-    g.lineTo(-n * 0.2, 0);
-    g.lineTo(-n * 0.3, n * 0.1);
-    g.lineTo(-n * 0.4, 0);
+    g.moveTo(-n * 0.18, -n * 0.08);
+    g.lineTo(-n * 0.1, 0);
+    g.lineTo(-n * 0.18, n * 0.08);
+    g.lineTo(-n * 0.26, 0);
     g.closePath();
-    g.fillStyle = BONUS_GOLD;
-    g.fill();
+    g.lineWidth = n * 0.035;
+    g.stroke();
     return c;
   }
 }

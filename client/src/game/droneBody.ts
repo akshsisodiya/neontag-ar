@@ -1,7 +1,7 @@
 // Synthetic hit shapes of a practice drone (SPEC §7.3, ADR-0031): a drone is drawn and hit-tested as a normal
 // BodyShapes, so aiming, aim assist, hit zones, anchors, nameplates and every effect work unchanged.
 //
-//   head  = the glowing core (critical hit), a circle at the centre
+//   head  = the sensor core (critical hit), a circle at the centre
 //   torso = the hull, a convex quad
 //   limbs = the 4 rotor arms (zone 'limb')
 //

@@ -1,6 +1,6 @@
 # Project status
 
-_Last updated: 2026-12-20. Update this file at every milestone (see `CLAUDE.md` → Rules)._
+_Last updated: 2026-12-22. Update this file at every milestone (see `CLAUDE.md` → Rules)._
 
 ## Where we are
 **Phase 1 — core proof of concept (PWA)** is functionally complete (see ADR-0009 for how it was built).
@@ -49,8 +49,11 @@ The tasks themselves are GitHub issues #2–#44 (ADR-0016); this is only the out
 The owner handed the project to another developer. Everything is on `main` up to pull request #60, plus this
 handoff's docs.
 - **Live:** Render free plan, Singapore (ADR-0026), auto-deploys from `main`.
-- **In progress, #57 UI refresh:** three design directions (Graphite / Glass / Arena) are ready for the owner to
-  choose from: `docs/design/ui-refresh/README.md`. Nothing is implemented yet. Next: the owner picks one on #57.
+- **#57 UI refresh: built (2026-12-22), awaiting review.** The owner picked direction **A · Graphite** and approved
+  building it. The whole app now uses it (ADR-0035): Home, Lobby, Results, sheets, banners, rotate prompt, in-match
+  HUD, outfit scan, every canvas effect, the app icons and theme colour; Inter / Inter Tight are bundled and
+  precached. Branch `claude/issue-57-ui-refresh`; E2E screenshots in `docs/screenshots/` are regenerated.
+  Needs a real-phone look (#8 / #20) before merge.
 - **Next, in the owner's order:**
   - #57 UI refresh;
   - #58 decision: native framework (the owner chose a full native rewrite; Flutter vs Swift + Kotlin vs React
@@ -67,6 +70,12 @@ handoff's docs.
   final check. The reusable review script is `docs/process/briefs/review.workflow.js`.
 
 ## Known issues and limitations
+- Graphite UI (#57, ADR-0035): mockup details that need new data are not built (distance to the target and the
+  shield amount by the crosshair / nameplate, the team-place line in the vitals panel, a weapon silhouette in the
+  weapon panel, the colour name on the scan result). HUD panels have no backdrop blur over the camera (cost). The
+  HUD now stacks SCOPE and RELOAD beside FIRE and puts SWITCH next to the weapon panel; the outfit-scan panel on
+  landscape phones sits bottom-left (was bottom-right, ADR-0033). A nameplate of a person whose head is at the very
+  top of the picture can sit under the timer pill (as before the refresh).
 - Bonus targets (#56, ADR-0034), protocol v2 (v1 clients still play without bonuses):
   - Each player gets their own bonus crystal during a match (phones share no room map). Shooting it gives
     +25 points and one reward: Nova Cannon (charges, ~15 s), a shield (50 % of max HP for 10 s), or a heal.
@@ -95,7 +104,7 @@ handoff's docs.
   the background, the real Android install prompt, phone GPU speed; also the review fixes for background
   audio suspension, the back gesture in an installed WebAPK and the 320-px layouts.
 - Rooms live in server memory: one server instance only; a restart or deploy ends all matches.
-- Fonts (Rajdhani / Orbitron) are not bundled; system fallback fonts are used.
+- Fixed by #57 (ADR-0035): the app fonts (Inter / Inter Tight) are now bundled and precached.
 - Fixed during integration: the gun is smaller in landscape and mirrors to the left in left-handed mode
   (ADR-0014); the service-worker cache version is stamped on every build (ADR-0015); the lobby's "scan
   needed" warning only appears with 3+ players.

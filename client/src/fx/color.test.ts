@@ -74,9 +74,6 @@ describe('ColorEntry / ColorTable', () => {
     expect(s1).toBe('rgba(255,59,92,0.5)');
     expect(e.rgba(1)).toBe('rgba(255,59,92,1)');
     expect(e.rgba(0)).toBe('rgba(255,59,92,0)');
-    // The hot variant is brighter.
-    expect(luminance(e.hot)).toBeGreaterThan(luminance(e.rgb));
-    expect(e.hotRgba(0.25)).toBe(e.hotRgba(0.25));
   });
 
   it('assigns stable small ids with white at 0', () => {
@@ -101,17 +98,11 @@ describe('ColorEntry / ColorTable', () => {
 });
 
 describe('health colour ramp', () => {
-  it('is green when full, yellow in the middle, red when empty', () => {
-    const full = healthColor(1);
-    const mid = healthColor(0.5);
-    const empty = healthColor(0);
-    expect(full.g).toBeGreaterThan(200);
-    expect(full.r).toBeLessThan(100);
-    expect(mid.r).toBeGreaterThan(200);
-    expect(mid.g).toBeGreaterThan(150);
-    expect(mid.b).toBeLessThan(100);
-    expect(empty.r).toBeGreaterThan(200);
-    expect(empty.g).toBeLessThan(80);
+  it('is near-white when full, sand in the middle, coral when empty (Graphite)', () => {
+    expect(rgbToHex(healthColor(1))).toBe('#e8ecee');
+    expect(rgbToHex(healthColor(0.5))).toBe('#e2c48f');
+    expect(rgbToHex(healthColor(0))).toBe('#e5867a');
+    expect(rgbToHex(healthColor(0.2))).toBe('#e5867a');
   });
 
   it('gets monotonically "redder" (red - green) as health drops', () => {

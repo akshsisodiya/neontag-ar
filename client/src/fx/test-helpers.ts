@@ -126,6 +126,7 @@ export class MockContext2D {
     const c = this.apply(dx + dw / 2, dy + dh / 2);
     const sx = Math.hypot(this.m[0], this.m[1]);
     const sy = Math.hypot(this.m[2], this.m[3]);
+    this.composites.add(this.globalCompositeOperation);
     this.images.push({
       srcW: img.width,
       srcH: img.height,
@@ -165,15 +166,30 @@ export class MockContext2D {
   }
   quadraticCurveTo(): void {}
   bezierCurveTo(): void {}
+  /** Composite operations and fonts used by any draw call / text rasterised so far (style checks). */
+  readonly composites = new Set<string>();
+  readonly fonts = new Set<string>();
   fill(): void {
+    this.composites.add(this.globalCompositeOperation);
     this.ops++;
   }
   stroke(): void {
+    this.composites.add(this.globalCompositeOperation);
     this.ops++;
   }
   clip(): void {}
+  /** Current dash pattern (the renderer must always reset it to solid). */
+  lineDash: number[] = [];
+  lineDashOffset = 0;
+  setLineDash(d: number[]): void {
+    this.lineDash = d.slice();
+  }
+  getLineDash(): number[] {
+    return this.lineDash.slice();
+  }
   fillRect(x: number, y: number, w: number, h: number): void {
     this.check(x, y, w, h);
+    this.composites.add(this.globalCompositeOperation);
     this.ops++;
   }
   strokeRect(): void {
@@ -181,6 +197,7 @@ export class MockContext2D {
   }
   clearRect(): void {}
   fillText(): void {
+    this.fonts.add(this.font);
     this.ops++;
   }
   strokeText(): void {

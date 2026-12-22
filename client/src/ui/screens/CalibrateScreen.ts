@@ -10,7 +10,7 @@ import { Calibration } from '../../ar/Calibration';
 import { Viewport } from '../../ar/Viewport';
 import { Disposer, h, setHidden, setText, toggleClass } from '../../game/dom';
 import { icon, ICONS } from '../../game/Hud';
-import { calibrationPrompt, cameraHelp, detectPlatform, qualityHint } from '../../game/hudFormat';
+import { calibrationColor, calibrationPrompt, cameraHelp, detectPlatform, qualityBars, qualityHint } from '../../game/hudFormat';
 import { ErrorOverlay, LoadingOverlay } from '../../game/overlays';
 import { saveSignature } from '../../game/signatureStore';
 import { FULL_FRAME, LM } from '../../types';
@@ -78,26 +78,16 @@ const RING_R = 44;
 const RING_C = 2 * Math.PI * RING_R;
 const CAMERA_CODES: readonly CameraErrorCode[] = ['denied', 'not_found', 'insecure_context', 'in_use', 'unsupported', 'unknown'];
 
-const COLOR_ACCENT = '#00E5FF';
-const COLOR_GOOD = '#3DFF8B';
-const COLOR_WARN = '#FFB300';
-const COLOR_BAD = '#FF3B5C';
-
-function statusColor(status: CalibrationStatus): string {
-  switch (status) {
-    case 'capturing':
-    case 'done':
-      return COLOR_GOOD;
-    case 'hold_still':
-    case 'too_close':
-    case 'too_far':
-      return COLOR_WARN;
-    case 'multiple_people':
-      return COLOR_BAD;
-    default:
-      return COLOR_ACCENT;
-  }
-}
+// Graphite (#57): a dashed ice-teal body guide, a white torso sample frame with teal corners, a thin skeleton.
+const COLOR_ACCENT = '#8FD3CA';
+const COLOR_FRAME = '#F1F3F4';
+const COLOR_LABEL = '#C9D0D4';
+const COLOR_JOINT = '#F1F3F4';
+/** Thin dark underlay under the guide strokes so they stay visible on bright walls (no glow). */
+const COLOR_UNDERLAY = 'rgba(12, 14, 16, 0.32)';
+const LABEL_FONT = "500 10.5px 'Inter Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
+const QUALITY_STEPS = 4;
+const statusColor = calibrationColor;
 
 interface NeontagHook {
   calibration?: () => CalibrationDebugState;
@@ -134,6 +124,7 @@ class CalibrateController {
   private resultEl!: HTMLElement;
   private swatchEl!: HTMLElement;
   private qualityEl!: HTMLElement;
+  private meterEl!: HTMLElement;
   private flipBtn!: HTMLButtonElement;
   private saveBtn!: HTMLButtonElement;
 
@@ -217,6 +208,8 @@ class CalibrateController {
 
     this.swatchEl = h('div', { class: 'nt-cal__swatch', attrs: { 'data-testid': 'cal-swatch' } });
     this.qualityEl = h('div', { class: 'nt-cal__quality', attrs: { 'data-testid': 'cal-quality' } });
+    this.meterEl = h('div', { class: 'nt-cal__meter', attrs: { role: 'img', 'aria-label': 'Scan quality' } });
+    for (let i = 0; i < QUALITY_STEPS; i++) this.meterEl.append(h('i'));
     this.saveBtn = h('button', { class: 'nt-btn nt-btn--primary', text: 'Save', attrs: { type: 'button', 'data-testid': 'cal-save' } });
     const rescan = h('button', { class: 'nt-btn nt-btn--ghost', text: 'Rescan', attrs: { type: 'button', 'data-testid': 'cal-retry' } });
     this.d.on(this.saveBtn, 'click', () => this.save());
@@ -228,7 +221,7 @@ class CalibrateController {
         'div',
         { class: 'nt-cal__result-row' },
         this.swatchEl,
-        h('div', { class: 'nt-cal__result-texts' }, h('div', { class: 'nt-cal__result-title', text: 'YOUR OUTFIT COLOUR' }), this.qualityEl),
+        h('div', { class: 'nt-cal__result-texts' }, h('div', { class: 'nt-cal__result-title', text: 'YOUR OUTFIT COLOUR' }), this.qualityEl, this.meterEl),
       ),
       h('div', { class: 'nt-card__actions' }, this.saveBtn, rescan),
     );
@@ -485,6 +478,10 @@ class CalibrateController {
     setText(this.qualityEl, q.text);
     toggleClass(this.qualityEl, 'is-good', q.good);
     toggleClass(this.qualityEl, 'is-bad', !q.good);
+    const bars = qualityBars(res.quality);
+    toggleClass(this.meterEl, 'is-bad', !q.good);
+    this.meterEl.setAttribute('aria-label', `Scan quality ${bars} of ${QUALITY_STEPS}`);
+    Array.from(this.meterEl.children).forEach((el, i) => toggleClass(el, 'is-on', i < bars));
     setHidden(this.panel, true);
     setHidden(this.resultEl, false);
     this.saveBtn.disabled = false;
@@ -623,29 +620,38 @@ class CalibrateController {
     const ok = (i: number): boolean => (lms[i]?.v ?? 0) >= MIN_V;
     g.lineCap = 'round';
     g.lineJoin = 'round';
-    // Soft glow pass (wide translucent strokes; no shadowBlur) then the crisp core.
-    for (const [width, alpha] of [
-      [12, 0.22],
-      [4, 0.95],
-    ] as const) {
-      g.strokeStyle = color;
-      g.globalAlpha = alpha;
-      g.lineWidth = width;
-      g.beginPath();
-      for (const [a, b] of BONES) {
-        if (!ok(a) || !ok(b)) continue;
-        g.moveTo(pts[a].x, pts[a].y);
-        g.lineTo(pts[b].x, pts[b].y);
-      }
-      g.stroke();
+    // One thin, calm stroke (no glow pass).
+    g.strokeStyle = color;
+    g.globalAlpha = 0.85;
+    g.lineWidth = 2;
+    g.beginPath();
+    for (const [a, b] of BONES) {
+      if (!ok(a) || !ok(b)) continue;
+      g.moveTo(pts[a].x, pts[a].y);
+      g.lineTo(pts[b].x, pts[b].y);
     }
+    g.stroke();
     g.globalAlpha = 1;
-    g.fillStyle = '#FFFFFF';
+    g.fillStyle = COLOR_JOINT;
     for (const i of JOINTS) {
       if (!ok(i)) continue;
       g.beginPath();
-      g.arc(pts[i].x, pts[i].y, 4, 0, Math.PI * 2);
+      g.arc(pts[i].x, pts[i].y, 2.5, 0, Math.PI * 2);
       g.fill();
+    }
+    // The torso sample frame between the shoulders and hips (where the outfit colour is read).
+    const ls = LM.LEFT_SHOULDER;
+    const rs = LM.RIGHT_SHOULDER;
+    const lh = LM.LEFT_HIP;
+    const rh = LM.RIGHT_HIP;
+    if (ok(ls) && ok(rs) && ok(lh) && ok(rh)) {
+      const x0 = Math.min(pts[ls].x, pts[rs].x, pts[lh].x, pts[rh].x);
+      const x1 = Math.max(pts[ls].x, pts[rs].x, pts[lh].x, pts[rh].x);
+      const y0 = Math.min(pts[ls].y, pts[rs].y);
+      const y1 = Math.max(pts[lh].y, pts[rh].y);
+      const w = (x1 - x0) * 0.6;
+      const hh = (y1 - y0) * 0.55;
+      if (w > 12 && hh > 12) this.drawSampleFrame(g, (x0 + x1) / 2 - w / 2, y0 + (y1 - y0) * 0.22, w, hh, false);
     }
     // Head ring around the ears (or nose) so the whole figure reads as a person.
     const le = LM.LEFT_EAR;
@@ -655,14 +661,69 @@ class CalibrateController {
       const cy = (pts[le].y + pts[re].y) / 2;
       const r = Math.max(8, Math.hypot(pts[le].x - pts[re].x, pts[le].y - pts[re].y) * 0.75);
       g.strokeStyle = color;
-      g.lineWidth = 3;
+      g.globalAlpha = 0.85;
+      g.lineWidth = 1.5;
       g.beginPath();
       g.arc(cx, cy, r, 0, Math.PI * 2);
       g.stroke();
+      g.globalAlpha = 1;
     }
   }
 
-  /** Dashed person outline showing where to stand (sized like a player ~2.5 m away). */
+  /** White rounded sample frame with teal corner brackets (+ an optional "SAMPLE" caption under it). */
+  private drawSampleFrame(g: CanvasRenderingContext2D, x: number, y: number, w: number, hh: number, label: boolean): void {
+    const r = Math.min(6, w / 4, hh / 4);
+    const arm = Math.min(14, w / 3, hh / 3);
+    g.save();
+    g.setLineDash([]);
+    g.beginPath();
+    g.roundRect(x, y, w, hh, r);
+    g.strokeStyle = COLOR_UNDERLAY;
+    g.lineWidth = 3;
+    g.stroke();
+    g.globalAlpha = 0.9;
+    g.strokeStyle = COLOR_FRAME;
+    g.lineWidth = 1.2;
+    g.stroke();
+    g.globalAlpha = 1;
+    g.strokeStyle = COLOR_ACCENT;
+    g.lineWidth = 2;
+    g.lineCap = 'round';
+    g.beginPath();
+    // Top-left, top-right, bottom-right, bottom-left corner brackets.
+    g.moveTo(x, y + arm);
+    g.arcTo(x, y, x + arm, y, r);
+    g.lineTo(x + arm, y);
+    g.moveTo(x + w - arm, y);
+    g.arcTo(x + w, y, x + w, y + arm, r);
+    g.lineTo(x + w, y + arm);
+    g.moveTo(x + w, y + hh - arm);
+    g.arcTo(x + w, y + hh, x + w - arm, y + hh, r);
+    g.lineTo(x + w - arm, y + hh);
+    g.moveTo(x + arm, y + hh);
+    g.arcTo(x, y + hh, x, y + hh - arm, r);
+    g.lineTo(x, y + hh - arm);
+    g.stroke();
+    if (label) {
+      g.font = LABEL_FONT;
+      g.textAlign = 'center';
+      g.textBaseline = 'top';
+      const spaced = g as CanvasRenderingContext2D & { letterSpacing?: string };
+      if ('letterSpacing' in spaced) spaced.letterSpacing = '1.4px';
+      g.lineWidth = 3;
+      g.lineJoin = 'round';
+      g.strokeStyle = COLOR_UNDERLAY;
+      g.strokeText('SAMPLE', x + w / 2, y + hh + 8);
+      g.fillStyle = COLOR_LABEL;
+      g.fillText('SAMPLE', x + w / 2, y + hh + 8);
+    }
+    g.restore();
+  }
+
+  /**
+   * Dashed person outline showing where to stand (sized like a player ~2.5 m away), with the torso sample frame.
+   * Redrawn only on resize / status changes, never per display frame.
+   */
   private drawGuide(g: CanvasRenderingContext2D, W: number, H: number, color: string): void {
     const unit = Math.min(W * 0.55, H * 0.32);
     const cx = W / 2;
@@ -674,10 +735,9 @@ class CalibrateController {
     const halfHip = unit * 0.26;
     const footY = Math.min(H * 0.86, hipY + unit * 1.25);
     g.save();
-    g.globalAlpha = 0.55;
-    g.strokeStyle = color;
-    g.lineWidth = 2;
-    g.setLineDash([9, 9]);
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+    g.setLineDash([6, 7]);
     g.beginPath();
     g.arc(cx, top + headR, headR, 0, Math.PI * 2);
     g.moveTo(cx - halfShoulder, shoulderY);
@@ -693,8 +753,18 @@ class CalibrateController {
     g.lineTo(cx - halfShoulder - unit * 0.08, hipY);
     g.moveTo(cx + halfShoulder, shoulderY);
     g.lineTo(cx + halfShoulder + unit * 0.08, hipY);
+    g.strokeStyle = COLOR_UNDERLAY;
+    g.lineWidth = 3;
+    g.stroke();
+    g.globalAlpha = 0.85;
+    g.strokeStyle = color;
+    g.lineWidth = 1.4;
     g.stroke();
     g.restore();
+    // Sample frame on the guide's chest.
+    const fw = halfShoulder * 1.1;
+    const fh = (hipY - shoulderY) * 0.5;
+    this.drawSampleFrame(g, cx - fw / 2, shoulderY + (hipY - shoulderY) * 0.18, fw, fh, true);
   }
 
   // -------------------------------------------------------------------------------------------------------

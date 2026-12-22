@@ -2,7 +2,7 @@
 // is safe (Home, Lobby, Results — never during a countdown or a match). Update → UpdateManager.apply(); Later hides
 // it until the app returns to the foreground.
 
-import { h, icon } from './dom';
+import { h } from './dom';
 import type { UpdateManager } from './update';
 import { button } from './widgets';
 
@@ -16,8 +16,8 @@ export function createUpdateBanner(updates: UpdateManager, parent: HTMLElement =
   let later = false;
   const apply = button('Update', { variant: 'primary', small: true, testid: 'update-apply' });
   const laterBtn = button('Later', { variant: 'ghost', small: true, testid: 'update-later' });
-  const text = h('span', { class: 'app-update__text' }, h('strong', { text: 'Update available' }), h('span', { text: 'New version ready' }));
-  const el = h('div', { class: 'app-update', testid: 'update-banner', hidden: true, attrs: { role: 'status' } }, icon('refresh', 'app-update__icon'), text, laterBtn, apply);
+  const text = h('span', { class: 'app-update__text', text: 'A new version is ready' });
+  const el = h('div', { class: 'app-update', testid: 'update-banner', hidden: true, attrs: { role: 'status' } }, h('span', { class: 'app-update__dot', attrs: { 'aria-hidden': 'true' } }), text, laterBtn, apply);
 
   const render = (): void => {
     el.hidden = later || !updates.available || !updates.isSafe;

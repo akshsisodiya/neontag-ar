@@ -20,6 +20,11 @@ import {
   qualityHint,
   weaponName,
   weaponShortName,
+  ammoCells,
+  calibrationColor,
+  qualityBars,
+  weaponCaption,
+  weaponTitle,
 } from './hudFormat';
 
 describe('hudFormat', () => {
@@ -90,6 +95,43 @@ describe('hudFormat', () => {
     }
     expect(qualityHint(0.9).good).toBe(true);
     expect(qualityHint(0.2).good).toBe(false);
+  });
+});
+
+describe('Graphite HUD helpers', () => {
+  it('titles and captions weapons', () => {
+    expect(weaponTitle('rifle')).toBe('Pulse Rifle');
+    expect(weaponTitle('nova')).toBe('Nova Cannon');
+    expect(weaponCaption('rifle')).toBe('Auto · 10 dmg');
+    expect(weaponCaption('blaster')).toBe('Semi · 20 dmg');
+    expect(weaponCaption('nova')).toBe('Bonus · 70 dmg');
+  });
+
+  it('splits the magazine into at most 10 cells, the last round still lit', () => {
+    expect(ammoCells(24, 30)).toEqual({ cells: 10, filled: 8 });
+    expect(ammoCells(30, 30)).toEqual({ cells: 10, filled: 10 });
+    expect(ammoCells(1, 30)).toEqual({ cells: 10, filled: 1 });
+    expect(ammoCells(0, 30)).toEqual({ cells: 10, filled: 0 });
+    expect(ammoCells(3, 5)).toEqual({ cells: 5, filled: 3 });
+    expect(ammoCells(7, 12)).toEqual({ cells: 10, filled: 6 });
+    expect(ammoCells(99, 12)).toEqual({ cells: 10, filled: 10 });
+    expect(ammoCells(5, 0)).toEqual({ cells: 1, filled: 0 });
+    expect(ammoCells(Number.NaN, 12)).toEqual({ cells: 10, filled: 0 });
+  });
+
+  it('colours the scan by status and rates quality in four steps', () => {
+    expect(calibrationColor('capturing')).toBe('#8FD3CA');
+    expect(calibrationColor('no_person')).toBe('#8FD3CA');
+    expect(calibrationColor('done')).toBe('#9FD39A');
+    expect(calibrationColor('too_far')).toBe('#E2C48F');
+    expect(calibrationColor('multiple_people')).toBe('#E5867A');
+    expect(qualityBars(0.1)).toBe(1);
+    expect(qualityBars(0.3)).toBe(2);
+    expect(qualityBars(0.55)).toBe(3);
+    expect(qualityBars(0.95)).toBe(4);
+    expect(qualityBars(Number.NaN)).toBe(1);
+    // A "good scan" (qualityHint) always shows at least three bars.
+    expect(qualityBars(0.55) >= 3).toBe(qualityHint(0.55).good);
   });
 });
 

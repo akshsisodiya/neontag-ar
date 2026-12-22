@@ -37,7 +37,7 @@ export const PRACTICE_PLAYER_ID = 'practice-me';
 export const PRACTICE_MAX_HEALTH = 100;
 export const PRACTICE_RESPAWN_MS = 3000;
 /** Nameplate colour of training dummies. */
-export const DUMMY_COLOR = '#FFB300';
+export const DUMMY_COLOR = '#E2C48F';
 /**
  * A dummy whose person left the view is kept this long. A person appearing meanwhile (typically the same one,
  * re-detected under a new track id) takes over its number and health instead of getting a fresh dummy.

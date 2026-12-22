@@ -112,19 +112,14 @@ export function quantizeAlpha(alpha: number): number {
  */
 export class ColorEntry {
   readonly rgb: RGB;
-  /** Brighter "white-hot" variant (cores of glows, sparks). */
-  readonly hot: RGB;
   private readonly cache: Array<string | undefined>;
-  private readonly hotCache: Array<string | undefined>;
 
   constructor(
     readonly id: number,
     readonly css: string,
   ) {
     this.rgb = parseColor(css);
-    this.hot = lighten(this.rgb, 0.6);
     this.cache = new Array<string | undefined>(ALPHA_STEPS + 1);
-    this.hotCache = new Array<string | undefined>(ALPHA_STEPS + 1);
   }
 
   rgba(alpha: number): string {
@@ -133,16 +128,6 @@ export class ColorEntry {
     if (s === undefined) {
       s = rgbaString(this.rgb, q / ALPHA_STEPS);
       this.cache[q] = s;
-    }
-    return s;
-  }
-
-  hotRgba(alpha: number): string {
-    const q = quantizeAlpha(alpha);
-    let s = this.hotCache[q];
-    if (s === undefined) {
-      s = rgbaString(this.hot, q / ALPHA_STEPS);
-      this.hotCache[q] = s;
     }
     return s;
   }
@@ -184,7 +169,7 @@ export class ColorTable {
 }
 
 // ---------------------------------------------------------------------------
-// Health colour ramp: green (full) -> yellow -> red (empty)
+// Health colour ramp (Graphite): near-white bar (full) -> sand -> coral (empty)
 // ---------------------------------------------------------------------------
 
 interface Stop {
@@ -193,14 +178,14 @@ interface Stop {
 }
 
 const HEALTH_STOPS: readonly Stop[] = [
-  { t: 0.0, c: parseColor('#FF2D55') },
-  { t: 0.25, c: parseColor('#FF5A36') },
-  { t: 0.5, c: parseColor('#FFC93C') },
-  { t: 0.7, c: parseColor('#3DFF8B') },
-  { t: 1.0, c: parseColor('#3DFF8B') },
+  { t: 0.0, c: parseColor('#E5867A') },
+  { t: 0.25, c: parseColor('#E5867A') },
+  { t: 0.5, c: parseColor('#E2C48F') },
+  { t: 0.7, c: parseColor('#E8ECEE') },
+  { t: 1.0, c: parseColor('#E8ECEE') },
 ];
 
-/** Health bar fill colour for a health fraction (1 = full = green, 0 = red). */
+/** Health bar fill colour for a health fraction (1 = full = near-white, 0.5 = sand, <= 0.25 = coral). */
 export function healthColor(fraction: number, out: RGB = { r: 0, g: 0, b: 0 }): RGB {
   const f = clamp01(Number.isFinite(fraction) ? fraction : 0);
   for (let i = 1; i < HEALTH_STOPS.length; i++) {

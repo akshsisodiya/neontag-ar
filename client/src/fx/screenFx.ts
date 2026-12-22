@@ -1,27 +1,24 @@
-// Full-screen effects: damage vignette + crack flash, screen shake, low-health heartbeat edges,
-// spawn-protection glow, death overlay ("ELIMINATED"), respawn flash and the scope overlay.
+// Full-screen effects (Graphite, #57): a subtle damage vignette tinted towards the attacker, screen shake,
+// low-health heartbeat edges, spawn-protection / bonus-shield edges, the death overlay ("ELIMINATED"), the respawn
+// fade and the scope overlay. All matte (normal blending), no glow.
 
 import type { HudRenderState, Vec2 } from '../types';
 import type { CanvasFactory } from './canvas';
 import { get2d } from './canvas';
 import type { ColorEntry, ColorTable } from './color';
 import { clamp, clamp01, easeOutCubic, easeOutQuad, heartbeatPulse, lerp, wobble } from './easing';
-import type { Rng } from './rng';
+import { ACCENT, DANGER, TEXT } from './palette';
 import type { SpriteCache } from './sprites';
 import type { TextCache, TextSprite, TextStyle } from './text';
 import { makeStyle } from './text';
 
 const DAMAGE_MS = 750;
 const FLASH_MS = 260;
-const CRACK_MS = 420;
 const RESPAWN_MS = 520;
 const DEATH_FADE_MS = 380;
-const GLITCH_MS = 520;
 const SCOPE_IN_MS = 150;
-const MAX_CRACKS = 3;
-const CRACK_POINTS = 7;
 
-/** Pearl edge flash after the bonus shield absorbed a hit (ms). */
+/** Edge flash after the bonus shield absorbed a hit (ms). */
 const SHIELD_FLASH_MS = 320;
 
 /** Damage vignette intensity for a hit of `amount` HP (bigger hits = stronger). */
@@ -32,11 +29,6 @@ export function damageIntensity(amount: number): number {
 /** Shake amplitude (CSS px) for a hit of `amount` HP. */
 export function shakeAmplitude(amount: number): number {
   return clamp(4 + (Number.isFinite(amount) ? amount : 0) * 0.22, 4, 16);
-}
-
-interface Crack {
-  pts: Float32Array; // x,y pairs in CSS px
-  n: number;
 }
 
 export class ScreenFx {
@@ -57,47 +49,31 @@ export class ScreenFx {
   private wasScoped = false;
   private scopeSprite: HTMLCanvasElement | null = null;
   private scopeR = 0;
-  private scanPattern: CanvasPattern | null = null;
-  private readonly cracks: Crack[] = [];
-  private crackCount = 0;
   private readonly red: ColorEntry;
   private readonly cyan: ColorEntry;
   private readonly pearl: ColorEntry;
-  /** Bonus shield absorbed a hit (ADR-0034): soft pearl edge flash instead of the red one. */
+  /** Bonus shield absorbed a hit (ADR-0034): soft edge flash in the shield tone instead of the coral one. */
   private shieldT0 = -Infinity;
-  private readonly white: ColorEntry;
   private readonly black: ColorEntry;
   private title: TextSprite | null = null;
   private titleGen = -1;
   private zoomSprite: TextSprite | null = null;
   private zoomValue = 0;
   private zoomGen = -1;
-  private readonly titleStyle: TextStyle = makeStyle({
-    size: 44,
-    weight: 900,
-    letterSpacing: 6,
-    fill: '#FFE9ED',
-    stroke: 'rgba(40,0,8,0.85)',
-    strokeWidth: 3,
-    glow: '#FF3B5C',
-    glowBlur: 14,
-  });
-  private readonly zoomStyle: TextStyle = makeStyle({ size: 13, weight: 800, letterSpacing: 1.5, strokeWidth: 3 });
+  private readonly titleStyle: TextStyle = makeStyle({ size: 32, weight: 600, family: 'display', letterSpacing: 4, fill: TEXT, stroke: null, strokeWidth: 0 });
+  private readonly zoomStyle: TextStyle = makeStyle({ size: 11, weight: 600, letterSpacing: 1, strokeWidth: 1.5 });
 
   constructor(
     private readonly create: CanvasFactory,
     private readonly colors: ColorTable,
     private readonly sprites: SpriteCache,
     private readonly text: TextCache,
-    private readonly rng: Rng,
   ) {
-    this.red = colors.get('#FF2D4A');
-    this.cyan = colors.get('#00E5FF');
-    this.pearl = colors.get('#CFE8FF');
-    this.white = colors.get('#FFFFFF');
+    this.red = colors.get(DANGER);
+    this.cyan = colors.get(ACCENT);
+    this.pearl = colors.get(ACCENT);
     this.black = colors.get('#000000');
     this.attacker = this.red;
-    for (let i = 0; i < MAX_CRACKS; i++) this.cracks.push({ pts: new Float32Array(CRACK_POINTS * 2), n: 0 });
   }
 
   resize(w: number, h: number, dpr: number): void {
@@ -118,10 +94,9 @@ export class ScreenFx {
     this.damageT0 = now;
     this.attacker = this.colors.get(attackerColor);
     this.shake(shakeAmplitude(amount), 250, now);
-    this.makeCracks(amount);
   }
 
-  /** The local player's bonus shield absorbed a hit: a soft pearl edge flash, a light shake, no cracks. */
+  /** The local player's bonus shield absorbed a hit: a soft edge flash in the shield tone and a light shake. */
   shieldHit(amount: number, now: number): void {
     this.shieldT0 = now;
     this.shake(Math.min(3, shakeAmplitude(amount) * 0.4), 160, now);
@@ -150,7 +125,6 @@ export class ScreenFx {
     this.deathT0 = -Infinity;
     this.respawnT0 = -Infinity;
     this.shieldT0 = -Infinity;
-    this.crackCount = 0;
   }
 
   /** Current shake offset in CSS px. */
@@ -166,31 +140,6 @@ export class ScreenFx {
     out.x = a * wobble(age * 0.09, 1.7);
     out.y = a * wobble(age * 0.09, 4.3);
     return out;
-  }
-
-  private makeCracks(amount: number): void {
-    // Jagged "visor crack" lines entering from random screen edges.
-    const n = amount >= 30 ? 3 : amount >= 15 ? 2 : 1;
-    this.crackCount = n;
-    for (let c = 0; c < n; c++) {
-      const crack = this.cracks[c];
-      const edge = this.rng.int(4);
-      let x = edge === 0 ? 0 : edge === 1 ? this.w : this.rng.range(0.1, 0.9) * this.w;
-      let y = edge === 2 ? 0 : edge === 3 ? this.h : this.rng.range(0.1, 0.9) * this.h;
-      const tx = this.w * this.rng.range(0.3, 0.7);
-      const ty = this.h * this.rng.range(0.3, 0.7);
-      const len = Math.min(this.w, this.h) * this.rng.range(0.16, 0.3);
-      const dir = Math.atan2(ty - y, tx - x);
-      crack.n = CRACK_POINTS;
-      for (let i = 0; i < CRACK_POINTS; i++) {
-        crack.pts[i * 2] = x;
-        crack.pts[i * 2 + 1] = y;
-        const step = len / (CRACK_POINTS - 1);
-        const a = dir + this.rng.range(-0.7, 0.7);
-        x += Math.cos(a) * step;
-        y += Math.sin(a) * step;
-      }
-    }
   }
 
   /** Scope overlay (drawn instead of the weapon while zoomed). */
@@ -209,7 +158,7 @@ export class ScreenFx {
     ctx.globalAlpha = k;
     ctx.drawImage(sprite, cx - half, cy - half, half * 2, half * 2);
     // Cover everything outside the sprite square.
-    ctx.fillStyle = 'rgba(0,0,0,0.9)';
+    ctx.fillStyle = 'rgba(13,15,17,0.92)';
     const l = cx - half;
     const r = cx + half;
     const t = cy - half;
@@ -221,8 +170,8 @@ export class ScreenFx {
     // Accent rim.
     ctx.beginPath();
     ctx.arc(cx, cy, R * scale, 0, Math.PI * 2);
-    ctx.strokeStyle = accent.rgba(0.8);
-    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = accent.rgba(0.7);
+    ctx.lineWidth = 1;
     ctx.stroke();
     // Zoom readout.
     if (this.zoomGen !== this.text.generation || this.zoomValue !== zoom || !this.zoomSprite) {
@@ -248,7 +197,7 @@ export class ScreenFx {
     g.scale(dpr, dpr);
     const m = size / 2;
     // Dark outside the lens, soft inner vignette towards the rim.
-    g.fillStyle = 'rgba(0,0,0,0.9)';
+    g.fillStyle = 'rgba(13,15,17,0.92)';
     g.fillRect(0, 0, size, size);
     g.globalCompositeOperation = 'destination-out';
     g.beginPath();
@@ -290,32 +239,22 @@ export class ScreenFx {
         }
       }
       if (pass === 0) {
-        g.strokeStyle = 'rgba(0,0,0,0.6)';
-        g.lineWidth = 3;
+        g.strokeStyle = 'rgba(12,14,16,0.5)';
+        g.lineWidth = 2.6;
       } else {
-        g.strokeStyle = 'rgba(255,255,255,0.85)';
-        g.lineWidth = 1.1;
+        g.strokeStyle = 'rgba(241,243,244,0.85)';
+        g.lineWidth = 1;
       }
       g.stroke();
     }
     // Thick posts entering from the rim (classic sniper reticle).
-    g.fillStyle = 'rgba(0,0,0,0.85)';
-    const pw = 5;
+    g.fillStyle = 'rgba(13,15,17,0.85)';
+    const pw = 4;
     g.fillRect(m - R, m - pw / 2, R * 0.16, pw);
     g.fillRect(m + R * 0.84, m - pw / 2, R * 0.16, pw);
     g.fillRect(m - pw / 2, m + R * 0.84, pw, R * 0.16);
     this.scopeSprite = c;
     return c;
-  }
-
-  private getScanPattern(ctx: CanvasRenderingContext2D): CanvasPattern | null {
-    if (this.scanPattern) return this.scanPattern;
-    const tile = this.create(4, 4);
-    const g = get2d(tile);
-    g.fillStyle = 'rgba(0,0,0,0.5)';
-    g.fillRect(0, 0, 4, 2);
-    this.scanPattern = ctx.createPattern(tile, 'repeat');
-    return this.scanPattern;
   }
 
   /** Draws all full-screen effects (no shake). */
@@ -328,148 +267,91 @@ export class ScreenFx {
     this.wasDead = hud.dead;
 
     ctx.globalCompositeOperation = 'source-over';
-    // Low health: heartbeat-pulsing red edges.
+    // Low health: heartbeat-pulsing coral edges.
     if (hud.lowHealth > 0.01 && !hud.dead) {
       const period = lerp(1.05, 0.62, clamp01(hud.lowHealth));
-      const a = clamp01(hud.lowHealth) * (0.16 + 0.5 * heartbeatPulse(t, period));
-      ctx.globalAlpha = a;
+      ctx.globalAlpha = clamp01(hud.lowHealth) * (0.1 + 0.32 * heartbeatPulse(t, period));
       ctx.drawImage(this.sprites.vignette(this.red), 0, 0, w, h);
     }
-    // Spawn protection: cyan edge glow.
+    // Spawn protection: quiet teal edges.
     if (hud.protected && !hud.dead) {
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = 0.32 + 0.12 * Math.sin(t * 5.5);
+      ctx.globalAlpha = 0.2 + 0.06 * Math.sin(t * 3);
       ctx.drawImage(this.sprites.vignette(this.cyan), 0, 0, w, h);
-      ctx.globalCompositeOperation = 'source-over';
     }
-    // Bonus shield up: a pearl hairline at the edges (fades out with the shield's time); flash on an absorbed hit.
+    // Bonus shield up: a faint edge in the shield tone (fades out with the shield's time); a soft flash on an absorbed hit.
     const shield = hud.shield ?? 0;
     const sAge = now - this.shieldT0;
     if ((shield > 0 || (sAge >= 0 && sAge < SHIELD_FLASH_MS)) && !hud.dead) {
-      ctx.globalCompositeOperation = 'lighter';
-      const flash = sAge >= 0 && sAge < SHIELD_FLASH_MS ? 0.5 * (1 - sAge / SHIELD_FLASH_MS) : 0;
-      ctx.globalAlpha = clamp01(0.1 + 0.1 * clamp01(shield) + flash);
+      const flash = sAge >= 0 && sAge < SHIELD_FLASH_MS ? 0.35 * (1 - sAge / SHIELD_FLASH_MS) : 0;
+      ctx.globalAlpha = clamp01(0.08 + 0.08 * clamp01(shield) + flash);
       ctx.drawImage(this.sprites.vignette(this.pearl), 0, 0, w, h);
-      ctx.globalCompositeOperation = 'source-over';
     }
-    // Damage: red vignette + attacker-coloured edge flash + crack lines.
+    // Damage: coral vignette, then a short edge tint in the attacker's (muted) colour.
     const dAge = now - this.damageT0;
     if (dAge >= 0 && dAge < DAMAGE_MS) {
       const k = dAge / DAMAGE_MS;
-      ctx.globalAlpha = this.damageK * (1 - easeOutQuad(k)) * 0.95;
+      ctx.globalAlpha = this.damageK * (1 - easeOutQuad(k)) * 0.6;
       ctx.drawImage(this.sprites.vignette(this.red), 0, 0, w, h);
       if (dAge < FLASH_MS) {
-        ctx.globalCompositeOperation = 'lighter';
-        ctx.globalAlpha = 0.55 * (1 - dAge / FLASH_MS);
+        ctx.globalAlpha = 0.32 * (1 - dAge / FLASH_MS);
         ctx.drawImage(this.sprites.vignette(this.attacker), 0, 0, w, h);
-        ctx.globalCompositeOperation = 'source-over';
       }
-      if (dAge < CRACK_MS) this.drawCracks(ctx, 1 - dAge / CRACK_MS);
     }
     ctx.globalAlpha = 1;
 
     // Death overlay.
     if (hud.dead) this.drawDeath(ctx, now, w, h);
 
-    // Respawn flash.
+    // Respawn: a soft fade from light plus one thin teal ring opening out.
     const rAge = now - this.respawnT0;
     if (rAge >= 0 && rAge < RESPAWN_MS) {
       const k = rAge / RESPAWN_MS;
-      ctx.globalAlpha = 0.85 * (1 - k) * (1 - k);
-      ctx.fillStyle = '#FFFFFF';
+      ctx.globalAlpha = 0.3 * (1 - k) * (1 - k);
+      ctx.fillStyle = TEXT;
       ctx.fillRect(0, 0, w, h);
-      ctx.globalCompositeOperation = 'lighter';
-      const r = Math.max(w, h) * (0.1 + 0.9 * easeOutCubic(k));
-      ctx.globalAlpha = 0.9 * (1 - k);
-      ctx.drawImage(this.sprites.ring(this.cyan), w / 2 - r, h / 2 - r, r * 2, r * 2);
-      ctx.globalCompositeOperation = 'source-over';
+      const r = Math.max(w, h) * (0.08 + 0.6 * easeOutCubic(k));
+      ctx.globalAlpha = 0.7 * (1 - k);
+      ctx.beginPath();
+      ctx.arc(w / 2, h / 2, r, 0, Math.PI * 2);
+      ctx.strokeStyle = this.cyan.css;
+      ctx.lineWidth = 1;
+      ctx.stroke();
       ctx.globalAlpha = 1;
     }
-  }
-
-  private drawCracks(ctx: CanvasRenderingContext2D, alpha: number): void {
-    ctx.lineJoin = 'miter';
-    for (let pass = 0; pass < 2; pass++) {
-      ctx.beginPath();
-      for (let c = 0; c < this.crackCount; c++) {
-        const cr = this.cracks[c];
-        for (let i = 0; i < cr.n; i++) {
-          const x = cr.pts[i * 2];
-          const y = cr.pts[i * 2 + 1];
-          if (i === 0) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
-        }
-      }
-      if (pass === 0) {
-        ctx.globalCompositeOperation = 'lighter';
-        ctx.strokeStyle = this.attacker.rgba(0.5 * alpha);
-        ctx.lineWidth = 5;
-      } else {
-        ctx.strokeStyle = this.white.rgba(0.85 * alpha);
-        ctx.lineWidth = 1.4;
-      }
-      ctx.stroke();
-    }
-    ctx.globalCompositeOperation = 'source-over';
   }
 
   private drawDeath(ctx: CanvasRenderingContext2D, now: number, w: number, h: number): void {
     const since = now - Math.max(this.deadSince, this.deathT0 > -Infinity ? this.deathT0 : this.deadSince);
     const fade = clamp01(since / DEATH_FADE_MS);
-    // Grey-out: dark desaturating tint + scanlines.
+    // Grey-out: graphite tint + dark edges.
     ctx.globalAlpha = 0.62 * fade;
-    ctx.fillStyle = '#15171D';
+    ctx.fillStyle = '#0D0F11';
     ctx.fillRect(0, 0, w, h);
-    const pat = this.getScanPattern(ctx);
-    if (pat) {
-      ctx.globalAlpha = 0.35 * fade;
-      ctx.fillStyle = pat;
-      ctx.fillRect(0, 0, w, h);
-    }
-    ctx.globalAlpha = fade;
+    ctx.globalAlpha = 0.8 * fade;
     ctx.drawImage(this.sprites.vignette(this.black), 0, 0, w, h);
 
     // Title.
     // Also bounded by the height: on a short landscape phone (568×320) a width-only size ran the title under the
     // kill feed on the right. Rebuilt when the size changes (e.g. after a rotation).
-    const titleSize = Math.round(clamp(Math.min(w * 0.1, h * 0.12), 28, 60));
+    const titleSize = Math.round(clamp(Math.min(w * 0.06, h * 0.09), 22, 40));
     if (!this.title || this.titleGen !== this.text.generation || this.titleStyle.size !== titleSize) {
       this.titleStyle.size = titleSize;
-      this.titleStyle.letterSpacing = this.titleStyle.size * 0.14;
-      this.title = this.text.get(`death|${this.titleStyle.size}`, 'ELIMINATED', this.titleStyle);
+      this.titleStyle.letterSpacing = titleSize * 0.14;
+      this.title = this.text.get(`death|${titleSize}`, 'ELIMINATED', this.titleStyle);
       this.titleGen = this.text.generation;
     }
     const sp = this.title;
     const cx = w / 2;
     // At least 130 px down: on a 320 px tall landscape phone the reconnect banner (top ≈ 70–104 px) sits above it.
-    const cy = Math.max(h * 0.36, 130);
-    const x0 = cx - sp.w / 2;
-    const y0 = cy - sp.h / 2;
-    const glitch = since < GLITCH_MS ? 1 - since / GLITCH_MS : 0;
+    const rise = 6 * (1 - easeOutCubic(fade));
+    const cy = Math.max(h * 0.36, 130) + rise;
     ctx.globalAlpha = fade;
-    if (glitch > 0) {
-      // Glitch-in: horizontal slices jitter + chromatic split.
-      const slices = 6;
-      const sh = sp.canvas.height / slices;
-      const dh = sp.h / slices;
-      for (let i = 0; i < slices; i++) {
-        const off = wobble(now * 0.05 + i * 3.1, i) * 18 * glitch;
-        ctx.drawImage(sp.canvas, 0, i * sh, sp.canvas.width, sh, x0 + off, y0 + i * dh, sp.w, dh);
-      }
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = 0.6 * glitch;
-      ctx.drawImage(sp.canvas, x0 - 6 * glitch, y0, sp.w, sp.h);
-      ctx.drawImage(sp.canvas, x0 + 6 * glitch, y0, sp.w, sp.h);
-      ctx.globalCompositeOperation = 'source-over';
-    } else {
-      ctx.drawImage(sp.canvas, x0, y0, sp.w, sp.h);
-    }
-    // Underline sweeping out from the centre.
+    ctx.drawImage(sp.canvas, cx - sp.w / 2, cy - sp.h / 2, sp.w, sp.h);
+    // Hairline underline opening out from the centre.
     const lineK = easeOutCubic(clamp01(since / 500));
-    const lw = sp.w * 0.9 * lineK;
-    ctx.globalAlpha = fade;
+    const lw = sp.w * 0.5 * lineK;
     ctx.fillStyle = this.red.rgba(0.9);
-    ctx.fillRect(cx - lw / 2, cy + sp.h * 0.42, lw, 2);
+    ctx.fillRect(cx - lw / 2, cy + sp.h * 0.5 + 2, lw, 1);
     ctx.globalAlpha = 1;
   }
 }

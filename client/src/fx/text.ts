@@ -1,11 +1,18 @@
-// Cached text sprites: outlined / glowing labels are rasterised once (at the current device pixel
-// ratio, so they stay crisp) and then blitted with drawImage. Text is drawn with fillText into a
-// canvas only — user-provided names can never inject markup.
+// Cached text sprites: labels are rasterised once (at the current device pixel ratio, so they stay crisp) and then
+// blitted with drawImage. Text is drawn with fillText into a canvas only — user-provided names can never inject
+// markup. Graphite (#57): the bundled Inter Tight (display: names, numbers) and Inter (UI captions), a thin dark
+// underlay stroke at most, no glow.
 
 import type { CanvasFactory } from './canvas';
 import { get2d } from './canvas';
 
-export const FONT_STACK = '"Rajdhani", "Orbitron", "Segoe UI", system-ui, sans-serif';
+const FALLBACK = "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
+/** Display face (names, big numbers): bundled by the app shell (@fontsource-variable/inter-tight). */
+export const DISPLAY_STACK = `'Inter Tight Variable', ${FALLBACK}`;
+/** UI face (captions, small labels): bundled by the app shell (@fontsource-variable/inter). */
+export const UI_STACK = `'Inter Variable', ${FALLBACK}`;
+
+export type FontFamily = 'display' | 'ui';
 
 export interface TextStyle {
   /** Font size in CSS px. */
@@ -18,9 +25,7 @@ export interface TextStyle {
   strokeWidth: number;
   /** Extra spacing between letters in CSS px. */
   letterSpacing: number;
-  /** Optional glow colour (baked once with shadowBlur) or null. */
-  glow: string | null;
-  glowBlur: number;
+  family: FontFamily;
 }
 
 export interface TextSprite {
@@ -30,19 +35,18 @@ export interface TextSprite {
   h: number;
 }
 
-export function fontString(size: number, weight: number): string {
-  return `${weight} ${Math.round(size * 10) / 10}px ${FONT_STACK}`;
+export function fontString(size: number, weight: number, family: FontFamily = 'ui'): string {
+  return `${weight} ${Math.round(size * 10) / 10}px ${family === 'display' ? DISPLAY_STACK : UI_STACK}`;
 }
 
 export function makeStyle(partial: Partial<TextStyle> & Pick<TextStyle, 'size'>): TextStyle {
   return {
-    weight: 700,
-    fill: '#FFFFFF',
-    stroke: 'rgba(4,8,16,0.9)',
-    strokeWidth: 3,
-    letterSpacing: 1,
-    glow: null,
-    glowBlur: 0,
+    weight: 600,
+    fill: '#F1F3F4',
+    stroke: 'rgba(12,14,16,0.7)',
+    strokeWidth: 1.5,
+    letterSpacing: 0,
+    family: 'ui',
     ...partial,
   };
 }
@@ -95,7 +99,7 @@ export class TextCache {
   /** Width in CSS px the text would take (for layout without rasterising). */
   measure(text: string, style: TextStyle): number {
     const ctx = this.getMeasureCtx();
-    ctx.font = fontString(style.size, style.weight);
+    ctx.font = fontString(style.size, style.weight, style.family);
     return this.textWidth(ctx, text, style.letterSpacing);
   }
 
@@ -122,11 +126,11 @@ export class TextCache {
 
   private render(text: string, style: TextStyle): TextSprite {
     const dpr = this.dpr;
-    const font = fontString(style.size, style.weight);
+    const font = fontString(style.size, style.weight, style.family);
     const mctx = this.getMeasureCtx();
     mctx.font = font;
     const textW = this.textWidth(mctx, text, style.letterSpacing);
-    const pad = Math.ceil((style.stroke ? style.strokeWidth : 0) + (style.glow ? style.glowBlur * 1.2 : 0) + 2);
+    const pad = Math.ceil((style.stroke ? style.strokeWidth : 0) + 2);
     const w = Math.ceil(textW + pad * 2);
     const h = Math.ceil(style.size * 1.3 + pad * 2);
     const canvas = this.create(w * dpr, h * dpr);
@@ -157,14 +161,6 @@ export class TextCache {
       }
     };
 
-    if (style.glow) {
-      ctx.save();
-      ctx.shadowColor = style.glow;
-      ctx.shadowBlur = style.glowBlur * dpr;
-      ctx.fillStyle = style.glow;
-      drawPass('fill');
-      ctx.restore();
-    }
     if (style.stroke && style.strokeWidth > 0) {
       ctx.strokeStyle = style.stroke;
       ctx.lineWidth = style.strokeWidth * 2;

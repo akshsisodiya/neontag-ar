@@ -1,6 +1,7 @@
-// FxEngine: the canvas overlay renderer drawn over the camera image (SPEC §6).
+// FxEngine: the canvas overlay renderer drawn over the camera image (SPEC §6), in the Graphite look (#57): thin,
+// short, matte effects in muted player colours, crisp line marks, no additive glow.
 //
-// Frame order: debug skeletons -> practice drones -> per-body effects (hit flash, scorch marks, shields) ->
+// Frame order: debug skeletons -> practice drones -> per-body effects (hit tint, hit marks, shields) ->
 // nameplates -> particles / tracers / impact flashes / damage numbers -> crosshair ->
 // first-person weapon (or scope) -> full-screen effects.
 //
@@ -40,12 +41,14 @@ import type { ColorEntry } from './color';
 import { ColorTable } from './color';
 import { CrosshairRenderer } from './crosshair';
 import { BonusRenderer, PEARL } from './bonus';
+import { ACCENT, DANGER, PANEL_BG, PANEL_LINE, TEXT, TEXT_2, WARN } from './palette';
 import { DroneRenderer } from './drone';
 import { clamp, clamp01, easeInQuad, easeOutBack, easeOutCubic, lerp } from './easing';
 import { GunView } from './gun';
 import { declutterPlates, NameplateRenderer, PlateState } from './nameplate';
 import type { PlateBox } from './nameplate';
 import { drawParticles, MAX_PARTICLES, ParticleSystem, PK_EMBER, PK_PIXEL, PK_SMOKE, PK_SPARK } from './particles';
+import { roundRectPath } from './canvas';
 import { Rng } from './rng';
 import { ScreenFx } from './screenFx';
 import { SpriteCache } from './sprites';
@@ -67,15 +70,16 @@ export function fxScale(bodyScale: number): number {
 const TRACK_FADE_MS = 350;
 const TRACK_KEEP_MS = 5000;
 const MAX_PENDING = 128;
-const SHIELD_COLOR = '#7DF9FF';
-const GOLD = '#FFD23F';
-const BLOCK_BLUE = '#4DA6FF';
+const SHIELD_COLOR = ACCENT;
+const GOLD = WARN;
+const BLOCK_BLUE = '#8FB6EE';
 
-const TRACER: Record<AnyWeaponId, { life: number; width: number }> = {
-  blaster: { life: 125, width: 6 },
-  rifle: { life: 90, width: 4.4 },
-  rail: { life: 160, width: 13 },
-  nova: { life: 170, width: 11 },
+/** Tracers: thin and short (life in ms, core width in CSS px, streak length as a fraction of the shot). */
+const TRACER: Record<AnyWeaponId, { life: number; width: number; streak: number }> = {
+  blaster: { life: 110, width: 1.8, streak: 0.4 },
+  rifle: { life: 80, width: 1.4, streak: 0.32 },
+  rail: { life: 170, width: 2.2, streak: 1 },
+  nova: { life: 160, width: 2.4, streak: 0.55 },
 };
 const IMPACT_POWER: Record<AnyWeaponId, number> = { blaster: 1, rifle: 0.72, rail: 1.8, nova: 1.6 };
 /** Bonus shield hex shell: resting alpha and the flare after an absorbed hit (ADR-0034). */
@@ -83,7 +87,7 @@ const SHELL_ALPHA = 0.22;
 const SHELL_FLARE_ALPHA = 0.6;
 const SHELL_FLARE_MS = 250;
 
-/** Upper bound on live scorch marks (oldest dropped first). */
+/** Upper bound on live hit marks (oldest dropped first). */
 const MAX_SCORCHES = 24;
 
 /** Floating damage number lifetime (rise + fade), per SPEC §6. */
@@ -91,7 +95,7 @@ const NUMBER_LIFE_MS = 800;
 /** Hits on the same target within this window add into the previous number. */
 const MERGE_WINDOW_MS = 260;
 
-/** Resolution of the body-flash glow buffer relative to CSS pixels (upscaling softens edges). */
+/** Resolution of the body-tint buffer relative to CSS pixels (upscaling softens edges). */
 const FLASH_RES = 1 / 5;
 
 interface Bounds {
@@ -121,22 +125,16 @@ interface TracerFx extends TimedFx {
   x1: number;
   y1: number;
   color: ColorEntry;
-  /** Weapon accent (rail spiral), so the beam ties in with the weapon's own muzzle flash. */
-  accent: ColorEntry;
   width: number;
-  rail: boolean;
-  phase: number;
+  /** Streak length as a fraction of the shot (1 = a full-length beam). */
+  streak: number;
 }
 
-const FLASH_GLOW = 0;
-const FLASH_FLARE = 1;
-
+/** A crisp hit-mark pop (ring + dot sprite) that grows slightly and fades. */
 interface FlashFx extends TimedFx {
   at: Attach;
   color: ColorEntry;
   size: number;
-  kind: number;
-  rot: number;
 }
 
 interface RingFx extends TimedFx {
@@ -301,19 +299,11 @@ export class FxEngine implements FxEngineApi {
   private readonly pearl: ColorEntry;
   private readonly bonusGold: ColorEntry;
   private readonly skeletonColor: ColorEntry;
+  private readonly danger: ColorEntry;
 
-  private readonly numberStyle: TextStyle = makeStyle({ size: 22, weight: 900, strokeWidth: 3.5, letterSpacing: 0.5, stroke: 'rgba(12,4,14,0.92)' });
-  private readonly captionStyle: TextStyle = makeStyle({ size: 11, weight: 900, strokeWidth: 3, letterSpacing: 1.8, fill: GOLD, stroke: 'rgba(30,14,0,0.92)' });
-  private readonly stampStyle: TextStyle = makeStyle({
-    size: 17,
-    weight: 900,
-    strokeWidth: 3,
-    letterSpacing: 3,
-    fill: '#FFFFFF',
-    stroke: 'rgba(40,0,10,0.9)',
-    glow: '#FF3B5C',
-    glowBlur: 10,
-  });
+  private readonly numberStyle: TextStyle = makeStyle({ size: 20, weight: 600, family: 'display', strokeWidth: 2, stroke: 'rgba(12,14,16,0.7)' });
+  private readonly captionStyle: TextStyle = makeStyle({ size: 9.5, weight: 600, strokeWidth: 1.5, letterSpacing: 1.2, fill: GOLD, stroke: 'rgba(12,14,16,0.7)' });
+  private readonly stampStyle: TextStyle = makeStyle({ size: 13, weight: 600, family: 'display', letterSpacing: 2.6, fill: TEXT, stroke: null, strokeWidth: 0 });
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -327,8 +317,8 @@ export class FxEngine implements FxEngineApi {
     this.gun = new GunView(this.create, this.colors, this.sprites, this.rng);
     this.crosshair = new CrosshairRenderer(this.colors, this.text);
     this.plates = new NameplateRenderer(this.colors, this.text);
-    this.screen = new ScreenFx(this.create, this.colors, this.sprites, this.text, this.rng);
-    this.drones = new DroneRenderer(this.create, this.colors, this.sprites);
+    this.screen = new ScreenFx(this.create, this.colors, this.sprites, this.text);
+    this.drones = new DroneRenderer(this.create, this.colors);
     this.bonus = new BonusRenderer(this.create);
     this.white = this.colors.get('#FFFFFF');
     this.gold = this.colors.get(GOLD);
@@ -336,7 +326,8 @@ export class FxEngine implements FxEngineApi {
     this.blockColor = this.colors.get(BLOCK_BLUE);
     this.pearl = this.colors.get(PEARL);
     this.bonusGold = this.colors.get(BONUS_WEAPONS.nova.accent);
-    this.skeletonColor = this.colors.get('#B6FF00');
+    this.skeletonColor = this.colors.get(ACCENT);
+    this.danger = this.colors.get(DANGER);
     this.localColor = this.colors.get(WEAPONS.blaster.accent);
     this.watchFonts();
   }
@@ -401,7 +392,7 @@ export class FxEngine implements FxEngineApi {
     this.drawShields(ctx, targets, now);
     this.drawRipples(ctx, now);
     this.drawNameplates(ctx, targets, now, dt);
-    drawParticles(ctx, this.particles, this.colors, this.sprites, now / 1000);
+    drawParticles(ctx, this.particles, this.colors, this.sprites);
     this.drawRings(ctx, now);
     this.drawFlashes(ctx, now);
     this.drawTracers(ctx, now);
@@ -538,6 +529,11 @@ export class FxEngine implements FxEngineApi {
       const dpr = typeof window !== 'undefined' && typeof window.devicePixelRatio === 'number' ? window.devicePixelRatio : 1;
       this.resize(cw, ch, Math.min(2, dpr));
     }
+  }
+
+  /** Drops cached text sprites so they are redrawn with the web fonts (call once `fontsReady()` resolved). */
+  fontsLoaded(): void {
+    this.text.clear();
   }
 
   /** Re-rasterise cached text once web fonts finish loading (sprites were drawn with fallbacks). */
@@ -688,7 +684,7 @@ export class FxEngine implements FxEngineApi {
     const my = muzzle.y;
     this.gun.fire(weapon, now);
     this.crosshair.fire(weapon);
-    // The bonus weapon fires in its own gold (it is told apart from every player colour).
+    // The bonus weapon fires in its own sand (it is told apart from every player colour).
     const col = isBonusWeaponId(weapon) ? this.bonusGold : this.colors.get(color);
     this.localColor = col;
     const tr = TRACER[weapon];
@@ -701,25 +697,13 @@ export class FxEngine implements FxEngineApi {
       ix = this.p1.x;
       iy = this.p1.y;
     }
-    this.tracers.push({
-      t0: now,
-      life: tr.life,
-      x0: mx,
-      y0: my,
-      x1: ix,
-      y1: iy,
-      color: col,
-      accent: this.colors.get(weaponDef(weapon).accent),
-      width: tr.width,
-      rail: weapon === 'rail',
-      phase: this.rng.range(0, Math.PI * 2),
-    });
+    this.tracers.push({ t0: now, life: tr.life, x0: mx, y0: my, x1: ix, y1: iy, color: col, width: tr.width, streak: tr.streak });
     if (hit && ts) {
       this.impact(hit.trackId, hit.anchor.u, hit.anchor.v, ix, iy, col, IMPACT_POWER[weapon], hit.zone, now, true);
     } else {
       this.missPuff(ix, iy, col, weapon === 'rail' ? 1.6 : 1, now);
     }
-    if (weapon === 'rail') this.screen.shake(3, 150, now);
+    if (weapon === 'rail') this.screen.shake(2, 130, now);
   }
 
   private doConfirm(hit: LocalHitInfo | null, damage: number, killed: boolean, shielded: number, now: number): void {
@@ -754,7 +738,7 @@ export class FxEngine implements FxEngineApi {
     this.crosshair.blocked(now);
     const ts = trackId !== null ? this.tracks.get(trackId) : undefined;
     if (!ts) {
-      this.ripples.push({ t0: now, life: 420, at: this.attach(-1, 0, 0, this.w / 2, this.h / 2), color: this.blockColor, r0: 4, r1: 34 });
+      this.ripples.push({ t0: now, life: 420, at: this.attach(-1, 0, 0, this.w / 2, this.h / 2), color: this.blockColor, r0: 4, r1: 30 });
       return;
     }
     let u: number;
@@ -772,16 +756,16 @@ export class FxEngine implements FxEngineApi {
     const s = fxScale(ts.body.scale);
     ts.shieldHitT0 = now;
     this.ripples.push({ t0: now, life: 480, at: this.attach(ts.id, u, v, this.p1.x, this.p1.y), color: this.shieldColor, r0: 4 * s, r1: 0.9 * ts.body.scale });
-    this.flashes.push({ t0: now, life: 140, at: this.attach(ts.id, u, v, this.p1.x, this.p1.y), color: this.blockColor, size: 60 * s, kind: FLASH_GLOW, rot: 0 });
-    // Deflected sparks.
-    for (let i = 0; i < 10; i++) {
+    this.flashes.push({ t0: now, life: 220, at: this.attach(ts.id, u, v, this.p1.x, this.p1.y), color: this.blockColor, size: 22 * s });
+    // A few deflected sparks.
+    for (let i = 0; i < 6; i++) {
       const ang = this.rng.range(0, Math.PI * 2);
-      const sp = this.rng.range(140, 380) * s;
-      this.particles.spawn(PK_SPARK, this.blockColor.id, this.p1.x, this.p1.y, Math.cos(ang) * sp, Math.sin(ang) * sp - 60 * s, this.rng.range(0.15, 0.32), 1, 5, 700 * s, this.rng.next());
+      const sp = this.rng.range(120, 300) * s;
+      this.particles.spawn(PK_SPARK, this.blockColor.id, this.p1.x, this.p1.y, Math.cos(ang) * sp, Math.sin(ang) * sp - 60 * s, this.rng.range(0.15, 0.28), 1, 5, 700 * s, this.rng.next());
     }
   }
 
-  /** A bonus shield on a visible body absorbed a hit: shell flare, pearl ripple and sparks; 8 shards when it broke. */
+  /** A bonus shield on a visible body absorbed a hit: shell flare, a ripple and sparks; 8 shards when it broke. */
   private doShieldHit(trackId: number, anchor: BodyAnchor | null, absorbed: number, broke: boolean, now: number): void {
     const ts = this.tracks.get(trackId);
     if (!ts) return;
@@ -804,20 +788,19 @@ export class FxEngine implements FxEngineApi {
     for (let i = 0; i < n; i++) {
       const ang = this.rng.range(0, Math.PI * 2);
       const sp = this.rng.range(broke ? 160 : 100, broke ? 420 : 260) * s;
-      this.particles.spawn(broke ? PK_PIXEL : PK_SPARK, this.pearl.id, this.p1.x, this.p1.y, Math.cos(ang) * sp, Math.sin(ang) * sp - 60 * s, this.rng.range(0.2, broke ? 0.55 : 0.3), broke ? 3.2 * s : 1, broke ? 3 : 4, 650 * s, this.rng.next());
+      this.particles.spawn(broke ? PK_PIXEL : PK_SPARK, this.pearl.id, this.p1.x, this.p1.y, Math.cos(ang) * sp, Math.sin(ang) * sp - 60 * s, this.rng.range(0.2, broke ? 0.55 : 0.3), broke ? 2.6 * s : 1, broke ? 3 : 4, 650 * s, this.rng.next());
     }
   }
 
-  /** The local bonus target was claimed: gold shards burst out of it and one ring wave. */
+  /** The local bonus target was claimed: sand shards burst out of it and one thin ring opens out. */
   private doBonusClaimed(x: number, y: number, size: number, now: number): void {
     const s = clamp(size / 90, 0.6, 1.6);
     const at = this.attach(-1, 0, 0, x, y);
-    this.rings.push({ t0: now, life: 450, at, color: this.bonusGold, r0: 0.3 * size, r1: 1.4 * size });
-    this.flashes.push({ t0: now, life: 180, at: { ...at }, color: this.bonusGold, size: 1.3 * size, kind: FLASH_GLOW, rot: 0 });
+    this.rings.push({ t0: now, life: 450, at, color: this.bonusGold, r0: 0.3 * size, r1: 1.2 * size });
     for (let i = 0; i < 10; i++) {
       const ang = (i / 10) * Math.PI * 2 + this.rng.range(-0.2, 0.2);
-      const sp = this.rng.range(150, 340) * s;
-      this.particles.spawn(PK_PIXEL, i % 3 === 0 ? this.white.id : this.bonusGold.id, x, y, Math.cos(ang) * sp, Math.sin(ang) * sp - 40 * s, this.rng.range(0.3, 0.45), this.rng.range(2.5, 4.5) * s, 3, 420 * s, this.rng.next());
+      const sp = this.rng.range(130, 300) * s;
+      this.particles.spawn(PK_PIXEL, i % 3 === 0 ? this.white.id : this.bonusGold.id, x, y, Math.cos(ang) * sp, Math.sin(ang) * sp - 40 * s, this.rng.range(0.3, 0.45), this.rng.range(2, 3.5) * s, 3, 420 * s, this.rng.next());
     }
   }
 
@@ -840,9 +823,8 @@ export class FxEngine implements FxEngineApi {
     screenToAnchor(body, x, y, this.a0);
     const s = fxScale(body.scale);
     const at = this.attach(trackId, this.a0.u, this.a0.v, x, y);
-    this.flashes.push({ t0: now, life: 95, at, color: col, size: 58 * s, kind: FLASH_FLARE, rot: this.rng.range(0, Math.PI) });
-    this.flashes.push({ t0: now, life: 160, at: { ...at }, color: col, size: 95 * s, kind: FLASH_GLOW, rot: 0 });
-    this.rings.push({ t0: now, life: 220, at: { ...at }, color: col, r0: 3 * s, r1: 26 * s });
+    this.flashes.push({ t0: now, life: 160, at, color: col, size: 16 * s });
+    this.rings.push({ t0: now, life: 220, at: { ...at }, color: col, r0: 3 * s, r1: 18 * s });
   }
 
   private doRemoteImpact(trackId: number, anchor: BodyAnchor | null, zone: HitZone, color: string, killed: boolean, now: number): void {
@@ -874,59 +856,46 @@ export class FxEngine implements FxEngineApi {
     const P = power * s;
     const rng = this.rng;
     const at = this.attach(trackId, u, v, x, y);
-    this.flashes.push({ t0: now, life: 130, at, color: col, size: 64 * P, kind: FLASH_FLARE, rot: rng.range(0, Math.PI) });
-    this.flashes.push({ t0: now, life: 210, at: { ...at }, color: col, size: 120 * P, kind: FLASH_GLOW, rot: 0 });
-    this.rings.push({ t0: now, life: 300, at: { ...at }, color: col, r0: 3 * s, r1: 44 * P });
+    // Crisp pop + one thin ring (a second, sand ring for head hits); a few short thin sparks.
+    this.flashes.push({ t0: now, life: 180, at, color: col, size: 18 * P });
+    this.rings.push({ t0: now, life: 260, at: { ...at }, color: col, r0: 3 * s, r1: 22 * P });
     if (zone === 'head') {
-      this.rings.push({ t0: now, life: 380, at: { ...at }, color: this.gold, r0: 2 * s, r1: 64 * P });
+      this.rings.push({ t0: now, life: 340, at: { ...at }, color: this.gold, r0: 2 * s, r1: 32 * P });
     }
-    const sparks = Math.round(10 + 9 * power);
+    const sparks = Math.round(5 + 4 * power);
     for (let i = 0; i < sparks; i++) {
       const ang = rng.range(0, Math.PI * 2);
-      const sp = rng.range(140, 560) * s * (0.75 + 0.25 * power);
-      const id = rng.next() < 0.3 ? this.white.id : col.id;
-      this.particles.spawn(PK_SPARK, id, x, y, Math.cos(ang) * sp, Math.sin(ang) * sp - 90 * s, rng.range(0.16, 0.42), 1, 4.2, 950 * s, rng.next());
+      const sp = rng.range(110, 380) * s * (0.75 + 0.25 * power);
+      const id = rng.next() < 0.25 ? this.white.id : col.id;
+      this.particles.spawn(PK_SPARK, id, x, y, Math.cos(ang) * sp, Math.sin(ang) * sp - 70 * s, rng.range(0.12, 0.3), 1, 4.5, 900 * s, rng.next());
     }
-    const embers = 3 + Math.round(3 * power);
+    const embers = 1 + Math.round(power);
     for (let i = 0; i < embers; i++) {
-      this.particles.spawn(
-        PK_EMBER,
-        col.id,
-        x + rng.range(-6, 6) * s,
-        y + rng.range(-6, 6) * s,
-        rng.range(-40, 40) * s,
-        -rng.range(25, 90) * s,
-        rng.range(0.45, 0.95),
-        rng.range(2.4, 4.6) * s,
-        2,
-        -35 * s,
-        rng.next(),
-      );
+      this.particles.spawn(PK_EMBER, col.id, x + rng.range(-5, 5) * s, y + rng.range(-5, 5) * s, rng.range(-30, 30) * s, -rng.range(20, 60) * s, rng.range(0.35, 0.7), rng.range(2.4, 3.6) * s, 2, -30 * s, rng.next());
     }
     if (power >= 1.5) {
-      for (let i = 0; i < 4; i++) {
-        this.particles.spawn(PK_SMOKE, 0, x + rng.range(-8, 8) * s, y + rng.range(-8, 8) * s, rng.range(-20, 20) * s, -rng.range(20, 55) * s, rng.range(0.7, 1.15), rng.range(12, 20) * s, 1.4, -18 * s, rng.next());
+      for (let i = 0; i < 2; i++) {
+        this.particles.spawn(PK_SMOKE, 0, x + rng.range(-8, 8) * s, y + rng.range(-8, 8) * s, rng.range(-20, 20) * s, -rng.range(20, 55) * s, rng.range(0.7, 1.1), rng.range(10, 16) * s, 1.4, -18 * s, rng.next());
       }
     }
     if (scorch && trackId >= 0 && ts) {
-      // Bounded: a long rifle burst keeps only the most recent marks.
+      // Hit mark on the body. Bounded: a long rifle burst keeps only the most recent marks.
       if (this.scorches.length >= MAX_SCORCHES) this.scorches.shift();
-      this.scorches.push({ t0: now, life: 1500, at: { ...at }, color: col, size: 11 * (0.6 + 0.4 * power) * s, seed: rng.next() * 100 });
+      this.scorches.push({ t0: now, life: 1500, at: { ...at }, color: col, size: 6 * (0.7 + 0.3 * power) * s, seed: rng.next() * 100 });
     }
     if (trackId >= 0 && ts) {
       // Weaker for rapid-fire weapons so a rifle burst does not strobe the whole body.
-      this.bodyFlashes.push({ t0: now, life: 150, trackId, color: col, strength: Math.min(1.25, 0.3 + 0.5 * power) });
+      this.bodyFlashes.push({ t0: now, life: 150, trackId, color: col, strength: Math.min(1, 0.3 + 0.45 * power) });
     }
   }
 
   private missPuff(x: number, y: number, col: ColorEntry, power: number, now: number): void {
     const at = this.attach(-1, 0, 0, x, y);
-    this.flashes.push({ t0: now, life: 90, at, color: col, size: 30 * power, kind: FLASH_FLARE, rot: this.rng.range(0, Math.PI) });
-    this.rings.push({ t0: now, life: 200, at: { ...at }, color: col, r0: 2, r1: 16 * power });
-    for (let i = 0; i < 6; i++) {
+    this.rings.push({ t0: now, life: 200, at, color: col, r0: 2, r1: 12 * power });
+    for (let i = 0; i < 4; i++) {
       const ang = this.rng.range(0, Math.PI * 2);
-      const sp = this.rng.range(50, 190);
-      this.particles.spawn(PK_SPARK, col.id, x, y, Math.cos(ang) * sp, Math.sin(ang) * sp, this.rng.range(0.12, 0.26), 1, 5, 300, this.rng.next());
+      const sp = this.rng.range(50, 160);
+      this.particles.spawn(PK_SPARK, col.id, x, y, Math.cos(ang) * sp, Math.sin(ang) * sp, this.rng.range(0.1, 0.22), 1, 5, 300, this.rng.next());
     }
   }
 
@@ -938,7 +907,7 @@ export class FxEngine implements FxEngineApi {
     const bucket = Math.round(clamp(s, 0.6, 1.35) * 4) / 4;
     const head = zone === 'head';
     // A burst of hits on the same target adds up into one growing number instead of a pile of
-    // overlapping ones. Head hits only merge with head hits (gold + HEADSHOT, beside the head);
+    // overlapping ones. Head hits only merge with head hits (sand + HEADSHOT, beside the head);
     // body and limb hits merge with each other.
     if (at.trackId >= 0) {
       for (let i = this.texts.length - 1; i >= 0; i--) {
@@ -976,11 +945,8 @@ export class FxEngine implements FxEngineApi {
   private numberSprite(value: number, zone: HitZone, bucket: number): TextSprite {
     const head = zone === 'head';
     const st = this.numberStyle;
-    st.size = (head ? 30 : zone === 'limb' ? 19 : 23) * bucket;
-    st.fill = head ? GOLD : zone === 'limb' ? '#D6E0EC' : '#FFFFFF';
-    st.glow = head ? '#FF9F1C' : null;
-    st.glowBlur = head ? 10 : 0;
-    st.stroke = head ? 'rgba(40,16,0,0.92)' : 'rgba(12,4,14,0.92)';
+    st.size = (head ? 24 : zone === 'limb' ? 16 : 19) * bucket;
+    st.fill = head ? GOLD : zone === 'limb' ? TEXT_2 : TEXT;
     const textStr = String(value);
     return this.text.get(`d|${textStr}|${zone}|${bucket}`, textStr, st);
   }
@@ -993,46 +959,45 @@ export class FxEngine implements FxEngineApi {
     torsoCentre(body, this.p2);
     const cx = this.p2.x;
     const cy = this.p2.y;
-    // De-rez: the silhouette dissolves into glowing voxels drifting upwards.
-    const count = 170;
+    // De-rez: the silhouette dissolves into small matte squares drifting upwards.
+    const count = 120;
     for (let i = 0; i < count; i++) {
       sampleBodyPoint(body, rng, this.p1);
       const dx = this.p1.x - cx;
       const dy = this.p1.y - cy;
       const d = Math.hypot(dx, dy) || 1;
-      const out = rng.range(12, 85) * s;
+      const out = rng.range(10, 60) * s;
       const r = rng.next();
-      const id = r < 0.66 ? victim.id : r < 0.84 ? this.white.id : attacker.id;
+      const id = r < 0.75 ? victim.id : r < 0.9 ? this.white.id : attacker.id;
       this.particles.spawn(
         PK_PIXEL,
         id,
         this.p1.x,
         this.p1.y,
-        (dx / d) * out + rng.range(-25, 25) * s,
-        (dy / d) * out * 0.4 - rng.range(30, 150) * s,
-        rng.range(0.55, 1.35),
-        rng.range(2.6, 5.6) * s,
+        (dx / d) * out + rng.range(-20, 20) * s,
+        (dy / d) * out * 0.4 - rng.range(25, 110) * s,
+        rng.range(0.5, 1.2),
+        rng.range(2, 4) * s,
         1.3,
-        -70 * s,
+        -60 * s,
         rng.next(),
       );
     }
-    for (let i = 0; i < 26; i++) {
+    for (let i = 0; i < 12; i++) {
       const ang = rng.range(0, Math.PI * 2);
-      const sp = rng.range(220, 700) * s;
-      this.particles.spawn(PK_SPARK, rng.next() < 0.5 ? attacker.id : this.white.id, cx, cy, Math.cos(ang) * sp, Math.sin(ang) * sp - 100 * s, rng.range(0.25, 0.55), 1, 3.5, 800 * s, rng.next());
+      const sp = rng.range(180, 480) * s;
+      this.particles.spawn(PK_SPARK, rng.next() < 0.5 ? attacker.id : this.white.id, cx, cy, Math.cos(ang) * sp, Math.sin(ang) * sp - 80 * s, rng.range(0.2, 0.45), 1, 3.5, 800 * s, rng.next());
     }
     screenToAnchor(body, cx, cy, this.a0);
     const at = this.attach(ts.id, this.a0.u, this.a0.v, cx, cy);
-    this.bodyFlashes.push({ t0: now, life: 340, trackId: ts.id, color: victim, strength: 1.8 });
-    this.bodyFlashes.push({ t0: now, life: 200, trackId: ts.id, color: this.white, strength: 1.1 });
-    this.rings.push({ t0: now, life: 480, at, color: victim, r0: 8 * s, r1: 2.8 * body.scale });
-    this.rings.push({ t0: now + 60, life: 420, at: { ...at }, color: this.white, r0: 4 * s, r1: 1.9 * body.scale });
-    this.flashes.push({ t0: now, life: 260, at: { ...at }, color: victim, size: 3.2 * body.scale, kind: FLASH_GLOW, rot: 0 });
+    this.bodyFlashes.push({ t0: now, life: 340, trackId: ts.id, color: victim, strength: 1.4 });
+    this.rings.push({ t0: now, life: 480, at, color: victim, r0: 8 * s, r1: 1.6 * body.scale });
+    this.rings.push({ t0: now + 60, life: 420, at: { ...at }, color: this.white, r0: 4 * s, r1: 1.1 * body.scale });
     const bucket = Math.round(clamp(s, 0.6, 1.35) * 4) / 4;
-    this.stampStyle.size = 17 * bucket;
+    this.stampStyle.size = 13 * bucket;
+    this.stampStyle.letterSpacing = 2.6 * bucket;
     const word = ts.isDrone ? 'DESTROYED' : 'ELIMINATED';
-    if (ts.isDrone) this.rings.push({ t0: now + 120, life: 520, at: { ...at }, color: this.white, r0: 6 * s, r1: 3.4 * body.scale });
+    if (ts.isDrone) this.rings.push({ t0: now + 120, life: 520, at: { ...at }, color: this.white, r0: 6 * s, r1: 2 * body.scale });
     const stamp = this.text.get(`k|${word}|${bucket}`, word, this.stampStyle);
     this.texts.push({
       t0: now,
@@ -1136,11 +1101,10 @@ export class FxEngine implements FxEngineApi {
   }
 
   /**
-   * Body hit flash: thick glowing capsules along limbs/torso plus the head, in the attacker's colour.
-   * The silhouette is painted opaque into a small low-resolution buffer and blitted additively with
-   * the flash intensity as alpha: bilinear upscaling turns the hard capsule edges into a soft glow
-   * for free (no blur filter), and painting opaque shapes with source-over in the buffer means
-   * overlapping capsules (elbows, knees, neck) do not double up into bright blobs.
+   * Body hit tint: a brief, matte wash of the attacker's (muted) colour over the limbs/torso and head.
+   * The silhouette is painted opaque into a small low-resolution buffer and blitted with normal blending and
+   * the tint intensity as alpha: bilinear upscaling softens the hard capsule edges for free (no blur filter),
+   * and painting opaque shapes in the buffer means overlapping capsules (elbows, knees, neck) do not double up.
    */
   private drawBodyFlashes(ctx: CanvasRenderingContext2D, now: number): void {
     if (this.bodyFlashes.length === 0) return;
@@ -1169,8 +1133,7 @@ export class FxEngine implements FxEngineApi {
       g.clearRect(sx, sy, ex - sx, ey - sy);
       g.setTransform(FLASH_RES, 0, 0, FLASH_RES, 0, 0);
       this.paintSilhouette(g, b, f.color);
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = clamp01(a * 0.22);
+      ctx.globalAlpha = clamp01(a * 0.16);
       ctx.imageSmoothingEnabled = true;
       const inv = 1 / FLASH_RES;
       ctx.drawImage(this.flashCanvas as HTMLCanvasElement, sx, sy, ex - sx, ey - sy, sx * inv, sy * inv, (ex - sx) * inv, (ey - sy) * inv);
@@ -1192,7 +1155,7 @@ export class FxEngine implements FxEngineApi {
     return this.flashCtx;
   }
 
-  /** Opaque silhouette: a translucent halo band around the body, then solid capsules/torso/head. */
+  /** Opaque silhouette: a translucent band around the body, then solid capsules/torso/head. */
   private paintSilhouette(g: CanvasRenderingContext2D, b: BodyShapes, col: ColorEntry): void {
     g.lineCap = 'round';
     g.lineJoin = 'round';
@@ -1211,8 +1174,8 @@ export class FxEngine implements FxEngineApi {
     }
     g.moveTo(b.head.c.x + b.head.r, b.head.c.y);
     g.arc(b.head.c.x, b.head.c.y, b.head.r, 0, Math.PI * 2);
-    g.strokeStyle = col.rgba(0.42);
-    g.lineWidth = b.scale * 0.44;
+    g.strokeStyle = col.rgba(0.3);
+    g.lineWidth = b.scale * 0.3;
     g.stroke();
     // Core shapes, opaque.
     g.strokeStyle = col.css;
@@ -1264,25 +1227,10 @@ export class FxEngine implements FxEngineApi {
     return out;
   }
 
+  /** Hit marks on bodies: a crisp ring + dot in the shooter's colour that holds, then fades. */
   private drawScorches(ctx: CanvasRenderingContext2D, now: number): void {
     if (this.scorches.length === 0) return;
     const p = this.p1;
-    const t = now / 1000;
-    // Pass 1: dark burn marks (normal blending) - reads on light clothing.
-    for (let i = 0; i < this.scorches.length; i++) {
-      const sc = this.scorches[i];
-      const age = now - sc.t0;
-      if (age < 0 || age >= sc.life) continue;
-      const vis = this.resolve(sc.at, now, p);
-      if (vis <= 0) continue;
-      const a = vis * scorchFade(age / sc.life) * 0.75;
-      const s = sc.size * 1.6;
-      ctx.globalAlpha = a;
-      ctx.drawImage(this.sprites.scorch(), p.x - s, p.y - s, s * 2, s * 2);
-    }
-    // Pass 2 (additive): glow + burn ring that cool from white-hot to the shooter's colour,
-    // flickering, with a few orbiting ember specks - reads on dark clothing.
-    ctx.globalCompositeOperation = 'lighter';
     for (let i = 0; i < this.scorches.length; i++) {
       const sc = this.scorches[i];
       const age = now - sc.t0;
@@ -1290,38 +1238,16 @@ export class FxEngine implements FxEngineApi {
       const vis = this.resolve(sc.at, now, p);
       if (vis <= 0) continue;
       const k = age / sc.life;
-      const fade = vis * scorchFade(k);
-      const heat = 1 - k;
-      const flick = 0.78 + 0.22 * Math.sin(t * 31 + sc.seed) * Math.sin(t * 17 + sc.seed * 2);
-      const size = sc.size;
-      const gs = size * (1.5 + 0.4 * heat);
-      ctx.globalAlpha = clamp01(fade * flick * 0.85);
-      ctx.drawImage(this.sprites.glow(sc.color), p.x - gs, p.y - gs, gs * 2, gs * 2);
-      ctx.globalAlpha = 1;
-      ctx.strokeStyle = sc.color.hotRgba(clamp01(fade * flick * 0.9));
-      ctx.lineWidth = Math.max(1, size * 0.16);
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, size * (0.55 + 0.12 * heat), 0, Math.PI * 2);
-      ctx.stroke();
-      // White-hot core while fresh.
-      if (k < 0.35) {
-        const cs = size * 0.6;
-        ctx.globalAlpha = vis * (1 - k / 0.35);
-        ctx.drawImage(this.sprites.glow(this.white), p.x - cs, p.y - cs, cs * 2, cs * 2);
-      }
-      // Ember specks drifting around the burn.
-      const es = size * 0.34;
-      for (let j = 0; j < 3; j++) {
-        const ang = sc.seed * (j + 1) + t * (j === 1 ? -0.9 : 0.7);
-        const r = size * (0.75 + 0.25 * Math.sin(sc.seed * 3.1 + j * 2.3 + t * 2));
-        ctx.globalAlpha = clamp01(fade * (0.55 + 0.45 * Math.sin(t * (9 + j * 4) + sc.seed + j)));
-        ctx.drawImage(this.sprites.glow(j === 0 ? this.white : sc.color), p.x + Math.cos(ang) * r - es, p.y + Math.sin(ang) * r - es, es * 2, es * 2);
-      }
+      // Settles from slightly larger to its size in the first 120 ms.
+      const settle = 1 + 0.35 * (1 - easeOutCubic(clamp01(age / 120)));
+      const r = sc.size * settle;
+      ctx.globalAlpha = clamp01(vis * scorchFade(k) * 0.9);
+      ctx.drawImage(this.sprites.mark(sc.color), p.x - r, p.y - r, r * 2, r * 2);
     }
     ctx.globalAlpha = 1;
-    ctx.globalCompositeOperation = 'source-over';
   }
 
+  /** Spawn protection: a hairline accent ellipse over head + torso with a very faint fill (brighter after a block). */
   private drawShields(ctx: CanvasRenderingContext2D, targets: RenderTarget[], now: number): void {
     const t = now / 1000;
     this.drawBonusShells(ctx, targets, now);
@@ -1336,29 +1262,27 @@ export class FxEngine implements FxEngineApi {
       screenToAnchor(b, b.headTop.x, b.headTop.y, this.a0);
       const top = this.a0.v - 0.3;
       const bottom = 1.65;
-      const cv = (top + bottom) / 2;
-      anchorToScreen(b, 0, cv, this.p1);
+      anchorToScreen(b, 0, (top + bottom) / 2, this.p1);
       const ry = ((bottom - top) / 2) * b.scale;
       const rx = 1.15 * b.scale;
       const rot = Math.atan2(-b.down.x, b.down.y);
       const sinceHit = now - ts.shieldHitT0;
-      const boost = sinceHit >= 0 && sinceHit < 400 ? 0.6 * (1 - sinceHit / 400) : 0;
-      const a = (0.62 + 0.14 * Math.sin(t * 4 + tg.trackId) + boost) * clamp01(tg.alpha);
-      ctx.save();
-      ctx.translate(this.p1.x, this.p1.y);
-      ctx.rotate(rot);
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = clamp01(a);
-      // Slow "breathing" scale.
-      const pulse = 1 + 0.015 * Math.sin(t * 3 + tg.trackId);
-      ctx.drawImage(this.sprites.shield(this.shieldColor), -rx * pulse, -ry * pulse, rx * 2 * pulse, ry * 2 * pulse);
-      ctx.restore();
+      const boost = sinceHit >= 0 && sinceHit < 400 ? 0.4 * (1 - sinceHit / 400) : 0;
+      const a = clamp01(tg.alpha);
+      ctx.beginPath();
+      ctx.ellipse(this.p1.x, this.p1.y, rx, ry, rot, 0, Math.PI * 2);
+      ctx.globalAlpha = a * (0.06 + boost * 0.25);
+      ctx.fillStyle = this.shieldColor.css;
+      ctx.fill();
+      ctx.globalAlpha = a * clamp01(0.5 + 0.1 * Math.sin(t * 2.5 + tg.trackId) + boost);
+      ctx.strokeStyle = this.shieldColor.css;
+      ctx.lineWidth = 1;
+      ctx.stroke();
     }
     ctx.globalAlpha = 1;
-    ctx.globalCompositeOperation = 'source-over';
   }
 
-  /** Bonus shields (ADR-0034): a pearl hex shell over head + torso at 22 %, flaring to 60 % after an absorbed hit. */
+  /** Bonus shields (ADR-0034): a hairline hex shell over head + torso at 22 %, flaring to 60 % after an absorbed hit. */
   private drawBonusShells(ctx: CanvasRenderingContext2D, targets: RenderTarget[], now: number): void {
     const t = now / 1000;
     for (let i = 0; i < targets.length; i++) {
@@ -1381,19 +1305,18 @@ export class FxEngine implements FxEngineApi {
       ctx.save();
       ctx.translate(this.p1.x, this.p1.y);
       ctx.rotate(rot);
-      ctx.globalCompositeOperation = 'lighter';
       ctx.globalAlpha = clamp01((SHELL_ALPHA * (0.6 + 0.4 * clamp01(label.shield.frac)) + flare) * clamp01(tg.alpha));
       ctx.drawImage(this.bonus.hexShell(this.dpr), -rx * breathe, -ry * breathe, rx * 2 * breathe, ry * 2 * breathe);
       ctx.restore();
     }
     ctx.globalAlpha = 1;
-    ctx.globalCompositeOperation = 'source-over';
   }
 
+  /** Two thin concentric rings opening out (blocked shots, shield hits). */
   private drawRipples(ctx: CanvasRenderingContext2D, now: number): void {
     if (this.ripples.length === 0) return;
     const p = this.p1;
-    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineWidth = 1;
     for (let i = 0; i < this.ripples.length; i++) {
       const r = this.ripples[i];
       const age = now - r.t0;
@@ -1401,17 +1324,18 @@ export class FxEngine implements FxEngineApi {
       const vis = this.resolve(r.at, now, p);
       if (vis <= 0) continue;
       const k = age / r.life;
-      // Two concentric waves.
       for (let w = 0; w < 2; w++) {
         const kw = clamp01(k * 1.25 - w * 0.25);
         if (kw <= 0 || kw >= 1) continue;
         const rad = lerp(r.r0, r.r1, easeOutCubic(kw));
-        ctx.globalAlpha = vis * (1 - kw) * 0.95;
-        ctx.drawImage(this.sprites.ring(r.color), p.x - rad, p.y - rad, rad * 2, rad * 2);
+        ctx.globalAlpha = vis * (1 - kw) * 0.85;
+        ctx.strokeStyle = r.color.css;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, rad, 0, Math.PI * 2);
+        ctx.stroke();
       }
     }
     ctx.globalAlpha = 1;
-    ctx.globalCompositeOperation = 'source-over';
   }
 
   private drawNameplates(ctx: CanvasRenderingContext2D, targets: RenderTarget[], now: number, dt: number): void {
@@ -1436,10 +1360,11 @@ export class FxEngine implements FxEngineApi {
     list.length = 0;
   }
 
+  /** Thin rings opening out (impacts, kills, misses). */
   private drawRings(ctx: CanvasRenderingContext2D, now: number): void {
     if (this.rings.length === 0) return;
     const p = this.p1;
-    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineWidth = 1;
     for (let i = 0; i < this.rings.length; i++) {
       const r = this.rings[i];
       const age = now - r.t0;
@@ -1448,17 +1373,19 @@ export class FxEngine implements FxEngineApi {
       if (vis <= 0) continue;
       const k = age / r.life;
       const rad = lerp(r.r0, r.r1, easeOutCubic(k));
-      ctx.globalAlpha = vis * (1 - k) * (1 - k);
-      ctx.drawImage(this.sprites.ring(r.color), p.x - rad, p.y - rad, rad * 2, rad * 2);
+      ctx.globalAlpha = vis * (1 - k) * 0.9;
+      ctx.strokeStyle = r.color.css;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, rad, 0, Math.PI * 2);
+      ctx.stroke();
     }
     ctx.globalAlpha = 1;
-    ctx.globalCompositeOperation = 'source-over';
   }
 
+  /** Hit-mark pops: the mark sprite, a little larger at first, fading out. */
   private drawFlashes(ctx: CanvasRenderingContext2D, now: number): void {
     if (this.flashes.length === 0) return;
     const p = this.p1;
-    ctx.globalCompositeOperation = 'lighter';
     for (let i = 0; i < this.flashes.length; i++) {
       const f = this.flashes[i];
       const age = now - f.t0;
@@ -1466,123 +1393,61 @@ export class FxEngine implements FxEngineApi {
       const vis = this.resolve(f.at, now, p);
       if (vis <= 0) continue;
       const k = age / f.life;
-      if (f.kind === FLASH_FLARE) {
-        const size = f.size * (0.7 + 0.5 * easeOutCubic(Math.min(1, k * 3))) * (1 - 0.35 * k);
-        ctx.globalAlpha = vis * (1 - k * k);
-        ctx.save();
-        ctx.translate(p.x, p.y);
-        ctx.rotate(f.rot + k * 0.5);
-        ctx.drawImage(this.sprites.flare(f.color), -size / 2, -size / 2, size, size);
-        ctx.restore();
-      } else {
-        const size = f.size * (0.6 + 0.4 * k);
-        ctx.globalAlpha = vis * (1 - k) * 0.9;
-        ctx.drawImage(this.sprites.glow(f.color), p.x - size / 2, p.y - size / 2, size, size);
-      }
+      const size = f.size * (0.8 + 0.4 * easeOutCubic(k));
+      ctx.globalAlpha = vis * (1 - k * k);
+      ctx.drawImage(this.sprites.mark(f.color), p.x - size / 2, p.y - size / 2, size, size);
     }
     ctx.globalAlpha = 1;
-    ctx.globalCompositeOperation = 'source-over';
   }
 
+  /**
+   * Tracers: a short, thin streak in the shooter's colour (desaturated by the palette, drawn at reduced intensity)
+   * with a lighter hairline core, running from the muzzle to the target; the rail draws the full line.
+   */
   private drawTracers(ctx: CanvasRenderingContext2D, now: number): void {
     if (this.tracers.length === 0) return;
-    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'round';
     for (let i = 0; i < this.tracers.length; i++) {
       const tr = this.tracers[i];
       const age = now - tr.t0;
-      // Rail beams leave a lingering spiral after the core fades.
-      const total = tr.rail ? tr.life * 2 : tr.life;
-      if (age < 0 || age >= total) continue;
-      const k = clamp01(age / tr.life);
+      if (age < 0 || age >= tr.life) continue;
+      const k = age / tr.life;
       const dx = tr.x1 - tr.x0;
       const dy = tr.y1 - tr.y0;
-      const len = Math.hypot(dx, dy);
-      if (len < 1) continue;
-      // The front starts ~40 % of the way out on the first frame and reaches the target by the
-      // next one (~16 ms later); then the tail retracts towards the target.
-      const head = clamp01((age + 12) / 28);
-      const tail = k > 0.3 ? easeInQuad((k - 0.3) / 0.7) : 0;
+      if (Math.hypot(dx, dy) < 1) continue;
+      let head: number;
+      let tail: number;
+      if (tr.streak >= 1) {
+        // Full-length beam whose tail retracts towards the target.
+        head = clamp01((age + 12) / 28);
+        tail = k > 0.35 ? easeInQuad((k - 0.35) / 0.65) : 0;
+      } else {
+        // A streak of `streak` x the shot travelling out to the target.
+        const travel = easeOutCubic(clamp01(k / 0.7));
+        head = clamp01(travel * (1 + tr.streak));
+        tail = clamp01(head - tr.streak);
+        if (k >= 0.7) tail = clamp01(tail + (k - 0.7) / 0.3);
+      }
+      if (head - tail < 0.005) continue;
       const sx = tr.x0 + dx * tail;
       const sy = tr.y0 + dy * tail;
-      const segLen = len * (head - tail);
-      const ang = Math.atan2(dy, dx);
-      if (k < 1 && segLen > 0.5) {
-        const a = 1 - k;
-        const wGlow = tr.width * 3.6 * (1 - 0.4 * k);
-        const beam = this.sprites.beam(tr.color);
-        ctx.save();
-        ctx.translate(sx, sy);
-        ctx.rotate(ang);
-        // Additive glow in three slices that narrow towards the target (perspective taper).
-        ctx.globalCompositeOperation = 'lighter';
-        for (let s = 0; s < 3; s++) {
-          const taper = 1 - s * 0.22;
-          ctx.globalAlpha = a * (0.95 - s * 0.12);
-          ctx.drawImage(beam, (segLen * s) / 3, (-wGlow * taper) / 2, segLen / 3 + 0.5, wGlow * taper);
-        }
-        // Solid coloured beam (normal blending) so the laser stays visible over bright walls,
-        // where additive light saturates to white.
-        const c0 = Math.max(1.6, tr.width * 0.62 * (1 - 0.45 * k));
-        const c1 = Math.max(1.1, c0 * 0.55);
-        ctx.globalCompositeOperation = 'source-over';
-        ctx.globalAlpha = a * 0.9;
-        ctx.fillStyle = tr.color.css;
-        this.taperedQuad(ctx, segLen, c0, c1);
-        // White-hot core.
-        ctx.globalCompositeOperation = 'lighter';
-        ctx.globalAlpha = a;
-        ctx.fillStyle = '#FFFFFF';
-        this.taperedQuad(ctx, segLen, c0 * 0.45, c1 * 0.45);
-        ctx.restore();
-      }
-      if (tr.rail) this.drawRailSpiral(ctx, tr, age, len, ang);
-    }
-    ctx.globalAlpha = 1;
-    ctx.globalCompositeOperation = 'source-over';
-  }
-
-  /** Beam-shaped quad along +x from 0 to len, half-widths w0 (start) and w1 (end). */
-  private taperedQuad(ctx: CanvasRenderingContext2D, len: number, w0: number, w1: number): void {
-    ctx.beginPath();
-    ctx.moveTo(0, -w0);
-    ctx.lineTo(len, -w1);
-    ctx.lineTo(len, w1);
-    ctx.lineTo(0, w0);
-    ctx.closePath();
-    ctx.fill();
-  }
-
-  private drawRailSpiral(ctx: CanvasRenderingContext2D, tr: TracerFx, age: number, len: number, ang: number): void {
-    const k = clamp01(age / (tr.life * 2));
-    const a = (1 - k) * (1 - k);
-    if (a <= 0.02) return;
-    const head = clamp01(age / 40);
-    const segLen = len * head;
-    const amp = tr.width * (0.9 + 1.4 * easeOutCubic(k));
-    const steps = 48;
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.translate(tr.x0, tr.y0);
-    ctx.rotate(ang);
-    ctx.lineCap = 'round';
-    for (let strand = 0; strand < 2; strand++) {
+      const ex = tr.x0 + dx * head;
+      const ey = tr.y0 + dy * head;
+      const a = 1 - k * k;
       ctx.beginPath();
-      for (let i = 0; i <= steps; i++) {
-        const d = (segLen * i) / steps;
-        // Helix tightens with distance (perspective) and spins over time.
-        const taper = 1 - 0.65 * (i / steps);
-        const y = Math.sin(tr.phase + strand * Math.PI + d * 0.09 + age * 0.02) * amp * taper;
-        if (i === 0) ctx.moveTo(d, y);
-        else ctx.lineTo(d, y);
-      }
-      ctx.strokeStyle = tr.accent.rgba(a * 0.55);
-      ctx.lineWidth = 4;
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(ex, ey);
+      ctx.globalAlpha = a * 0.75;
+      ctx.strokeStyle = tr.color.css;
+      ctx.lineWidth = tr.width;
       ctx.stroke();
-      ctx.strokeStyle = tr.accent.hotRgba(a * 0.9);
-      ctx.lineWidth = 1.4;
+      ctx.globalAlpha = a * 0.7;
+      ctx.strokeStyle = TEXT;
+      ctx.lineWidth = Math.max(0.6, tr.width * 0.35);
       ctx.stroke();
     }
-    ctx.restore();
+    ctx.lineCap = 'butt';
+    ctx.globalAlpha = 1;
   }
 
   private drawTexts(ctx: CanvasRenderingContext2D, now: number): void {
@@ -1598,9 +1463,9 @@ export class FxEngine implements FxEngineApi {
       let scale: number;
       let alpha: number;
       if (tf.stamp) {
-        // Slams in big, settles, fades at the end.
+        // Settles in from slightly larger, fades at the end.
         k = age / tf.life;
-        scale = 1 + 0.9 * (1 - easeOutBack(clamp01(age / 220), 2.2));
+        scale = 1 + 0.25 * (1 - easeOutCubic(clamp01(age / 200)));
         alpha = (age < 60 ? age / 60 : 1) * (k > 0.75 ? 1 - (k - 0.75) / 0.25 : 1);
       } else {
         // Rise over the nominal lifetime since spawn; pop and fade restart whenever the value
@@ -1608,7 +1473,7 @@ export class FxEngine implements FxEngineApi {
         k = clamp01(age / NUMBER_LIFE_MS);
         const since = now - tf.t1;
         const fresh = tf.t1 === tf.t0;
-        scale = 1 + (fresh ? 0.55 : 0.3) * (1 - easeOutBack(clamp01(since / 150), 2));
+        scale = 1 + (fresh ? 0.3 : 0.18) * (1 - easeOutBack(clamp01(since / 150), 1.6));
         const fk = since / NUMBER_LIFE_MS;
         alpha = fk > 0.65 ? 1 - (fk - 0.65) / 0.35 : 1;
       }
@@ -1623,19 +1488,18 @@ export class FxEngine implements FxEngineApi {
       const y = p.y - rise - (tf.stamp || tf.capBelow ? 0 : 18);
       ctx.globalAlpha = clamp01(alpha * vis);
       if (tf.stamp) {
-        // Slanted dark backplate behind the kill stamp.
-        const bw = w + 18;
-        const bh = h * 0.74;
-        ctx.fillStyle = 'rgba(30,2,10,0.72)';
+        // Small dark panel with a hairline border and a coral underline behind the kill stamp.
+        const bw = w + 16;
+        const bh = h + 2;
         ctx.beginPath();
-        ctx.moveTo(x - bw / 2 + 8, y - bh / 2);
-        ctx.lineTo(x + bw / 2, y - bh / 2);
-        ctx.lineTo(x + bw / 2 - 8, y + bh / 2);
-        ctx.lineTo(x - bw / 2, y + bh / 2);
-        ctx.closePath();
+        roundRectPath(ctx, x - bw / 2, y - bh / 2, bw, bh, 6);
+        ctx.fillStyle = PANEL_BG;
         ctx.fill();
-        ctx.fillStyle = 'rgba(255,59,92,0.95)';
-        ctx.fillRect(x - bw / 2 + 2, y + bh / 2 - 2, bw - 10, 2);
+        ctx.strokeStyle = PANEL_LINE;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.fillStyle = this.danger.css;
+        ctx.fillRect(x - bw / 2 + 8, y + bh / 2 - 3, bw - 16, 1);
       }
       ctx.drawImage(sp.canvas, x - w / 2, y - h / 2, w, h);
       if (tf.caption) {

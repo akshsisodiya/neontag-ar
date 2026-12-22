@@ -5,6 +5,7 @@ import type { MatchResults, PlayerState, RoomSnapshot } from '../../../shared/pr
 import { normalizeRoomCode } from '../../../shared/rules';
 import { friendlyError, leftMessage } from './errors';
 import {
+  ordinal,
   accuracyLabel,
   didIWin,
   durationLabel,
@@ -205,5 +206,11 @@ describe('room code input normalization (shared rules)', () => {
     expect(normalizeRoomCode('ab-c d9x')).toBe('ABCD');
     expect(normalizeRoomCode('o0i1lk')).toBe('LK');
     for (const ch of normalizeRoomCode('zzzz')) expect(ROOM_CODE_ALPHABET).toContain(ch);
+  });
+});
+
+describe('ordinal', () => {
+  it('writes places the English way', () => {
+    expect([1, 2, 3, 4, 8, 11, 12, 13, 21, 22, 23, 101, 111].map(ordinal)).toEqual(['1st', '2nd', '3rd', '4th', '8th', '11th', '12th', '13th', '21st', '22nd', '23rd', '101st', '111th']);
   });
 });

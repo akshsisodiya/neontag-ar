@@ -33,8 +33,8 @@ Progressive Web App (PWA). This is the first proof of concept.
 - **AR combat**: MediaPipe pose detection in a Web Worker (up to 4 people), smoothed tracking, nameplates
   with health bars, hit zones (head / torso / limbs), aim assist, three weapons (Volt Pistol, Pulse Rifle,
   Rail Lance) with ammo, reload, weapon switch and a scope that also improves long-range detection.
-- **Effects**: laser tracers, muzzle flash and recoil on a procedural first-person gun, impact sparks,
-  glowing scorch marks that stick to the body, damage numbers, kill "de-rez" bursts, damage vignette, screen
+- **Effects** (Graphite look, ADR-0035: matte, no glow): thin tracers, muzzle burst and recoil on a procedural
+  first-person gun, impact sparks, hit marks that stick to the body, damage numbers, kill "de-rez" bursts, damage vignette, screen
   shake, spawn shields; synthesized sound effects and vibration.
 - **Bonus targets** (ADR-0034, lobby setting, on by default): each player privately gets a small gold crystal
   for 10 s (the first 20–35 s into the match, then every 30–45 s). Shooting it scores 25 points and gives a timed
@@ -152,7 +152,7 @@ do not**, so use (a) or (b) to test installation.
   with them off, at the kill limit. The results rank everyone by score and show kills, deaths, accuracy,
   headshots and bonuses. The host can go back to the lobby for a rematch.
 - **Practice** (on the home screen) needs no server room: every person the camera sees is a training dummy, and
-  practice drones hover in the room (60 HP; the glowing core is a critical hit). Destroyed drones come back
+  practice drones hover in the room (60 HP; the core is a critical hit). Destroyed drones come back
   somewhere else after 3 seconds, a little faster each time. Bonus targets come faster in practice (the first
   after 6 s); they give the Nova Cannon, and once a preview of the match shield.
 - Menu ☰: sound, vibration, left-handed layout (mirrors the controls and the gun), skeleton overlay, leave.

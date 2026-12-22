@@ -39,6 +39,7 @@ import { IdentityResolver } from '../ar/IdentityResolver';
 import { Tracker } from '../ar/Tracker';
 import { Viewport } from '../ar/Viewport';
 import { FxEngine } from '../fx/FxEngine';
+import { fontsReady } from '../ui/fonts';
 import type {
   ActiveBonus,
   AppContext,
@@ -223,8 +224,8 @@ interface TrackSlot {
 type CameraState = 'idle' | 'starting' | 'ok' | 'error';
 type VisionState = 'idle' | 'loading' | 'ok' | 'error';
 
-const PRACTICE_COLOR = '#00E5FF';
-const UNKNOWN_COLOR = '#FF3B5C';
+const PRACTICE_COLOR = '#8FD3CA';
+const UNKNOWN_COLOR = '#E5867A';
 const HUD_INTERVAL_MS = 100;
 const GO_SHOW_MS = 900;
 const MAX_PENDING = 64;
@@ -462,6 +463,11 @@ export class GameController {
     this.canvas = shared.canvas;
     this.fx = shared.fx;
     this.fx.clear();
+    // The bundled fonts normally finished loading at boot (main.ts); if not, text cached meanwhile was drawn with
+    // the fallback face: redraw it once they are in (fontsReady never rejects and gives up after 2.5 s).
+    void fontsReady().then((ok) => {
+      if (ok && this.mounted && !this.disposed) this.fx.fontsLoaded();
+    });
     this.hud = new Hud(this.mode, {
       fireDown: () => this.fireDown(),
       fireUp: () => this.fireUp(),
