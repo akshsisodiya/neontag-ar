@@ -77,8 +77,8 @@ The tasks themselves are GitHub issues #2–#44 (ADR-0016); this is only the out
 - Fonts (Rajdhani / Orbitron) are not bundled; system fallback fonts are used.
 - Fixed during integration: the gun is smaller in landscape and mirrors to the left in left-handed mode
   (ADR-0014); the service-worker cache version is stamped on every build (ADR-0015); the lobby's "scan
-  needed" warning appears from 2 players on (ADR-0035).
-- Identity (#61, ADR-0035), not yet verified on real phones: a player labels one person at most and needs outfit
+  needed" warning appears from 2 players on (ADR-0036).
+- Identity (#61, ADR-0036), not yet verified on real phones: a player labels one person at most and needs outfit
   evidence. A person seen first in a pure face close-up is "?" until the shirt has been visible once; somebody dressed
   like a player can still be mistaken for them. Two players who did not scan see "?" in a crowd until the opponent has
   been alone in view.

@@ -78,7 +78,7 @@ export function startBlockReason(room: RoomSnapshot): string | null {
 
 /**
  * Outfit scans matter as soon as there is an opponent: they tell players apart, and tell players from other
- * people in the room (SPEC §5.5, ADR-0035).
+ * people in the room (SPEC §5.5, ADR-0036).
  */
 export function outfitScanMatters(playerCount: number): boolean {
   return playerCount >= 2;

@@ -5,7 +5,7 @@ to ADRs / designs for details.
 
 ## 2026-12-22
 - Owner report: bystanders in a full room are labelled as players, and a scanned player is recognised only while the
-  camera points at the outfit, not at the face. Tracked and fixed as #61, ADR-0035.
+  camera points at the outfit, not at the face. Tracked and fixed as #61, ADR-0036.
 - Measured with the real pose model on the fixture person: with the shoulders in the lowest 10 % of the picture no
   outfit was read, and with the shoulders outside it the person had no body (no nameplate, no hits). The matching
   rule named several people at once, and people without a visible outfit.

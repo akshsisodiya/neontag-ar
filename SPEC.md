@@ -423,7 +423,7 @@ backgrounding) — `active` becomes false.
 ### 5.5 IdentityResolver
 Given tracks and candidates (= the *other* players in the room, see §7.3):
 - No candidates → all identities null.
-- A player labels **at most one person** (ADR-0035). "Held" below = the track already has that identity.
+- A player labels **at most one person** (ADR-0036). "Held" below = the track already has that identity.
 - **One candidate, scanned**: a track qualifies when distance < 0.5 and shirt-only distance < 0.6 (held: 0.6 and
   0.75). The closest one wins; a held, non-stale track gets a 0.1 bonus. Confidence = 1 − d/0.6, min 0.3. A track
   without descriptor is never newly assigned.

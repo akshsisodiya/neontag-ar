@@ -1,6 +1,6 @@
 // Decides which player each visible person (track) is, from outfit colour descriptors (SPEC §5.5).
 //
-// - A player labels at most one person, and only on outfit evidence (ADR-0035).
+// - A player labels at most one person, and only on outfit evidence (ADR-0036).
 // - One candidate: the best outfit match under a threshold; without a scan, only a person who is alone in view.
 // - Several candidates: per (track, candidate) evidence EMA + optimal one-to-one assignment (Hungarian),
 //   accepted with a minimum evidence and a margin over the runner-up; "elimination" assigns the only

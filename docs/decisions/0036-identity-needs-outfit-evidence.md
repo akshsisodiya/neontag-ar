@@ -1,4 +1,4 @@
-# ADR-0035: A player labels one person at most, on outfit evidence, and keeps the name while only the face shows
+# ADR-0036: A player labels one person at most, on outfit evidence, and keeps the name while only the face shows
 - Status: Accepted
 - Date: 2026-12-22
 - Decided by: engineering, after an owner report from play (#61). Refines ADR-0004.

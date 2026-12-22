@@ -40,7 +40,7 @@ product owner's decision (see the open-decisions table in `docs/STATUS.md` and t
 | [0032](0032-boot-rescue-and-strict-precache.md) | Boot rescue for a broken release (inline script activates a waiting worker); install fails when the precache is incomplete | Accepted |
 | [0033](0033-landscape-only-app-with-rotate-prompt.md) | Landscape-only app: manifest + fullscreen lock on Android, "Turn your phone sideways" prompt on phones elsewhere, no software rotation | Accepted |
 | [0034](0034-bonus-targets-and-score.md) | Private server-scheduled bonus targets (Nova Cannon / shield / heal), score = 100 per kill + 25 per bonus with a score limit, protocol 2 accepting v1 clients | Accepted |
-| [0035](0035-identity-needs-outfit-evidence.md) | A player labels one person at most, on outfit evidence; the name is kept while only the face shows (refines 0004) | Accepted |
+| [0036](0036-identity-needs-outfit-evidence.md) | A player labels one person at most, on outfit evidence; the name is kept while only the face shows (refines 0004) | Accepted |
 
 ## Template
 ```markdown
