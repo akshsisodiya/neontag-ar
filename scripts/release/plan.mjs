@@ -22,7 +22,7 @@ export function decide({ dryRun, rebuild, last, order, files }) {
   }
   const changed = files.filter(isAppChange);
   if (changed.length > 0) return { release: true, reason: `${changed.length} files that reach players changed since ${last.tag}, for example ${changed[0]}` };
-  if (rebuild) return { release: true, reason: `Rebuild asked for; nothing that reaches players changed since ${last.tag}` };
+  if (rebuild) return { release: true, reason: `Asked for by hand; nothing that reaches players changed since ${last.tag}` };
   return { release: false, reason: `Nothing that reaches players changed since ${last.tag}. To release anyway, start the workflow by hand with "rebuild"` };
 }
 
@@ -35,18 +35,29 @@ export function missingSetup({ hasKeystore, hasPassword, certificate }) {
   return missing;
 }
 
-export function checkCertificate(expected, previous, newKeyAllowed) {
+/**
+ * Refuses a key that phones would not accept as an update. `last`: newest version tag; `previous`: from previousMetadata().
+ * Called before the build and again directly before publishing: a run started again keeps its old plan, but reads the settings anew.
+ */
+export function checkCertificate(expected, { last, previous, newKeyAllowed }) {
   if (!expected) throw new Error('The variable NEONTAG_CERT_SHA256 is not a SHA-256 fingerprint (64 hex digits, colons allowed)');
   if (expected === DEBUG_CERT) throw new Error('NEONTAG_CERT_SHA256 is the public debug certificate. Releases need their own key (docs/release.md).');
-  if (previous && previous.certificateSha256 !== expected && !newKeyAllowed) {
+  if (newKeyAllowed) return;
+  if (last && !previous) {
     throw new Error(
-      `NEONTAG_CERT_SHA256 differs from the certificate of ${previous.tag}. Phones would refuse the update. Restore the old key. ` +
+      `${last.tag} was released, but no release has its ${METADATA_ASSET} any more, so nobody can tell whether the key is still the same. ` +
+        'Compare NEONTAG_CERT_SHA256 with your backup of the key, then start the workflow by hand with "new_key" (docs/release.md).',
+    );
+  }
+  if (previous && previous.certificateSha256 !== expected) {
+    throw new Error(
+      `The signing certificate differs from the certificate of ${previous.tag}. Phones would refuse the update. Restore the old key. ` +
         'Only when it is lost for good: start the workflow by hand with "new_key" (docs/release.md).',
     );
   }
 }
 
-/** The description attached to the newest published release that has one; null when there is none. */
+/** Tag and certificate of the newest published release that has a description (also a withdrawn one, see docs/release.md); null when there is none. */
 export async function previousMetadata(github) {
   const published = (await github.releases())
     .filter((r) => !r.draft)
@@ -71,14 +82,16 @@ async function main() {
   const next = nextVersion(last, readVersionLine(readFileSync(new URL('../../mobile/android/gradle.properties', import.meta.url), 'utf8')));
   const order = last && !dryRun ? relation(last.commit, commit) : null;
   const files = order === 'ahead' ? changedFiles(last.commit, commit) : [];
-  const { release, reason } = decide({ dryRun, rebuild: env.REBUILD === 'true', last, order, files });
+  const newKeyAllowed = env.NEW_KEY === 'true';
+  // A new key is useless until something is signed with it, so it always makes a release.
+  const { release, reason } = decide({ dryRun, rebuild: env.REBUILD === 'true' || newKeyAllowed, last, order, files });
 
   if (release && !dryRun) {
     const missing = missingSetup({ hasKeystore: env.HAS_KEYSTORE === 'true', hasPassword: env.HAS_PASSWORD === 'true', certificate: env.CERT_SHA256 });
     if (missing.length > 0) {
       throw new Error(`Version ${next.versionName} is due, but the signing key is not set up. Missing: ${missing.join(', ')}. The owner does this once: docs/release.md, "Create the signing key". Nothing was published.`);
     }
-    checkCertificate(parseFingerprint(need(env, 'CERT_SHA256')), await previousMetadata(github), env.NEW_KEY === 'true');
+    checkCertificate(parseFingerprint(need(env, 'CERT_SHA256')), { last, previous: await previousMetadata(github), newKeyAllowed });
   }
 
   setOutputs({ release, dry_run: dryRun, version_name: next.versionName, version_code: next.versionCode, last_version_code: last?.versionCode ?? 0, tag: next.tag });

@@ -61,7 +61,7 @@ export async function waitForWeb({ commit, live, compare, failed, timeoutMs, int
     if (now() >= end) {
       throw new Error(`The web server did not get to ${commit} within ${Math.round(timeoutMs / 60_000)} minutes; last seen: ${last}. Nothing was published. Check the deploy on Render, then run this workflow again.`);
     }
-    await sleep(intervalMs);
+    await sleep(Math.min(intervalMs, end - now()));
   }
 }
 

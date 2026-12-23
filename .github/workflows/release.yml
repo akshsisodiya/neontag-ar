@@ -15,7 +15,7 @@ on:
         type: boolean
         default: false
       new_key:
-        description: The signing key was lost and replaced. Everybody has to uninstall the app and install it again!
+        description: Release with a new signing key, because the old one was lost. Everybody has to uninstall the app and install it again!
         type: boolean
         default: false
   pull_request:
@@ -34,9 +34,10 @@ on:
 permissions:
   contents: read
 
-# One release at a time. When several merges wait, GitHub keeps only the newest run; it releases the others' changes too.
+# One release at a time on main. Of several waiting runs GitHub keeps only the one that was started last (docs/release.md, "When a
+# release fails"). Pull requests and other branches have groups of their own, so they never push out a run on main.
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('release-rehearsal-{0}', github.ref) || 'release' }}
+  group: release-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -48,6 +49,10 @@ jobs:
     name: Decide
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    # The secrets are kept in this environment, which only the branch main may use. A rehearsal has none and needs none.
+    environment: &key-environment
+      name: ${{ github.event_name != 'pull_request' && 'release' || '' }}
+      deployment: false # no entry beside Render's in the repository's list of deployments
     outputs:
       release: ${{ steps.plan.outputs.release }}
       dry_run: ${{ steps.plan.outputs.dry_run }}
@@ -178,6 +183,7 @@ jobs:
     needs: [plan, web, mobile, android]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    environment: *key-environment
     env:
       VERSION_NAME: ${{ needs.plan.outputs.version_name }}
       VERSION_CODE: ${{ needs.plan.outputs.version_code }}
@@ -298,6 +304,7 @@ jobs:
       - name: Tag and release (a rehearsal only prints them)
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          NEW_KEY: ${{ inputs.new_key }}
         run: node scripts/release/publish.mjs release
 
   rehearse:

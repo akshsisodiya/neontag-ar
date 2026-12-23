@@ -10,6 +10,7 @@ import { addSummary, needCommit, runMain } from './cli.mjs';
 import { METADATA_ASSET, apkAssetName, lastVersion, parseTag } from './contract.mjs';
 import { GitHub } from './github.mjs';
 import { collectChanges, releaseNotes } from './notes.mjs';
+import { checkCertificate, previousMetadata } from './plan.mjs';
 
 /** Reads the files and checks that they belong together and to `commit`. */
 export function readPackage(dir, commit) {
@@ -99,7 +100,7 @@ export async function publish(github, { metadata, assets, body }) {
     }
   }
   const tag = await github.get(`/git/ref/tags/${metadata.tag}`);
-  if (tag.object.sha !== metadata.commit) throw new Error(`${release.html_url} is published, but its tag points to ${tag.object.sha} instead of ${metadata.commit}. Delete the release (keep the tag) and run the workflow again.`);
+  if (tag.object.sha !== metadata.commit) throw new Error(`${release.html_url} is published, but its tag points to ${tag.object.sha} instead of ${metadata.commit}. Take the release back (docs/release.md) and run the workflow again.`);
   return release;
 }
 
@@ -120,8 +121,12 @@ runMain(import.meta.url, async () => {
     console.log(`Rehearsal goes on: ${e.message}`);
     last = lastVersion(await github.tags());
   }
+  // The rehearsal's key is always a new one.
+  const previous = dryRun ? null : await previousMetadata(github);
+  if (!dryRun) checkCertificate(metadata.certificateSha256, { last, previous, newKeyAllowed: process.env.NEW_KEY === 'true' });
+  const keyChanged = previous !== null && previous.certificateSha256 !== metadata.certificateSha256;
   const changes = await collectChanges(mainCommits(last?.commit ?? null, commit), github);
-  const body = releaseNotes({ metadata, changes, previousTag: last?.tag ?? null, repo: github.repo });
+  const body = releaseNotes({ metadata, changes, previousTag: last?.tag ?? null, keyChanged, repo: github.repo });
   if (dryRun) {
     const list = assets.map((a) => `${a.name} (${a.bytes.length} bytes)`).join(', ');
     console.log(`Rehearsal: would create ${metadata.tag} on ${commit} with ${list} and this text:\n\n${body}`);

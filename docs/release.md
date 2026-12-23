@@ -18,7 +18,7 @@ first job with the names of the missing values, and publishes nothing.
 5. **Publish.** A draft release gets the files; only when they are complete it becomes public, and that also creates the tag.
 
 A failure in any step publishes nothing. What it contained is part of the next release, because step 1 looks at everything since the last one.
-For the same reason, a waiting run that GitHub cancels in favour of a newer merge is no loss.
+For the same reason it is no loss when GitHub cancels a waiting run because a newer merge came in.
 
 Pull requests that touch the pipeline or the Android project run the same jobs as a **rehearsal**: throwaway key, local server, nothing published.
 The release text is shown on the run's summary page.
@@ -48,34 +48,54 @@ cd neontag-ar
 bash scripts/release/create-key.sh
 ```
 
-It makes the folder `neontag-release-key` in your home folder, outside the repository, and refuses to run when that folder exists.
+It makes the folder `neontag-release-key` in your home folder, outside the repository, and refuses to run when that folder exists. When it
+fails it says so and leaves nothing behind: run it again.
 
 ### 2. Save it on GitHub
+The two secrets go into an *environment* named `release` that only the branch `main` may use. A secret saved for the whole repository could be
+read by a workflow on any branch that somebody, or a coding tool, pushes.
+
 **With the GitHub command line** (it is in every codespace; no copying of long texts). `gh auth login` shows a code and an address: open the
 address, type the code, allow.
 
 ```bash
 unset GITHUB_TOKEN GH_TOKEN
 gh auth login --hostname github.com --git-protocol https --web
+repo=akshsisodiya/neontag-ar
+gh api -X PUT repos/$repo/environments/release --silent \
+  -F 'deployment_branch_policy[protected_branches]=false' -F 'deployment_branch_policy[custom_branch_policies]=true'
+gh api repos/$repo/environments/release/deployment-branch-policies -f name=main --silent
 cd ~/neontag-release-key
-gh secret set NEONTAG_KEYSTORE_BASE64 --repo akshsisodiya/neontag-ar < NEONTAG_KEYSTORE_BASE64.txt
-gh secret set NEONTAG_KEYSTORE_PASSWORD --repo akshsisodiya/neontag-ar < NEONTAG_KEYSTORE_PASSWORD.txt
-gh variable set NEONTAG_CERT_SHA256 --repo akshsisodiya/neontag-ar --body "$(cat NEONTAG_CERT_SHA256.txt)"
-gh secret list --repo akshsisodiya/neontag-ar
-gh variable list --repo akshsisodiya/neontag-ar
+gh secret set NEONTAG_KEYSTORE_BASE64 --repo $repo --env release < NEONTAG_KEYSTORE_BASE64.txt
+gh secret set NEONTAG_KEYSTORE_PASSWORD --repo $repo --env release < NEONTAG_KEYSTORE_PASSWORD.txt
+gh variable set NEONTAG_CERT_SHA256 --repo $repo --body "$(cat NEONTAG_CERT_SHA256.txt)"
 ```
 
-**Or by hand** on the repository's page → **Settings** → **Secrets and variables** → **Actions**. The name of each text file is the name to
-type, its content is the value (`cat` shows it: `cat ~/neontag-release-key/NEONTAG_KEYSTORE_BASE64.txt; echo`):
+Check it. The first command has to print `main` and nothing else, the second the two secrets, the third the variable:
 
-| Tab | Name | What it is |
+```bash
+gh api repos/$repo/environments/release/deployment-branch-policies --jq '.branch_policies[].name'
+gh secret list --repo $repo --env release
+gh variable list --repo $repo
+```
+
+**Or by hand** on the repository's page → **Settings**:
+1. **Environments** → open `release`, or **New environment** with that name.
+2. **Deployment branches and tags** → **Selected branches and tags** → **Add deployment branch or tag rule** → `main`.
+3. On the same page **Add environment secret**, twice. Then **Secrets and variables** → **Actions** → **Variables** for the fingerprint.
+
+The name of each text file is the name to type, its content is the value (`cat` shows it:
+`cat ~/neontag-release-key/NEONTAG_KEYSTORE_BASE64.txt; echo`):
+
+| Where | Name | What it is |
 |---|---|---|
-| **Secrets** → New repository secret | `NEONTAG_KEYSTORE_BASE64` | the key as one long line; copy all of it |
-| **Secrets** → New repository secret | `NEONTAG_KEYSTORE_PASSWORD` | the password |
-| **Variables** → New repository variable | `NEONTAG_CERT_SHA256` | the fingerprint of the certificate; public |
+| Environment `release` → secret | `NEONTAG_KEYSTORE_BASE64` | the key as one long line; copy all of it |
+| Environment `release` → secret | `NEONTAG_KEYSTORE_PASSWORD` | the password |
+| Actions → Variables → New repository variable | `NEONTAG_CERT_SHA256` | the fingerprint of the certificate; public |
 
 ### 3. Back it up, then delete the folder
-Save all three values in a password manager, as one entry named for example "NeonTag Android signing key". Show them with:
+Save all three values in a password manager (the key cannot be used without its password), as one entry named for
+example "NeonTag Android signing key". Show them with:
 
 ```bash
 cd ~/neontag-release-key
@@ -94,27 +114,13 @@ gh auth logout
 Repository → **Actions** → **Release** → **Run workflow** → branch `main` → **Run workflow**. After about 15 minutes the APK is under
 **Releases**. From then on it happens by itself.
 
-### Without the script
-For a computer with a JDK. `keytool` asks for a new password (at least 6 characters). The values are the same three as above.
-
-```bash
-mkdir -p ~/neontag-release-key && cd ~/neontag-release-key
-keytool -genkeypair -storetype PKCS12 -keystore neontag-release.p12 -alias neontag -keyalg RSA -keysize 4096 -validity 36500 -dname "CN=NeonTag AR"
-openssl base64 -A -in neontag-release.p12 -out NEONTAG_KEYSTORE_BASE64.txt
-keytool -list -v -keystore neontag-release.p12 | grep SHA256:       # the value for NEONTAG_CERT_SHA256; the colons may stay
-```
-
-In Windows PowerShell, instead of the `openssl` line:
-
-```powershell
-[Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\neontag-release.p12")) | Set-Content NEONTAG_KEYSTORE_BASE64.txt
-```
-
 ### If the key is lost
 The backup can be saved on GitHub again at any time. If the backup is lost as well, nobody can make updates for the installed app any more:
 1. Create a new key (steps 1 to 3); this replaces all three values on GitHub.
-2. **Run workflow** with **new_key** ticked. Without it the workflow refuses the changed certificate.
-3. Tell every tester: uninstall the app, then install the new one. Name, settings and the saved outfit scan on the phone are gone.
+2. **Run workflow** on `main` with **new_key** ticked. It makes a release with the new key, also when nothing else changed. Without it the
+   workflow refuses the changed certificate. Do not merge anything until it is through: a newer run can cancel it while it waits.
+3. Wait until the new release is under **Releases**. Its text tells testers what to do.
+4. Tell every tester: uninstall the app, then install the new one. Name, settings and the saved outfit scan on the phone are gone.
 
 If somebody else may have got the key, do the same: they could make updates that phones accept.
 
@@ -125,7 +131,10 @@ The run's page (**Actions** → **Release**) shows the reason at the top.
 |---|---|
 | "the signing key is not set up. Missing: …" | [Create the signing key](#create-the-signing-key-once), then **Run workflow** |
 | "NEONTAG_KEYSTORE_PASSWORD does not open the key" / "Copy the whole text again" | Save that secret again from the backup, then **Run workflow** |
-| "differs from the certificate of …" | A second key was saved: put the values of the first one back from the backup |
+| "differs from the certificate of …" | A second key was saved: put the values of the first one back from the backup. If the key was replaced on purpose, the run with **new_key** did not get through: start it again |
+| "signed with certificate …, expected …" | The secrets and the variable belong to different keys: save all three again from the backup, then **Run workflow** |
+| "no release has its neontag-release.json any more" | Compare the variable with the backup, then **Run workflow** with **new_key** |
+| "Branch … is not allowed to deploy to release" | The run was started on another branch: choose `main` |
 | "The web server did not get to …" / "the web deploy … failed" | Look at the service's Events on Render, deploy again, then **Re-run failed jobs** |
 | A failed test, lint or build | Fix it on `main`; that merge releases everything |
 | "exists already. Run all jobs again" | **Re-run all jobs**: another release took the number |
@@ -133,13 +142,17 @@ The run's page (**Actions** → **Release**) shows the reason at the top.
 
 - **Run workflow** (Actions → Release) releases the newest `main`. With **rebuild** ticked it does so even when nothing changed. A rebuild is
   always a new release with a new number: a published APK is never replaced.
-- An old run may be started again without harm: it never publishes something older than the last release.
+- An old run never publishes something older than the last release. But first look whether another *Release* run is waiting: only one can wait,
+  and GitHub cancels it when another one is started. That holds for a merge, too, which cancels a waiting run with **rebuild** or **new_key**.
+- Was a run cancelled that you still need? **Run workflow** on `main` again, with the same boxes ticked.
 - A draft release that a stopped run left behind is only visible to you. The next attempt at the same number deletes it.
 
 ## Taking a release back
 Android never installs a lower version over a higher one, so the way back is a new release:
 1. Revert the pull request on GitHub (its page → **Revert**) and merge. This also puts the web app back, and it is released with the next number.
-2. Until then, hide the bad release: Releases → the release → delete. **Keep its tag**: the tags are the list of used version numbers.
+2. Until then, hide the bad release: Releases → the release → **Edit** (pencil) → delete the `.apk` from the files, tick **Set as a
+   pre-release** → **Update release**. Do not delete the release, its tag or `neontag-release.json`: the next run reads from them which version
+   numbers are used and which key the phones expect.
 
 Do not only roll back the deploy on Render: app and server would no longer fit, and the next release would wait in vain for its commit.
 
@@ -161,7 +174,7 @@ The update notice in the app (#76) relies on this. Constants: `scripts/release/c
 | APK | `neontag-<version name>.apk`, one for all phones | `neontag-1.0.7.apk` |
 | Description | `neontag-release.json`, attached to every release | |
 
-The description of the newest release is always at
+The description of the newest release that was not taken back is at
 `https://github.com/akshsisodiya/neontag-ar/releases/latest/download/neontag-release.json`:
 
 ```json
@@ -191,6 +204,7 @@ Compare `versionCode` only. Fields may be added; a change that breaks readers ra
 | `wait-for-web.mjs` | Waits for `/healthz`; stops early when Render reports a failed deploy to GitHub |
 | `publish.mjs`, `notes.mjs`, `github.mjs` | Draft, upload, publish; the release text; GitHub's REST API |
 
-They use no npm packages. Tests: `npm test` (`scripts/**/*.test.mjs`). When native players can shoot (#79), delete the first entry of `LIMITS` in
+They use no npm packages. Tests: `npm test` (`scripts/**/*.test.mjs`); `main.test.mjs` starts them as the workflow does, against
+`fake-github.mjs`. When native players can shoot (#79), delete the first entry of `LIMITS` in
 `notes.mjs`. Try the text of the next release without publishing: `DRY_RUN=true COMMIT=$(git rev-parse HEAD)
 GITHUB_REPOSITORY=akshsisodiya/neontag-ar node scripts/release/publish.mjs <folder with a verified APK>`.

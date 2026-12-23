@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -80,6 +80,61 @@ describe('create-key.sh', () => {
     spawnSync('git', ['init', '-q', repo]);
     expect(create(join(repo, 'key'))).toMatchObject({ status: 1, stderr: expect.stringContaining('inside a git repository') });
     expect(existsSync(join(repo, 'key'))).toBe(false);
+  });
+});
+
+describe('create-key.sh when openssl fails', () => {
+  const root = mkdtempSync(join(tmpdir(), 'release-key-'));
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+  // Each case is the openssl command that fails; `x509` is the first step after the unencrypted key exists.
+  it.each(['rand', 'req', 'pkcs12', 'x509'])('leaves nothing behind after "%s"', (step) => {
+    const real = spawnSync('bash', ['-c', 'command -v openssl'], { encoding: 'utf8' }).stdout.trim();
+    const bin = join(root, `bin-${step}`);
+    mkdirSync(bin);
+    // Small keys: this is about the failure.
+    writeFileSync(join(bin, 'openssl'), `#!/usr/bin/env bash\n[ "$1" = ${step} ] && exit 1\nexec '${real}' "\${@/rsa:4096/rsa:2048}"\n`);
+    chmodSync(join(bin, 'openssl'), 0o755);
+    const home = join(root, `home-${step}`);
+    const run = spawnSync('bash', [new URL('./create-key.sh', import.meta.url).pathname, join(home, 'key')], { encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+    expect(run).toMatchObject({ status: 1, stderr: expect.stringContaining('No key was created') });
+    expect(readdirSync(home)).toEqual([]);
+  });
+});
+
+describe('verify-apk.mjs', () => {
+  const root = mkdtempSync(join(tmpdir(), 'release-verify-'));
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+  /** Runs the script with build tools that only print what the real ones would say. */
+  const verify = ({ signer = signerText(cert), signed = true, aligned = true } = {}) => {
+    const tools = join(root, 'build-tools', '37.0.0');
+    mkdirSync(tools, { recursive: true });
+    const tool = (name, output, ok) => {
+      writeFileSync(join(tools, name), `#!/bin/sh\ncat <<'END'\n${output}\nEND\nexit ${ok ? 0 : 1}\n`);
+      chmodSync(join(tools, name), 0o755);
+    };
+    tool('apksigner', signer, signed);
+    tool('aapt2', badgingText, true);
+    tool('zipalign', '', aligned);
+    writeFileSync(join(root, 'a.apk'), 'apk');
+    rmSync(join(root, 'out.json'), { force: true });
+    const args = ['--apk', join(root, 'a.apk'), '--version-name', '1.0.7', '--version-code', '7', '--above', '6', '--cert', cert, '--commit', 'a'.repeat(40), '--metadata', join(root, 'out.json')];
+    const run = spawnSync(process.execPath, [new URL('./verify-apk.mjs', import.meta.url).pathname, ...args], { encoding: 'utf8', env: { ...process.env, ANDROID_HOME: root } });
+    return { ...run, written: existsSync(join(root, 'out.json')) };
+  };
+
+  it('describes a good APK', () => {
+    expect(verify()).toMatchObject({ status: 0, written: true });
+    expect(JSON.parse(readFileSync(join(root, 'out.json'), 'utf8'))).toMatchObject({ tag: 'v1.0.7', certificateSha256: cert, apk: { name: 'neontag-1.0.7.apk', size: 3 } });
+  });
+
+  it.each([
+    ['another certificate', { signer: signerText('ab'.repeat(32)) }, 'phones would refuse'],
+    ['no signature', { signed: false }, 'not signed correctly'],
+    ['no alignment', { aligned: false }, '16 KB'],
+  ])('stops and writes nothing: %s', (_, how, message) => {
+    expect(verify(how)).toMatchObject({ status: 1, written: false, stderr: expect.stringContaining(message) });
   });
 });
 

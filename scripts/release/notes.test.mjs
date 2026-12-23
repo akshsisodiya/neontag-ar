@@ -52,6 +52,15 @@ describe('releaseNotes', () => {
     const text = notes([{ number: 78, title: 'Add the base' }]);
     for (const part of ['- Add the base (#78)', 'neontag-1.0.7.apk', 'b'.repeat(64), 'c'.repeat(64), '88.0 MB', 'compare/v1.0.6...v1.0.7', 'Android 9 or newer']) expect(text).toContain(part);
     expect(text).not.toContain('undefined');
+    expect(text).toContain('updated in place');
+    expect(text).not.toContain('Uninstall it first');
+  });
+
+  it('tells testers to uninstall first when the key changed', () => {
+    const text = releaseNotes({ metadata, changes: [], previousTag: 'v1.0.6', keyChanged: true, repo: 'o/r' });
+    expect(text.indexOf('Uninstall it first')).toBeLessThan(text.indexOf('## What is new'));
+    expect(text).toContain('Uninstall it first');
+    expect(text).not.toContain('updated in place');
   });
 
   it('copes with the first release, a rebuild and a very long list', () => {

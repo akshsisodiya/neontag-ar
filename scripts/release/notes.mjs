@@ -54,13 +54,18 @@ export async function collectChanges(commits, github, log = console.log) {
 
 const MAX_CHANGES = 30;
 
-export function releaseNotes({ metadata, changes, previousTag, repo }) {
+/** `keyChanged`: signed with another key than the release before, so Android refuses it as an update. */
+export function releaseNotes({ metadata, changes, previousTag, keyChanged = false, repo }) {
   const github = `https://github.com/${repo}`;
   const list = changes.slice(0, MAX_CHANGES).map((c) => `- ${plain(c.title)}${c.number ? ` (#${c.number})` : ''}`);
   if (changes.length > MAX_CHANGES) list.push(`- and ${changes.length - MAX_CHANGES} more`);
   if (list.length === 0) list.push('- The same app, built again');
   const compare = previousTag ? `\n\n[Every change since ${previousTag}](${github}/compare/${previousTag}...${metadata.tag})` : '';
-  return `NeonTag AR for Android, version ${metadata.versionName}. Needs Android ${metadata.minSdk === 28 ? '9' : `API ${metadata.minSdk}`} or newer. On an iPhone, use the web app: ${SITE}
+  const warning = keyChanged
+    ? '\n\n**You have an older version? Uninstall it first.** This version has a new signing key, so Android cannot update the old app. Your name, settings and saved outfit scan on the phone are lost.'
+    : '';
+  const update = keyChanged ? 'An older version has to be uninstalled before step 2, see above.' : 'An older release is updated in place; your name and settings stay.';
+  return `NeonTag AR for Android, version ${metadata.versionName}. Needs Android ${metadata.minSdk === 28 ? '9' : `API ${metadata.minSdk}`} or newer. On an iPhone, use the web app: ${SITE}${warning}
 
 ## What is new
 ${previousTag ? '' : 'First release of the Android app.\n\n'}${list.join('\n')}${compare}
@@ -68,9 +73,9 @@ ${previousTag ? '' : 'First release of the Android app.\n\n'}${list.join('\n')}$
 ## Install
 1. On the phone, tap **${metadata.apk.name}** under *Assets* below.
 2. Open the downloaded file. The first time, Android asks you to allow installs from your browser: allow it, go back, tap **Install**. Google Play Protect may offer to scan the app first.
-3. An older release is updated in place; your name and settings stay.
+3. ${update}
 
-If Android says the app was not installed, a version from another source is on the phone (for example a test build): uninstall that one first.
+If Android says the app was not installed, the version on the phone was signed with another key (for example a test build): uninstall that one first. Its name, settings and saved outfit scan are lost.
 
 ## Good to know
 ${LIMITS.map((l) => `- ${l}`).join('\n')}

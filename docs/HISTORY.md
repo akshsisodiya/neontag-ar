@@ -9,8 +9,12 @@ to ADRs / designs for details.
 - Versions come from the tags alone (`v1.0.7` = version code 7). Everything since the last release counts, so failed or cancelled runs are made
   up for. The key is seen only by a job that signs; a changed or debug key is refused; the release appears only when the web server runs the commit.
 - `/healthz` tells the commit (`RENDER_GIT_COMMIT`). Settings in the Android app shows the version. SPEC §4.1, §9.
+- The key's secrets are in the GitHub environment `release`, which only `main` may use. The key is compared with the last release's again directly
+  before publishing.
 - `scripts/release/create-key.sh` makes the signing key, on a computer or in a GitHub codespace.
-@@CHECKS@@
+- Checked in the sandbox: all unit tests and builds; the release scripts as the workflow starts them; a real release APK (88.7 MB, both CPU types) signed with a throwaway key and accepted, and
+  refused with a debug key, another certificate, an old version code or no signature; publishing against a fake GitHub API. On an emulator version 8
+  installed over version 7; another key and a lower version were refused. Not proven yet: the workflow on GitHub, the wait for Render, a real phone.
 - Docs: #67 is merged (#78) and CI is green, the first Xcode build included; the notes that said otherwise are corrected.
 - Next: the owner creates the key and starts the first release; then update an installed app from one release to the next on a phone; #76, #79.
 

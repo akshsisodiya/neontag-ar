@@ -38,13 +38,20 @@ describe('signing setup', () => {
   });
 
   it('refuses the debug key and a changed key', () => {
-    expect(() => checkCertificate(good, null, false)).not.toThrow();
-    expect(() => checkCertificate(good, { tag: 'v1.0.7', certificateSha256: good }, false)).not.toThrow();
-    expect(() => checkCertificate(null, null, false)).toThrow('not a SHA-256');
-    expect(() => checkCertificate(DEBUG_CERT, null, true)).toThrow('debug');
+    const check = (certificate, previous, newKeyAllowed = false, lastTag = last) => () => checkCertificate(certificate, { last: lastTag, previous, newKeyAllowed });
+    const same = { tag: 'v1.0.7', certificateSha256: good };
     const other = { tag: 'v1.0.7', certificateSha256: 'cd'.repeat(32) };
-    expect(() => checkCertificate(good, other, false)).toThrow('differs from the certificate of v1.0.7');
-    expect(() => checkCertificate(good, other, true)).not.toThrow();
+    expect(check(good, null, false, null)).not.toThrow(); // first release
+    expect(check(good, same)).not.toThrow();
+    expect(check(null, null, false, null)).toThrow('not a SHA-256');
+    expect(check(DEBUG_CERT, other, true)).toThrow('debug');
+    expect(check(good, other)).toThrow('differs from the certificate of v1.0.7');
+    expect(check(good, other, true)).not.toThrow();
+  });
+
+  it('does not guess when the description of every release was deleted', () => {
+    expect(() => checkCertificate(good, { last, previous: null, newKeyAllowed: false })).toThrow('v1.0.7 was released, but');
+    expect(() => checkCertificate(good, { last, previous: null, newKeyAllowed: true })).not.toThrow();
   });
 
   it('takes the certificate from the newest published release', async () => {

@@ -63,6 +63,14 @@ describe('git history', () => {
     expect(mainCommits(docs, docs, dir)).toEqual([]);
   });
 
+  it('counts a file that was moved out of the app', () => {
+    git('checkout', '-qb', 'moved', first);
+    git('mv', 'server/a.ts', 'a.ts');
+    git('commit', '-qm', 'Move');
+    const moved = git('rev-parse', 'HEAD');
+    expect(changedFiles(first, moved, dir).sort()).toEqual(['a.ts', 'server/a.ts']);
+  });
+
   it('compares commits', () => {
     expect(changedFiles(first, docs, dir).sort()).toEqual(['docs/x.md', 'docs/y.md', 'shared/ä b.ts']);
     expect(relation(docs, docs, dir)).toBe('same');

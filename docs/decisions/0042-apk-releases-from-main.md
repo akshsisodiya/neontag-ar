@@ -16,13 +16,18 @@ version code. The repository is public. Merges can come quickly one after anothe
   cancelled or skipped run is made up for by the next one.
 - **Versions:** the tag `v<line>.<code>` is the only source. The code is 1 more than the highest tag; the line comes from
   `gradle.properties`. Checked again directly before publishing. Rebuilding always takes a new number.
-- **One run at a time** (concurrency group). A commit that is older than the last release is never published.
+- **One run at a time** on `main` (concurrency group); runs on other branches cannot push out a waiting one. A commit that is older
+  than the last release is never published.
 - **One APK** for `arm64-v8a` and `armeabi-v7a`: installs on every phone with Android 9 or newer. Measured: 88.7 MB, of which
   21 MB are for `armeabi-v7a`. MediaPipe 1.4.0 has both (and x86, which only emulators need).
 - **Signing apart from building.** The build job runs hundreds of npm and Gradle packages and never sees the key; the signing job runs only
   our script and `apksigner`. Only the publishing job may write to the repository, and it does not see the key either.
 - **The key cannot change unnoticed.** The expected certificate is the public repository variable `NEONTAG_CERT_SHA256`. The APK has to match it,
-  and it has to match the last release's description, unless the owner ticks `new_key`. The public debug key is always refused.
+  and it has to match the last release's description, unless the owner ticks `new_key`. Checked before the build and again directly before
+  publishing, because "Re-run failed jobs" keeps the old plan but reads the settings anew. The public debug key is always refused.
+- **The key is in a GitHub environment** (`release`) that only runs on `main` may use. Coding sessions push `claude/*` branches, and a workflow on
+  any branch can read a secret of the repository. A leaked key cannot be replaced without every tester reinstalling. Whoever can push to `main`
+  can still reach it.
 - **`/healthz` tells the commit** (Render's `RENDER_GIT_COMMIT`). The release waits until the public server runs that commit or a descendant. Render's
   deploy status on GitHub is used only to stop early after a failure.
 - **Draft first.** The tag appears together with the complete release, or not at all.
@@ -36,12 +41,13 @@ version code. The repository is public. Merges can come quickly one after anothe
   counts can collide after a history change.
 - **`paths:` filter of the workflow:** looks at one push only, so a failed release would be forgotten.
 - **Trusting the certificate of the previous release alone:** nothing to compare the very first release with.
-- **Secrets in a protected GitHub environment:** one more thing to set up for a repository with one owner. Worth it once others may push.
+- **Secrets of the repository:** two commands less to set up, but open to a workflow on every pushed branch (above).
 
 ## Consequences
 - The owner creates the key once and keeps a backup. Losing it means that every tester reinstalls the app.
 - Until the key exists, every run on `main` that is due fails in its first job. That is intended: it must not look like a release.
 - Web-only changes also release the app, although little in it changed.
+- Only one run can wait. A merge can therefore cancel a waiting manual run, and its `rebuild` or `new_key` is lost: start it again.
 - A published release cannot be replaced or lowered. The way back is a revert, which gets a new number.
 - If a newer merge changes workflow files while a release is being published, GitHub may refuse to tag the older commit. Nothing is published
   then, and the newer merge's run releases both.

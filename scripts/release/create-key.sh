@@ -12,13 +12,27 @@ if [ -e "$dir" ]; then
   echo "$dir exists already. A second key would lock every tester out of updates; nothing was changed." >&2
   exit 1
 fi
-mkdir -p "$dir"
-cd "$dir"
-if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-  cd / && rmdir "$dir"
+mkdir -p "$(dirname "$dir")"
+dir="$(cd "$(dirname "$dir")" && pwd)/$(basename "$dir")"
+if (cd "$(dirname "$dir")" && git rev-parse --is-inside-work-tree) >/dev/null 2>&1; then
   echo "$dir is inside a git repository. Choose a folder outside, so that the key can never be committed." >&2
   exit 1
 fi
+
+# Work beside the target: the folder with the final name appears only when the key is complete and checked.
+tmp=$(mktemp -d "$dir.unfinished-XXXXXX")
+finish() {
+  status=$?
+  if [ -d "$tmp" ]; then
+    cd / && rm -rf "$tmp"
+    echo "No key was created, and nothing was left behind. Run the command again." >&2
+    [ "$status" -ne 0 ] || status=1
+  fi
+  exit "$status"
+}
+trap finish EXIT
+trap 'exit 130' INT TERM HUP
+cd "$tmp"
 
 openssl rand -hex 24 > NEONTAG_KEYSTORE_PASSWORD.txt
 # RSA 4096 (Google Play accepts it too), valid for 100 years: the certificate can never be replaced.
@@ -31,6 +45,8 @@ openssl x509 -in cert.pem -noout -fingerprint -sha256 | sed 's/.*=//; s/://g' | 
 openssl base64 -d -A -in NEONTAG_KEYSTORE_BASE64.txt | openssl pkcs12 -nokeys -passin file:NEONTAG_KEYSTORE_PASSWORD.txt 2>/dev/null \
   | openssl x509 -noout -fingerprint -sha256 | sed 's/.*=//; s/://g' | tr 'A-F' 'a-f' | cmp - NEONTAG_CERT_SHA256.txt
 rm -f key.pem cert.pem openssl.log
+cd /
+mv "$tmp" "$dir"
 
 echo "The key is in $dir:"
 echo "  NEONTAG_KEYSTORE_BASE64.txt    secret: the key itself, as text"

@@ -122,7 +122,7 @@ Runbook and contract: `docs/release.md`; reasons: ADR-0042.
 - The pull request's title appears in the release text: write it so that players understand it.
 - What counts as a change for players: `isAppChange` in `scripts/release/changes.mjs`. New folders that ship need to be added there.
 - A pull request that touches the pipeline or `mobile/android/` runs a rehearsal with a throwaway key: it has to be green before the merge.
-- The signing key belongs to the owner alone (GitHub secrets). Never ask for it, print it or create a second one.
+- The signing key belongs to the owner alone (secrets of the GitHub environment `release`, for `main` only). Never ask for it, print it or create a second one.
 
 ## Rules
 - **Documentation is part of "done".** Every change that alters behaviour, architecture or plans updates,
