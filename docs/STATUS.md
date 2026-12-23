@@ -26,7 +26,7 @@ production build OK, E2E 4/4 (35.8 s).
 The tasks themselves are GitHub issues #2–#44 (ADR-0016); this is only the outline.
 1. Done 2026-12-19: pull request #1 merged into `main` (#2); unblocked issues moved to `ready`.
 2. Phase 1 hardening left over from the review: TRUST_PROXY #3, per-IP limits #5, kick ban across reloads
-   #6, PWA relaunch resume #4.
+   #6.
 3. Deployment: Render free plan (ADR-0026, `render.yaml`); the owner connects the repository once (#18, #20 —
    Render runbook in `docs/deployment.md`). Then CI (#17). `deploy/oci/` stays as a tested Oracle alternative.
 4. Phase 2: accounts, friends and direct invites — `docs/design/accounts-friends-invites.md`, ADR-0013
@@ -54,7 +54,12 @@ handoff's docs.
   HUD, outfit scan, every canvas effect, the app icons and theme colour; Inter / Inter Tight are bundled and
   precached. Branch `claude/issue-57-ui-refresh`; E2E screenshots in `docs/screenshots/` are regenerated.
   The owner saw it on a phone and likes it; measurements on real phones stay with #8 / #20.
-- **#68 polish of the game assets: built (2026-12-23), awaiting review.** Rail Lance stock, Nova Cannon turbine, muzzle
+- **#4 rejoin after a relaunch: built (2026-12-23), awaiting review.** An installed app that was closed or killed takes its slot
+  back within 60 s; a second window leaves a playing one alone (ADR-0039). Branch `claude/issue-4-resume-session`. To check on
+  phones: swipe the installed app away during a match and open it again (Android and iPhone).
+- **New owner requests (2026-12-23):** #73 logo, #74 lobby redesign (both need the owner's pick of a direction first), #75 APK in a GitHub
+  release with every feature deploy and #76 update notice in the native app (P1, blocked by the native app base #67).
+- **#68 polish of the game assets: merged (2026-12-23).** Rail Lance stock, Nova Cannon turbine, muzzle
   bursts, reloads, reward notices, bonus tag, shield frame and drone outline (ADR-0037, note of 2026-12-23). Branch
   `claude/issue-68-asset-polish`. Needs a look on a real phone, frame rate included.
 - **#70 upright outfit scan: merged (2026-12-23).** The scan works with the phone upright or sideways
@@ -70,7 +75,7 @@ handoff's docs.
   - #56's 13 balance questions (defaults are implemented);
   - real-phone checks #8 and #20: iPhone black borders (ADR-0030), drone field of view (ADR-0031), rotate prompt
     and Android lock (ADR-0033), install sheet and update prompt.
-- **Other ready backlog** (`ready` label): #3 TRUST_PROXY, #4 rejoin after relaunch, #5 per-IP limits, #17 CI,
+- **Other ready backlog** (`ready` label): #3 TRUST_PROXY, #5 per-IP limits, #17 CI,
   and the rest.
 - **Process used in this project:** every task is an issue → branch → pull request with `Closes #n` → the owner
   merges (ADR-0016). Larger tasks ran as multi-agent workflows: implement → independent reviewers → repair →
@@ -141,8 +146,6 @@ handoff's docs.
   with ADR-0022 makes every player re-download the pose model + WASM once.
 - Rifle shots can still be dropped silently when the one-way delay varies by more than about 190 ms within a
   continuous spray (e.g. a TCP retransmit on cellular); `SHOT_BURST` can be raised (ADR-0019).
-- Resume after an installed PWA is closed and relaunched does not work: the resume token lives in
-  sessionStorage only (back no longer closes the app, so this is less likely).
 - Contract deviations accepted during the build: ADR-0010.
 
 ## How to resume

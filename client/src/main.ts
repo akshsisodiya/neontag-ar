@@ -16,6 +16,7 @@ import { gfx } from './fx/gfx';
 import { loadSavedSignature } from './game/signatureStore';
 import { Connection, defaultSocketUrl } from './net/Connection';
 import { RoomStore } from './state/RoomStore';
+import { defaultRelaunchStorage, defaultSlotLock } from './state/roomSession';
 import { loadSettings, sanitizeSettingsPatch, storeSettings } from './state/settings';
 import type { ConnectionApi, LocalSettings, Route, Screen, VisionPipelineApi } from './types';
 import { friendlyError, leftMessage } from './ui/errors';
@@ -52,7 +53,13 @@ function boot(): void {
   const install = new InstallManager(window);
   const settings: LocalSettings = loadSettings();
   const conn = new Connection(defaultSocketUrl());
-  const store = new RoomStore(conn);
+  const params = new URLSearchParams(location.search);
+  const roomParam = params.get('room');
+  const store = new RoomStore(conn, {
+    relaunchStorage: defaultRelaunchStorage(),
+    slotLock: defaultSlotLock(),
+    inviteCode: roomParam === null ? null : normalizeRoomCode(roomParam),
+  });
   const camera = new Camera();
   const sfx = new Sfx();
   const haptics = new Haptics();
@@ -156,8 +163,6 @@ function boot(): void {
 
   // --- deep link ?room=CODE: pre-fill Home's join field --------------------------------------------------------
   const shell: ShellState = { joinCode: '', focusJoin: false };
-  const params = new URLSearchParams(location.search);
-  const roomParam = params.get('room');
   if (roomParam !== null) {
     shell.joinCode = normalizeRoomCode(roomParam);
     shell.focusJoin = true;
@@ -286,6 +291,11 @@ function boot(): void {
     toaster.show(msg.text, msg.kind);
   });
 
+  store.onSlotBusy((code) => {
+    lastCode = null;
+    toaster.show(`Room ${code} is still open in another window`, 'info');
+  });
+
   store.onError((code) => {
     // Expired sessions are reported through onLeft('expired'); NOT_IN_ROOM outside a room is just a late echo.
     if (code === 'SESSION_EXPIRED' || (code === 'NOT_IN_ROOM' && !store.room)) return;
@@ -315,6 +325,8 @@ function boot(): void {
   sfx.setBackground(document.visibilityState === 'hidden');
   document.addEventListener('visibilitychange', () => {
     sfx.setBackground(document.visibilityState === 'hidden');
+    // An app in the background can be killed without another event: remember now when the server was last heard.
+    if (document.visibilityState === 'hidden') store.stampSession();
     if (document.visibilityState === 'visible') {
       conn.nudge();
       if (assets.snapshot.state === 'error') retryAssets();
@@ -323,6 +335,7 @@ function boot(): void {
       updateBanner?.reset();
     }
   });
+  window.addEventListener('pagehide', () => store.stampSession());
   window.addEventListener('pageshow', (ev) => {
     if (ev.persisted) conn.nudge();
   });

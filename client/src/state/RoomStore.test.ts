@@ -1,9 +1,10 @@
-import { describe, expect, it, vi } from 'vitest';
-import { DEFAULT_SETTINGS, PROTOCOL_VERSION } from '../../../shared/constants';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_SETTINGS, PROTOCOL_VERSION, RECONNECT_GRACE_MS } from '../../../shared/constants';
 import type { ClientMessage, PlayerState, RoomSnapshot, ServerMessage } from '../../../shared/protocol';
 import type { ConnectionApi, ConnectionStatus } from '../types';
 import { Connection, SOCKET_CONNECTING, SOCKET_OPEN, type SocketLike } from '../net/Connection';
-import { RoomStore, SESSION_STORAGE_KEY, applyBonusClaimed, applyRespawn, applyRewardEnd, applyShot, readSession, type KeyValueStorage } from './RoomStore';
+import { RELAUNCH_STAMP_MS, RoomStore, applyBonusClaimed, applyRespawn, applyRewardEnd, applyShot } from './RoomStore';
+import { RELAUNCH_STORAGE_KEY, SESSION_STORAGE_KEY, readSession, type KeyValueStorage, type SlotClaim, type SlotLock } from './roomSession';
 import type { BonusMessage } from '../types';
 import { DEFAULT_LOCAL_SETTINGS, SETTINGS_STORAGE_KEY, clampName, loadSettings, parseSettings, storeSettings } from './settings';
 
@@ -573,5 +574,215 @@ describe('local settings', () => {
   it('clamps names to 16 code points and strips control characters', () => {
     expect(clampName('a\u0007b')).toBe('ab');
     expect(Array.from(clampName('😀'.repeat(20)))).toHaveLength(16);
+  });
+});
+
+/** Windows of one browser: they share the relaunch copy and see each other's slot locks. */
+class FakeSlotLock implements SlotLock {
+  static held = new Set<string>();
+  key: string | null = null;
+  constructor(private readonly answer: SlotClaim | null = null) {}
+  claim(s: { code: string; playerId: string }): Promise<SlotClaim> {
+    if (this.answer) return Promise.resolve(this.answer);
+    const key = `${s.code}:${s.playerId}`;
+    if (this.key === key) return Promise.resolve('held');
+    if (FakeSlotLock.held.has(key)) return Promise.resolve('busy');
+    this.release();
+    this.key = key;
+    FakeSlotLock.held.add(key);
+    return Promise.resolve('held');
+  }
+  release(): void {
+    if (this.key) FakeSlotLock.held.delete(this.key);
+    this.key = null;
+  }
+}
+
+describe('RoomStore: relaunch (ADR-0039)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ now: 1_000_000 });
+    FakeSlotLock.held.clear();
+  });
+  afterEach(() => void vi.useRealTimers());
+
+  function openWindow(local: KeyValueStorage, opts: { storage?: KeyValueStorage; lock?: SlotLock | null; inviteCode?: string } = {}) {
+    const conn = new FakeConn();
+    const storage = opts.storage ?? new MemoryStorage();
+    const slotLock = opts.lock === undefined ? new FakeSlotLock() : opts.lock;
+    const store = new RoomStore(conn, { storage, relaunchStorage: local, slotLock, inviteCode: opts.inviteCode ?? null });
+    const left: string[] = [];
+    const busy: string[] = [];
+    store.onLeft((r) => left.push(r));
+    store.onSlotBusy((c) => busy.push(c));
+    return { conn, store, storage, slotLock, left, busy };
+  }
+  function enterRoom(w: ReturnType<typeof openWindow>): void {
+    w.conn.setStatus('open');
+    w.store.create('Alice');
+    w.conn.receive({ t: 'welcome', playerId: 'p1', token: 'tok-1', room: snapshot() });
+  }
+  const settle = (): Promise<unknown> => vi.advanceTimersByTimeAsync(0);
+  const resume = { t: 'resume', v: PROTOCOL_VERSION, code: 'ABCD', playerId: 'p1', token: 'tok-1' };
+  const stampOf = (local: KeyValueStorage): number => (JSON.parse(local.getItem(RELAUNCH_STORAGE_KEY) ?? '{}') as { lastConnectedAt: number }).lastConnectedAt;
+
+  it('a relaunch within the grace period resumes the slot', async () => {
+    const local = new MemoryStorage();
+    const a = openWindow(local);
+    enterRoom(a);
+    a.slotLock?.release(); // the window is gone
+    vi.setSystemTime(Date.now() + RECONNECT_GRACE_MS - 1);
+    const b = openWindow(local);
+    expect(b.store.session?.code).toBe('ABCD');
+    expect(b.store.resuming).toBe(true);
+    b.conn.setStatus('open');
+    expect(b.conn.sent).toEqual([]); // not before the slot is known to be free
+    await settle();
+    expect(b.conn.sent).toEqual([resume]);
+    const welcomes: boolean[] = [];
+    b.store.onWelcome((w) => welcomes.push(w.resumed));
+    b.conn.receive({ t: 'welcome', playerId: 'p1', token: 'tok-1', room: snapshot() });
+    expect(welcomes).toEqual([true]);
+    expect(readSession(b.storage)).toEqual({ code: 'ABCD', playerId: 'p1', token: 'tok-1' });
+  });
+
+  it('after the grace period nothing resumes and the entry is removed', async () => {
+    const local = new MemoryStorage();
+    const a = openWindow(local);
+    enterRoom(a);
+    a.slotLock?.release();
+    vi.setSystemTime(Date.now() + RECONNECT_GRACE_MS);
+    const b = openWindow(local);
+    b.conn.setStatus('open');
+    await settle();
+    expect(b.store.session).toBeNull();
+    expect(b.conn.sent).toEqual([]);
+    expect(local.data.size).toBe(0);
+  });
+
+  it('the time follows the last server message, not the time the page is hidden', () => {
+    const local = new MemoryStorage();
+    const a = openWindow(local);
+    enterRoom(a);
+    const t0 = Date.now();
+    const pong = { t: 'pong', id: 1, clientTime: 0, serverTime: 0 } as const;
+    vi.setSystemTime(t0 + RELAUNCH_STAMP_MS - 1);
+    a.conn.receive(pong);
+    expect(stampOf(local)).toBe(t0); // written at most every RELAUNCH_STAMP_MS ...
+    a.store.stampSession();
+    expect(stampOf(local)).toBe(t0 + RELAUNCH_STAMP_MS - 1); // ... and at once when the page goes away
+    vi.setSystemTime(t0 + 20_000);
+    a.conn.receive(pong);
+    expect(stampOf(local)).toBe(t0 + 20_000);
+    a.conn.setStatus('reconnecting');
+    vi.setSystemTime(t0 + 50_000);
+    a.store.stampSession();
+    expect(stampOf(local)).toBe(t0 + 20_000);
+  });
+
+  it.each(['leave', 'kicked', 'SESSION_EXPIRED'] as const)('%s clears both copies and frees the slot', (how) => {
+    const local = new MemoryStorage();
+    const a = openWindow(local);
+    enterRoom(a);
+    expect(local.data.size).toBe(1);
+    if (how === 'leave') a.store.leave();
+    else if (how === 'kicked') a.conn.receive({ t: 'left', reason: 'kicked' });
+    else a.conn.receive({ t: 'error', code: 'SESSION_EXPIRED', message: '' });
+    expect(readSession(a.storage)).toBeNull();
+    expect(local.data.size).toBe(0);
+    expect(FakeSlotLock.held.size).toBe(0);
+    a.store.stampSession();
+    expect(local.data.size).toBe(0);
+  });
+
+  it('replaced: the relaunch copy stays for the window that has the slot now', () => {
+    const local = new MemoryStorage();
+    const a = openWindow(local);
+    enterRoom(a);
+    a.conn.receive({ t: 'left', reason: 'replaced' });
+    expect(readSession(a.storage)).toBeNull();
+    expect(local.data.size).toBe(1);
+  });
+
+  it.each(['new window', 'duplicated tab'])('a %s does not take the slot of a window that is playing', async (kind) => {
+    const local = new MemoryStorage();
+    const a = openWindow(local);
+    enterRoom(a);
+    const storage = new MemoryStorage();
+    if (kind === 'duplicated tab') storage.data = new Map((a.storage as MemoryStorage).data); // sessionStorage is copied
+    const b = openWindow(local, { storage });
+    b.conn.setStatus('open');
+    await settle();
+    expect(b.conn.sent).toEqual([]);
+    expect(b.store.session).toBeNull();
+    expect(b.store.resuming).toBe(false);
+    expect(readSession(storage)).toBeNull();
+    expect(b.busy).toEqual(['ABCD']);
+    expect(b.left).toEqual([]);
+    expect(local.data.size).toBe(1); // still the playing window's
+    b.store.create('Bob');
+    expect(b.conn.sent).toEqual([{ t: 'create', v: PROTOCOL_VERSION, name: 'Bob' }]);
+  });
+
+  it('without a usable lock a reload still resumes, a relaunch does not', async () => {
+    for (const lock of [null, new FakeSlotLock('unsupported')]) {
+      const local = new MemoryStorage();
+      const a = openWindow(local, { lock });
+      enterRoom(a);
+      const reload = openWindow(local, { lock, storage: a.storage });
+      reload.conn.setStatus('open');
+      await settle();
+      expect(reload.conn.sent).toEqual([resume]);
+      const relaunch = openWindow(local, { lock });
+      relaunch.conn.setStatus('open');
+      await settle();
+      expect(relaunch.conn.sent).toEqual([]);
+      expect(relaunch.store.session).toBeNull();
+      expect(relaunch.busy).toEqual([]);
+    }
+  });
+
+  it('an invite link to another room wins over the relaunch; one to the same room resumes', async () => {
+    for (const [inviteCode, sent] of [['WXYZ', 0], ['ABCD', 1]] as const) {
+      FakeSlotLock.held.clear();
+      const local = new MemoryStorage();
+      const a = openWindow(local);
+      enterRoom(a);
+      a.slotLock?.release();
+      const b = openWindow(local, { inviteCode });
+      b.conn.setStatus('open');
+      await settle();
+      expect(b.conn.sent).toHaveLength(sent);
+    }
+  });
+
+  it('leave() while the slot is being checked: no resume, a queued create goes out', async () => {
+    const local = new MemoryStorage();
+    const a = openWindow(local);
+    enterRoom(a);
+    a.slotLock?.release();
+    const b = openWindow(local);
+    b.conn.setStatus('open');
+    b.store.leave();
+    b.store.create('Bob');
+    await settle();
+    expect(b.conn.sent.filter((m) => m.t !== 'leave')).toEqual([{ t: 'create', v: PROTOCOL_VERSION, name: 'Bob' }]);
+    expect(local.data.size).toBe(0);
+  });
+
+  it('storage that throws: playing works, nothing resumes', async () => {
+    const broken: KeyValueStorage = {
+      getItem: () => { throw new Error('blocked'); },
+      setItem: () => { throw new Error('blocked'); },
+      removeItem: () => { throw new Error('blocked'); },
+    };
+    const a = openWindow(broken, { storage: broken });
+    enterRoom(a);
+    a.store.stampSession();
+    expect(a.store.room?.code).toBe('ABCD');
+    a.store.leave();
+    const b = openWindow(broken, { storage: broken });
+    b.conn.setStatus('open');
+    await settle();
+    expect(b.conn.sent).toEqual([]);
   });
 });

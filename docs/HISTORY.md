@@ -3,6 +3,15 @@
 Newest first. One entry per working session: what was done, why, and what is next. Keep it short and link
 to ADRs / designs for details.
 
+## 2026-12-23 (#4 rejoin after a relaunch)
+- The resume session is also kept in `localStorage` with the time the server was last heard, so an installed app that was closed or
+  killed takes its slot back within the 60 s grace period. A Web Lock per slot keeps a second window or duplicated tab from
+  taking over one that is playing. ADR-0039 (supersedes part of ADR-0006), SPEC §7.1.
+- New `state/roomSession.ts`, unit tests for relaunch, expiry, leaving, second window, no locks and blocked storage;
+  `e2e/relaunch.spec.ts` closes and reopens the app in a real browser.
+- Owner requests filed: #73 logo, #74 lobby redesign, #75 APK in GitHub releases, #76 update notice in the native app. #68 was merged.
+- Next: owner tries a relaunch on real phones; then #17 CI and #3 TRUST_PROXY.
+
 ## 2026-12-23 (#68 asset polish)
 - Polish of the rendered assets from #66; gameplay, hit shapes, balance and protocol unchanged. Note in ADR-0037, SPEC §6 / §7.3.
 - Guns: the Rail Lance has one solid stock (also in its HUD picture); the Nova Cannon's turbine is smaller, darker and deeper;

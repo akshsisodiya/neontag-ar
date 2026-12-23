@@ -1,5 +1,5 @@
 # ADR-0006: One authoritative WebSocket server with in-memory rooms
-- Status: Accepted
+- Status: Accepted; the resume token storage is superseded by ADR-0039
 - Date: 2026-12-17
 - Decided by: engineering
 
