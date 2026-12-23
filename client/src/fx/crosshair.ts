@@ -18,7 +18,8 @@ export const CROSSHAIR_COLORS: Record<CrosshairState, string> = {
   enemy: ACCENT,
   ally: OK,
   unknown: TEXT_3,
-  blocked: '#8FB6EE',
+  /** Shields have one colour (ShieldShell); blue would read as team colour B. The arms turn teal too, unlike the lock. */
+  blocked: ACCENT,
   /** The local player's bonus target (ADR-0034): sand. */
   bonus: WARN,
 };

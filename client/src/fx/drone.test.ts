@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { buildDroneBody, createDroneBody } from '../game/droneBody';
 import type { DroneVisual, HudRenderState, RenderTarget, ScreenPointer, TargetLabel } from '../types';
 import { ColorTable } from './color';
-import { DRONE_LARGE_FROM, DRONE_SPRITE, DRONE_SPRITE_LARGE, DroneRenderer, gazeFrame } from './drone';
+import { DRONE_LARGE_FROM, DRONE_SPRITE, DRONE_SPRITE_LARGE, DroneRenderer, gazeFrame, LEAN_MAX, leanOf, poseOf } from './drone';
 import { FxEngine } from './FxEngine';
 import { ARM_R, ARM_TO, HULL_HALF_H, HULL_HALF_W } from '../game/droneBody';
 import { GFX_MANIFESTS, GfxStore, type GfxImage } from './gfx';
+import { loadedStore } from './sprites.fixture';
 import { MockCanvas, mockCanvasFactory } from './test-helpers';
 import type { MockContext2D } from './test-helpers';
 
@@ -116,14 +117,18 @@ describe('DroneRenderer with the rendered drone (#66)', () => {
     expect(-h.y).toBeGreaterThanOrEqual(HULL_HALF_H);
     expect(h.y + h.h).toBeGreaterThanOrEqual(HULL_HALF_H);
     expect(HULL_HALF_W).toBeLessThan(ARM_TO.u);
+    // ... and no solid part lies far outside them.
+    expect(Math.max(-h.y, h.y + h.h)).toBeLessThan(ARM_TO.v + ARM_R + 0.05);
     // The eye sits in the core circle, the rotors over the arm tips.
     const e = layer('eye');
     expect(e.x + e.w / 2).toBeCloseTo(0, 1);
     expect(e.y + e.h / 2).toBeCloseTo(0, 1);
     for (const [n, sv] of [['rotor_top', -1], ['rotor_low', 1]] as const) {
       const r = layer(n);
-      expect(Math.abs(r.x + r.w / 2 - ARM_TO.u)).toBeLessThan(0.05);
-      expect(Math.abs(r.y + r.h / 2 - sv * ARM_TO.v)).toBeLessThan(0.08);
+      expect(Math.abs(r.x + r.w / 2 - ARM_TO.u)).toBeLessThan(0.03);
+      expect(Math.abs(r.y + r.h / 2 - sv * ARM_TO.v)).toBeLessThan(0.05);
+      // A visible guard far outside the capsule would swallow shots.
+      expect(r.x + r.w - (ARM_TO.u + ARM_R)).toBeLessThan(0.11);
     }
   });
 
@@ -132,6 +137,21 @@ describe('DroneRenderer with the rendered drone (#66)', () => {
     expect(gazeFrame(-1, 5)).toBe(0);
     expect(gazeFrame(1, 5)).toBe(4);
     expect(gazeFrame(NaN, 5)).toBe(2);
+  });
+
+  it('hangs differently per drone, with the arm tips still inside their hit capsules', () => {
+    const base = 2 ** 30;
+    const ids = [0, 1, 2].map((slot) => base + slot * 4096);
+    const rest = ids.map((id) => leanOf(id, 0));
+    for (let i = 0; i < 3; i++) for (let j = 0; j < i; j++) expect(Math.abs(rest[i] - rest[j])).toBeGreaterThan(0.015);
+    for (const id of [...ids, base + 5 * 4096 + 77, 1, 0]) {
+      expect(Math.abs(poseOf(id, 0.6))).toBeLessThanOrEqual(1);
+      for (let t = 0; t < 20; t += 0.7) {
+        const lean = leanOf(id, t);
+        expect(Math.abs(lean)).toBeLessThanOrEqual(LEAN_MAX);
+        expect(Math.hypot(ARM_TO.u, ARM_TO.v) * Math.abs(lean)).toBeLessThan(ARM_R);
+      }
+    }
   });
 
   it('replaces the line art once decoded and caches one hull and eye per colour and size', async () => {
@@ -149,8 +169,8 @@ describe('DroneRenderer with the rendered drone (#66)', () => {
     const before = r.created;
     r.draw(c, targets, 0, 2, 0, 0);
     expect(r.created - before).toBe(3); // one hull, the eye in the drone colour and in the lock accent
-    // Per drone: hull, eye (level: no cross-fade), 4 rotors.
-    expect(ctx.images).toHaveLength(12);
+    // Per drone: hull, eye (two cross-faded pictures: each looks its own way), 4 rotors.
+    expect(ctx.images).toHaveLength(14);
     const h = layer('hull');
     expect(Math.abs(ctx.images[0].cx - (200 + (h.x + h.w / 2) * 160))).toBeLessThan(2);
     const made = canvases;
@@ -166,6 +186,29 @@ describe('DroneRenderer with the rendered drone (#66)', () => {
 });
 
 describe('FxEngine with practice drones', () => {
+  it('makes the pictures of a drone ahead of the first one, at most two canvases per frame', async () => {
+    // Names are drawn as text on small canvases: they do not count.
+    let made = 0;
+    const store = await loadedStore();
+    const engine = new FxEngine(new MockCanvas() as unknown as HTMLCanvasElement, { createCanvas: (w, h) => ((made += w * h > 10_000 ? 1 : 0), mockCanvasFactory(w, h)), gfx: store });
+    engine.resize(844, 390, 2);
+    engine.prepare('#8FD3CA', '#FF7A1A');
+    engine.prepare('#8FD3CA', '#FF7A1A');
+    let t = 1000;
+    for (let i = 0; i < 60; i++) {
+      const before = made;
+      engine.render((t += FRAME), [], hud());
+      if (i > 0) expect(made - before).toBeLessThanOrEqual(2);
+    }
+    const near: RenderTarget = { ...droneTarget(1, 200, 150), body: buildDroneBody(200, 150, 160, 0, createDroneBody()) };
+    const before = made;
+    engine.render((t += FRAME), [near, { ...near, trackId: 2, aimed: true }, { ...droneTarget(3, 500, 150), aimed: true }], hud());
+    // Only the next picture of the queue (the kill effect in the drone's colour), after the frame.
+    expect(made - before).toBeLessThanOrEqual(1);
+    engine.releaseSprites();
+    expect(store.ready('drone')).toBe(false);
+  });
+
   function setup() {
     const canvas = new MockCanvas();
     const engine = new FxEngine(canvas as unknown as HTMLCanvasElement, { createCanvas: mockCanvasFactory, seed: 99 });

@@ -13,7 +13,7 @@
 
 import type { BonusVisual, ScreenPointer } from '../types';
 import type { CanvasFactory } from './canvas';
-import { get2d } from './canvas';
+import { freeCanvas, get2d } from './canvas';
 import { clamp01, easeOutBack } from './easing';
 import type { GfxSheet, GfxStore } from './gfx';
 import { drawGfxSheet, gfxSheet } from './gfx';
@@ -274,14 +274,18 @@ export class BonusRenderer {
     ctx.setTransform(dpr, 0, 0, dpr, ox, oy);
   }
 
+  /** Forgets every picture and frees its memory. */
   clear(): void {
+    this.dropCrystal();
+    // The other pictures of a size may be the decoded images themselves: only the half-size ones are copies.
+    if (this.half) for (const s of [this.half.cradle, this.half.spin]) freeCanvas(s.img as HTMLCanvasElement);
+    freeCanvas(this.ash);
+    freeCanvas(this.chevron);
     this.full = null;
     this.half = null;
     this.ash = null;
     this.ashFrame = -1;
     this.seen = -1;
-    this.frames = [];
-    this.grey = null;
     this.chevron = null;
     this.crystalDpr = 0;
     this.bytes = 0;
@@ -289,8 +293,11 @@ export class BonusRenderer {
 
   /** Forgets the crystal sprites (rebaked for another DPR). */
   private dropCrystal(): void {
-    for (const f of this.frames) this.bytes -= f.width * f.height * 4;
-    if (this.grey) this.bytes -= this.grey.width * this.grey.height * 4;
+    if (this.grey) this.frames.push(this.grey);
+    for (const f of this.frames) {
+      this.bytes -= f.width * f.height * 4;
+      freeCanvas(f);
+    }
     this.frames = [];
     this.grey = null;
   }

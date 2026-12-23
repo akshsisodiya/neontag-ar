@@ -135,11 +135,11 @@ def arc(x, y, seed, angle, length, width, sway, start=0.0, step=9.0):
     return np.where((u > start) & (u < length), d.clip(-4, 1), -4)
 
 
-def petal(x, y, seed, angle, length, width, start=0.0, bend=0.0, peak=0.3, tear=0.0):
-    """A sheet of hot plasma leaving the origin: crisp edge, slightly wavy, with streaks running along it."""
+def petal(x, y, seed, angle, length, width, start=0.0, bend=0.0, peak=0.3, tear=0.0, wavy=1.0):
+    """A sheet of hot plasma leaving the origin: slightly wavy edge, with streaks running along it."""
     c, s = math.cos(angle), math.sin(angle)
     u, v = x * c + y * s, -x * s + y * c
-    wave = noise(u / 13 + seed, v / 9, seed, 2) * width * 0.42 * smooth(0, length * 0.5, u)
+    wave = noise(u / 13 + seed, v / 9, seed, 2) * width * 0.42 * wavy * smooth(0, length * 0.5, u)
     d = blade(u, v + wave, 0, length, width, bend, start, peak)
     streak = noise(u / 26 + seed * 1.7, v / 2.6, seed + 3, 2)
     return d - smooth(-0.15, 0.5, streak) * (0.3 + tear) * smooth(0.0, 0.6, u / length)
@@ -154,8 +154,11 @@ HOTS = ((0.1, 0.78), (0.24, 0.98), (0.35, 1.15))
 BODY = (1, 0.96, 0.85)
 
 
-def frames(heats):
-    return [c for f, h in enumerate(heats) for c in energy(h, hot=HOTS[f], body_gain=BODY[f], hot_gain=(1, 1, 0.7)[f], rim_alpha=(0.42, 0.42, 0.3)[f])]
+def frames(heats, feather=0.07):
+    """`feather`: share of the shape over which the colour fades in. A wide one gives a soft edge without a dark outline."""
+    soft = feather > 0.1
+    rims = (0.12, 0.12, 0.08) if soft else (0.42, 0.42, 0.3)
+    return [c for f, h in enumerate(heats) for c in energy(h, hot=HOTS[f], body=feather, rim=0.62 if soft else 0.24, body_gain=BODY[f], hot_gain=(1, 1, 0.7)[f], rim_alpha=rims[f])]
 
 
 def muzzle_blaster():
@@ -165,13 +168,13 @@ def muzzle_blaster():
     for f in range(3):
         k, start = (0.86, 1.0, 1.06)[f], (0, 4, 22)[f]
         w = (1.12, 0.9, 0.36)[f]
-        heat = petal(x, y, 11 + f, 0, 76 * k, 12 * w, start, 0.05, 0.28, (0, 0.15, 0.5)[f])
+        heat = petal(x, y, 11 + f, 0, 78 * k, 14 * w, start, 0.05, 0.28, (-0.1, 0.05, 0.4)[f], 0.5)
         for i, (a, l, wd) in enumerate(((1.12, 46, 8), (-1.02, 50, 8.5), (2.35, 28, 6), (-2.2, 25, 6))):
-            heat = np.maximum(heat, petal(x, y, 21 + i * 4 + f, a, l * k, wd * w, start * 0.55, 0.1 * (-1) ** i, 0.25, (0, 0.1, 0.4)[f]))
+            heat = np.maximum(heat, petal(x, y, 21 + i * 4 + f, a, l * k, wd * 1.18 * w, start * 0.55, 0.1 * (-1) ** i, 0.25, (-0.1, 0, 0.3)[f], 0.5))
         if f < 2:
             heat = np.maximum(heat, ball(x - 3, y, 15 + f, (15, 10)[f], 1.15) * (1.7, 1.3)[f])
         out.append(heat)
-    return frames(out)
+    return frames(out, 0.32)
 
 
 def muzzle_rifle():
@@ -182,11 +185,11 @@ def muzzle_rifle():
         k, start, w = (1.0, 1.04, 1.1)[f], (0, 3, 17)[f], (1.15, 0.85, 0.3)[f]
         heat = np.full(x.shape, -4.0)
         for i, (a, l, wd) in enumerate(((0.06, 50, 11), (0.98, 36, 9.5), (-0.9, 38, 9.5), (1.95, 30, 8.5), (-1.95, 28, 8.5), (3.05, 24, 8))):
-            heat = np.maximum(heat, petal(x, y, 33 + i * 3 + f, a, l * k, wd * w, start, 0, 0.3, (0, 0.05, 0.3)[f]))
+            heat = np.maximum(heat, petal(x, y, 33 + i * 3 + f, a, l * k, wd * 1.18 * w, start, 0, 0.3, (-0.1, 0, 0.2)[f], 0.5))
         if f < 2:
             heat = np.maximum(heat, ball(x - 2, y, 37 + f, (18, 12)[f], 1.1) * (1.9, 1.4)[f])
         out.append(heat)
-    return frames(out)
+    return frames(out, 0.32)
 
 
 def muzzle_rail():
@@ -194,8 +197,8 @@ def muzzle_rail():
     x, y = grid(176, 88, 30, 44)
     out = []
     for f in range(3):
-        length, w = (124, 136, 140)[f], (1.1, 0.85, 0.5)[f]
-        start = (0, 6, 46)[f]
+        length, w = (124, 128, 84)[f], (1.1, 0.85, 0.55)[f]
+        start = 0  # always rooted in the prongs: the arcs die back towards the gun
         heat = np.full(x.shape, -4.0)
         for i, side in enumerate((-1, 1)):
             t = np.clip(x / length, 0, 1)
@@ -204,7 +207,7 @@ def muzzle_rail():
             wave = noise(x / 17 + f * 3 + i * 9, x * 0 + i, 51 + f, 3) * (2.2, 4, 6)[f] * smooth(0, 0.2, t)
             prof = 5.6 * w * smooth(0, 0.05, t - start / length + 0.02) * (1 - t) ** 0.9
             heat = np.maximum(heat, np.where((x > start) & (x < length), (1 - np.abs(y - path - wave) / np.maximum(prof, 1e-3)).clip(-4, 1), -4))
-        for i, cx in enumerate(((22, 58), (34, 78), (66,))[f]):
+        for i, cx in enumerate(((22, 58), (30, 66), (20,))[f]):
             n = noise(y / 6 + i * 5, y * 0 + f, 57 + i, 3) * 5
             rung = 1 - np.abs(x - cx - n) / ((3.0, 2.5, 1.8)[f] * np.clip(1.3 - np.abs(y) / 16, 0, 1) + 1e-3)
             heat = np.maximum(heat, np.where(np.abs(y) < 9, rung.clip(-4, 1), -4) * 0.45)
@@ -459,22 +462,44 @@ def shield():
 
 
 def smoke():
-    """Four vapour wisps (single cells, already grey: light with a darker lower side, so they read on any wall)."""
-    s = 96
+    """Four soft puffs (single cells, already grey: light with a darker lower side, so they read on any wall)."""
+    s = 64
     x, y = grid(s, s, s / 2, s / 2)
     out = []
     for f in range(4):
+        rng = np.random.default_rng(90 + f)
+        blobs = [(rng.normal(0, 9), rng.normal(0, 7), rng.uniform(4.5, 9), rng.uniform(0.35, 0.9)) for _ in range(9)]
 
         def density(x, y):
-            wx, wy = noise(x / 34, y / 34, 90 + f, 2) * 26, noise(x / 34, y / 34, 190 + f, 2) * 26
-            r = np.hypot((x + wx * 0.8) / 1.0, (y + wy * 0.8) / 1.15)
-            strands = noise((x + wx) / 15, (y + wy) / 34, 290 + f, 3)
-            return np.clip(0.55 + strands * 0.95, 0, 1) * smooth(38, 4, r) * smooth(47, 32, np.hypot(x, y))
+            u, v = x + noise(x / 26, y / 26, 95 + f, 2) * 11, y + noise(x / 26, y / 26, 195 + f, 2) * 11
+            d = sum(w * np.exp(-((u - a) ** 2 + (v - b) ** 2) / (2 * r * r)) for a, b, r, w in blobs)
+            return (1 - np.exp(-0.6 * d)) * smooth(31, 6, np.hypot(x, y))
 
         d = density(x, y)
-        lit = np.clip(0.62 + (density(x + 5, y + 6) - d) * -1.5, 0, 1)[..., None]
-        out.append(cell(np.array([70, 76, 81]) / 255 * (1 - lit) + np.array([206, 211, 214]) / 255 * lit, np.clip(d * 1.25, 0, 0.8)))
+        lit = np.clip(0.55 + (d - density(x - 4, y - 5)) * 0.8, 0, 1)[..., None]
+        out.append(cell(np.array([104, 110, 115]) / 255 * (1 - lit) + np.array([222, 226, 228]) / 255 * lit, d * 0.85))
     return out
+
+
+def derez():
+    """The line that dissolves an eliminated player (origin on the line). Frame 0: the line, thin, torn into narrow
+    uneven steps and broken, with threads rising from it; frame 1: how the hatch above it fades out."""
+    w, h, oy = 256, 88, 74
+    x, y = grid(w, h, w / 2, oy)
+    rng = np.random.default_rng(233)
+    edges = np.cumsum(rng.choice([1.4, 2.0, 2.8, 3.8, 5.4], 140, p=[0.24, 0.28, 0.24, 0.16, 0.08])) - w / 2 - 2
+    col = np.searchsorted(edges, x[0])
+    pick = lambda values: values[col][None, :]  # noqa: E731
+    mid = edges - 1.5
+    drift = noise(mid / 38, mid * 0, 235, 2) * 13
+    at = pick(drift + rng.normal(0, 1.5, 140) + (rng.random(140) < 0.12) * rng.uniform(-8, 0, 140))
+    solid = smooth(-0.32, 0.02, noise(mid / 13, mid * 0 + 4, 237, 2) + 0.12) * rng.uniform(0.7, 1, 140) * (rng.random(140) > 0.1)
+    up = at - y  # distance above the line
+    line = smooth(-0.1, 0.35, up) * smooth(1.9, 1.3, up) * pick(solid)
+    tall = np.where(rng.random(140) < 0.3, rng.uniform(8, 30, 140), rng.uniform(1.5, 5, 140))
+    thread = np.where(up > 0, np.clip(1 - up / pick(tall), 0, 1) ** 1.7, 0) * pick(solid) * 0.42
+    veil = np.where(up > 0, np.clip(1 - up / 62, 0, 1) ** 1.9, 0) * 0.62
+    return pair(np.maximum(line, thread), line * pick((rng.random(140) < 0.55) * 0.8), line * 0) + pair(veil, veil * 0, veil * 0)
 
 
 def shard():
@@ -534,9 +559,9 @@ def shard():
 
 
 # Cell pixels per painted unit, for the large ones: drawn about twice their CSS size on a phone.
-RES = {"muzzle-blaster": 1.5, "muzzle-rifle": 1.5, "muzzle-rail": 1.25, "muzzle-nova": 1.25}
+RES = {"muzzle-blaster": 1.5, "muzzle-rifle": 1.5, "muzzle-rail": 1.25, "muzzle-nova": 1.25, "derez": 1.5}
 
-# name: (painter, origin in the cell as a fraction)
+# name: (painter, origin in the cell as a fraction: x, and y when it is not the middle)
 LAYERS = {
     "muzzle-blaster": (muzzle_blaster, 44 / 128),
     "muzzle-rifle": (muzzle_rifle, 40 / 96),
@@ -553,6 +578,7 @@ LAYERS = {
     "shield": (shield, 0.5),
     "smoke": (smoke, 0.5),
     "shard": (shard, 0.5),
+    "derez": (derez, 0.5, 74 / 88),
 }
 
 
@@ -592,7 +618,8 @@ def main():
     out = Path(args.out) if args.out else OUT
     out.mkdir(parents=True, exist_ok=True)
     rows, total, pixels = [], 0, 0
-    for name, (paint, ox) in LAYERS.items():
+    for name, (paint, ox, *rest) in LAYERS.items():
+        oy = rest[0] if rest else 0.5
         if args.layers and name not in args.layers:
             continue
         res = RES.get(name, 1)
@@ -605,10 +632,10 @@ def main():
         for i, c in enumerate(cells):
             sheet[i // cols * h : (i // cols + 1) * h, i % cols * w : (i % cols + 1) * w] = c
         file = f"fx.{name}.webp"
-        Image.fromarray((sheet * 255 + 0.5).astype(np.uint8), "RGBA").save(out / file, "WEBP", quality=82, alpha_quality=85, method=6)
+        Image.fromarray((sheet * 255 + 0.5).astype(np.uint8), "RGBA").save(out / file, "WEBP", quality=82, alpha_quality=70, method=6)
         total += os.path.getsize(out / file)
         pixels += sheet.shape[0] * sheet.shape[1]
-        rows.append({"name": name, "file": file, "x": round(-ox * w / REF, 5), "y": round(-h / 2 / REF, 5), "w": w / REF, "h": h / REF, "px": [w, h], "frames": {"count": n, "cols": cols}, "pivot": [0, 0], "rest": 1})
+        rows.append({"name": name, "file": file, "x": round(-ox * w / REF, 5), "y": round(-oy * h / REF, 5), "w": w / REF, "h": h / REF, "px": [w, h], "frames": {"count": n, "cols": cols}, "pivot": [0, 0], "rest": 1})
         if args.debug:
             Path(args.debug).mkdir(parents=True, exist_ok=True)
             img = preview(cells, name == "smoke")

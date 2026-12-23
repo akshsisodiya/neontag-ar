@@ -1,5 +1,6 @@
 """Practice drone, seen from the front: a graphite quad with a gimballed glass sensor eye, armoured cheeks, four slim
-arms with finned motor pods and part-ring rotor guards.
+arms with finned motor pods and closed rotor guards, each held by three struts and a bracket on its arm. The upper
+edges of arms, pods and guards carry pale strakes: a cool rim that keeps them apart when the drone is drawn small.
 
 1 reference unit = 1 hull width = 2 model units. The hit shapes (client/src/game/droneBody.ts) are given in hull widths
 from the centre, so everything that can be hit is placed with at(u, v, z): core circle 0.24, hull +-0.5 x +-0.28, arms
@@ -43,7 +44,8 @@ ASSET = Prop(
 ROTOR_TILT = math.radians(15)
 AXIS = (0, math.cos(ROTOR_TILT), -math.sin(ROTOR_TILT))
 FRONT = (0, 0, -1)
-ROTOR_R = 0.43
+# Small guards: solid parts must stay close to the arm capsules (radius 0.07 hull widths), or a shot through one misses.
+ROTOR_R = 0.270
 
 
 def at(u, v, z):
@@ -57,10 +59,11 @@ def at(u, v, z):
     return p
 
 
-# name: motor centre (arm tip), arm root
+# name: motor centre (arm tip), arm root. Motor and rotor hub together are centred on ARM_TO of droneBody.ts.
 ARMS = {
-    "top": (at(0.75, -0.32, 0.35), at(0.27, -0.10, 0.25)),
-    "low": (at(0.75, 0.32, -0.25), at(0.27, 0.10, 0.0)),
+    "top": (at(0.75, -0.278, 0.35), at(0.27, -0.10, 0.25)),
+    # Flatter than the upper arm, so it passes below its rotor.
+    "low": (at(0.75, 0.350, -0.25), at(0.25, 0.215, -0.05)),
 }
 EYE = at(0, 0, -0.62)
 
@@ -89,24 +92,21 @@ def chassis(k):
     # Turret well.
     k.cut(core, k.cyl((EYE[0], EYE[1], -0.9), (0, 0, 1), 0.36, 0.75, "void"))
     # Top deck: vented spine plate.
-    deck = k.prism(chamfer_rect(-0.27, 0.27, -0.42, 0.42, 0.10), 0.455, 0.545, "gunmetal", bevel=0.014, axis="y")
-    k.slots(deck, (0, 0.545, -0.20), (0, 1, 0), 5, (0, 0, 0.11), (0.30, 0.045), 0.05)
+    deck = k.prism(chamfer_rect(-0.27, 0.27, -0.42, 0.42, 0.10), 0.420, 0.505, "gunmetal", bevel=0.014, axis="y")
+    k.slots(deck, (0, 0.505, -0.20), (0, 1, 0), 5, (0, 0, 0.11), (0.30, 0.045), 0.05)
     for s in (-1, 1):
-        k.screw((s * 0.20, 0.545, -0.34), (0, 1, 0), 0.024, into=deck)
+        k.screw((s * 0.20, 0.505, -0.34), (0, 1, 0), 0.024, into=deck)
     # Rear stabiliser fins, canted outwards, with a steel antenna tip.
-    fin = k.prism([(0.10, 0.44), (0.56, 0.44), (0.62, 0.60), (0.42, 0.60)], -0.014, 0.014, "gunmetal_dark", bevel=0.007, axis="x")
-    tip = k.prism([(0.415, 0.592), (0.625, 0.592), (0.64, 0.635), (0.47, 0.635)], -0.019, 0.019, "steel", bevel=0.008, axis="x")
+    fin = k.prism([(0.10, 0.40), (0.56, 0.40), (0.60, 0.49), (0.42, 0.49)], -0.014, 0.014, "gunmetal_dark", bevel=0.007, axis="x")
+    tip = k.prism([(0.415, 0.482), (0.605, 0.482), (0.62, 0.515), (0.47, 0.515)], -0.019, 0.019, "steel", bevel=0.008, axis="x")
     for o in (fin, tip):
-        k.turn(o, "z", -24, about=(0, 0.44, 0))
+        k.turn(o, "z", -24, about=(0, 0.40, 0))
         k.move(o, x=0.40)
     both(k, fin, tip)
-    # Belly pack: battery with ribs, latch and a range-finder window.
-    pack = k.loft([(-0.46, chamfer_rect(-0.32, 0.32, -0.63, -0.36, (0.09, 0.02))), (0.30, chamfer_rect(-0.26, 0.26, -0.60, -0.36, (0.09, 0.02)))], "gunmetal", bevel=0.016)
+    # Belly pack: battery ledge with ribs left and right of the turret, inside the hull's hit shape.
+    pack = k.loft([(-0.46, chamfer_rect(-0.44, 0.44, -0.485, -0.30, (0.07, 0.02))), (0.30, chamfer_rect(-0.36, 0.36, -0.485, -0.30, (0.07, 0.02)))], "gunmetal", bevel=0.016)
     for s in (-1, 1):
-        k.slots(pack, (s * 0.135, -0.535, -0.46), FRONT, 4, (s * 0.034, 0, 0), (0.016, 0.085), 0.05)
-    k.on((0, -0.545, -0.455), FRONT, round_rect(-0.085, 0.085, -0.040, 0.040, 0.03), 0.018, "steel_dark", bevel=0.006)
-    k.on((0.035, -0.545, -0.473), FRONT, ngon(0, 0, 0.024, 24), 0.004, "lens")
-    k.on((-0.035, -0.545, -0.473), FRONT, ngon(0, 0, 0.024, 24), 0.004, "glass")
+        k.slots(pack, (s * 0.33, -0.420, -0.46), FRONT, 4, (s * 0.034, 0, 0), (0.016, 0.070), 0.05)
 
 
 def cheeks(k):
@@ -214,29 +214,39 @@ def arm(k, name):
     low = -unit(side) if side[1] > 0 else unit(side)
     off = low * 0.075 + np.array([0, 0, -0.045])
     parts.append(k.wire([root + d * L * 0.30 + off, root + d * L * 0.45 + off * 1.5, root + d * L * 0.62 + off * 1.25, root + d * L * 0.84 + off * 1.2, tip + off * 1.1], 0.015, "rubber"))
+    # Pale strakes along the upper edge of both stages.
+    rim = k.mats.custom("rim", color="#98A3AB", rough=0.42, vary=0.05, wear=0.0, grain=0.05, specular=0.6)
+    f = frame(d)
+    strake = lambda a0, a1, h: k.on(root + d * L * a0 + f[:, 1] * h, d, chamfer_rect(-0.030, 0.030, -0.010, 0.012, 0.005), L * (a1 - a0), rim, bevel=0.004, up=(0, 1, 0))
+    parts.append(strake(0.00, 0.375, 0.109))
+    parts.append(strake(0.46, 0.695, 0.066))
     # Motor pod: base cup, finned bell, top cap.
-    base = tip - up * 0.155
-    parts.append(k.cyl(base, up, 0.125, 0.10, "polymer", bevel=0.02, r1=0.150))
-    parts.append(k.cyl(base - up * 0.045, up, 0.070, 0.06, "steel_dark", bevel=0.012))
-    parts.append(k.knurl(base + up * 0.10, up, 0.145, 0.115, 26, 0.016, "steel", bevel=0.012))
-    parts.append(k.cyl(base + up * 0.21, up, 0.128, 0.035, "gunmetal_dark", bevel=0.012))
-    parts.append(k.cyl(base + up * 0.24, up, 0.045, 0.085, "steel", bevel=0.010))
-    # Rotor guard: a slim part ring outside, held by two struts from the pod.
-    hub = base + up * 0.26
-    guard = k.tube(hub - up * 0.045, up, ROTOR_R + 0.050, ROTOR_R + 0.018, 0.085, "polymer", bevel=0.010, sides=96)
-    # Open towards the hull: cut a wedge.
-    f = np.stack([unit(np.cross((0, 0, 1), up)) * -1, up, np.cross(unit(np.cross((0, 0, 1), up)) * -1, up)], axis=1)
-    k.cut(guard, k.box(hub[0] - 0.9, hub[0] - 0.20, hub[1] - 0.5, hub[1] + 0.5, hub[2] - 0.9, hub[2] + 0.9))
-    parts.append(guard)
+    base = tip - up * 0.115
+    parts.append(k.cyl(base, up, 0.115, 0.075, "polymer", bevel=0.02, r1=0.148))
+    parts.append(k.cyl(base - up * 0.018, up, 0.070, 0.04, "steel_dark", bevel=0.012))
+    parts.append(k.knurl(base + up * 0.075, up, 0.145, 0.095, 26, 0.016, "steel", bevel=0.012))
+    parts.append(k.cyl(base + up * 0.165, up, 0.130, 0.035, rim, bevel=0.012))
+    parts.append(k.cyl(base + up * 0.195, up, 0.045, 0.080, "steel", bevel=0.010))
+    # Rotor guard: a closed ring around the blades with a pale top edge.
+    hub = base + up * 0.21
+    parts.append(k.tube(hub - up * 0.030, up, ROTOR_R + 0.036, ROTOR_R + 0.014, 0.050, "polymer", bevel=0.008, sides=128))
+    parts.append(k.tube(hub + up * 0.020, up, ROTOR_R + 0.034, ROTOR_R + 0.017, 0.012, rim, bevel=0.004, sides=128))
     for a in (-52, 0, 52):
         t = math.radians(a)
         r = unit(np.array([math.cos(t), 0, math.sin(t)]) - up * np.dot((math.cos(t), 0, math.sin(t)), up))
-        strut = k.on(base + up * 0.055 + r * 0.12, unit(r * (ROTOR_R - 0.09) + up * 0.165), chamfer_rect(-0.016, 0.016, -0.024, 0.024, 0.006), math.hypot(ROTOR_R - 0.09, 0.165), "polymer", bevel=0.005, up=up)
-        parts.append(strut)
+        parts.append(k.on(base + up * 0.050 + r * 0.12, unit(r * (ROTOR_R - 0.09) + up * 0.135), chamfer_rect(-0.012, 0.012, -0.018, 0.018, 0.005), math.hypot(ROTOR_R - 0.09, 0.135), "polymer", bevel=0.005, up=up))
+    # Bracket: where the ring crosses the arm, a post and a clamp tie the two together.
+    r = -d - up * np.dot(-d, up)
+    r = unit(r)
+    seat = hub + r * (ROTOR_R + 0.024)
+    foot = root + d * np.dot(seat - root, d)
+    post = seat - foot
+    parts.append(k.on(foot, unit(post), chamfer_rect(-0.030, 0.030, -0.022, 0.022, 0.008), np.linalg.norm(post), "steel_dark", bevel=0.006, up=(0, 0, 1)))
+    parts.append(k.on(seat - up * 0.040, up, chamfer_rect(-0.055, 0.055, -0.024, 0.024, 0.010), 0.068, "gunmetal", bevel=0.010, up=r))
     both(k, *parts)
     k.layer("tint")
-    band = k.tube(base + up * 0.078, up, 0.158, 0.13, 0.034, "enamel", bevel=0.004, sides=80)
-    cap = k.on(hub + unit([1, 0, 0]) * (ROTOR_R + 0.050), (1, 0, 0), chamfer_rect(-0.13, 0.13, -0.052, 0.048, 0.03), 0.014, "enamel", bevel=0.005, up=up)
+    band = k.tube(base + up * 0.056, up, 0.158, 0.13, 0.034, "enamel", bevel=0.004, sides=80)
+    cap = k.on(hub + unit([1, 0, 0]) * (ROTOR_R + 0.034), (1, 0, 0), chamfer_rect(-0.09, 0.09, -0.036, 0.024, 0.02), 0.012, "enamel", bevel=0.005, up=up)
     both(k, band, cap)
     return hub
 

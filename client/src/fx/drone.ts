@@ -9,7 +9,7 @@
 
 import type { RenderTarget, ScreenPointer } from '../types';
 import type { CanvasFactory } from './canvas';
-import { get2d } from './canvas';
+import { freeCanvas, get2d } from './canvas';
 import type { ColorEntry, ColorTable } from './color';
 import { clamp01, easeOutBack } from './easing';
 import type { GfxLayer, GfxSheet, GfxStore } from './gfx';
@@ -49,6 +49,29 @@ interface DroneSet {
   eyes: Array<GfxSheet | undefined>;
 }
 
+/**
+ * How a drone hangs in the air: a fixed lean (radians) and nod (vertical stretch) per drone, plus a slow sway, so that
+ * several on screen are not copies of one picture. Drawing only, on top of the bank that moves the hit shapes; small
+ * enough that an arm tip stays within its hit capsule (ARM_R, droneBody.ts).
+ */
+export const LEAN_MAX = 0.08;
+const NOD_MAX = 0.08;
+const SWAY = 0.012;
+/** Resting look of the eye to one side, as a bank angle. */
+const LOOK = 0.16;
+
+/** Fixed value in -1..1 for a track; neighbouring drones (4096 track ids apart) come out far apart. */
+export function poseOf(trackId: number, salt: number): number {
+  const slot = Math.floor(trackId / 4096) % 1024;
+  const life = trackId % 4096;
+  return (((slot * 0.618034 + life * 0.381966 + salt) % 1) + 1) % 1 * 2 - 1;
+}
+
+/** Drawn lean of a drone (radians, |lean| <= LEAN_MAX); `t` = seconds, 0 for reduced motion. */
+export function leanOf(trackId: number, t: number): number {
+  return poseOf(trackId, 0.17) * (LEAN_MAX - SWAY) + (t > 0 ? SWAY * Math.sin(t * 1.3 + trackId * 1.7) : 0);
+}
+
 /** Sideways look of the eye for a bank angle, as a fractional frame number. */
 export function gazeFrame(bank: number, count: number): number {
   const k = Number.isFinite(bank) ? Math.max(-1, Math.min(1, bank / GAZE_BANK)) : 0;
@@ -66,15 +89,38 @@ export class DroneRenderer {
   private full: DroneSet | null = null;
   private half: DroneSet | null = null;
   private seen = -1;
+  /** Every canvas of the current pictures (freed by clear()). */
+  private readonly owned: HTMLCanvasElement[] = [];
+  /** Reused while tinting; empty in between. */
+  private mask: HTMLCanvasElement | null = null;
   /** Sprites created so far (tests check the cache). */
   created = 0;
 
   constructor(
-    private readonly create: CanvasFactory,
+    private readonly factory: CanvasFactory,
     private readonly colors: ColorTable,
     private readonly gfx: GfxStore | null = null,
   ) {
     this.lock = colors.get(LOCK_COLOR);
+  }
+
+  private readonly create: CanvasFactory = (w, h) => {
+    const c = this.factory(w, h);
+    this.owned.push(c);
+    return c;
+  };
+
+  /** The work of the first frames with a drone of this colour, in steps short enough for one frame each. */
+  jobs(c: ColorEntry): Array<() => void> {
+    const each = (fn: (set: DroneSet) => void, size: 'full' | 'half') => (): void => {
+      this.prepare();
+      const set = this[size];
+      if (set) fn(set);
+    };
+    const body = (set: DroneSet): unknown => set.bodies[c.id] ?? this.bakeBody(set, c);
+    const eye = (set: DroneSet): unknown => set.eyes[c.id] ?? this.bakeEye(set, c);
+    const lock = (set: DroneSet): unknown => set.eyes[this.lock.id] ?? this.bakeEye(set, this.lock);
+    return (['half', 'full'] as const).flatMap((size) => [() => this.prepare(), ...[body, eye, lock].map((fn) => each(fn, size))]);
   }
 
   /**
@@ -95,8 +141,10 @@ export class DroneRenderer {
       const grow = warp >= 1 ? 1 : Math.max(0.01, easeOutBack(warp));
       const s = b.scale * grow;
       const alpha = clamp01(tg.alpha) * (warp >= 1 ? 1 : 0.35 + 0.65 * warp);
-      const cos = Math.cos(dv.bank);
-      const sin = Math.sin(dv.bank);
+      const tilt = dv.bank + leanOf(tg.trackId, reducedMotion ? 0 : t);
+      const nod = 1 + NOD_MAX * poseOf(tg.trackId, 0.61);
+      const cos = Math.cos(tilt);
+      const sin = Math.sin(tilt);
       const cx = b.origin.x;
       const cy = b.origin.y;
       // Unit transform: 1 unit = 1 hull width, rotated by the bank, centred on the drone.
@@ -105,7 +153,7 @@ export class DroneRenderer {
       const ey = dpr * cy + oy;
 
       const set = k > DRONE_FULL_FROM ? this.full : this.half;
-      if (set) this.drawRendered(ctx, set, col, tg.aimed ? this.lock : col, alpha, dv.bank, reducedMotion ? 0 : t, k * cos, k * sin, ex, ey);
+      if (set) this.drawRendered(ctx, set, col, tg.aimed ? this.lock : col, alpha, dv.bank + LOOK * poseOf(tg.trackId, 0.39), reducedMotion ? 0 : t, k * cos, k * sin, nod, ex, ey);
       else this.drawFallback(ctx, col, tg.aimed, alpha, t, k, cos, sin, ex, ey);
 
       // Warp-in ring: one thin outline opening out.
@@ -124,14 +172,17 @@ export class DroneRenderer {
     ctx.setTransform(dpr, 0, 0, dpr, ox, oy);
   }
 
-  /** Pictures from the renderer. (a, b) = the hull's unit vector to the right in device px. */
-  private drawRendered(ctx: CanvasRenderingContext2D, set: DroneSet, col: ColorEntry, eyeCol: ColorEntry, alpha: number, bank: number, t: number, a: number, b: number, ex: number, ey: number): void {
+  /** Pictures from the renderer. (a, b) = the hull's unit vector to the right in device px, `look` = eye direction as
+   *  a bank angle. */
+  private drawRendered(ctx: CanvasRenderingContext2D, set: DroneSet, col: ColorEntry, eyeCol: ColorEntry, alpha: number, look: number, t: number, a: number, b: number, nod: number, ex: number, ey: number): void {
+    const c = -b * nod;
+    const d = a * nod;
     ctx.globalAlpha = alpha;
-    ctx.setTransform(a, b, -b, a, ex, ey);
+    ctx.setTransform(a, b, c, d, ex, ey);
     drawGfxSheet(ctx, set.bodies[col.id] ?? this.bakeBody(set, col));
     // Sensor eye (in the lock accent while the crosshair is on the drone), turned towards the motion.
     const eye = set.eyes[eyeCol.id] ?? this.bakeEye(set, eyeCol);
-    const pos = gazeFrame(bank, eye.count);
+    const pos = gazeFrame(look, eye.count);
     const frame = Math.min(eye.count - 1, Math.floor(pos));
     const mix = pos - frame;
     drawGfxSheet(ctx, eye, frame);
@@ -146,9 +197,9 @@ export class DroneRenderer {
       const s = set.rotors[r];
       const f = (phase + r) % s.count;
       drawGfxSheet(ctx, s, f);
-      ctx.setTransform(-a, -b, -b, a, ex, ey);
+      ctx.setTransform(-a, -b, c, d, ex, ey);
       drawGfxSheet(ctx, s, (f + 1) % s.count);
-      ctx.setTransform(a, b, -b, a, ex, ey);
+      ctx.setTransform(a, b, c, d, ex, ey);
     }
   }
 
@@ -183,8 +234,15 @@ export class DroneRenderer {
     if (!store || this.full || store.version === this.seen) return;
     this.seen = store.version;
     if (!store.ready('drone') || !DRONE_LAYERS.every((n) => this.layer(n))) return;
+    this.dropLineArt();
     this.full = this.set(1);
     this.half = this.set(HALF);
+  }
+
+  private dropLineArt(): void {
+    this.hulls.forEach(freeCanvas);
+    this.hullsLarge.forEach(freeCanvas);
+    freeCanvas(this.rotor);
     this.hulls.length = 0;
     this.hullsLarge.length = 0;
     this.rotor = undefined;
@@ -224,8 +282,7 @@ export class DroneRenderer {
     const { count, cols } = base;
     const w = cw * cols;
     const h = ch * Math.ceil(count / cols);
-    const lay = (canvas: HTMLCanvasElement, s: GfxSheet): CanvasRenderingContext2D => {
-      const g = get2d(canvas);
+    const lay = (g: CanvasRenderingContext2D, s: GfxSheet): void => {
       g.imageSmoothingEnabled = true;
       g.imageSmoothingQuality = 'high';
       for (let i = 0; i < count; i++) {
@@ -234,20 +291,23 @@ export class DroneRenderer {
         drawGfxSheet(g, s, i);
       }
       g.setTransform(1, 0, 0, 1, 0, 0);
-      return g;
     };
-    const mask = this.create(w, h);
-    lay(mask, grey);
-    const paint = this.create(w, h);
-    const p = lay(paint, grey);
-    p.globalCompositeOperation = 'multiply';
-    p.fillStyle = c.css;
-    p.fillRect(0, 0, w, h);
-    p.globalCompositeOperation = 'destination-in'; // the fill also covered the empty part
-    p.drawImage(mask, 0, 0);
+    const mask = (this.mask ??= this.factory(1, 1));
+    mask.width = w;
+    mask.height = h;
+    lay(get2d(mask), grey);
     const out = this.create(w, h);
     this.created++;
-    lay(out, base).drawImage(paint, 0, 0);
+    const g = get2d(out);
+    lay(g, grey);
+    g.globalCompositeOperation = 'multiply';
+    g.fillStyle = c.css;
+    g.fillRect(0, 0, w, h);
+    g.globalCompositeOperation = 'destination-in'; // the fill also covered the empty part
+    g.drawImage(mask, 0, 0);
+    g.globalCompositeOperation = 'destination-over'; // the base goes underneath
+    lay(g, base);
+    freeCanvas(mask);
     return { img: out, cw, ch, cols, count, x, y, w: cw / px, h: ch / px };
   }
 
@@ -271,14 +331,15 @@ export class DroneRenderer {
     ctx.setTransform(dpr, 0, 0, dpr, ox, oy);
   }
 
+  /** Forgets every picture in every colour and frees its memory. */
   clear(): void {
+    this.dropLineArt();
+    this.owned.forEach(freeCanvas);
+    this.owned.length = 0;
     this.full = null;
     this.half = null;
     this.seen = -1;
-    this.hulls.length = 0;
-    this.hullsLarge.length = 0;
     this.chevrons.length = 0;
-    this.rotor = undefined;
   }
 
   // ---------------------------------------------------------------------------------------------------------

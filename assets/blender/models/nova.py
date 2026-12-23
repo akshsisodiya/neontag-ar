@@ -3,8 +3,12 @@ champagne bezel; a stack of thick heat fins and a flared mouth make the silhouet
 
 import math
 
+import bmesh
+import bpy
+
 from nt3d import Gun, Layer, Pose, key
 from nt3d.kit import chamfer_rect, mirror_x, ngon, round_rect
+from nt3d.materials import srgb
 from nt3d.view import Placement
 
 CY = 0.07  # bore / chamber axis
@@ -14,7 +18,7 @@ TURN = 2 * math.pi
 ASSET = Gun(
     id="nova",
     accent="#E2C48F",
-    placement=Placement(-0.15, 0.06, 0.06, 0.83, -0.955, 2.42),
+    placement=Placement(-0.135, 0.06, 0.06, 0.70, -1.06, 2.66),
     muzzle=(0, CY, 2.06),
     grip=(0, -0.3, 0.2),
     pose=Pose(dip_x=-0.02, dip_y=0.12, rot=-0.16),
@@ -27,7 +31,7 @@ ASSET = Gun(
         # Chamber turbine: turns slowly, spins up with a shot. `disc`: rotates in its own plane, not in the screen's.
         Layer(
             "rotor",
-            pivot=(0, CY, -0.44),
+            pivot=(0, CY, -0.426),
             standalone=True,
             disc=True,
             idle=[key(0), key(30000, rot=TURN)],
@@ -46,6 +50,33 @@ def arc(r0, r1, a0, a1, n=10):
 def side(s, pts):
     """(z, y) outline -> profile for k.on() on the flank with normal (s, 0, 0)."""
     return [(s * z, y) for z, y in pts]
+
+
+def insert(k, target, x, y, z, r, mat):
+    """Sight insert facing the player: a small dot sunk in a dark well."""
+    k.cut(target, k.cyl((x, y, z - 0.1), (0, 0, 1), r * 1.65, 0.1 + r * 1.4, "void", sides=32))
+    k.cyl((x, y, z + r * 0.5), (0, 0, 1), r, r, mat, bevel=r * 0.2, sides=24)
+
+
+def painted(name, color):
+    """Metal whose light and shade come mostly from the `tone` vertex attribute (see rotor()). The turbine is one sprite
+    that turns, so light baked from one side would travel around with it; painted shade is the same in every position."""
+    mat = bpy.data.materials.new(name)
+    mat.use_nodes = True
+    n, link = mat.node_tree.nodes, mat.node_tree.links.new
+    b = next(x for x in n if x.type == "BSDF_PRINCIPLED")
+    tone = n.new("ShaderNodeAttribute")
+    tone.attribute_name = "tone"
+    for socket, k in (("Base Color", 0.45), ("Emission Color", 1.0)):
+        mul = n.new("ShaderNodeVectorMath")
+        mul.operation = "MULTIPLY"
+        link(tone.outputs["Color"], mul.inputs[0])
+        mul.inputs[1].default_value = [c * k for c in srgb(color)]
+        link(mul.outputs[0], b.inputs[socket])
+    b.inputs["Emission Strength"].default_value = 0.8
+    b.inputs["Metallic"].default_value = 0.3
+    b.inputs["Roughness"].default_value = 0.5
+    return mat
 
 
 def housing(k, gold):
@@ -68,21 +99,35 @@ def housing(k, gold):
     for x, y in ((-0.243, 0.292), (0.243, 0.292), (-0.250, -0.172), (0.250, -0.172)):
         lug = k.on((x, y, -0.372), n, ngon(0, 0, 0.056, 6, math.pi / 6), 0.028, "steel_dark", bevel=0.007)
         k.screw((x, y, -0.400), n, 0.026, into=lug, spin=17)
-    # Bezel: champagne ring in a dark seat, with notches and a lit six-part arc.
-    k.tube((0, CY, -0.405), (0, 0, 1), 0.300, 0.240, 0.12, "steel_dark", bevel=0.010, sides=96)
-    ring = k.tube((0, CY, -0.440), (0, 0, 1), 0.286, 0.226, 0.09, gold, bevel=0.010, sides=96)
+    # Bezel: a wide gunmetal seat, in it a narrow bronze ring with notches and a lit six-part arc.
+    seat = k.tube((0, CY, -0.405), (0, 0, 1), 0.300, 0.236, 0.12, "gunmetal_dark", bevel=0.012, sides=96)
+    for i in range(24):
+        t = math.radians(7.5 + 15 * i)
+        k.cut(seat, k.on((0.291 * math.cos(t), CY + 0.291 * math.sin(t), -0.405), n, chamfer_rect(-0.004, 0.004, -0.007, 0.007, 0), 0.05, "void", up=(math.cos(t), math.sin(t), 0), sink=0.008))
+    bronze = k.mats.custom("bronze", color="#665A47", metallic=0.9, rough=0.42, vary=0.10, wear=0.15, grain=0.05)
+    ring = k.tube((0, CY, -0.434), (0, 0, 1), 0.278, 0.233, 0.035, bronze, bevel=0.009, sides=96)
     for i in range(12):
         t = math.radians(15 + 30 * i)
         if 100 < 15 + 30 * i < 200:
             continue
-        k.cut(ring, k.on((0.256 * math.cos(t), CY + 0.256 * math.sin(t), -0.440), n, chamfer_rect(-0.007, 0.007, -0.016, 0.016, 0.003), 0.05, "void", up=(math.cos(t), math.sin(t), 0), sink=0.012))
-    k.cut(ring, k.on((0, CY, -0.440), n, [(x, y) for x, y in arc(0.243, 0.270, 96, 204, 24)], 0.05, "polymer_dark", sink=0.010))
+        # Every second notch is a wide gunmetal clamp, so the bronze never closes to a full bright circle.
+        if i % 2:
+            k.on((0, CY, -0.434), n, arc(0.231, 0.280, 15 + 30 * i - 7, 15 + 30 * i + 7, 6), 0.007, "gunmetal_dark", bevel=0.004)
+        else:
+            k.cut(ring, k.on((0.256 * math.cos(t), CY + 0.256 * math.sin(t), -0.434), n, chamfer_rect(-0.006, 0.006, -0.014, 0.014, 0.003), 0.05, "void", up=(math.cos(t), math.sin(t), 0), sink=0.012))
+    k.cut(ring, k.on((0, CY, -0.434), n, arc(0.2445, 0.2675, 96, 204, 24), 0.05, "polymer_dark", sink=0.010))
     for i in range(6):
-        k.on((0, CY, -0.432), n, arc(0.2475, 0.2655, 99 + i * 17.2, 113 + i * 17.2, 5), 0.006, "lamp")
-    # Tunnel behind the turbine.
-    k.cyl((0, CY, -0.30), (0, 0, 1), 0.27, 0.05, "void")
+        k.on((0, CY, -0.426), n, arc(0.2485, 0.2635, 99 + i * 17.2, 113 + i * 17.2, 5), 0.005, "lamp")
+    # Tunnel behind the turbine: dark walls, a ring and slanted stator struts deep inside show between the blades.
+    k.cyl((0, CY, -0.10), (0, 0, 1), 0.27, 0.05, "void")
+    k.tube((0, CY, -0.33), (0, 0, 1), 0.262, 0.222, 0.05, "polymer_dark", bevel=0.008, sides=96)
+    for i in range(7):
+        t = math.radians(360 / 7 * i + 10)
+        k.on((0.15 * math.cos(t), CY + 0.15 * math.sin(t), -0.22), n, chamfer_rect(-0.016, 0.016, -0.10, 0.10, 0.004), 0.02, "steel_dark", bevel=0.005, up=(math.cos(t), math.sin(t), 0))
+    k.cyl((0, CY, -0.27), (0, 0, 1), 0.09, 0.10, "polymer_dark", bevel=0.01)
     # Flanks: ceramic armour with a sunk vent field, a dial-like pressure port, bolts.
     shell = k.mats.custom("shell", color="#6A7074", rough=0.45, wear=0.14, grain=0.05, coat=0.1)
+    mark = k.mats.custom("mark", color="#A8906A", rough=0.5, vary=0.0, wear=0.0, grain=0.0, emit=0.12)
     for s in (-1, 1):
         m = (s, 0, 0)
         plate = k.on((s * 0.336, 0.075, 0.045), m, side(s, [(-0.335, -0.165), (0.250, -0.165), (0.335, -0.080), (0.335, 0.165), (-0.255, 0.165), (-0.335, 0.085)]), 0.034, shell, bevel=0.011, sink=0.03)
@@ -92,14 +137,27 @@ def housing(k, gold):
         k.cyl((s * 0.364, 0.150, -0.175), m, 0.050, 0.014, "steel_dark", bevel=0.004)
         k.tube((s * 0.372, 0.150, -0.175), m, 0.041, 0.027, 0.012, gold, bevel=0.003)
         k.screw((s * 0.378, 0.150, -0.175), m, 0.018, spin=30)
-        k.on((s * 0.369, -0.020, -0.175), m, side(s, chamfer_rect(-0.060, 0.060, -0.012, 0.012, 0.006)), 0.004, "enamel", bevel=0.002)
+        # Charge marks: three small inserts in a dark slot.
+        k.cut(plate, k.on((s * 0.370, -0.012, -0.175), m, side(s, chamfer_rect(-0.074, 0.074, -0.022, 0.022, 0.009)), 0.05, "void", sink=0.016))
+        for i in range(3):
+            k.on((s * 0.354, -0.012, -0.222 + i * 0.047), m, side(s, chamfer_rect(-0.016, 0.016, -0.010, 0.010, 0.003)), 0.008, mark, bevel=0.003)
         k.screw((s * 0.370, -0.052, -0.240), m, 0.015, into=plate, spin=10)
         k.screw((s * 0.370, 0.205, 0.345), m, 0.015, into=plate, spin=50)
-        # Upper chamfer: two sunk panels.
+        # Upper chamfer: a flush latch with a pull at the back, a slatted vent in front of it.
         up = (s * 0.707, 0.707, 0)
-        for z0, z1 in ((-0.28, -0.02), (0.03, 0.37)):
-            k.cut(body, k.on((s * 0.265, 0.335, (z0 + z1) / 2), up, side(s, [(z, y) for z, y in chamfer_rect((z0 - z1) / 2, (z1 - z0) / 2, -0.055, 0.055, 0.022)]), 0.05, "polymer_dark", sink=0.014))
-            k.on((s * 0.257, 0.327, (z0 + z1) / 2), up, side(s, chamfer_rect((z0 - z1) / 2 + 0.018, (z1 - z0) / 2 - 0.018, -0.037, 0.037, 0.016)), 0.010, "gunmetal_dark", bevel=0.004)
+
+        def on(z, d, prof, h, mat, bevel=0.0, sink=0.0):
+            return k.on((s * (0.265 + d), 0.335 + d, z), up, side(s, prof), h, mat, bevel=bevel, sink=sink)
+
+        k.cut(body, on(-0.15, 0, chamfer_rect(-0.125, 0.125, -0.050, 0.050, 0.020), 0.05, "void", sink=0.022))
+        lid = on(-0.15, -0.013, chamfer_rect(-0.118, 0.118, -0.043, 0.043, 0.017), 0.014, "gunmetal", bevel=0.005)
+        k.cut(lid, on(-0.095, 0, round_rect(-0.044, 0.044, -0.025, 0.025, 0.022, 5), 0.05, "void", sink=0.020))
+        on(-0.095, -0.016, chamfer_rect(-0.011, 0.011, -0.030, 0.030, 0.003), 0.018, "steel_dark", bevel=0.004)
+        k.screw((s * 0.2635, 0.3335, -0.225), up, 0.014, into=lid, mat="steel_dark", spin=20)
+        k.cut(body, on(0.20, 0, [(-0.170, -0.050), (0.150, -0.050), (0.170, -0.030), (0.170, 0.050), (-0.150, 0.050), (-0.170, 0.030)], 0.05, "void", sink=0.040))
+        for i in range(6):
+            c = -0.128 + i * 0.051
+            on(0.20, -0.026, [(c - 0.024, -0.052), (c - 0.002, -0.052), (c + 0.024, 0.052), (c + 0.002, 0.052)], 0.020, "gunmetal", bevel=0.005)
 
 
 def fins(k, gold):
@@ -134,13 +192,15 @@ def top(k, gold):
     bar = k.prism([(-0.23, 0.395), (-0.17, 0.500), (0.02, 0.535), (1.18, 0.515), (1.36, 0.415), (1.30, 0.395), (1.12, 0.462), (0.34, 0.468), (0.24, 0.395)], -0.070, 0.070, "polymer", bevel=0.014, axis="x")
     k.cut(bar, k.box(-0.030, 0.030, 0.497, 0.7, 0.06, 1.30, "void"))
     k.box(-0.012, 0.012, 0.485, 0.505, 0.10, 1.10, gold, bevel=0.004)
+    sight = k.mats.custom("sight", color="#A48E66", rough=0.5, vary=0.0, wear=0.0, grain=0.0, emit=0.15)
     for s in (-1, 1):
         k.cut(bar, k.on((s * 0.070, 0.497, 0.62), (s, 0, 0), side(s, chamfer_rect(-0.42, 0.42, -0.011, 0.011, 0.005)), 0.05, "gunmetal_dark", sink=0.008))
         # Rear sight wings.
-        k.prism([(-0.135, 0.49), (-0.03, 0.51), (-0.045, 0.588), (-0.10, 0.588)], s * 0.050 - 0.018, s * 0.050 + 0.018, "steel_dark", bevel=0.006, axis="x")
-        k.cyl((s * 0.050, 0.563, -0.107), (0, 0, -1), 0.010, 0.006, "print", sides=20)
+        wing = k.prism([(-0.125, 0.48), (-0.02, 0.51), (-0.045, 0.588), (-0.112, 0.588)], s * 0.050 - 0.021, s * 0.050 + 0.021, "steel_dark", bevel=0.006, axis="x")
+        insert(k, wing, s * 0.050, 0.558, -0.114, 0.0085, sight)
         k.screw((s * 0.070, 0.452, 0.165), (s, 0, 0), 0.020, into=bar, spin=20)
-    k.prism([(1.10, 0.50), (1.22, 0.49), (1.20, 0.580), (1.16, 0.580)], -0.014, 0.014, "enamel", bevel=0.004, axis="x")
+    post = k.prism([(1.09, 0.49), (1.24, 0.48), (1.21, 0.588), (1.13, 0.588)], -0.024, 0.024, "steel_dark", bevel=0.005, axis="x")
+    insert(k, post, 0, 0.560, 1.126, 0.012, sight)
 
 
 def lower(k, gold):
@@ -208,29 +268,62 @@ def rotor(k, gold):
     k.layer("rotor")
     n = (0, 0, -1)
     c = (0, CY)
-    R = 0.214
-    base = k.cyl((*c, -0.425), (0, 0, 1), R, 0.006, "polymer_dark", bevel=0.002, sides=96)
-    for i in range(8):
-        a = 45 * i
-        t = math.radians(a)
-        # Swept, overlapping iris vanes with a bright leading edge.
-        def pt(r, d):
-            return (r * math.cos(math.radians(a + d)), r * math.sin(math.radians(a + d)))
-        vane = [pt(0.092, -4), pt(0.130, 4), pt(0.170, 14), pt(0.203, 26), pt(0.203, 44), pt(0.203, 58), pt(0.168, 46), pt(0.130, 35), pt(0.092, 24)]
-        k.on((*c, -0.424), n, vane, 0.013, "gunmetal", bevel=0.004)
-        edge = [pt(0.094, -5), pt(0.130, 3), pt(0.170, 13), pt(0.202, 24), pt(0.202, 28), pt(0.170, 17), pt(0.130, 7.5), pt(0.094, 1)]
-        k.on((*c, -0.436), n, edge, 0.005, gold)
-    core = k.mats.custom("core", color="#D9AE6C", rough=0.3, vary=0.0, wear=0.0, grain=0.0, emit=0.55)
-    # Hub: ring, dark glass, small lit core.
-    k.tube((*c, -0.446), (0, 0, 1), 0.092, 0.066, 0.022, gold, bevel=0.007, sides=80)
-    k.cyl((*c, -0.436), (0, 0, 1), 0.068, 0.012, "void")
-    k.lathe([(0.0, -0.012), (0.03, -0.009), (0.052, 0.0), (0.066, 0.010)], (*c, -0.440), (0, 0, 1), core, 64)
-    for i in range(4):
-        k.on((*c, -0.440), n, [(x, y) for x, y in arc(0.028, 0.068, 90 * i - 9, 90 * i + 9, 3)], 0.016, "steel_dark", bevel=0.002)
+    # Eleven swept, pitched blades: the leading edge stands proud, the trailing edge dives under the next blade.
+    # Only the blades are in this layer; between them the static tunnel of the frame shows.
+    metal = painted("blade", "#80878C")
+    count, nr, nt = 11, 16, 12
+    r0, r1, span, z_front, z_back = 0.080, 0.216, 31.0, -0.436, -0.410
+    for b in range(count):
+        bm = bmesh.new()
+        skins = []
+        for back in (0, 1):
+            rows = []
+            for i in range(nr + 1):
+                u = i / nr
+                r = r0 + (r1 - r0) * u
+                sweep = 360 / count * b + 46 * u**1.35
+                row = []
+                for j in range(nt + 1):
+                    v = j / nt
+                    a = math.radians(sweep + span * v)
+                    z = z_front + (z_back - z_front) * (v**0.8) * (0.55 + 0.45 * u) + back * 0.005
+                    row.append(bm.verts.new((r * math.cos(a), z, CY + r * math.sin(a))))  # Blender order: x, z, y
+                rows.append(row)
+            skins.append(rows)
+        f, g = skins
+        for i in range(nr):
+            for j in range(nt):
+                bm.faces.new((f[i][j], f[i + 1][j], f[i + 1][j + 1], f[i][j + 1]))
+                bm.faces.new((g[i][j], g[i][j + 1], g[i + 1][j + 1], g[i + 1][j]))
+        for i in range(nr):
+            bm.faces.new((f[i][0], g[i][0], g[i + 1][0], f[i + 1][0]))
+            bm.faces.new((f[i][nt], f[i + 1][nt], g[i + 1][nt], g[i][nt]))
+        for j in range(nt):
+            bm.faces.new((f[0][j], f[0][j + 1], g[0][j + 1], g[0][j]))
+            bm.faces.new((f[nr][j], g[nr][j], g[nr][j + 1], f[nr][j + 1]))
+        o = k._new(bm, metal, name="blade")
+        # Shade by place on the blade: bright leading edge, dark where it dives under the next one and at hub and rim.
+        tone = o.data.color_attributes.new("tone", "FLOAT_COLOR", "POINT")
+        for i, (x, y, _) in enumerate(k.points(o)):
+            r = math.hypot(x, y - CY)
+            u = (r - r0) / (r1 - r0)
+            a = math.degrees(math.atan2(y - CY, x)) - 360 / count * b - 46 * max(u, 0) ** 1.35
+            v = min(max(((a + 180) % 360 - 180) / span, 0), 1)
+            t = (0.20 + 0.80 * math.sin(math.pi * min(max(u * 0.92 + 0.02, 0), 1)) ** 1.2) * (0.10 + 0.90 * (1 - v) ** 1.5)
+            t += 0.55 * max(0, 1 - v / 0.07) * (0.3 + 0.7 * math.sin(math.pi * min(max(u, 0), 1)))
+            tone.data[i].color = (t, t, t, 1)
+    core = k.mats.custom("core", color="#A07F4C", rough=0.45, vary=0.0, wear=0.0, grain=0.0, emit=0.25)
+    # Hub: stepped spinner with a thin bronze ring, dark well, small lit core behind a three-arm cap.
+    k.cyl((*c, -0.434), (0, 0, 1), 0.086, 0.05, "gunmetal_dark", bevel=0.010, sides=80)
+    k.tube((*c, -0.441), (0, 0, 1), 0.066, 0.054, 0.02, gold, bevel=0.004, sides=80)
+    k.cyl((*c, -0.4355), (0, 0, 1), 0.056, 0.01, "void")
+    k.lathe([(0.0, -0.008), (0.018, -0.006), (0.034, 0.002)], (*c, -0.437), (0, 0, 1), core, 64)
+    for i in range(3):
+        k.on((*c, -0.437), n, arc(0.022, 0.058, 120 * i + 30 - 16, 120 * i + 30 + 16, 4), 0.010, "steel_dark", bevel=0.003)
 
 
 def build(k):
-    gold = k.mats.custom("champagne", color="#8D7B5C", metallic=0.9, rough=0.38, vary=0.10, wear=0.25, grain=0.05)
+    gold = k.mats.custom("champagne", color="#7C6B4E", metallic=0.9, rough=0.38, vary=0.10, wear=0.25, grain=0.05)
     barrel(k, gold)
     housing(k, gold)
     fins(k, gold)

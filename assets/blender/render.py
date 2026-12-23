@@ -173,6 +173,38 @@ def to_image(p):
     return Image.fromarray((straight(p) * 255 + 0.5).astype(np.uint8), "RGBA")
 
 
+def tracks(asset, layer):
+    return {t: asset.track(layer, getattr(layer, t)) for t in ("fire", "reload", "idle") if getattr(layer, t)}
+
+
+def movement(asset):
+    """Reload pose and energy cell of a gun, as in the manifest."""
+    out = {}
+    if asset.pose:
+        out["pose"] = {"dipX": asset.pose.dip_x, "dipY": asset.pose.dip_y, "rot": asset.pose.rot}
+    if asset.swap:
+        at = asset.pivot(next(l for l in asset.layers if l.name == asset.swap.layer))
+        out["cell"] = {"at": [round(float(v), 5) for v in asset.to_ref(at)], "out": asset.swap.out, "in": asset.swap.into}
+    return out
+
+
+def retrack(asset_id, args):
+    """Writes the animation of the script into an existing manifest; the pictures stay as they are."""
+    asset = load(asset_id).ASSET
+    path = (Path(args.out) if args.out else OUT) / f"{asset_id}.json"
+    manifest = json.loads(path.read_text())
+    if {k: [round(float(v), 5) for v in asset.to_ref(p)] for k, p in asset.points.items()} != manifest["points"]:
+        raise SystemExit(f"{asset_id}: the camera or a point changed: render it")
+    manifest.update(movement(asset))
+    by_name = {l.name: l for l in asset.layers}
+    for row in manifest["layers"]:
+        for t in ("fire", "reload", "idle"):
+            row.pop(t, None)
+        row.update(tracks(asset, by_name[row["name"]]))
+    path.write_text(dumps(manifest))
+    print(f"{asset_id}: tracks written")
+
+
 def render(asset_id, args):
     t0 = time.time()
     mod = load(asset_id)
@@ -225,21 +257,30 @@ def render(asset_id, args):
 
     out = Path(args.out) if args.out else OUT
     out.mkdir(parents=True, exist_ok=True)
-    rows, total, pixels = [], 0, 0
+    rows, total, pixels, images = [], 0, 0, {}
     for l in layers:
         frames = shots[l.name]
         x0, y0, x1, y1 = crop_box(np.max([f[..., 3] for f in frames], axis=0))
         cw, ch = int(x1 - x0), int(y1 - y0)
         n = len(frames)
-        cols = min(n, max(1, math.ceil(math.sqrt(n * ch / cw))))
+        # Close to square, but without empty cells: they would be decoded too.
+        want = math.sqrt(n * ch / cw)
+        cols = min((c for c in range(1, n + 1) if n % c == 0), key=lambda c: abs(math.log(c / want)))
         sheet = np.zeros((ch * math.ceil(n / cols), cw * cols, 4))
         for i, f in enumerate(frames):
             r, c = divmod(i, cols)
             sheet[r * ch : (r + 1) * ch, c * cw : (c + 1) * cw] = f[y0:y1, x0:x1]
         file = f"{asset_id}.{l.name}.webp"
-        to_image(sheet).save(out / file, "WEBP", quality=asset.quality, alpha_quality=95, method=6)
-        total += os.path.getsize(out / file)
-        pixels += sheet.shape[0] * sheet.shape[1]
+        image = to_image(sheet)
+        # A part that is shown twice (in place and flying free) shares one file.
+        twin = next((name for name, other in images.items() if other.size == image.size and other.tobytes() == image.tobytes()), None)
+        if twin:
+            file = twin
+        else:
+            images[file] = image
+            image.save(out / file, "WEBP", quality=asset.quality, alpha_quality=95, method=6)
+            total += os.path.getsize(out / file)
+            pixels += sheet.shape[0] * sheet.shape[1]
         row = {
             "name": l.name,
             "file": file,
@@ -257,15 +298,12 @@ def render(asset_id, args):
             row["hideMirrored"] = True
         if l.disc:
             row["plane"] = asset.disc_plane(l)
-        for t in ("fire", "reload", "idle"):
-            if getattr(l, t):
-                row[t] = asset.track(l, getattr(l, t))
+        row.update(tracks(asset, l))
         rows.append(row)
 
     if not args.layers:
         manifest = {"id": asset_id, "kind": asset.kind, "refPx": round(ref), "bytes": total, "points": {k: [round(float(v), 5) for v in asset.to_ref(p)] for k, p in asset.points.items()}, "layers": rows}
-        if asset.pose:
-            manifest["pose"] = {"dipX": asset.pose.dip_x, "dipY": asset.pose.dip_y, "rot": asset.pose.rot}
+        manifest.update(movement(asset))
         (out / f"{asset_id}.json").write_text(dumps(manifest))
         for old in out.glob(f"{asset_id}.*.webp"):
             if old.name not in {r["file"] for r in rows}:
@@ -327,7 +365,7 @@ def check():
         print(f"  {p}: expected {want.round(2)}, rendered {got.round(2)}")
     print(f"camera check: worst error {worst:.3f} px")
     if worst > 0.35:
-        raise SystemExit("camera does not match placePoint()/project()")
+        raise SystemExit("camera does not match view.project()")
 
 
 def main():
@@ -341,6 +379,7 @@ def main():
     ap.add_argument("--samples", type=int)
     ap.add_argument("--scale", type=float)
     ap.add_argument("--threads", type=int, default=0)
+    ap.add_argument("--tracks", action="store_true", help="only update tracks and reload pose in the existing manifest")
     ap.add_argument("--check", action="store_true", help="camera self-test")
     args = ap.parse_args()
     if args.check:
@@ -352,7 +391,7 @@ def main():
     if (args.preview or args.layers or args.scale or args.samples) and not args.out:
         ap.error("test renders need --out, so they never replace the shipped sprites")
     for i in ids:
-        render(i, args)
+        (retrack if args.tracks else render)(i, args)
 
 
 if __name__ == "__main__":

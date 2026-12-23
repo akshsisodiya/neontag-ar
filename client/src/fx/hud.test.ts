@@ -36,6 +36,8 @@ describe('crosshair captions', () => {
     expect(CROSSHAIR_COLORS.idle).toBe('#F1F3F4');
     expect(CROSSHAIR_COLORS.enemy.toUpperCase()).toBe('#8FD3CA');
     expect(CROSSHAIR_COLORS.ally.toUpperCase()).toBe('#9FD39A');
+    // The colour of every shield; blue belongs to team B.
+    expect(CROSSHAIR_COLORS.blocked.toUpperCase()).toBe('#8FD3CA');
     expect(CROSSHAIR_COLORS.bonus.toUpperCase()).toBe('#E2C48F');
   });
 });

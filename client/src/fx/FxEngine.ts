@@ -1,8 +1,8 @@
 // FxEngine: the canvas overlay renderer drawn over the camera image (SPEC §6), in the Graphite look (#57): thin,
 // short, matte effects in muted player colours, crisp line marks, no additive glow.
 //
-// Frame order: debug skeletons -> practice drones -> per-body effects (hit tint, hit marks, shields) ->
-// nameplates -> particles / tracers / impact flashes / damage numbers -> crosshair ->
+// Frame order: debug skeletons -> practice drones -> per-body effects (hit tint, hit marks, shields) -> particles /
+// impact flashes / tracers -> nameplates -> damage numbers -> crosshair ->
 // first-person weapon (or scope) -> full-screen effects.
 //
 // Event methods (fire, confirmHit, ...) only queue commands; they are executed at the start of
@@ -11,7 +11,7 @@
 // (u, v) + trackId and are re-projected from that track's latest body every frame; if the track
 // disappears the last known body is kept and the effect fades out.
 
-import { BONUS_WEAPONS, WEAPONS } from '../../../shared/constants';
+import { BONUS_WEAPONS, WEAPON_IDS, WEAPONS } from '../../../shared/constants';
 import type { AnyWeaponId, HitZone } from '../../../shared/constants';
 import { isAnyWeaponId, isBonusWeaponId, weaponDef } from '../../../shared/rules';
 import type {
@@ -43,7 +43,7 @@ import { CrosshairRenderer } from './crosshair';
 import { BonusRenderer, PEARL } from './bonus';
 import { ACCENT, DANGER, PANEL_BG, PANEL_LINE, TEXT, TEXT_2, UNDERLAY, WARN } from './palette';
 import { DroneRenderer } from './drone';
-import { clamp, clamp01, easeInQuad, easeOutBack, easeOutCubic, lerp } from './easing';
+import { clamp, clamp01, easeInQuad, easeOutBack, easeOutCubic, easeOutQuad, lerp, smoothstep } from './easing';
 import type { GfxStore } from './gfx';
 import { gfx } from './gfx';
 import { GunView } from './gun';
@@ -54,8 +54,8 @@ import { createShellFit, fitShell, SHELL_HIT_MS, ShieldShell, type ShellFit } fr
 import { roundRectPath } from './canvas';
 import { Rng } from './rng';
 import { ScreenFx } from './screenFx';
-import { drawSheet, drawStrip, SpriteCache } from './sprites';
-import type { ImpactSheetName } from './sprites';
+import { DEREZ_WIDTH, drawSheet, drawStrip, HATCH_LINE, HATCH_STEP, SpriteCache } from './sprites';
+import type { FxSheetName, ImpactSheetName } from './sprites';
 import type { TextSprite, TextStyle } from './text';
 import { makeStyle, TextCache } from './text';
 
@@ -91,16 +91,11 @@ const TRACER: Record<AnyWeaponId, { life: number; width: number; streak: number;
 };
 const HOT = '#FAFBF7';
 /** Vapour off the muzzle after a shot: puffs (below 1: the chance of one). */
-const WISPS: Record<AnyWeaponId, number> = { blaster: 1, rifle: 0.3, rail: 4, nova: 3 };
+const WISPS: Record<AnyWeaponId, number> = { blaster: 1, rifle: 0.3, rail: 3, nova: 3 };
 /** The lit part of a hit mark cools down in this share of its life; the scorch stays. */
 const MARK_LIT = 0.4;
 /** Kill: the time the dissolve needs from the feet to the head. */
 const DEREZ_MS = 460;
-/** The dissolve line is torn: columns, and how far they run ahead or behind (CSS px at 90 px shoulder width). */
-const DEREZ_COLS = 14;
-const DEREZ_TEAR = [3, -9, 5, 12, -4, 8, -12, 2, 10, -7, -1, 7, -10, 4] as const;
-/** Largest scratch picture of a dissolving body (px). */
-const DEREZ_MAX_PX = 700_000;
 /** Impacts: `power` scales sparks and marks; drawn width of the burst (CSS px) and its life (ms). */
 const IMPACT: Record<AnyWeaponId, { sheet: ImpactSheetName; power: number; size: number; life: number }> = {
   blaster: { sheet: 'impact-blaster', power: 1, size: 68, life: 200 },
@@ -115,6 +110,11 @@ const SHELL_ALPHA = 0.7;
 
 /** Upper bound on live hit marks (oldest dropped first). */
 const MAX_SCORCHES = 24;
+
+/** Effect pictures by the colour they appear in: tinted ahead of their first use, one per frame. */
+const LOCAL_SHEETS: readonly FxSheetName[] = ['bolt', 'impact-blaster', 'mark', 'beam', 'impact-rifle', 'impact-rail'];
+const REMOTE_SHEETS: readonly FxSheetName[] = ['derez', 'shard', 'impact-blaster', 'impact-rifle', 'mark'];
+const NOVA_SHEETS: readonly FxSheetName[] = ['bolt', 'impact-nova', 'mark', 'ring'];
 
 /** Floating damage number lifetime (rise + fade), per SPEC §6. */
 const NUMBER_LIFE_MS = 800;
@@ -302,6 +302,15 @@ function boltPath(ctx: CanvasRenderingContext2D, tr: TracerFx, tail: number, hea
   ctx.fill();
 }
 
+/** Adds a capsule to the current path, clockwise on the screen. */
+function traceCapsule(ctx: CanvasRenderingContext2D, a: Vec2, b: Vec2, r: number): void {
+  const t = Math.atan2(b.y - a.y, b.x - a.x);
+  ctx.moveTo(a.x - Math.sin(t) * r, a.y + Math.cos(t) * r);
+  ctx.arc(a.x, a.y, r, t + Math.PI / 2, t + Math.PI * 1.5);
+  ctx.arc(b.x, b.y, r, t - Math.PI / 2, t + Math.PI / 2);
+  ctx.closePath();
+}
+
 /** Removes expired timed effects in place (no allocation). */
 function compact<T extends TimedFx>(list: T[], now: number): void {
   let w = 0;
@@ -310,6 +319,12 @@ function compact<T extends TimedFx>(list: T[], now: number): void {
     if (now - e.t0 < e.life) list[w++] = e;
   }
   list.length = w;
+}
+
+/** A picture that is made ahead of its first use, once the images of `asset` are decoded. */
+interface BakeJob {
+  asset: string;
+  run: () => void;
 }
 
 export class FxEngine implements FxEngineApi {
@@ -323,6 +338,9 @@ export class FxEngine implements FxEngineApi {
   private readonly particles = new ParticleSystem(MAX_PARTICLES);
   /** Reload vapour and sparks: drawn over the gun, whose rear they come from. */
   private readonly near = new ParticleSystem(48);
+  /** Muzzle vapour, positions relative to the muzzle: it stays on the gun through the recoil. */
+  private readonly vapour = new ParticleSystem(24);
+  private vapourWeapon: AnyWeaponId = 'blaster';
   private readonly gun: GunView;
   private readonly crosshair: CrosshairRenderer;
   private readonly plates: NameplateRenderer;
@@ -340,6 +358,10 @@ export class FxEngine implements FxEngineApi {
 
   private readonly tracks = new Map<number, TrackState>();
   private readonly pending: Command[] = [];
+  /** Pictures still to be made, and the colours that were queued (ids, per list; drones: one colour). */
+  private readonly toBake: BakeJob[] = [];
+  private readonly queued = new Map<readonly FxSheetName[], Set<number>>();
+  private queuedDrone = -1;
   private readonly tracers: TracerFx[] = [];
   private readonly flashes: FlashFx[] = [];
   private readonly rings: RingFx[] = [];
@@ -349,9 +371,6 @@ export class FxEngine implements FxEngineApi {
   private flashCtx: CanvasRenderingContext2D | null = null;
   private flashW = 0;
   private flashH = 0;
-  private derezCanvas: HTMLCanvasElement | null = null;
-  /** The dissolving body of this frame: its screen box, canvas px per CSS px, height of the line, tear scale, opacity. */
-  private readonly dz = { x0: 0, y0: 0, x1: 0, y1: 0, res: 1, line: 0, tear: 1, fade: 1 };
   private readonly bounds: Bounds = { x0: 0, y0: 0, x1: 0, y1: 0 };
   private readonly texts: TextFx[] = [];
   private readonly ripples: RingFx[] = [];
@@ -407,7 +426,17 @@ export class FxEngine implements FxEngineApi {
     this.skeletonColor = this.colors.get(ACCENT);
     this.danger = this.colors.get(DANGER);
     this.localColor = this.colors.get(WEAPONS.blaster.accent);
+    this.queueBasics();
     this.watchFonts();
+  }
+
+  /** What every match needs, whoever plays. */
+  private queueBasics(): void {
+    this.queueSheet('smoke', null);
+    for (const w of WEAPON_IDS) this.queueSheet(`muzzle-${w}`, this.colors.get(WEAPONS[w].accent));
+    this.queueSheet('muzzle-nova', this.bonusGold);
+    this.queueSheet('shield', this.shieldColor);
+    this.queueSheets(NOVA_SHEETS, this.bonusGold);
   }
 
   // -------------------------------------------------------------------------
@@ -432,7 +461,63 @@ export class FxEngine implements FxEngineApi {
     if (typeof document !== 'undefined') void this.gfx.load();
     this.gun.resize(w, h, d);
     this.screen.resize(w, h, d);
+    if (w > 0 && h > 0) this.flashBuffer();
     this.shell.sprite(d); // painted before the match: about 30 ms on a laptop, too long for a frame
+  }
+
+  prepare(color: string, droneColor: string | null = null): void {
+    this.queueSheets(LOCAL_SHEETS, this.colors.get(color));
+    if (!droneColor) {
+      this.dropDrones();
+      return;
+    }
+    this.gfx.request('drone');
+    const c = this.colors.get(droneColor);
+    if (c.id === this.queuedDrone) return;
+    this.queuedDrone = c.id;
+    for (const run of this.drones.jobs(c)) this.toBake.push({ asset: 'drone', run });
+  }
+
+  releaseSprites(): void {
+    this.clear();
+    this.sprites.clear();
+    this.dropDrones();
+    this.bonus.clear();
+    this.text.clear();
+    this.toBake.length = 0;
+    this.queued.clear();
+    this.queueBasics();
+  }
+
+  /** Only practice has drones: their copies and decoded images go. */
+  private dropDrones(): void {
+    this.drones.clear();
+    this.queuedDrone = -1;
+    this.gfx.release('drone');
+  }
+
+  private queueSheet(sheet: FxSheetName, color: ColorEntry | null): void {
+    this.toBake.push({ asset: 'fx', run: () => this.sprites.sheet(sheet, color) });
+  }
+
+  /** Tints a list of pictures in a colour over the next frames, unless that was asked for before. */
+  private queueSheets(sheets: readonly FxSheetName[], color: ColorEntry): void {
+    let seen = this.queued.get(sheets);
+    if (!seen) this.queued.set(sheets, (seen = new Set()));
+    if (seen.has(color.id)) return;
+    seen.add(color.id);
+    for (const sheet of sheets) this.queueSheet(sheet, color);
+  }
+
+  /** One picture per frame, once its asset is decoded; whatever is needed sooner is made on the spot. */
+  private bakeNext(): void {
+    for (let i = 0; i < this.toBake.length; i++) {
+      const job = this.toBake[i];
+      if (!this.gfx.ready(job.asset)) continue;
+      this.toBake.splice(i, 1);
+      job.run();
+      return;
+    }
   }
 
   render(now: number, targets: RenderTarget[], hud: HudRenderState): void {
@@ -452,6 +537,7 @@ export class FxEngine implements FxEngineApi {
     this.processCommands(now);
     this.particles.update(dt);
     this.near.update(dt);
+    this.vapour.update(dt);
     this.gun.update(now, dt, hud);
     this.emitReload();
     this.crosshair.update(dt);
@@ -475,11 +561,11 @@ export class FxEngine implements FxEngineApi {
     this.drawScorches(ctx, now);
     this.drawShields(ctx, targets, now);
     this.drawRipples(ctx, now);
-    this.drawNameplates(ctx, targets, now, dt);
     drawParticles(ctx, this.particles, this.colors, this.sprites);
     this.drawRings(ctx, now);
     this.drawFlashes(ctx, now);
     this.drawTracers(ctx, now);
+    this.drawNameplates(ctx, targets, now, dt); // over the effects: names must stay readable
     if (hud.pointers && hud.pointers.length > 0) {
       this.drones.drawPointers(ctx, hud.pointers, now, dpr, this.shake.x * dpr, this.shake.y * dpr);
       for (let i = 0; i < hud.pointers.length; i++) {
@@ -497,6 +583,7 @@ export class FxEngine implements FxEngineApi {
     const reloadP = hud.reloading;
     this.crosshair.draw(ctx, this.w / 2, this.h / 2, hud.crosshair, aimedLabel, now, reloadP, accent, hud.dead ? 0.25 : 1);
     if (!scoped && hud.showWeapon) {
+      this.drawVapour(ctx);
       this.gun.draw(ctx, now, this.p0);
       drawParticles(ctx, this.near, this.colors, this.sprites);
     }
@@ -507,6 +594,7 @@ export class FxEngine implements FxEngineApi {
     ctx.globalCompositeOperation = 'source-over';
 
     this.collectGarbage(now);
+    this.bakeNext();
   }
 
   fire(weapon: AnyWeaponId, aimPoint: Vec2, hit: LocalHitInfo | null, color: string): void {
@@ -577,6 +665,7 @@ export class FxEngine implements FxEngineApi {
     this.ripples.length = 0;
     this.particles.clear();
     this.near.clear();
+    this.vapour.clear();
     this.screen.clear();
     this.gun.clear();
     this.crosshair.clear();
@@ -588,7 +677,7 @@ export class FxEngine implements FxEngineApi {
 
   /** Live particle count (diagnostics / tests). */
   get particleCount(): number {
-    return this.particles.count + this.near.count;
+    return this.particles.count + this.near.count + this.vapour.count;
   }
 
   /** Number of live non-particle effects (diagnostics / tests). */
@@ -666,7 +755,10 @@ export class FxEngine implements FxEngineApi {
       ts.alpha = clamp01(finiteOr(t.alpha, 1));
       ts.label = t.label;
       ts.isDrone = !!t.drone;
-      if (t.label) ts.color = this.colors.get(t.label.color);
+      if (t.label) {
+        ts.color = this.colors.get(t.label.color);
+        this.queueSheets(REMOTE_SHEETS, ts.color);
+      }
     }
   }
 
@@ -787,7 +879,7 @@ export class FxEngine implements FxEngineApi {
     }
     this.gun.fire(weapon, now, ix, iy);
     this.tracers.push({ t0: now, life: tr.life, x0: mx, y0: my, x1: ix, y1: iy, color: col, width: tr.width, streak: tr.streak, height: tr.height, frame: tr.frame, weapon });
-    this.muzzleWisp(weapon, mx, my);
+    this.muzzleWisp(weapon);
     if (hit && ts) {
       this.impact(hit.trackId, hit.anchor.u, hit.anchor.v, ix, iy, col, weapon, hit.zone, now, Math.atan2(my - iy, mx - ix));
     } else {
@@ -997,14 +1089,13 @@ export class FxEngine implements FxEngineApi {
     if (burst && !this.sprites.sheet(sheet, color)) this.rings.push({ t0: now, life: 240, at: { ...at }, color, r0: 3, r1: size * 0.36 });
   }
 
-  /** The shot hit a wall or nothing at all: a smaller burst, sparks falling off it, a brief burn and a little dust. */
+  /** The shot hit a wall or nothing at all: a smaller burst, sparks falling off it and a little dust. No
+   *  burn mark: the engine does not know where the wall is, so a mark would slide over it while the phone turns. */
   private missPuff(x: number, y: number, col: ColorEntry, weapon: AnyWeaponId, now: number, dir: number): void {
     const rng = this.rng;
     const { sheet, power, size, life } = IMPACT[weapon];
     const k = Math.sqrt(power);
     this.flash(sheet, this.attach(-1, 0, 0, x, y), col, size * 0.75, life, now, dir);
-    // Fixed on the screen while the camera moves, so it goes quickly.
-    if (this.scorches.length < MAX_SCORCHES) this.scorches.push({ t0: now, life: 420, at: this.attach(-1, 0, 0, x, y), color: col, size: 6 * k, rot: rng.range(0, Math.PI * 2) });
     for (let i = 0; i < 5; i++) {
       const ang = rng.range(0, Math.PI * 2);
       const sp = rng.range(60, 210) * k;
@@ -1014,18 +1105,33 @@ export class FxEngine implements FxEngineApi {
   }
 
   /** Thin vapour leaving the muzzle just after the discharge. */
-  private muzzleWisp(weapon: AnyWeaponId, x: number, y: number): void {
+  private muzzleWisp(weapon: AnyWeaponId): void {
     if (this.reducedMotion || !this.gun.isVisible) return;
     const rng = this.rng;
     const n = WISPS[weapon];
+    this.vapourWeapon = weapon;
     for (let i = 0; i < n; i++) {
       if (n < 1 && rng.next() > n) return;
-      const life = rng.range(0.4, 0.65) + 0.06 * n;
-      this.particles.spawn(PK_SMOKE, 0, x + rng.range(-3, 3), y + rng.range(-3, 1), rng.range(-14, 6), -rng.range(24, 48), life, rng.range(6, 9) + n, 1.6, -14, rng.next(), 0.05 + i * 0.06);
+      const life = rng.range(0.4, 0.6) + 0.06 * n;
+      this.vapour.spawn(PK_SMOKE, 0, rng.range(-1, 3), rng.range(-1, 3), rng.range(-8, 4), -rng.range(16, 32), life, rng.range(5, 7) + n, 1.6, -14, rng.next(), 0.03 + i * 0.07);
     }
   }
 
-  /** Reload details at the energy cell: a puff of vapour and two sparks as it leaves, sparks as the new one locks. */
+  /** The vapour hangs on the muzzle, behind the gun; it goes with the weapon. */
+  private drawVapour(ctx: CanvasRenderingContext2D): void {
+    if (this.vapour.count === 0) return;
+    if (!this.gun.isVisible || this.gun.currentWeapon !== this.vapourWeapon) {
+      this.vapour.clear();
+      return;
+    }
+    this.gun.muzzle(this.p2);
+    ctx.save();
+    ctx.translate(this.p2.x, this.p2.y);
+    drawParticles(ctx, this.vapour, this.colors, this.sprites);
+    ctx.restore();
+  }
+
+  /** Reload details at the energy cell: a breath of vapour off its edge as it leaves, sparks as the new one locks. */
   private emitReload(): void {
     const cue = this.gun.reloadCue(this.p2);
     if (cue === 0 || this.reducedMotion) return;
@@ -1033,13 +1139,14 @@ export class FxEngine implements FxEngineApi {
     const { x, y } = this.p2;
     const col = this.colors.get(weaponDef(this.gun.currentWeapon).accent);
     if (cue === 1) {
-      for (let i = 0; i < 3; i++) this.near.spawn(PK_SMOKE, 0, x, y, rng.range(-26, 26), rng.range(-34, 6), rng.range(0.45, 0.7), rng.range(9, 13), 2, -16, rng.next(), i * 0.04);
+      // From the upper edge and upwards: the opening and its dial stay clear.
+      for (let i = 0; i < 2; i++) this.near.spawn(PK_SMOKE, 0, x + rng.range(-8, 8), y - 14, rng.range(-10, 10), -rng.range(26, 40), rng.range(0.4, 0.55), rng.range(6, 8), 1.6, -16, rng.next(), i * 0.06);
+      return;
     }
-    const n = cue === 1 ? 3 : 6;
-    for (let i = 0; i < n; i++) {
+    for (let i = 0; i < 6; i++) {
       const ang = rng.range(0, Math.PI * 2);
       const sp = rng.range(70, 190);
-      this.near.spawn(PK_SPARK, i % 3 === 0 ? this.white.id : col.id, x + Math.cos(ang) * 9, y + Math.sin(ang) * 9, Math.cos(ang) * sp, Math.sin(ang) * sp - 40, rng.range(0.12, 0.26), 0.8, 4, 800, rng.next());
+      this.near.spawn(PK_SPARK, i % 3 === 0 ? this.white.id : col.id, x + Math.cos(ang) * 17, y + Math.sin(ang) * 17, Math.cos(ang) * sp, Math.sin(ang) * sp - 40, rng.range(0.12, 0.26), 0.8, 4, 800, rng.next());
     }
   }
 
@@ -1116,17 +1223,19 @@ export class FxEngine implements FxEngineApi {
         else this.outlinePoint(body, this.p1);
         const side = this.p1.x < cx ? -1 : 1;
         const r = rng.next();
-        // Few large, many small.
-        const size = r < 0.08 ? rng.range(15, 21) : r < 0.34 ? rng.range(8, 12) : rng.range(3.4, 6);
         const at = clamp01((feet - this.p1.y) / (feet - top));
+        // From the head they leave sideways and soon, instead of rising into the nameplate.
+        const lift = 1 - 0.8 * smoothstep(0.55, 0.9, at);
+        // Few large, many small; only small ones cross the face.
+        const size = at < 0.82 && r < 0.08 ? rng.range(15, 21) : r < 0.34 ? rng.range(8, 12) * (at < 0.82 ? 1 : 0.6) : rng.range(3.4, 6);
         this.particles.spawn(
           PK_PIXEL,
           rng.next() < 0.86 ? victim.id : attacker.id,
           this.p1.x,
           this.p1.y,
-          side * rng.range(4, 74) * s + rng.range(-14, 14) * s,
-          -rng.range(110, 340) * s,
-          rng.range(0.16, 0.3) + size * 0.018,
+          side * rng.range(4, 74) * (2 - lift) * s + rng.range(-14, 14) * s,
+          -rng.range(110, 340) * lift * s,
+          (rng.range(0.16, 0.3) + size * 0.018) * (0.6 + 0.4 * lift),
           size * s,
           2.4,
           -40 * s,
@@ -1135,7 +1244,6 @@ export class FxEngine implements FxEngineApi {
           ((Math.acos(1 - 2 * at) / Math.PI) * DEREZ_MS) / 1000,
         );
       }
-      this.reserveDerez(body);
       this.bodyFlashes.push({ t0: now, life: DEREZ_MS, trackId: ts.id, color: victim, strength: 1, derez: true });
     }
     // The stamp waits for the effect and stays below it: the nameplate already says who is out.
@@ -1337,131 +1445,66 @@ export class FxEngine implements FxEngineApi {
     ctx.globalCompositeOperation = 'source-over';
   }
 
-  /** Makes the scratch picture for a dissolving body large enough, with room for it to come closer. Kept afterwards. */
-  private reserveDerez(b: BodyShapes): void {
-    const bb = this.bodyBounds(b, b.scale * 0.1, this.bounds);
-    const w = Math.max(1, (bb.x1 - bb.x0) * 1.2 * this.dpr);
-    const h = Math.max(1, (bb.y1 - bb.y0) * 1.2 * this.dpr);
-    const k = Math.min(1, Math.sqrt(DEREZ_MAX_PX / (w * h)));
-    const cw = Math.ceil(w * k);
-    const ch = Math.ceil(h * k);
-    const c = this.derezCanvas;
-    if (!c || c.width < cw || c.height < ch) this.derezCanvas = this.create(Math.max(cw, c?.width ?? 0), Math.max(ch, c?.height ?? 0));
-  }
-
   /**
-   * Kill: above the dissolve line the player is covered by a fine hatch whose outline is drawn only near the line; the
-   * line itself is torn into columns and glows for a moment. Nothing is drawn below it.
+   * Kill: a thin, broken line rises from the feet to the shoulders and dissolves the player. A fine hatch covers the body
+   * just above it and is lost with the distance; nothing is drawn below the line or on the face. Both pictures are ready
+   * (SpriteCache) and only cut to the body here: a scratch canvas per frame cost 12 ms.
    */
   private drawDerez(ctx: CanvasRenderingContext2D, ts: TrackState, col: ColorEntry, k: number, fade: number): void {
-    const c = this.derezCanvas;
-    if (!c || fade <= 0) return;
+    const sheet = this.sprites.sheet('derez', col);
+    if (!sheet || fade <= 0) return; // the shards alone then
     const b = ts.body;
-    const s = fxScale(b.scale);
     const { x0, y0, x1, y1 } = this.bodyBounds(b, b.scale * 0.08, this.bounds);
     if (!(x1 - x0 > 2 && y1 - y0 > 2)) return;
-    const R = Math.min(this.dpr, c.width / (x1 - x0), c.height / (y1 - y0));
-    const g = get2d(c);
-    const dz = this.dz;
-    dz.x0 = x0;
-    dz.y0 = y0;
-    dz.x1 = x1;
-    dz.y1 = y1;
-    dz.res = R;
-    dz.line = lerp(y1, y0, (1 - Math.cos(k * Math.PI)) / 2);
-    dz.tear = s;
-    dz.fade = fade;
-    const calm = this.reducedMotion ? 1 - k : Math.min(1, k * 8);
-    this.clearDerez(g, c);
-    this.paintBody(g, b, col.css, 0);
-    if (!this.reducedMotion) {
-      // Lit edge: a hard line with a short falloff above it.
-      this.blitDerez(ctx, c, 1, -2.5, 0);
-      this.blitDerez(ctx, c, 0.5, -7 * s, -2.5);
-      this.blitDerez(ctx, c, 0.16, -18 * s, -7 * s);
-    }
-    g.globalCompositeOperation = 'destination-out';
-    g.strokeStyle = '#000';
-    g.lineWidth = 2.1;
-    g.beginPath();
-    const h = y1 - y0;
-    for (let x = x0 - h; x < x1; x += 4.4) {
-      g.moveTo(x, y1);
-      g.lineTo(x + h, y0);
-    }
-    g.stroke();
-    this.blitDerez(ctx, c, 0.5 * calm, -64 * s, 0);
-    if (!this.reducedMotion) this.blitDerez(ctx, c, 0.24 * calm, -1e4, -64 * s);
-    this.clearDerez(g, c);
-    this.paintBody(g, b, col.css, 1.5);
-    g.globalCompositeOperation = 'destination-out';
-    this.paintBody(g, b, '#000', 0);
-    g.globalCompositeOperation = 'source-over';
-    // The outline is strongest at the line and lost a little above it.
-    if (this.reducedMotion) this.blitDerez(ctx, c, 0.7 * calm, 0, 0);
-    else {
-      this.blitDerez(ctx, c, 0.95 * calm, -26 * s, 0);
-      this.blitDerez(ctx, c, 0.55 * calm, -56 * s, -26 * s);
-      this.blitDerez(ctx, c, 0.28 * calm, -96 * s, -56 * s);
-      this.blitDerez(ctx, c, 0.1 * calm, -1e4, -96 * s);
-    }
-    ctx.globalAlpha = 1;
-  }
-
-  /** Empties the scratch picture and maps screen coordinates to it. */
-  private clearDerez(g: CanvasRenderingContext2D, c: HTMLCanvasElement): void {
-    const { res, x0, y0 } = this.dz;
-    g.setTransform(1, 0, 0, 1, 0, 0);
-    g.globalCompositeOperation = 'source-over';
-    g.globalAlpha = 1;
-    g.clearRect(0, 0, c.width, c.height);
-    g.setTransform(res, 0, 0, res, -x0 * res, -y0 * res);
-  }
-
-  /** Copies the rows [from, to) relative to the torn line; with reduced motion the whole picture. */
-  private blitDerez(ctx: CanvasRenderingContext2D, c: HTMLCanvasElement, alpha: number, from: number, to: number): void {
-    const { x0, y0, x1, y1, res, line, tear, fade } = this.dz;
-    ctx.globalAlpha = clamp01(alpha * fade);
+    ctx.save();
+    ctx.beginPath();
+    this.traceBody(ctx, b);
+    ctx.clip();
+    // Everything but the face (the neck reaches into it).
+    ctx.beginPath();
+    ctx.rect(x0, y0, x1 - x0, y1 - y0);
+    ctx.arc(b.head.c.x, b.head.c.y, b.head.r * 1.25, 0, Math.PI * 2);
+    ctx.clip('evenodd');
     if (this.reducedMotion) {
-      ctx.drawImage(c, 0, 0, (x1 - x0) * res, (y1 - y0) * res, x0, y0, x1 - x0, y1 - y0);
-      return;
+      // A still hatch over the whole body that fades out.
+      ctx.globalAlpha = clamp01(0.45 * (1 - k) * fade);
+      ctx.strokeStyle = col.css;
+      ctx.lineWidth = HATCH_LINE;
+      ctx.beginPath();
+      const h = y1 - y0;
+      for (let x = x0 - h; x < x1; x += HATCH_STEP) {
+        ctx.moveTo(x, y1);
+        ctx.lineTo(x + h, y0);
+      }
+      ctx.stroke();
+    } else {
+      const line = lerp(y1, y0, (1 - Math.cos(k * Math.PI)) / 2);
+      const width = Math.max(DEREZ_WIDTH * fxScale(b.scale), x1 - x0);
+      ctx.globalAlpha = clamp01(fade);
+      drawSheet(ctx, sheet, 1, (x0 + x1) / 2, line, width);
+      drawSheet(ctx, sheet, 0, (x0 + x1) / 2, line, width);
     }
-    const colW = (x1 - x0) / DEREZ_COLS;
-    for (let i = 0; i < DEREZ_COLS; i++) {
-      const at = line + DEREZ_TEAR[i] * tear;
-      const ya = Math.max(y0, at + from);
-      const yb = Math.min(y1, at + to);
-      if (yb - ya < 0.5) continue;
-      ctx.drawImage(c, i * colW * res, (ya - y0) * res, colW * res, (yb - ya) * res, x0 + i * colW, ya, colW, yb - ya);
-    }
+    ctx.restore();
   }
 
-  /** The body as one opaque shape, `grow` px larger all around, with rounded shoulders and hips. */
-  private paintBody(g: CanvasRenderingContext2D, b: BodyShapes, css: string, grow: number): void {
-    g.lineCap = 'round';
-    g.lineJoin = 'round';
-    g.strokeStyle = css;
-    g.fillStyle = css;
-    for (let k = 0; k < b.limbs.length; k++) {
-      const c = b.limbs[k];
-      g.lineWidth = (c.r + grow) * 2;
-      g.beginPath();
-      g.moveTo(c.a.x, c.a.y);
-      g.lineTo(c.b.x, c.b.y);
-      g.stroke();
+  /** Adds the body below the head to the path: limbs, trunk and its rounded corners, all wound the same way (one union). */
+  private traceBody(ctx: CanvasRenderingContext2D, b: BodyShapes): void {
+    for (let k = 0; k < b.limbs.length; k++) traceCapsule(ctx, b.limbs[k].a, b.limbs[k].b, b.limbs[k].r);
+    const n = b.torso.length;
+    if (n < 3) return;
+    let area = 0;
+    for (let k = 0; k < n; k++) {
+      const p = b.torso[k];
+      const q = b.torso[(k + 1) % n];
+      area += p.x * q.y - q.x * p.y;
+      traceCapsule(ctx, p, q, b.scale * 0.07);
     }
-    if (b.torso.length > 2) {
-      g.beginPath();
-      g.moveTo(b.torso[0].x, b.torso[0].y);
-      for (let k = 1; k < b.torso.length; k++) g.lineTo(b.torso[k].x, b.torso[k].y);
-      g.closePath();
-      g.fill();
-      g.lineWidth = b.scale * 0.14 + grow * 2;
-      g.stroke();
+    for (let k = 0; k < n; k++) {
+      const p = b.torso[area >= 0 ? k : n - 1 - k];
+      if (k === 0) ctx.moveTo(p.x, p.y);
+      else ctx.lineTo(p.x, p.y);
     }
-    g.beginPath();
-    g.arc(b.head.c.x, b.head.c.y, b.head.r + grow, 0, Math.PI * 2);
-    g.fill();
+    ctx.closePath();
   }
 
   /** Low-resolution scratch buffer for body flashes, (re)allocated when the screen size changes. */
@@ -1741,7 +1784,7 @@ export class FxEngine implements FxEngineApi {
         tail = sheet ? 0 : k > 0.2 ? easeInQuad(clamp01((k - 0.2) / 0.5)) : 0;
       } else {
         // A bolt of `streak` x the shot travelling out to the target.
-        const travel = easeOutCubic(clamp01(k / 0.7));
+        const travel = easeOutQuad(clamp01(k / 0.7));
         head = clamp01(travel * (1 + tr.streak));
         tail = clamp01(head - tr.streak);
         if (k >= 0.7) tail = clamp01(tail + (k - 0.7) / 0.3);

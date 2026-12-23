@@ -8,7 +8,7 @@ textures or HDRIs, fixed seeds, no `.blend` files. The app needs none of this at
 assets/blender/render.py          the one command: renders assets, writes sprites + manifests
 assets/blender/nt3d/              shared library (camera, modelling kit, materials, lighting, layers, tracks)
 assets/blender/models/<id>.py     one script per asset
-assets/blender/effects.py         paints the effect sprites (muzzle bursts, shots, impacts, marks, shield, smoke, shards)
+assets/blender/effects.py         paints the effect sprites (muzzle bursts, shots, impacts, marks, shield, smoke, shards, kill line)
 assets/blender/hud_pictures.py    simplified side view of each weapon for the HUD weapon panel
 client/src/assets/hud/<weapon>.webp   those pictures (generated)
 client/src/assets/gfx/<id>.json   its manifest (generated)
@@ -26,6 +26,7 @@ uv pip install --python .venv-blender/bin/python bpy==5.3.1 pillow
 .venv-blender/bin/python assets/blender/render.py blaster          # one asset, final quality
 .venv-blender/bin/python assets/blender/render.py --all            # everything
 .venv-blender/bin/python assets/blender/render.py blaster --preview --out /tmp/p --debug /tmp/d
+.venv-blender/bin/python assets/blender/render.py rifle --tracks   # only tracks and reload pose, no rendering
 .venv-blender/bin/python assets/blender/hud_pictures.py            # weapon panel pictures (numpy + pillow only)
 .venv-blender/bin/python assets/blender/effects.py                 # effect sprites (numpy + pillow only)
 .venv-blender/bin/python assets/blender/render.py --check          # camera self-test
@@ -42,14 +43,15 @@ uv pip install --python .venv-blender/bin/python bpy==5.3.1 pillow
 2. Iterate with `--preview --out ... --debug ...`, then render it for real.
 3. Nothing else to register: `gfx.ts` collects manifests and images by glob, `GunView` uses a gun as soon as its
    sprites exist (a renderer for a prop asks `store.ready(id)`, then `manifest(id)` / `image(layer)`, bakes once per
-   size with `bakeGfx` and keeps a fallback until then), and the build precaches every `.webp`. Different assets never touch the same file.
-4. `npx vitest run client/src/fx/gfx.test.ts` checks the manifest, orphaned files and the budgets.
+   size with `bakeGfx` and keeps a fallback until then; targets must stay visible, a gun without sprites is simply not drawn), and the build precaches every `.webp`. Different assets never touch the same file.
+4. `npx vitest run client/src/fx/gfx.test.ts` checks the manifest, orphaned files and the download budget; `memory.test.ts` checks memory.
 
 ## Coordinates and camera
-- Author in **game space**: x right, y up, z forward (barrel), about 10 cm per unit, the same as `gunModel.ts`. The
+- Author in **game space**: x right, y up, z forward (barrel), about 10 cm per unit. The
   library converts to Blender. All kit functions take and return game space; only raw `bpy` calls need the swap
   `(x, y, z) -> (x, z, y)`.
-- `Gun(placement=Placement(yaw, pitch, roll, tx, ty, tz), focal=1.7)` is exactly `placePoint()` + `project()`.
+- `Gun(placement=Placement(yaw, pitch, roll, tx, ty, tz), focal=1.7)` is `place()` + `project()` in
+  `nt3d/view.py`.
   `render.py --check` proves it: a lamp at a model point is rendered within 0.05 px of the predicted pixel.
 - The projection centre of a gun is the screen centre, so the barrel points at the crosshair. Keep `tx`, `ty`, `tz`
   close to the existing values: the gun must not cover more of the centre / right than before.
@@ -66,6 +68,8 @@ anti-aliased seams, so at rest the stack equals one full render.
 - `standalone=True, rest=0`: a part that flies free (a loose cell). Rendered alone and drawn only by its tracks.
 - `shadow=False`: does not darken the layers below, for parts that get lifted off.
 - An opening that moves (the slide's rear opening) needs something dark behind it: see the `bore` layer.
+- `Gun(swap=Swap(layer, out, into))` tells the engine when a loose cell leaves and the new one locks in (smoke, sparks).
+  `out=None` when the model shows the smoke itself, like the pistol's `haze` layer.
 - `hide_mirrored=True`: readable text. The left-handed layout mirrors the gun; prefer symbols.
 - `disc=True`: `rot` keys turn the part about its own barrel-parallel axis, so a wheel seen at an angle stays a
   foreshortened circle. Keep the part flat, and use `standalone=True` so that no baked shadow turns with it (see the
@@ -85,7 +89,8 @@ Tracks are lists of `key(at, move=, screen=, rot=, alpha=, ease=)`:
 
 `move` is in model units and becomes a screen offset plus a perspective scale at the layer's `pivot`; choose the pivot
 at the depth that matters most. `Pose(dip_x, dip_y, rot)` is how the whole gun moves at the bottom of the reload (the
-defaults lower it almost out of view; use a small dip when the cell swap is worth seeing). With reduced motion the
+defaults lower it almost out of view). The area around the crosshair must clear during a reload, because opponents
+stand there: about `dip_y=0.2` for a tall gun, with the cell swap played beside the gun (`rifle.py`, `rail.py`). With reduced motion the
 layers keep still. `GunView` already adds recoil, sway, switching and the muzzle burst: do not repeat them in tracks.
 
 ## Look
@@ -107,7 +112,10 @@ colour and never a grey line) and the hot core.
 `SpriteCache.sheet(name, colour)` (`client/src/fx/sprites.ts`) puts a pair together once per colour, and
 `drawSheet()` draws a frame, `drawStrip()` stretches a bolt or the Rail Lance beam between two points. Directions: muzzle
 bursts point along +x with the muzzle at the manifest origin, and `GunView` turns them along the shot and draws them
-behind the gun; impacts (one sheet per weapon) throw their spray along +x, back towards the shooter. The light of a
+behind the gun; impacts (one sheet per weapon) throw their spray along +x, back towards the shooter. Pistol and rifle
+bursts have a feathered edge (`frames(..., feather)`) instead of the dark rim, which looked cut out on a bright wall.
+`derez` holds the line that dissolves an eliminated player and the fade of the hatch above it; `FxEngine.drawDerez()` cuts
+both to the body once per frame. Muzzle vapour is positioned relative to the muzzle, so it follows the recoil. The light of a
 muzzle burst on the gun is not a sprite: `GunView` brightens its own baked layers around the muzzle once. Check with
 `--out <dir> --debug <dir>`: every frame on a bright wall, on dark clothing and on mid grey.
 
@@ -121,4 +129,10 @@ to 430 device px at the DPR cap of 2: the sprite is scaled down about 1.5 times,
 The largest case, a tablet at 420 CSS px, needs 840 px and is scaled up 1.3 times. Props: `ref_px` = about 2.5 times
 their usual drawn CSS size.
 
-All sprites together: at most 1.0 MB to download and 40 MB decoded (checked by `gfx.test.ts`).
+All sprites together: at most 1.0 MB to download (`gfx.test.ts`). Decoded images and every canvas of the overlay together:
+at most 40 MB in a match on a common phone (`memory.test.ts`). `GunView` frees the images of a gun once it is copied, and the
+drone's images are only kept in practice. Frame counts are laid out without empty cells, and layers with the same picture
+share one file.
+
+Drone parts must stay near the hit shapes in `client/src/game/droneBody.ts` (`drone.test.ts`): a solid part outside them
+looks hit but is not.

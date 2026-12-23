@@ -2,10 +2,10 @@
   "id": "crystal",
   "kind": "prop",
   "refPx": 250,
-  "bytes": 157252,
+  "bytes": 163438,
   "points": {},
   "layers": [
     {"name": "cradle", "file": "crystal.cradle.webp", "x": -0.512, "y": -0.308, "w": 1.024, "h": 1.032, "px": [256, 258], "pivot": [0.0, -0.0], "rest": 1.0},
-    {"name": "spin", "file": "crystal.spin.webp", "x": -0.408, "y": -0.7, "w": 0.816, "h": 1.268, "px": [204, 317], "frames": {"count": 20, "cols": 6}, "pivot": [0.0, -0.0], "rest": 1.0}
+    {"name": "spin", "file": "crystal.spin.webp", "x": -0.408, "y": -0.7, "w": 0.816, "h": 1.264, "px": [204, 316], "frames": {"count": 20, "cols": 5}, "pivot": [0.0, -0.0], "rest": 1.0}
   ]
 }

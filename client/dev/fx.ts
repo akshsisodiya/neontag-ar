@@ -13,8 +13,9 @@
 // The bundled fonts the app shell loads before a match (canvas text uses the same family names).
 import '@fontsource-variable/inter';
 import '@fontsource-variable/inter-tight';
-import { PLAYER_COLORS, SPAWN_PROTECTION_MS, WEAPONS, WEAPON_IDS, WEAPON_SWITCH_MS } from '../../shared/constants';
-import type { HitZone, WeaponId } from '../../shared/constants';
+import { BONUS_WEAPON_IDS, PLAYER_COLORS, SPAWN_PROTECTION_MS, WEAPONS, WEAPON_IDS, WEAPON_SWITCH_MS } from '../../shared/constants';
+import type { AnyWeaponId, HitZone } from '../../shared/constants';
+import { weaponDef } from '../../shared/rules';
 import { Haptics } from '../src/audio/Haptics';
 import { Sfx } from '../src/audio/Sfx';
 import { FxEngine } from '../src/fx/FxEngine';
@@ -90,7 +91,7 @@ interface Person {
 
 interface Me {
   color: string;
-  weapon: WeaponId;
+  weapon: AnyWeaponId;
   health: number;
   alive: boolean;
   respawnAt: number | null;
@@ -434,13 +435,13 @@ function primary(): Person | undefined {
   return people[0];
 }
 
-function setWeaponNow(w: WeaponId): void {
+function setWeaponNow(w: AnyWeaponId): void {
   if (me.weapon === w) return;
   me.weapon = w;
   me.zoom = 1;
 }
 
-function fire(zone: HitZone | 'miss' = 'torso', weapon: WeaponId = me.weapon, who: Person | undefined = primary()): void {
+function fire(zone: HitZone | 'miss' = 'torso', weapon: AnyWeaponId = me.weapon, who: Person | undefined = primary()): void {
   if (!me.alive) return;
   setWeaponNow(weapon);
   const body = who?.body ?? null;
@@ -469,13 +470,13 @@ function fire(zone: HitZone | 'miss' = 'torso', weapon: WeaponId = me.weapon, wh
   }
 }
 
-function resolveShot(p: Person, hit: LocalHitInfo, weapon: WeaponId): void {
+function resolveShot(p: Person, hit: LocalHitInfo, weapon: AnyWeaponId): void {
   if (!p.alive || isProtected(p)) {
     engine.blocked(p.trackId, hit.anchor);
     sfx.play('blocked');
     return;
   }
-  const dmg = WEAPONS[weapon].damage[hit.zone];
+  const dmg = weaponDef(weapon).damage[hit.zone];
   p.health = Math.max(0, p.health - dmg);
   const killed = p.health === 0;
   if (killed) {
@@ -568,13 +569,13 @@ function respawnPerson(p: Person): void {
 function reload(): void {
   if (!me.alive) return;
   me.reloadStart = vt;
-  me.reloadMs = WEAPONS[me.weapon].reloadMs;
+  me.reloadMs = weaponDef(me.weapon).reloadMs;
   engine.reload(me.weapon, me.reloadMs);
   sfx.play('reload');
 }
 
-function switchWeapon(w?: WeaponId): void {
-  const next = w ?? WEAPON_IDS[(WEAPON_IDS.indexOf(me.weapon) + 1) % WEAPON_IDS.length];
+function switchWeapon(w?: AnyWeaponId): void {
+  const next = w ?? WEAPON_IDS[((WEAPON_IDS as readonly AnyWeaponId[]).indexOf(me.weapon) + 1) % WEAPON_IDS.length];
   if (next === me.weapon) return;
   me.weapon = next;
   me.zoom = 1;
@@ -586,7 +587,7 @@ function switchWeapon(w?: WeaponId): void {
 
 function scope(on?: boolean): void {
   const want = on ?? me.zoom <= 1;
-  me.zoom = want && me.alive ? WEAPONS[me.weapon].zoom : 1;
+  me.zoom = want && me.alive ? weaponDef(me.weapon).zoom : 1;
 }
 
 // ---------------------------------------------------------------------------
@@ -739,12 +740,16 @@ interface MeasureResult {
   flushed: boolean;
 }
 
+/** What measure() plays: everything at once, or one part of it. */
+type MeasureCase = 'heavy' | 'rest' | 'fire' | 'kill' | 'shield' | 'reload';
+
 /**
- * Renders `frames` frames back-to-back under sustained heavy effects (rifle hits every 6 frames,
- * a kill de-rez every 25 frames) and reports the render() cost. With flush=true every frame is
- * forced to rasterise (getImageData) so GPU/raster time is included too.
+ * Renders `frames` frames back-to-back and reports the render() cost. 'heavy': rifle hits every 6 frames and a kill
+ * every 25 frames; 'fire' / 'kill': only these; 'shield': the local player and everybody else protected; 'reload':
+ * always reloading; 'rest': nothing happens. With flush=true every frame is forced to rasterise (getImageData) so
+ * GPU/raster time is included too.
  */
-function measure(frames = 300, flush = false): MeasureResult {
+function measure(frames = 300, flush = false, what: MeasureCase = 'heavy'): MeasureResult {
   const wasPaused = paused;
   paused = true;
   const p = primary();
@@ -755,15 +760,17 @@ function measure(frames = 300, flush = false): MeasureResult {
   let maxParticles = 0;
   for (let i = 0; i < frames; i++) {
     vt += FRAME_MS;
+    const until = what === 'shield' ? vt + 1000 : null;
+    me.protectedUntil = until;
+    if (what === 'reload' && vt - me.reloadStart >= me.reloadMs) reload();
     if (p) {
-      p.protectedUntil = null;
       if (!p.alive) respawnPerson(p);
-      p.protectedUntil = null;
-      if (i % 6 === 0) {
+      for (const q of people) q.protectedUntil = until;
+      if ((what === 'heavy' || what === 'fire') && i % 6 === 0) {
         p.health = 100;
         fire(i % 12 === 0 ? 'head' : 'torso', 'rifle', p);
       }
-      if (i % 25 === 0) {
+      if ((what === 'heavy' || what === 'kill') && i % 25 === 0) {
         p.health = 100;
         engine.remoteImpact(p.trackId, null, 'torso', THIRD_PARTY_COLOR, true);
       }
@@ -821,7 +828,7 @@ function select<T extends string>(r: HTMLElement, options: readonly T[], value: 
 
 function buildPanel(): void {
   const weapons = row('Weapon');
-  for (const w of WEAPON_IDS) button(weapons, WEAPONS[w].name, () => switchWeapon(w));
+  for (const w of [...WEAPON_IDS, ...BONUS_WEAPON_IDS]) button(weapons, weaponDef(w).name, () => switchWeapon(w));
   button(weapons, 'Reload', () => reload());
   button(weapons, 'Scope', () => scope());
 
@@ -931,7 +938,7 @@ export interface FxHarnessApi {
   resume(): void;
   advance(ms: number): void;
   time(): number;
-  fire(zone?: HitZone | 'miss', weapon?: WeaponId): void;
+  fire(zone?: HitZone | 'miss', weapon?: AnyWeaponId): void;
   kill(): void;
   blocked(): void;
   remoteFire(): void;
@@ -941,7 +948,7 @@ export interface FxHarnessApi {
   death(): void;
   respawn(): void;
   reload(): void;
-  switchWeapon(w?: WeaponId): void;
+  switchWeapon(w?: AnyWeaponId): void;
   scope(on?: boolean): void;
   setLowHealth(v: number | null): void;
   setSelfProtected(on: boolean): void;
@@ -954,7 +961,7 @@ export interface FxHarnessApi {
   setWeaponVisible(on: boolean): void;
   setLatency(ms: number): void;
   ui(show: boolean): void;
-  measure(frames?: number, flush?: boolean): MeasureResult;
+  measure(frames?: number, flush?: boolean, what?: MeasureCase): MeasureResult;
   state(): { vt: number; particles: number; effects: number; me: Me; people: Array<Omit<Person, 'landmarks' | 'body'>>; hud: HudRenderState };
   bodies(): Array<BodyShapes | null>;
 }

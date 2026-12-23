@@ -16,6 +16,13 @@ export function get2d(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
   return ctx;
 }
 
+/** Gives a canvas's memory back at once: iOS keeps it until the garbage collector gets there. Never draw it again. */
+export function freeCanvas(canvas: HTMLCanvasElement | null | undefined): void {
+  if (!canvas) return;
+  canvas.width = 0;
+  canvas.height = 0;
+}
+
 /**
  * Appends a rounded-rectangle sub-path (uses arcTo so it works on every browser, including those
  * without CanvasRenderingContext2D.roundRect).

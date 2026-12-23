@@ -42,6 +42,7 @@ product owner's decision (see the open-decisions table in `docs/STATUS.md` and t
 | [0034](0034-bonus-targets-and-score.md) | Private server-scheduled bonus targets (Nova Cannon / shield / heal), score = 100 per kill + 25 per bonus with a score limit, protocol 2 accepting v1 clients | Accepted |
 | [0035](0035-graphite-ui-refresh.md) | Graphite UI refresh: tactical minimal look, one teal accent, bundled Inter / Inter Tight fonts, matte canvas effects (no additive blending), no blur over the camera | Accepted |
 | [0036](0036-identity-needs-outfit-evidence.md) | A name is a lock between one player and one person, made on outfit evidence and kept while only the face shows (refines 0004) | Accepted |
+| [0037](0037-rendered-game-assets.md) | Guns, drones, crystal and effects are sprites rendered offline from scripted Blender models, drawn by the Canvas 2D engine and never required for play | Accepted |
 
 ## Template
 ```markdown

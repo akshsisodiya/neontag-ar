@@ -1,23 +1,25 @@
 // First-person weapon view. Each weapon is a stack of pre-rendered layers (gfx.ts, #66: body, slide, energy cell, ...),
 // scaled once for the current screen size and animated with cheap 2D transforms: the whole gun (idle sway, recoil
 // springs, reload dip, switch lower/raise, death drop) and each layer by the tracks in its manifest (slide kick, cell
-// swap). A weapon whose sprites are missing or still loading is baked from its procedural model (gunModel.ts).
+// swap). While the sprites of a weapon are loading, or when they failed, no gun is drawn, but everything that hangs on
+// it (muzzle position, recoil, burst, tracer origin) works from the manifest, which is part of the bundle.
+//
+// The decoded images are given back once a gun is copied into its canvases (about 9 MB for all guns). A change of the
+// screen size decodes them again; until then the old copies are drawn stretched.
 //
 // The sprite is placed so that its projection centre lies on the screen centre: the barrel then
 // converges on the crosshair by perspective alone, exactly like a gun held in front of the camera.
 
-import { BONUS_WEAPONS, WEAPONS, WEAPON_IDS, WEAPON_SWITCH_MS } from '../../../shared/constants';
-import type { AnyWeaponId, WeaponId } from '../../../shared/constants';
-import { isBonusWeaponId, weaponDef } from '../../../shared/rules';
+import { BONUS_WEAPONS, WEAPONS, WEAPON_SWITCH_MS } from '../../../shared/constants';
+import type { AnyWeaponId } from '../../../shared/constants';
 import type { HudRenderState, Vec2 } from '../types';
 import type { CanvasFactory } from './canvas';
-import { get2d } from './canvas';
+import { freeCanvas, get2d } from './canvas';
 import type { ColorEntry, ColorTable } from './color';
 import type { Spring } from './easing';
 import { clamp, clamp01, easeInCubic, easeInOutCubic, easeOutCubic, springStep } from './easing';
-import type { GfxKey, GfxLayer, GfxPose, GfxStore } from './gfx';
+import type { GfxKey, GfxLayer, GfxManifest, GfxPose, GfxStore } from './gfx';
 import { bakeGfx, createGfxPose, gfx, sampleTrack, trackEnd } from './gfx';
-import { buildGunModel, drawGunBody, modelBounds, placePoint, project, shadeModel } from './gunModel';
 import type { Rng } from './rng';
 import type { SpriteCache } from './sprites';
 import { drawSheet } from './sprites';
@@ -50,16 +52,19 @@ interface GunSprite {
   gripY: number;
   muzzleX: number;
   muzzleY: number;
-  /** Where and when (reload progress) the energy cell leaves and enters the gun; null without a loose cell layer. */
+  /** Where and when (reload progress) the energy cell leaves and enters the gun (see GfxManifest.cell). */
   cell: { x: number; y: number; out: number; in: number } | null;
   /** Movement of the whole gun at the bottom of a reload. */
   pose: { dipX: number; dipY: number; rot: number };
-  /** Baked from the procedural model: replaced as soon as the rendered sprites are there. */
-  fallback: boolean;
+  /** Copied from the images at this size; false: `layers` is empty, or a stretched copy of another size. */
+  ready: boolean;
 }
 
 /** Reload movement of a gun without its own pose. */
 const DEFAULT_POSE = { dipX: 0.06, dipY: 0.34, rot: -0.42 };
+/** Muzzle and grip of a gun without a manifest (cannot happen in a build): a hand's width below and right of the centre. */
+const DEFAULT_MUZZLE = [0.17, 0.35] as const;
+const DEFAULT_GRIP = [0.45, 0.82] as const;
 
 interface RecoilProfile {
   /** Peak backwards kick as a fraction of the gun reference size. */
@@ -81,16 +86,15 @@ const RECOIL: Record<AnyWeaponId, RecoilProfile> = {
   nova: { kick: 0.11, rise: 0.15, stiffness: 170, damping: 17, flashSize: 0.56, flashMs: 130 },
 };
 
+const ALL_WEAPONS = Object.keys(RECOIL) as AnyWeaponId[];
+
 const MUZZLE_SHEET = { blaster: 'muzzle-blaster', rifle: 'muzzle-rifle', rail: 'muzzle-rail', nova: 'muzzle-nova' } as const;
 
 /** The flash lights the gun this long (ms) and this far from the muzzle (fraction of the reference size). */
 const LIT_MS = 55;
+/** Reduced motion: how long a gun that was loaded late takes to fade in (ms). */
+const FADE_IN_MS = 150;
 const LIT_RADIUS = 0.34;
-
-/** Geometry a weapon is built from: the Nova Cannon (ADR-0034) is the lance frame with its sand accent. */
-function modelOf(id: AnyWeaponId): WeaponId {
-  return isBonusWeaponId(id) ? 'rail' : id;
-}
 
 /**
  * Gun reference size for a screen (CSS px). Landscape screens get a smaller gun (down to 0.5 x the height from a
@@ -123,6 +127,12 @@ export function switchShowsNew(p: number): boolean {
   return p >= 0.5;
 }
 
+/** A layer drawn `k` times as large from the same picture. */
+function stretch(l: GunLayer, k: number): GunLayer {
+  const lit = l.lit && { image: l.lit.image, x: l.lit.x * k, y: l.lit.y * k, w: l.lit.w * k, h: l.lit.h * k };
+  return { ...l, x: l.x * k, y: l.y * k, w: l.w * k, h: l.h * k, pivotX: l.pivotX * k, pivotY: l.pivotY * k, lit };
+}
+
 export class GunView {
   private readonly sprites = new Map<AnyWeaponId, GunSprite>();
   private w = 0;
@@ -141,6 +151,9 @@ export class GunView {
   private aimY = NaN;
   /** Strength of the flash light on the gun this frame. */
   private litK = 0;
+  /** Start and current opacity of the fade-in (see FADE_IN_MS). */
+  private fadeT0 = -Infinity;
+  private fade = 1;
   private lastFireT = -Infinity;
   private reloadT0 = -Infinity;
   private reloadMs = 0;
@@ -180,55 +193,94 @@ export class GunView {
   }
 
   resize(w: number, h: number, dpr: number): void {
-    if (w === this.w && h === this.h && dpr === this.dpr && this.sprites.size > 0) return;
+    const ref = gunReferenceSize(w, h);
+    const same = ref === this.ref && dpr === this.dpr;
     this.w = w;
     this.h = h;
+    if (w <= 0 || h <= 0 || (same && this.sprites.size > 0)) return;
     this.dpr = dpr;
-    this.ref = gunReferenceSize(w, h);
-    this.sprites.clear();
-    if (w <= 0 || h <= 0) return;
-    // Bake all three up front so a weapon switch never hitches (bonus weapons: on first use, see sprite()).
-    for (const id of WEAPON_IDS) this.sprites.set(id, this.bake(id));
+    this.ref = ref;
+    // All of them up front, so a switch or a bonus weapon never costs a frame. The copies are smaller than the images.
+    for (const id of ALL_WEAPONS) this.rebake(id);
     this.gfxVersion = this.store.version;
   }
 
-  /** The baked sprite of a weapon; a bonus weapon is baked the first time it is shown. */
-  private sprite(id: AnyWeaponId): GunSprite | undefined {
-    let sp = this.sprites.get(id);
-    if (!sp && isBonusWeaponId(id) && this.w > 0 && this.h > 0) {
-      sp = this.bake(id);
-      this.sprites.set(id, sp);
+  private rebake(id: AnyWeaponId): void {
+    const old = this.sprites.get(id);
+    const sp = this.bake(id, old?.layers);
+    this.sprites.set(id, sp);
+    if (sp.ready && old) {
+      for (const l of old.layers) {
+        freeCanvas(l.image);
+        freeCanvas(l.lit?.image);
+      }
     }
-    return sp;
   }
 
   /** Swaps in rendered sprites that finished loading after resize(): one weapon per frame. */
-  private refreshSprites(): void {
+  private refreshSprites(now: number): void {
     if (this.gfxVersion === this.store.version) return;
     for (const [id, sp] of this.sprites) {
-      if (!sp.fallback || !this.store.ready(id)) continue;
-      this.sprites.set(id, this.bake(id));
+      if (sp.ready || !this.store.ready(id)) continue;
+      this.rebake(id);
+      // A gun that was not there yet is raised into view instead of popping up.
+      if (sp.layers.length === 0 && id === this.shown && now - this.switchT0 >= WEAPON_SWITCH_MS) {
+        if (this.reducedMotion) this.fadeT0 = now;
+        else {
+          this.switchFrom = id;
+          this.switchTo = id;
+          this.switchT0 = now - WEAPON_SWITCH_MS * 0.5;
+        }
+      }
       return;
     }
     this.gfxVersion = this.store.version;
   }
 
-  private bake(id: AnyWeaponId): GunSprite {
-    return this.bakeLayers(id) ?? this.bakeModel(id);
+  /**
+   * Places a weapon on this screen and scales its pre-rendered layers. While they are not decoded, `old` (the layers of
+   * another screen size) stands in.
+   */
+  private bake(id: AnyWeaponId, old: readonly GunLayer[] = []): GunSprite {
+    const m = this.store.manifest(id);
+    const G = this.ref;
+    const [gx, gy] = m?.points.grip ?? DEFAULT_GRIP;
+    const [mx, my] = m?.points.muzzle ?? DEFAULT_MUZZLE;
+    const ready = this.store.ready(id);
+    const cell = m?.cell;
+    let layers: GunLayer[] = [];
+    if (m && ready) {
+      layers = this.bakeLayers(id, m, [mx, my]);
+      this.store.release(id);
+    } else {
+      this.store.request(id);
+      const k = old.length > 0 && m ? (m.layers[0].w * G) / old[0].w : 1;
+      layers = old.map((l) => stretch(l, k));
+    }
+    return {
+      layers,
+      gripX: gx * G,
+      gripY: gy * G,
+      muzzleX: mx * G,
+      muzzleY: my * G,
+      cell: cell ? { x: cell.at[0] * G, y: cell.at[1] * G, out: cell.out ?? Infinity, in: cell.in } : null,
+      pose: m?.pose ?? DEFAULT_POSE,
+      ready,
+    };
   }
 
-  /** Scales the pre-rendered layers for this screen; null when the weapon has none (yet). */
-  private bakeLayers(id: AnyWeaponId): GunSprite | null {
-    const m = this.store.manifest(id);
-    if (!m || m.kind !== 'gun' || !m.points.grip || !m.points.muzzle || !this.store.ready(id)) return null;
+  private bakeLayers(id: AnyWeaponId, m: GfxManifest, muzzle: readonly [number, number]): GunLayer[] {
     const G = this.ref;
     const layers: GunLayer[] = [];
+    const copies = new Map<string, HTMLCanvasElement>();
     for (const l of m.layers) {
       const img = this.store.image(l);
-      if (!img) return null;
+      if (!img) continue;
       const w = l.w * G;
       const h = l.h * G;
-      const image = bakeGfx(this.create, img, l, w * this.dpr, h * this.dpr);
+      // Two layers may show the same picture (a cell in place and the same one flying free).
+      const image = copies.get(l.file) ?? bakeGfx(this.create, img, l, w * this.dpr, h * this.dpr);
+      copies.set(l.file, image);
       layers.push({
         image,
         x: l.x * G,
@@ -243,15 +295,10 @@ export class GunView {
         fire: l.fire ?? null,
         reload: l.reload ?? null,
         idle: l.idle ?? null,
-        lit: l.rest > 0 ? this.bakeLit(image, l.x * G, l.y * G, w, h, m.points.muzzle, this.accents[id]) : null,
+        lit: l.rest > 0 ? this.bakeLit(image, l.x * G, l.y * G, w, h, muzzle, this.accents[id]) : null,
       });
     }
-    const loose = m.layers.find((l) => l.rest === 0 && l.reload);
-    const seen = loose?.reload?.filter((k) => k[5] > 0) ?? [];
-    const cell = loose && seen.length > 1 ? { x: loose.pivot[0] * G, y: loose.pivot[1] * G, out: seen[0][0], in: seen[seen.length - 1][0] } : null;
-    const [gx, gy] = m.points.grip;
-    const [mx, my] = m.points.muzzle;
-    return { layers, gripX: gx * G, gripY: gy * G, muzzleX: mx * G, muzzleY: my * G, cell, pose: m.pose ?? DEFAULT_POSE, fallback: false };
+    return layers;
   }
 
   /** The part of a layer near the muzzle, brightened by the discharge: its own shading, dodged with the accent colour. */
@@ -284,39 +331,6 @@ export class GunView {
     g.globalCompositeOperation = 'destination-in';
     put();
     return { image: canvas, x: x0, y: y0, w: Math.ceil(cw * dpr) / dpr, h: Math.ceil(ch * dpr) / dpr };
-  }
-
-  private bakeModel(id: AnyWeaponId): GunSprite {
-    const model = buildGunModel(modelOf(id), weaponDef(id).accent);
-    const G = this.ref;
-    const focal = model.focal * G;
-    const b = modelBounds(model, focal);
-    const pad = Math.ceil(0.06 * G);
-    const w = Math.ceil(b.maxX - b.minX + pad * 2);
-    const h = Math.ceil(b.maxY - b.minY + pad * 2);
-    const ox = -b.minX + pad;
-    const oy = -b.minY + pad;
-    const faces = shadeModel(model, focal, ox, oy);
-    const dpr = this.dpr;
-
-    const image = this.create(w * dpr, h * dpr);
-    const bctx = get2d(image);
-    bctx.scale(dpr, dpr);
-    drawGunBody(bctx, faces, Math.max(0.75, G / 260));
-
-    const v = { x: 0, y: 0, z: 0 };
-    const muzzle = project(placePoint(model.muzzle, model.placement, v), focal, 0, 0, { x: 0, y: 0 });
-    const grip = project(placePoint(model.grip, model.placement, v), focal, 0, 0, { x: 0, y: 0 });
-    return {
-      layers: [{ image, x: -ox, y: -oy, w, h, pivotX: grip.x, pivotY: grip.y, rest: 1, hideMirrored: false, plane: null, fire: null, reload: null, idle: null, lit: null }],
-      gripX: grip.x,
-      gripY: grip.y,
-      muzzleX: muzzle.x,
-      muzzleY: muzzle.y,
-      cell: null,
-      pose: DEFAULT_POSE,
-      fallback: true,
-    };
   }
 
   /** Local shot towards (aimX, aimY): kick the springs and start the muzzle flash. */
@@ -360,7 +374,8 @@ export class GunView {
   update(now: number, dt: number, hud: HudRenderState): void {
     this.mirrored = hud.leftHanded === true;
     this.reducedMotion = hud.reducedMotion === true;
-    this.refreshSprites();
+    this.refreshSprites(now);
+    this.fade = this.reducedMotion ? clamp01((now - this.fadeT0) / FADE_IN_MS) : 1;
     const prof = RECOIL[this.recoilWeapon];
     springStep(this.kick, dt, prof.stiffness, prof.damping);
     springStep(this.rise, dt, prof.stiffness, prof.damping);
@@ -399,7 +414,7 @@ export class GunView {
     // Small upward jolt as the new cell slots in.
     const jolt = reloadP !== null ? Math.exp(-Math.pow((reloadP - 0.56) / 0.05, 2)) : 0;
 
-    const sprite = this.sprite(this.shown);
+    const sprite = this.sprites.get(this.shown);
     this.visible = !!sprite && hud.showWeapon && hud.zoom <= 1.001 && this.drop.x < 0.98;
     if (!sprite) return;
 
@@ -506,7 +521,8 @@ export class GunView {
     ctx.restore();
   }
 
-  private drawImage(ctx: CanvasRenderingContext2D, l: GunLayer, alpha: number): void {
+  private drawImage(ctx: CanvasRenderingContext2D, l: GunLayer, opacity: number): void {
+    const alpha = opacity * this.fade;
     ctx.globalAlpha = alpha;
     ctx.drawImage(l.image, l.x, l.y, l.w, l.h);
     if (l.lit && this.litK > 0) {

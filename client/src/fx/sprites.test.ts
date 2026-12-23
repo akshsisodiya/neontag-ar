@@ -33,6 +33,10 @@ describe('effect sheets', () => {
     expect(cache.sheet('ring', col)).toMatchObject({ count: 3 });
     expect(cache.sheet('shard', col)).toMatchObject({ count: 12 });
     expect(cache.sheet('smoke', null)).toMatchObject({ count: 4 });
+    // Line and hatch veil; the origin is on the line, with only the torn edge below it.
+    const derez = cache.sheet('derez', col)!;
+    expect(derez.count).toBe(2);
+    expect(derez.oy / derez.h).toBeGreaterThan(0.75);
   });
 
   it('is baked once per colour', async () => {
@@ -65,8 +69,8 @@ describe('effect sheets', () => {
 
 describe('muzzle burst and reload cues', () => {
   it('points along the shot, lights the gun and is over within an eighth of a second', async () => {
-    const store = await loadedStore();
     for (const leftHanded of [false, true]) {
+      const store = await loadedStore();
       const v = new GunView(mockCanvasFactory, new ColorTable(), new SpriteCache(mockCanvasFactory, store), new Rng(1), store);
       v.resize(W, H, 1);
       v.update(1000, 0.016, hudState({ leftHanded }));
@@ -90,21 +94,28 @@ describe('muzzle burst and reload cues', () => {
 
   it('reports the cell leaving and locking in once per reload', async () => {
     const store = await loadedStore();
-    const v = new GunView(mockCanvasFactory, new ColorTable(), new SpriteCache(mockCanvasFactory, store), new Rng(1), store);
-    v.resize(W, H, 1);
-    const cues: number[] = [];
-    const p = { x: 0, y: 0 };
-    for (let round = 0; round < 2; round++) {
-      for (let i = 0; i <= 60; i++) {
-        v.update(1000 + (round * 61 + i) * 16, 0.016, hudState({ reloading: i < 60 ? i / 60 : null }));
-        const c = v.reloadCue(p);
-        if (c) {
-          cues.push(c);
-          expect(p.x > W / 2 && p.x < W && p.y > H / 2 && p.y < H * 1.2).toBe(true);
+    const cuesOf = (weapon: (typeof ANY_IDS)[number]): number[] => {
+      const v = new GunView(mockCanvasFactory, new ColorTable(), new SpriteCache(mockCanvasFactory, store), new Rng(1), store);
+      v.resize(W, H, 1);
+      const cues: number[] = [];
+      const p = { x: 0, y: 0 };
+      for (let round = 0; round < 2; round++) {
+        for (let i = 0; i <= 60; i++) {
+          v.update(1000 + (round * 61 + i) * 16, 0.016, hudState({ weapon, reloading: i < 60 ? i / 60 : null }));
+          const c = v.reloadCue(p);
+          if (c) {
+            cues.push(c);
+            expect(p.x > W / 2 && p.x < W && p.y > H / 2 && p.y < H * 1.2).toBe(true);
+          }
         }
       }
-    }
-    expect(cues).toEqual([1, 2, 1, 2]);
+      return cues;
+    };
+    expect(cuesOf('rifle')).toEqual([1, 2, 1, 2]);
+    expect(cuesOf('rail')).toEqual([1, 2, 1, 2]);
+    // The pistol has its own haze layer instead of the engine's smoke; the Nova Cannon is never reloaded.
+    expect(cuesOf('blaster')).toEqual([2, 2]);
+    expect(cuesOf('nova')).toEqual([]);
   });
 });
 

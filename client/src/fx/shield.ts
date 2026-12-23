@@ -1,8 +1,9 @@
 // The one look of every shield (#66): small bevelled glass plates in a hex grid, in the shield tone, with a dark gap
 // around each so they read on bright walls and on dark clothing alike. Three uses:
 //
-//   ShieldShell  a dome over another player (spawn protection, bonus shield), fitted to the whole body: clear in the
-//                middle, denser towards a segmented rim. A hit lights up plates of the same grid, running outwards.
+//   ShieldShell  a dome over another player (spawn protection, bonus shield), fitted to head, trunk and legs: a
+//                segmented rim with a narrow band of plates inside it, nothing over the body. A hit lights up plates of
+//                the same grid, running outwards. An outstretched arm reaches out of it.
 //   ShieldFrame  the same plates along the edges and corners of the screen while the local player has a shield. The
 //                middle of the picture keeps its colours.
 //
@@ -37,7 +38,7 @@ function trace(g: CanvasRenderingContext2D, pts: ArrayLike<number>, at: number, 
 
 /**
  * One glass plate: dark gap, body lit from the upper left, a bevel per edge. `e` = strength 0..1, `lw` = px per line
- * unit (1 = half a CSS px at DPR 2), `mark` 0..1 picks the few plates with a detail.
+ * unit (1 = half a CSS px at DPR 2), `mark` 0..1 picks a few darker plates.
  */
 function plate(g: CanvasRenderingContext2D, pts: ArrayLike<number>, at: number, cx: number, cy: number, size: number, e: number, lw: number, mark: number): void {
   g.beginPath();
@@ -75,17 +76,6 @@ function plate(g: CanvasRenderingContext2D, pts: ArrayLike<number>, at: number, 
     g.fillStyle = facing > 0 ? ink(LIGHT, e * (0.35 + 0.6 * facing)) : ink(MID, e * (0.75 + 0.2 * facing));
     g.fill();
   }
-  if (mark < 0.06) {
-    // Emitter: a small ring in the middle of a few plates.
-    g.beginPath();
-    g.arc(cx, cy, size * 0.2, 0, Math.PI * 2);
-    g.strokeStyle = ink(DARK, 0.5 * e);
-    g.lineWidth = 3.4 * lw;
-    g.stroke();
-    g.strokeStyle = ink(LIGHT, 0.85 * e);
-    g.lineWidth = 1.5 * lw;
-    g.stroke();
-  }
 }
 
 // --- Shell ------------------------------------------------------------------------------------------------------
@@ -96,8 +86,8 @@ export const SHELL_ASPECT = 0.48;
 export const SHELL_CSS_H = 380;
 const PAD = 1.03; // room outside the rim for the dark hairline, in half widths
 /** Outline exponent: 2 = ellipse; a little squarer leaves room for shoulders and feet. */
-const SQUARE = 2.5;
-const CELL = 0.19;
+const SQUARE = 2.9;
+const CELL = 0.17;
 /** How long the plates around a hit stay lit (ms). */
 export const SHELL_HIT_MS = 420;
 
@@ -121,8 +111,8 @@ function buildCells(): Float32Array {
   const out: number[] = [];
   const step = Math.sqrt(3) * CELL;
   const p: number[] = [];
-  for (let row = -14; row <= 14; row++) {
-    for (let col = -8; col <= 8; col++) {
+  for (let row = -16; row <= 16; row++) {
+    for (let col = -9; col <= 9; col++) {
       const x = (col + (row & 1 ? 0.5 : 0)) * step;
       const y = row * 1.5 * CELL * SHELL_ASPECT;
       const ang = Math.hypot(x, y);
@@ -134,8 +124,10 @@ function buildCells(): Float32Array {
         wrap(x + Math.cos(a) * CELL, y + Math.sin(a) * CELL * SHELL_ASPECT, p);
       }
       const h = hash(row, col);
-      const rim = Math.sin(ang);
-      out.push(p[0], p[1], clamp01(0.02 + 0.98 * Math.pow(rim, 4) * (0.72 + 0.28 * h)), ang < 1.2 ? hash(col, row + 40) : 0.5, ...p.slice(2));
+      // Only the outermost plates are there at rest: the body stays as the camera sees it.
+      const lean = Math.abs(Math.sin(Math.atan2(y, x))); // the shell is taller than wide: a thinner band above the head and at the feet
+      const rest = Math.pow(Math.sin(ang), 10 + 16 * lean * lean) * (0.7 + 0.3 * h);
+      out.push(p[0], p[1], rest < 0.05 ? 0 : clamp01(rest), ang < 1.2 ? hash(col, row + 40) : 0.5, ...p.slice(2));
     }
   }
   return new Float32Array(out);
@@ -159,7 +151,10 @@ const FIT_TAU_MS = 140;
 /** Where the feet are when the legs are not visible (shoulder widths below the shoulders). */
 const FEET_V = 3.3;
 
-/** Fits the shell around head, trunk, arms and legs; follows changes of the pose softly. */
+/** Limb ends lower than this count for the width: knees and ankles, not hands (shoulder widths below the shoulders). */
+const LEGS_V = 1.75;
+
+/** Fits the shell around head, trunk and legs; follows changes of the pose softly. */
 export function fitShell(b: BodyShapes, now: number, fit: ShellFit): ShellFit {
   let u0 = Infinity;
   let u1 = -Infinity;
@@ -184,8 +179,10 @@ export function fitShell(b: BodyShapes, now: number, fit: ShellFit): ShellFit {
     const u = (dx * b.right.x + dy * b.right.y) / s;
     const v = (dx * b.down.x + dy * b.down.y) / s;
     if (!Number.isFinite(u) || !Number.isFinite(v)) continue;
-    u0 = Math.min(u0, u - r / s);
-    u1 = Math.max(u1, u + r / s);
+    if (i < 0 || v > LEGS_V) {
+      u0 = Math.min(u0, u - r / s);
+      u1 = Math.max(u1, u + r / s);
+    }
     v0 = Math.min(v0, v - r / s);
     v1 = Math.max(v1, v + r / s);
   }
@@ -199,8 +196,7 @@ export function fitShell(b: BodyShapes, now: number, fit: ShellFit): ShellFit {
   const top = v0 - 0.22;
   const bottom = v1 + 0.42; // the feet reach below the ankles
   const ry = clamp((bottom - top) / 2, 1.2, 3.4);
-  // Hands reach out of the shell rather than blowing it up when the arms are spread.
-  const rx = clamp((u1 - u0) / 2 + 0.24, Math.max(0.95, ry * 0.36), ry * 0.72);
+  const rx = clamp((u1 - u0) / 2 + 0.35, Math.max(0.86, ry * 0.34), ry * 0.6);
   const u = clamp((u0 + u1) / 2, -0.5, 0.5);
   const v = (top + bottom) / 2;
   const dt = now - fit.at;
@@ -244,6 +240,7 @@ export class ShieldShell {
     const list = (cells ??= buildCells());
     const px = new Float32Array(12);
     for (let i = 0; i < list.length; i += STRIDE) {
+      if (list[i + 2] <= 0) continue;
       for (let j = 0; j < 12; j += 2) {
         px[j] = list[i + 4 + j] * rx;
         px[j + 1] = list[i + 5 + j] * ry;
@@ -329,7 +326,7 @@ export class ShieldShell {
       const cy = list[i + 1];
       ctx.beginPath();
       trace(ctx, list, i + 4, cx, cy, 0.06);
-      ctx.globalAlpha = alpha * Math.min(0.62, lit * 0.8);
+      ctx.globalAlpha = alpha * Math.min(0.4, lit * 0.55);
       ctx.fillStyle = ACCENT;
       ctx.fill();
       // Bright bevel (the ring between two insets), without a stroke: the plane is scaled unevenly.
@@ -349,8 +346,15 @@ export class ShieldShell {
 const FRAME_CELL = 0.046;
 
 export class ShieldFrame {
-  /** Lower right quarter of the screen (lit from the middle); the other three are mirrored. */
-  private quarter: HTMLCanvasElement | null = null;
+  /**
+   * Lower right quarter of the screen (lit from the middle), without its empty middle: a strip along the bottom and the
+   * rest of the right side. The other quarters are mirrored.
+   */
+  private bottom: HTMLCanvasElement | null = null;
+  private side: HTMLCanvasElement | null = null;
+  /** Height of the bottom strip and width of the side strip (CSS px). */
+  private stripH = 0;
+  private sideW = 0;
   private w = 0;
   private h = 0;
   private dpr = 0;
@@ -360,33 +364,34 @@ export class ShieldFrame {
   draw(ctx: CanvasRenderingContext2D, w: number, h: number, dpr: number, alpha: number): void {
     const a = clamp01(alpha);
     if (a <= 0 || !(w > 0) || !(h > 0)) return;
-    const q = this.sprite(w, h, dpr);
+    this.prepare(w, h, dpr);
+    const { bottom, side, stripH, sideW } = this;
     ctx.globalAlpha = a;
     ctx.save();
     ctx.translate(w / 2, h / 2);
     for (let i = 0; i < 4; i++) {
       ctx.scale(i & 1 ? 1 : -1, i & 1 ? -1 : 1);
-      ctx.drawImage(q, 0, 0, w / 2, h / 2);
+      if (bottom) ctx.drawImage(bottom, 0, h / 2 - stripH, w / 2, stripH);
+      if (side) ctx.drawImage(side, w / 2 - sideW, 0, sideW, h / 2 - stripH);
     }
     ctx.restore();
     ctx.globalAlpha = 1;
   }
 
-  /** One quarter, with the screen centre at its origin. */
-  private sprite(w: number, h: number, dpr: number): HTMLCanvasElement {
-    if (this.quarter && this.w === w && this.h === h && this.dpr === dpr) return this.quarter;
+  /** Paints the strips for a screen size, once. Called ahead of the match so that no frame has to wait for it. */
+  prepare(w: number, h: number, dpr: number): void {
+    if (this.w === w && this.h === h && this.dpr === dpr) return;
     this.w = w;
     this.h = h;
     this.dpr = dpr;
-    const c = this.create(Math.ceil((w / 2) * dpr), Math.ceil((h / 2) * dpr));
-    const g = get2d(c);
-    g.scale(c.width / (w / 2), c.height / (h / 2));
-    g.lineJoin = 'round';
-    const lw = 0.5;
     const R = clamp(Math.min(w, h) * FRAME_CELL, 14, 24);
     const step = Math.sqrt(3) * R;
     const band = clamp(Math.min(w, h) * 0.15, 42, 80);
-    const p = new Float32Array(12);
+    // Every visible plate: centre, strength, darkness.
+    const plates: number[] = [];
+    const reach = R + 2;
+    const stripH = Math.min(h / 2, Math.ceil((band + reach) * dpr) / dpr);
+    let sideW = 0;
     for (let row = 0; row * 1.5 * R < h / 2 + R; row++) {
       for (let col = 0; (col - 1) * step < w / 2; col++) {
         const x = (col + (row & 1 ? 0.5 : 0)) * step;
@@ -398,16 +403,38 @@ export class ShieldFrame {
         const corner = 1 - Math.hypot(dx, dy) / (band * 2.2);
         const n = hash(row + 3, col);
         const e = Math.pow(clamp01(Math.max(side * 0.8, side * 0.4 + corner, corner * 0.95)), 1.25) * (0.7 + 0.3 * n);
-        if (e < 0.05 || (e < 0.35 && n < 0.3)) continue;
-        for (let i = 0; i < 6; i++) {
-          const a = Math.PI / 6 + (i * Math.PI) / 3;
-          p[i * 2] = x + Math.cos(a) * R;
-          p[i * 2 + 1] = y + Math.sin(a) * R;
-        }
-        plate(g, p, 0, x, y, R, e, lw, hash(col + 9, row));
+        if (e < 0.05 || (e < 0.35 && n < 0.3 && side < 0.55)) continue;
+        plates.push(x, y, e, hash(col + 9, row));
+        if (y - reach < h / 2 - stripH) sideW = Math.max(sideW, w / 2 - x + reach);
       }
     }
-    this.quarter = c;
+    sideW = Math.min(w / 2, Math.ceil(sideW * dpr) / dpr);
+    this.stripH = stripH;
+    this.sideW = sideW;
+    this.bottom = this.paint(plates, R, 0, h / 2 - stripH, w / 2, stripH, dpr);
+    this.side = this.paint(plates, R, w / 2 - sideW, 0, sideW, h / 2 - stripH, dpr);
+  }
+
+  /** Paints the plates into a picture of one rectangle; the screen centre is the origin of all coordinates. */
+  private paint(plates: readonly number[], R: number, x0: number, y0: number, w: number, h: number, dpr: number): HTMLCanvasElement | null {
+    if (w <= 0 || h <= 0) return null;
+    const c = this.create(Math.ceil(w * dpr), Math.ceil(h * dpr));
+    const g = get2d(c);
+    g.scale(c.width / w, c.height / h);
+    g.translate(-x0, -y0);
+    g.lineJoin = 'round';
+    const p = new Float32Array(12);
+    for (let i = 0; i < plates.length; i += 4) {
+      const x = plates[i];
+      const y = plates[i + 1];
+      if (y + R + 2 < y0 || y - R - 2 > y0 + h || x + R + 2 < x0) continue;
+      for (let j = 0; j < 6; j++) {
+        const a = Math.PI / 6 + (j * Math.PI) / 3;
+        p[j * 2] = x + Math.cos(a) * R;
+        p[j * 2 + 1] = y + Math.sin(a) * R;
+      }
+      plate(g, p, 0, x, y, R, plates[i + 2], 0.5, plates[i + 3]);
+    }
     return c;
   }
 }

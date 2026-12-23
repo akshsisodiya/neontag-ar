@@ -101,6 +101,15 @@ test('PWA: manifest, service worker and offline start', async () => {
       )
       .toEqual({ shell: true, js: true, css: true });
 
+    // Game sprites (#66): fetched only once the page has loaded (Home is not slowed), and all of them are precached.
+    await expect.poll(() => page.evaluate(() => performance.getEntriesByType('resource').filter((e) => e.name.endsWith('.webp')).length)).toBeGreaterThan(40);
+    const early = await page.evaluate(() => {
+      const loaded = (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming).loadEventStart;
+      return performance.getEntriesByType('resource').filter((e) => e.name.endsWith('.webp') && e.startTime < loaded).map((e) => e.name);
+    });
+    expect(early).toEqual([]);
+    const sprites = await page.evaluate(() => performance.getEntriesByType('resource').map((e) => e.name).filter((n) => n.endsWith('.webp')));
+
     // ---- Offline reload ---------------------------------------------------------------------------------------
     await context.setOffline(true);
     await page.reload();
@@ -109,6 +118,15 @@ test('PWA: manifest, service worker and offline start', async () => {
     await expect(page.getByTestId('home-practice')).toBeVisible();
     // No game server: the connection indicator must not claim to be online.
     await expect(page.locator('[data-testid=conn-status][data-state=open]')).toHaveCount(0);
+    const missing = await page.evaluate(async (urls) => {
+      const bad: string[] = [];
+      for (const u of urls) {
+        const ok = await fetch(u).then(async (r) => r.ok && (await createImageBitmap(await r.blob())).width > 0, () => false);
+        if (!ok) bad.push(u);
+      }
+      return bad;
+    }, sprites);
+    expect(missing).toEqual([]);
     // A deep link (another URL of the single-page app) also opens offline.
     await page.goto('/?room=ABCD');
     await page.getByTestId('screen-home').waitFor();

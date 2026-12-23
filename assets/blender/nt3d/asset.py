@@ -70,6 +70,17 @@ class Pose:
 
 
 @dataclass
+class Swap:
+    """The loose energy cell of a reload, for the engine's smoke and sparks. `layer` = where it sits (its pivot); `out` /
+    `into` = reload progress at which the old one leaves (None: the model shows that itself, no smoke) and the new one
+    locks in."""
+
+    layer: str
+    out: float | None
+    into: float
+
+
+@dataclass
 class Asset:
     id: str
     accent: str
@@ -79,6 +90,7 @@ class Asset:
     points: dict
     kind: str = "gun"
     pose: Pose | None = None
+    swap: Swap | None = None
     ref_px: int = 640
     quality: int = 93
     seed: int = 1
@@ -115,11 +127,11 @@ class Asset:
         return layer.pivot if layer.pivot is not None else self.points.get("grip", (0, 0, 0))
 
 
-def Gun(id, accent, muzzle, grip, layers, placement=None, focal=1.7, pose=None, **kw) -> Asset:
+def Gun(id, accent, muzzle, grip, layers, placement=None, focal=1.7, pose=None, swap=None, **kw) -> Asset:
     """First-person weapon. `muzzle` (tracer origin) and `grip` (recoil pivot) in model space."""
     placement = placement or Placement(-0.12, 0.06, 0.06, 0.78, -1.02, 2.5)
     points = {"muzzle": muzzle, "grip": grip, **kw.pop("points", {})}
-    return Asset(id, accent, placement, focal, layers, points, "gun", pose or Pose(), **kw)
+    return Asset(id, accent, placement, focal, layers, points, "gun", pose or Pose(), swap, **kw)
 
 
 def Prop(id, accent, layers, units=2.0, distance=9.0, yaw=0.0, pitch=0.0, roll=0.0, points=None, **kw) -> Asset:
@@ -127,4 +139,4 @@ def Prop(id, accent, layers, units=2.0, distance=9.0, yaw=0.0, pitch=0.0, roll=0
     size (e.g. the full width of the drone); `distance`: camera distance in model units (larger = flatter)."""
     pl = Placement(yaw, pitch, roll, 0, 0, distance)
     kw.setdefault("ref_px", 256)
-    return Asset(id, accent, pl, distance / units, layers, points or {}, "prop", None, **kw)
+    return Asset(id, accent, pl, distance / units, layers, points or {}, "prop", **kw)

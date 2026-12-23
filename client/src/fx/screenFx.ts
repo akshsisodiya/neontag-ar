@@ -84,6 +84,7 @@ export class ScreenFx {
     this.dpr = dpr;
     this.scopeSprite = null;
     this.title = null;
+    if (w > 0 && h > 0) this.shieldFrame.prepare(w, h, dpr);
   }
 
   damage(amount: number, attackerColor: string, now: number): void {

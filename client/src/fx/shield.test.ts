@@ -21,20 +21,26 @@ describe('fitShell', () => {
 
   it('follows a new pose softly, jumps after a gap, and survives broken numbers', () => {
     const f = fitShell(body, 1000, createShellFit());
-    const wide = { ...body, limbs: [...body.limbs, { a: { x: 400, y: 130 }, b: { x: 700, y: 130 }, r: 7, zone: 'limb' as const }] };
+    const wide = { ...body, limbs: [...body.limbs, { a: { x: 400, y: 230 }, b: { x: 700, y: 260 }, r: 7, zone: 'limb' as const }] };
     const rest = f.rx;
     fitShell(wide, 1016, f);
     const next = f.rx;
     expect(next).toBeGreaterThan(rest);
     fitShell(wide, 5000, f);
     expect(f.rx).toBeGreaterThan(next);
-    expect(f.rx).toBeLessThanOrEqual(f.ry * 0.73);
+    expect(f.rx).toBeLessThanOrEqual(f.ry * 0.61);
     fitShell({ ...body, head: { c: { x: NaN, y: NaN }, r: NaN }, torso: [], limbs: [] }, 9000, f);
     for (const n of [f.u, f.v, f.rx, f.ry]) expect(Number.isFinite(n)).toBe(true);
   });
 });
 
 describe('ShieldShell', () => {
+  it('does not grow with an outstretched arm', () => {
+    const body = makeBody({ x: 400, y: 120, scale: 60 });
+    const arm = { ...body, limbs: [...body.limbs, { a: { x: 430, y: 125 }, b: { x: 560, y: 130 }, r: 7, zone: 'limb' as const }] };
+    expect(fitShell(arm, 0, createShellFit()).rx).toBe(fitShell(body, 0, createShellFit()).rx);
+  });
+
   it('is painted once per DPR, lights up plates only for a moment after a hit, and restores the context', () => {
     let made = 0;
     const shell = new ShieldShell((w, h) => {
@@ -61,7 +67,7 @@ describe('ShieldShell', () => {
 });
 
 describe('ShieldFrame', () => {
-  it('draws one cached quarter mirrored into the four corners', () => {
+  it('draws two cached strips of a quarter, mirrored into the four corners', () => {
     let made = 0;
     const frame = new ShieldFrame((w, h) => {
       made++;
@@ -70,14 +76,19 @@ describe('ShieldFrame', () => {
     const { mock, ctx } = context();
     frame.draw(ctx, 844, 390, 1, 0.5);
     frame.draw(ctx, 844, 390, 1, 0.5);
-    expect(made).toBe(1);
-    expect(mock.images).toHaveLength(8);
-    const at = new Set(mock.images.slice(0, 4).map((c) => `${Math.round(c.cx)},${Math.round(c.cy)}`));
-    expect(at).toEqual(new Set(['211,98', '633,98', '211,293', '633,293']));
+    expect(made).toBe(2);
+    expect(mock.images).toHaveLength(16);
+    // Bottom strips of the mirrored quarters: against the upper and lower edge, full width. Side strips between them.
+    const boxes = mock.images.slice(0, 8).map((c) => [c.cx - c.w / 2, c.cy - c.h / 2, c.cx + c.w / 2, c.cy + c.h / 2].map(Math.round));
+    const stripH = Math.round(mock.images[0].h);
+    const sideW = Math.round(mock.images[1].w);
+    expect(boxes).toEqual(expect.arrayContaining([[0, 0, 422, stripH], [422, 390 - stripH, 844, 390], [0, stripH, sideW, 195], [844 - sideW, 195, 844, 390 - stripH]]));
+    // The empty middle is not drawn.
+    expect(mock.images.slice(0, 8).reduce((sum, c) => sum + c.w * c.h, 0)).toBeLessThan(0.7 * 844 * 390);
     expect(ctx.globalAlpha).toBe(1);
     frame.draw(ctx, 844, 390, 1, 0);
-    expect(mock.images).toHaveLength(8);
+    expect(mock.images).toHaveLength(16);
     frame.draw(ctx, 390, 844, 1, 0.5); // turned phone
-    expect(made).toBe(2);
+    expect(made).toBe(4);
   });
 });

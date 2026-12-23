@@ -1,4 +1,5 @@
-"""Camera maths: the Python twin of placePoint() / project() in client/src/fx/gunModel.ts.
+"""Camera maths: the one place that defines the first-person projection. The client only gets its results
+(positions in the manifests).
 
 Game space is the authoring space of every helper: x = right, y = up, z = forward (barrel direction), units of about
 10 cm. It is left-handed; Blender is right-handed with z up, so game (x, y, z) is stored as Blender (x, z, y).
@@ -26,7 +27,7 @@ class Placement:
 
 
 def rotation(pl: Placement) -> np.ndarray:
-    """3x3 rotation in game space, same formulas (and order) as placePoint()."""
+    """3x3 rotation in game space."""
     c, s = math.cos(pl.yaw), math.sin(pl.yaw)
     yaw = np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])
     c, s = math.cos(pl.pitch), math.sin(pl.pitch)

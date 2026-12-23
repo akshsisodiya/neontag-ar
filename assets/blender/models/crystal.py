@@ -43,9 +43,10 @@ def crystal_material():
     b = next(x for x in n if x.type == "BSDF_PRINCIPLED")
     b.inputs["Roughness"].default_value = 0.10
     b.inputs["IOR"].default_value = 1.75
-    b.inputs["Specular Tint"].default_value = (*srgb("#F2DDB6"), 1)  # sand, not white, in the glints
-    b.inputs["Coat Weight"].default_value = 0.35
-    b.inputs["Coat Tint"].default_value = (*srgb("#F7E8CB"), 1)
+    b.inputs["Specular Tint"].default_value = (*srgb("#FFC24A"), 1)  # gold, not white, in the glints
+    # A metallic share colours the mirrored softboxes: without it the upper facets turn grey-beige, like the wall behind.
+    b.inputs["Metallic"].default_value = 0.36
+    b.inputs["Coat Weight"].default_value = 0.06
     b.inputs["Coat Roughness"].default_value = 0.04
     # Edge mask from the bevel node: normals bend only next to an edge.
     bev = n.new("ShaderNodeBevel")
@@ -60,7 +61,7 @@ def crystal_material():
     ramp.inputs["From Min"].default_value = 0.999
     ramp.inputs["From Max"].default_value = 0.985
     link(dot.outputs["Value"], ramp.inputs["Value"])
-    # Facets turned to the key light are sand, those turned away deep amber: the contrast inside the stone, which walks
+    # Facets turned to the key light are pale gold, those turned away deep amber: the contrast inside the stone, which walks
     # from facet to facet as it spins. (World axes: x right, y into the picture, z up.)
     side = n.new("ShaderNodeVectorMath")
     side.operation = "DOT_PRODUCT"
@@ -73,12 +74,12 @@ def crystal_material():
     link(side.outputs["Value"], away.inputs["Value"])
     body = n.new("ShaderNodeMix")
     body.data_type = "RGBA"
-    body.inputs["A"].default_value = (*srgb("#EBC683"), 1)
-    body.inputs["B"].default_value = (*srgb("#7E4C15"), 1)
+    body.inputs["A"].default_value = (*srgb("#FBBE4C"), 1)
+    body.inputs["B"].default_value = (*srgb("#74380A"), 1)
     link(away.outputs[0], body.inputs["Factor"])
     col = n.new("ShaderNodeMix")
     col.data_type = "RGBA"
-    col.inputs["B"].default_value = (*srgb("#F3D69C"), 1)
+    col.inputs["B"].default_value = (*srgb("#FFD98C"), 1)
     link(body.outputs["Result"], col.inputs["A"])
     link(ramp.outputs[0], col.inputs["Factor"])
     link(col.outputs["Result"], b.inputs["Base Color"])

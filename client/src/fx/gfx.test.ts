@@ -5,9 +5,8 @@ import type { GfxImage, GfxKey, GfxLayer, GfxManifest } from './gfx';
 import { GFX_MANIFESTS, GFX_URLS, GfxStore, createGfxPose, sampleTrack, trackEnd } from './gfx';
 
 const DIR = fileURLToPath(new URL('../assets/gfx/', import.meta.url));
-/** Issue #66: total download of every sprite, and what they take once decoded. */
+/** Issue #66: total download of every sprite. The memory budget is checked in memory.test.ts. */
 const MAX_BYTES = 1_000_000;
-const MAX_DECODED = 40_000_000;
 
 /** Width and height from a WebP header (VP8 / VP8L / VP8X). */
 function webpSize(b: Buffer): [number, number] {
@@ -33,22 +32,29 @@ function checkTrack(name: string, keys: readonly GfxKey[], end?: number): void {
 
 describe('rendered sprites', () => {
   it('ships a consistent manifest for every asset', () => {
-    expect(GFX_MANIFESTS.has('blaster')).toBe(true);
+    expect([...GFX_MANIFESTS.keys()].sort()).toEqual(['blaster', 'crystal', 'drone', 'fx', 'nova', 'rail', 'rifle']);
     for (const [id, m] of GFX_MANIFESTS) {
       expect(existsSync(`${DIR}${id}.json`), id).toBe(true);
       expect(m.layers.length).toBeGreaterThan(0);
       if (m.kind === 'gun') {
-        // Same convention as the procedural guns: barrel up and left of the grip, both right of / below the centre.
+        // Barrel up and left of the grip, both right of / below the centre.
         expect(m.points.muzzle[0]).toBeLessThan(m.points.grip[0]);
         expect(m.points.muzzle[1]).toBeLessThan(m.points.grip[1]);
         expect(m.points.muzzle[0]).toBeGreaterThan(0);
         expect(m.points.muzzle[1]).toBeGreaterThan(0);
+        // The engine's reload cues fall into the time the loose cell is on its way.
+        expect(m.cell !== undefined, id).toBe(m.layers.some((l) => l.name === 'loose'));
+        if (m.cell) {
+          expect(m.cell.in > (m.cell.out ?? 0) && m.cell.in < 1, id).toBe(true);
+          expect(m.cell.at.every((v) => v > 0 && v < 1), id).toBe(true);
+        }
       }
       for (const l of m.layers) {
         const where = `${id}/${l.name}`;
         expect(GFX_URLS.has(l.file), `${where}: image missing`).toBe(true);
         const frames = l.frames ?? { count: 1, cols: 1 };
         const rows = Math.ceil(frames.count / frames.cols);
+        if (id !== 'fx') expect(frames.count % frames.cols, `${where}: empty cells are decoded too`).toBe(0);
         expect(webpSize(readFileSync(DIR + l.file)), where).toEqual([l.px[0] * frames.cols, l.px[1] * rows]);
         expect(l.w * m.refPx, where).toBeCloseTo(l.px[0], 1);
         expect(l.h * m.refPx, where).toBeCloseTo(l.px[1], 1);
@@ -65,14 +71,11 @@ describe('rendered sprites', () => {
     }
   });
 
-  it('has no orphaned images and stays within the download and memory budget', () => {
+  it('has no orphaned images no empty cells, and stays within the download budget', () => {
     const used = new Set([...GFX_MANIFESTS.values()].flatMap((m) => m.layers.map((l) => l.file)));
     const files = readdirSync(DIR).filter((f) => f.endsWith('.webp'));
     expect(files.filter((f) => !used.has(f))).toEqual([]);
     expect(files.reduce((sum, f) => sum + statSync(DIR + f).size, 0)).toBeLessThan(MAX_BYTES);
-    let decoded = 0;
-    for (const m of GFX_MANIFESTS.values()) for (const l of m.layers) decoded += l.px[0] * l.px[1] * (l.frames?.count ?? 1) * 4;
-    expect(decoded).toBeLessThan(MAX_DECODED);
   });
 });
 
@@ -114,6 +117,26 @@ describe('GfxStore', () => {
     await store.load();
     expect(loader).toHaveBeenCalledTimes(3);
     expect(store.version).toBe(2);
+  });
+
+  it('frees a released asset, keeps it out of load() and decodes it again on request', async () => {
+    const close = vi.fn();
+    const loader = vi.fn(async () => ({ width: 4, height: 4, close }) as unknown as GfxImage);
+    const store = new GfxStore(new Map([asset('a', 'a1', 'a2'), asset('b', 'b1')]), urlsOf('a1', 'a2', 'b1'), loader);
+    await store.load();
+    store.request('a'); // not released: nothing to do
+    store.release('a');
+    expect(close).toHaveBeenCalledTimes(2);
+    expect(store.ready('a')).toBe(false);
+    expect(store.ready('b')).toBe(true);
+    await store.load();
+    expect(loader).toHaveBeenCalledTimes(3);
+    store.request('a');
+    store.request('a');
+    await store.load();
+    expect(loader).toHaveBeenCalledTimes(5);
+    expect(store.ready('a')).toBe(true);
+    expect(store.version).toBe(3);
   });
 
   it('never rejects: a failing image is retried, then left out, and a later load() tries again', async () => {

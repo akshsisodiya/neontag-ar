@@ -7,7 +7,7 @@ import math
 
 import bmesh
 import bpy
-from nt3d import Gun, Layer, Pose, key
+from nt3d import Gun, Layer, Pose, Swap, key
 from nt3d.kit import chamfer_rect, mirror_x, ngon, round_rect
 from nt3d.materials import srgb
 from nt3d.view import Placement
@@ -50,7 +50,9 @@ ASSET = Gun(
     muzzle=(0, BORE_Y, 3.74),
     grip=(0, -0.3, 0.3),
     placement=Placement(-0.10, 0.06, 0.06, 0.80, -1.04, 2.55),
-    pose=Pose(dip_x=0.02, dip_y=-0.03, rot=0.15),
+    # Low enough to clear the view around the crosshair; the magazine is changed on the left, beside the gun.
+    pose=Pose(dip_x=0.10, dip_y=0.20, rot=0.05),
+    swap=Swap("loose", 0.15, 0.56),
     layers=[
         # The seated magazine is shaded by the well around it; a copy lit on its own does the flying. Both lie at the
         # bottom, so the magazine slides out of the well and never shows through an opening of the receiver.
@@ -64,11 +66,14 @@ ASSET = Gun(
                 key(0, alpha=0),
                 key(0.1501, ease="hold"),
                 key(0.185, move=_down(0.05), ease="out"),
-                key(0.33, move=_down(1.9, -0.1), rot=0.35, ease="in"),
-                key(0.3301, move=_down(1.9), alpha=0, ease="hold"),
-                key(0.40, move=_down(1.5), rot=-0.12, alpha=0),
-                key(0.4001, move=_down(1.5), rot=-0.12, ease="hold"),
-                key(0.50, move=_down(0.42), rot=-0.02, ease="out"),
+                key(0.24, move=(-0.22, -0.42, 0.05), rot=0.10, ease="in"),
+                key(0.33, move=(-0.80, -1.5, 0.1), rot=0.55, ease="in"),
+                key(0.3301, move=(-0.80, -1.5, 0.1), alpha=0, ease="hold"),
+                key(0.38, move=(-0.75, -1.4, 0.1), rot=-0.45, alpha=0),
+                key(0.3801, move=(-0.75, -1.4, 0.1), rot=-0.45, ease="hold"),
+                key(0.46, move=(-0.50, -0.12, 0.05), rot=-0.12, ease="out"),
+                key(0.475, move=(-0.50, -0.12, 0.05), rot=-0.12),
+                key(0.525, move=_down(0.32), ease="inout"),
                 key(0.56, ease="in"),
                 key(0.5601, alpha=0, ease="hold"),
                 key(1, alpha=0),

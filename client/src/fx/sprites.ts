@@ -5,7 +5,7 @@
 
 import type { AnyWeaponId } from '../../../shared/constants';
 import type { CanvasFactory } from './canvas';
-import { get2d } from './canvas';
+import { freeCanvas, get2d } from './canvas';
 import type { ColorEntry } from './color';
 import type { GfxStore } from './gfx';
 
@@ -16,9 +16,15 @@ export const MARK_SIZE = 64;
 export const VIGNETTE_SIZE = 256;
 
 export type ImpactSheetName = `impact-${AnyWeaponId}`;
-export type FxSheetName = `muzzle-${AnyWeaponId}` | ImpactSheetName | 'bolt' | 'beam' | 'mark' | 'ring' | 'shield' | 'smoke' | 'shard';
+export type FxSheetName = `muzzle-${AnyWeaponId}` | ImpactSheetName | 'bolt' | 'beam' | 'mark' | 'ring' | 'shield' | 'smoke' | 'shard' | 'derez';
 /** Sheets whose cells are ready to use (no tint / overlay pairs). */
 const PLAIN: ReadonlySet<FxSheetName> = new Set<FxSheetName>(['smoke']);
+
+/** Drawn width of the kill line's picture (CSS px at 90 px shoulder width). */
+export const DEREZ_WIDTH = 256;
+/** Spacing and width of the hatch over a dissolving body (CSS px). */
+export const HATCH_STEP = 4.2;
+export const HATCH_LINE = 1.5;
 
 /** A row of frames in one colour. */
 export interface FxSheet {
@@ -117,6 +123,24 @@ export class SpriteCache {
       g.fillRect(0, 0, w * count, h);
       g.globalCompositeOperation = 'source-over';
       for (let f = 0; f < count; f++) put(f * 2 + 1, f);
+    }
+    if (name === 'derez' && count > 1) {
+      // Frame 1 is the fade above the line: cut the gaps of the hatch out of it.
+      const px = w / DEREZ_WIDTH;
+      g.save();
+      g.beginPath();
+      g.rect(w, 0, w, h);
+      g.clip();
+      g.globalCompositeOperation = 'destination-out';
+      g.strokeStyle = '#000';
+      g.lineWidth = (HATCH_STEP * Math.SQRT1_2 - HATCH_LINE) * px;
+      g.beginPath();
+      for (let x = w - h; x < w * 2; x += HATCH_STEP * px) {
+        g.moveTo(x, h);
+        g.lineTo(x + h, 0);
+      }
+      g.stroke();
+      g.restore();
     }
     return { canvas, count, w, h, ox: (-layer.x / layer.w) * w, oy: (-layer.y / layer.h) * h };
   }
@@ -226,7 +250,11 @@ export class SpriteCache {
     return s;
   }
 
+  /** Forgets every picture in every colour and frees its memory. */
   clear(): void {
+    for (const slot of [this.marks, this.bursts, this.vignettes]) slot.forEach(freeCanvas);
+    freeCanvas(this.smokeSprite);
+    for (const list of this.sheets.values()) list.forEach((s) => freeCanvas(s?.canvas));
     this.marks.length = 0;
     this.bursts.length = 0;
     this.vignettes.length = 0;

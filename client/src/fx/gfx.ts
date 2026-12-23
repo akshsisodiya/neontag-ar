@@ -54,6 +54,11 @@ export interface GfxManifest {
   points: Readonly<Record<string, readonly [number, number]>>;
   /** Guns: pose of the whole weapon at the bottom of the reload. */
   pose?: { dipX: number; dipY: number; rot: number };
+  /**
+   * Guns with a loose energy cell: where it sits, and the reload progress at which it leaves (null: that moment has its
+   * own picture, so no smoke is wanted) and at which the new one locks in.
+   */
+  cell?: { at: readonly [number, number]; out: number | null; in: number };
   /** Draw order, bottom first. */
   layers: readonly GfxLayer[];
 }
@@ -93,8 +98,18 @@ export const loadGfxImage: GfxLoader = async (url) => {
 /** Waits before the retries of a failed image (a flaky connection right at start). */
 const RETRY_MS: readonly number[] = [2000, 8000];
 
+/** Frees an ImageBitmap now (an <img> goes with the garbage collector). */
+function closeImage(img: GfxImage | undefined): void {
+  (img as { close?: () => void } | undefined)?.close?.();
+}
+
 export class GfxStore {
   private readonly images = new Map<string, GfxImage>();
+  private readonly loading = new Map<string, Promise<void>>();
+  /** Assets whose images were given back: load() leaves them alone until request(). */
+  private readonly released = new Set<string>();
+  /** Assets counted in `loads`. */
+  private readonly complete = new Set<string>();
   private pending: Promise<void> | null = null;
   private loads = 0;
 
@@ -131,27 +146,61 @@ export class GfxStore {
    */
   load(): Promise<void> {
     if (!this.pending) {
-      this.pending = Promise.all([...this.manifests.values()].map((m) => this.loadAsset(m))).then(() => {
+      this.pending = Promise.all([...this.manifests.values()].filter((m) => !this.released.has(m.id)).map((m) => this.loadAsset(m))).then(() => {
         this.pending = null;
       });
     }
     return this.pending;
   }
 
-  private async loadAsset(m: GfxManifest): Promise<void> {
-    if (this.ready(m.id)) return;
-    await Promise.all(m.layers.map((l) => this.loadFile(l.file)));
-    if (this.ready(m.id)) this.loads++;
+  /**
+   * Frees the decoded images of an asset that is not needed: a gun once it is copied into its own canvases, the
+   * drones in a match without them. Whoever drew from the images must have dropped them. ready() is false from
+   * now on; request() decodes them again.
+   */
+  release(id: string): void {
+    const m = this.manifests.get(id);
+    if (!m) return;
+    this.released.add(id);
+    this.complete.delete(id);
+    for (const l of m.layers) {
+      closeImage(this.images.get(l.file));
+      this.images.delete(l.file);
+    }
   }
 
-  private async loadFile(file: string): Promise<void> {
-    if (this.images.has(file)) return;
+  /** Loads a released asset again (from the HTTP or service worker cache); anything else is left to load(). */
+  request(id: string): void {
+    const m = this.manifests.get(id);
+    if (m && this.released.delete(id)) void this.loadAsset(m);
+  }
+
+  private async loadAsset(m: GfxManifest): Promise<void> {
+    if (this.complete.has(m.id)) return;
+    await Promise.all(m.layers.map((l) => this.loadFile(m.id, l.file)));
+    if (!this.ready(m.id) || this.complete.has(m.id)) return;
+    this.complete.add(m.id);
+    this.loads++;
+  }
+
+  private loadFile(id: string, file: string): Promise<void> {
+    if (this.images.has(file)) return Promise.resolve();
+    let run = this.loading.get(file);
+    if (!run) {
+      run = this.fetchFile(id, file).finally(() => this.loading.delete(file));
+      this.loading.set(file, run);
+    }
+    return run;
+  }
+
+  private async fetchFile(id: string, file: string): Promise<void> {
     const url = this.fileUrls.get(file);
     if (!url) return;
     for (let attempt = 0; ; attempt++) {
       try {
         const img = await this.loader(url);
-        if (img.width > 0 && img.height > 0) this.images.set(file, img);
+        if (this.released.has(id)) closeImage(img); // given back while it was on its way
+        else if (img.width > 0 && img.height > 0) this.images.set(file, img);
         return;
       } catch {
         if (attempt >= RETRY_MS.length) return;

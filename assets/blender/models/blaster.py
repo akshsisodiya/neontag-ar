@@ -3,7 +3,9 @@ the breech and is drawn out of the REAR of the gun, where the player sees it."""
 
 import math
 
-from nt3d import Gun, Layer, Pose, key
+import bpy
+
+from nt3d import Gun, Layer, Pose, Swap, key
 from nt3d.kit import chamfer_rect, mirror_x, ngon, round_rect
 
 # Slide travel: a snap on fire (the cell rides along for part of it, so it stays seated), the full stroke when racked.
@@ -21,14 +23,33 @@ slide_rack = [key(0.0), key(0.63), key(0.68, move=RACK, ease="out"), key(0.71, m
 
 ASSET = Gun(
     id="blaster",
+    quality=91,
     accent="#8FD3CA",
     muzzle=(0, CELL_Y, 2.1),
     grip=(0, -0.3, 0.25),
     pose=Pose(dip_x=-0.02, dip_y=0.13, rot=-0.2),
+    swap=Swap("cell", None, 0.6),  # the haze layer is the smoke of this one
     layers=[
         # Dark inside of the slide shell: fills the opening around the breech while the slide is back.
         Layer("bore", pivot=(0, 0.2, 0.2), fire=slide_fire, reload=slide_rack),
         Layer("frame"),
+        # Thin haze in the open breech. It belongs to the gun, so it follows the dip, and the shell clips it at the rim.
+        # It replaces the engine's generic smoke puff (see `swap`).
+        Layer(
+            "haze",
+            pivot=(0, CELL_Y, -0.08),
+            standalone=True,
+            rest=0,
+            reload=[
+                key(0, alpha=0.05),
+                key(0.13, alpha=0.05),
+                key(0.2, move=(0, 0, -0.03), alpha=0.42, ease="out"),
+                key(0.34, move=(0.004, 0.012, -0.08), rot=0.16, alpha=0.24),
+                key(0.6, move=(0.006, 0.024, -0.13), rot=0.36, alpha=0.01),
+                key(0.6001, alpha=0, ease="hold"),
+                key(1, alpha=0),
+            ],
+        ),
         Layer(
             "cell",
             pivot=(0, CELL_Y, -0.08),
@@ -39,7 +60,7 @@ ASSET = Gun(
         # The whole cell while it slides through the opening: under the slide, so the shell hides what is still inside.
         Layer(
             "draw",
-            pivot=(0, CELL_Y, -0.08),  # the bore mouth: also where the vapour puff appears
+            pivot=(0, CELL_Y, -0.08),
             standalone=True,
             rest=0,
             reload=[
@@ -305,6 +326,69 @@ def bore(k):
     k.cyl((0, CELL_Y, 0.5), (0, 0, 1), 0.155, 0.05, "void")
 
 
+def haze(k):
+    """A soft puff that fills the breech: one disc across it whose opacity is broad, blurred noise with no strands."""
+    k.layer("haze")
+    k.cyl((0, CELL_Y, -0.06), (0, 0, 1), HAZE_R, 0.002, haze_material())
+
+
+HAZE_R = 0.150
+
+
+def haze_material():
+    mat = bpy.data.materials.new("haze")
+    mat.use_nodes = True
+    n, link = mat.node_tree.nodes, mat.node_tree.links.new
+    n.clear()
+
+    def node(kind, **props):
+        x = n.new(kind)
+        for a, v in props.items():
+            setattr(x, a, v)
+        return x
+
+    def math_node(op, a, b):
+        m = node("ShaderNodeMath", operation=op, use_clamp=True)
+        for i, v in enumerate((a, b)):
+            if isinstance(v, float):
+                m.inputs[i].default_value = v
+            else:
+                link(v, m.inputs[i])
+        return m.outputs[0]
+
+    coord = node("ShaderNodeTexCoord").outputs["Object"]
+    # Distance from the bore axis (raw Blender space: x, z, y), 1 in the middle and 0 before the edge of the disc.
+    flat = node("ShaderNodeVectorMath", operation="MULTIPLY")
+    flat.inputs[1].default_value = (1, 0, 1)
+    link(coord, flat.inputs[0])
+    dist = node("ShaderNodeVectorMath", operation="DISTANCE")
+    dist.inputs[1].default_value = (0, 0, CELL_Y)
+    link(flat.outputs[0], dist.inputs[0])
+    fall = node("ShaderNodeMapRange", interpolation_type="SMOOTHERSTEP")
+    fall.inputs["From Min"].default_value = HAZE_R * 0.98
+    fall.inputs["From Max"].default_value = 0.0
+    link(dist.outputs["Value"], fall.inputs["Value"])
+    puff = node("ShaderNodeTexNoise", noise_dimensions="4D")
+    puff.inputs["Scale"].default_value = 8.0
+    puff.inputs["Detail"].default_value = 1.0
+    puff.inputs["Distortion"].default_value = 0.3
+    puff.inputs["W"].default_value = 1.0
+    link(coord, puff.inputs["Vector"])
+    cloud = node("ShaderNodeMapRange", interpolation_type="SMOOTHSTEP")
+    cloud.inputs["From Min"].default_value = 0.25
+    cloud.inputs["From Max"].default_value = 0.75
+    cloud.inputs["To Min"].default_value = 0.45
+    link(puff.outputs[0], cloud.inputs["Value"])
+    glow = node("ShaderNodeEmission")
+    glow.inputs["Color"].default_value = (0.36, 0.40, 0.42, 1)
+    mix = node("ShaderNodeMixShader")
+    link(math_node("MULTIPLY", fall.outputs[0], cloud.outputs[0]), mix.inputs[0])
+    link(node("ShaderNodeBsdfTransparent").outputs[0], mix.inputs[1])
+    link(glow.outputs[0], mix.inputs[2])
+    link(mix.outputs[0], node("ShaderNodeOutputMaterial").inputs[0])
+    return mat
+
+
 def materials(k):
     c = k.mats.custom
     k.mats._cache.update(
@@ -325,6 +409,7 @@ def build(k):
     materials(k)
     bore(k)
     frame(k)
+    haze(k)
     cell(k, "cell")
     slide(k)
     cell(k, "draw")
