@@ -649,10 +649,11 @@ with buttons/auto-play; verified by Playwright screenshots.
   with `lastConnectedAt`, in `localStorage['neontag.session.last']` (refreshed at most every 5 s with server messages and on
   `pagehide` / hidden); whenever the connection (re)opens and a session exists, send `resume`; on `left` /
   `SESSION_EXPIRED` clear both (`replaced` keeps the relaunch copy).
-- Relaunch: a window without a session of its own uses the relaunch copy while it is younger than `RECONNECT_GRACE_MS`
-  (older: deleted), unless it was opened with an invite link to another room. One window per slot: a window in a room holds a
+- Relaunch: a window without a session of its own uses the relaunch copy at its first start (not after a reload,
+  `sessionStorage['neontag.started']`) while it is younger than `RELAUNCH_MAX_AGE_MS` (grace + 60 s, because browsers store late;
+  older: deleted; the server decides), unless it was opened with an invite link to another room. One window per slot: a window in a room holds a
   Web Lock for its slot, and a stored session is resumed at start-up only after claiming that lock (wait ≤ 1.5 s;
-  `store.resuming` is true meanwhile). Slot in use by another window: this window's session is dropped, `onSlotBusy` → toast "Room X is still
+  `store.resuming` is true meanwhile for a reload, a new window shows a normal Home). Slot in use by another window: this window's session is dropped, `onSlotBusy` → toast "Room X is still
   open in another window", Home stays usable. No Web Locks: a reload resumes, a relaunch does not.
 - Bonus targets (ADR-0034): `RoomStore.myBonus` (`{id, spawnAt, expiresAt}` in server time, or null) is **state**,
   so a game screen mounted later (resume, countdown → game, back from Calibrate) still sees it: set by

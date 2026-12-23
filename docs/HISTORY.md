@@ -9,6 +9,8 @@ to ADRs / designs for details.
   taking over one that is playing. ADR-0039 (supersedes part of ADR-0006), SPEC §7.1.
 - New `state/roomSession.ts`, unit tests for relaunch, expiry, leaving, second window, no locks and blocked storage;
   `e2e/relaunch.spec.ts` closes and reopens the app in a real browser.
+- Review: no blocker; fixed before the merge: after an app update a second window on Home could take the slot of the playing one, a
+  hard-killed browser could leave a stored time that was too old, a stalled page could report a free slot as busy.
 - Owner requests filed: #73 logo, #74 lobby redesign, #75 APK in GitHub releases, #76 update notice in the native app. #68 was merged.
 - Next: owner tries a relaunch on real phones; then #17 CI and #3 TRUST_PROXY.
 

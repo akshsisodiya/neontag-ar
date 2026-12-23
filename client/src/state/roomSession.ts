@@ -9,6 +9,13 @@ import { RECONNECT_GRACE_MS } from '../../../shared/constants';
 import { isValidRoomCode } from '../../../shared/rules';
 
 export const SESSION_STORAGE_KEY = 'neontag.session';
+/** Marks a window that has started before (sessionStorage): what follows is a reload, not a relaunch. */
+export const STARTED_STORAGE_KEY = 'neontag.started';
+/**
+ * How old the relaunch copy may look. Browsers write localStorage to disk late (Chromium up to about a minute), so after a
+ * kill the stored time can lag behind. The server has the last word: it answers SESSION_EXPIRED when the slot is gone.
+ */
+export const RELAUNCH_MAX_AGE_MS = RECONNECT_GRACE_MS + 60_000;
 /** The relaunch copy (localStorage). */
 export const RELAUNCH_STORAGE_KEY = 'neontag.session.last';
 
@@ -99,13 +106,24 @@ export function removeSession(storage: KeyValueStorage | null): void {
   remove(storage, SESSION_STORAGE_KEY);
 }
 
+/** True once per window: a new window (or relaunched app) starts with an empty sessionStorage. */
+export function isFirstStart(storage: KeyValueStorage | null): boolean {
+  try {
+    if (storage?.getItem(STARTED_STORAGE_KEY)) return false;
+    storage?.setItem(STARTED_STORAGE_KEY, '1');
+  } catch {
+    // Storage blocked: every start looks like the first.
+  }
+  return true;
+}
+
 /** The relaunch copy while the server can still hold the slot. A copy that is too old or unreadable is deleted. */
 export function readRelaunch(storage: KeyValueStorage | null, now: number): StoredSession | null {
   const v = readRecord(storage, RELAUNCH_STORAGE_KEY);
   const session = parseSession(v);
   const at = v?.lastConnectedAt;
   // A time in the future (the clock was set back) says nothing about the age, unless it is only a little off.
-  if (session && typeof at === 'number' && Math.abs(now - at) < RECONNECT_GRACE_MS) return session;
+  if (session && typeof at === 'number' && Math.abs(now - at) < RELAUNCH_MAX_AGE_MS) return session;
   remove(storage, RELAUNCH_STORAGE_KEY);
   return null;
 }
@@ -149,9 +167,11 @@ export class WebSlotLock implements SlotLock {
     this.release();
     this.key = key;
     const abort = new AbortController();
+    let released = false;
     let free = (): void => undefined;
     const done = new Promise<void>((resolve) => (free = resolve));
     const mine = (): void => {
+      released = true;
       abort.abort();
       free();
     };
@@ -159,27 +179,40 @@ export class WebSlotLock implements SlotLock {
     const claim = new Promise<SlotClaim>((resolve) => {
       let granted = false;
       const timer = setTimeout(() => abort.abort(), waitMs);
-      const fail = (err: unknown): void => {
+      const end = (result: SlotClaim): void => {
         clearTimeout(timer);
-        if (granted) return;
-        const waited = abort.signal.aborted;
         // Not held: a later claim of the same slot asks again.
-        if (this.letGo === mine) this.release();
-        resolve(waited ? 'busy' : 'unsupported');
-        if (!waited) console.warn('[neontag] slot lock failed', err);
+        if (result !== 'held' && this.letGo === mine) this.release();
+        resolve(result);
       };
-      try {
-        this.locks
-          .request(key, { signal: abort.signal }, () => {
-            granted = true;
-            clearTimeout(timer);
-            resolve('held');
-            return done;
-          })
-          .catch(fail);
-      } catch (err) {
-        fail(err);
-      }
+      const onLock = (lock: Lock | null): Promise<void> | undefined => {
+        if (!lock || released) {
+          end('busy');
+          return undefined;
+        }
+        granted = true;
+        end('held');
+        return done;
+      };
+      const fail = (err: unknown): void => {
+        if (granted) return;
+        console.warn('[neontag] slot lock failed', err);
+        end('unsupported');
+      };
+      const ask = (opts: LockOptions, failed: (err: unknown) => void): void => {
+        try {
+          this.locks.request(key, opts, onLock).catch(failed);
+        } catch (err) {
+          failed(err);
+        }
+      };
+      ask({ signal: abort.signal }, (err) => {
+        if (granted) return;
+        if (released) end('busy');
+        // Waited long enough. After a stall the timer can win against a lock that was free all along, so look once more.
+        else if (abort.signal.aborted) ask({ ifAvailable: true }, fail);
+        else fail(err);
+      });
     });
     if (this.letGo === mine) this.current = claim;
     return claim;

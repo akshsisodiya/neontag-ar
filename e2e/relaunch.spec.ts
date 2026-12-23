@@ -43,6 +43,12 @@ test('closing the app and opening it again keeps the player slot; a second windo
     await expect(second.getByTestId('home-create')).toBeEnabled();
     expect(await route(second)).toBe('home');
     expect(await route(again)).toBe('lobby');
+    // Reloading both at once (what an app update does) leaves the slot with the window that had it.
+    for (let i = 0; i < 3; i++) {
+      await Promise.all([second.reload(), again.reload()]);
+      await waitRoute(again, 'lobby');
+      expect(await route(second)).toBe('home');
+    }
     // The same for a duplicated tab, which starts with a copy of sessionStorage.
     const copy = await again.evaluate(() => sessionStorage.getItem('neontag.session'));
     await second.evaluate((v) => sessionStorage.setItem('neontag.session', v!), copy);

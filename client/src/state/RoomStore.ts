@@ -24,6 +24,7 @@ import { isBonusWeaponId, normalizeRoomCode } from '../../../shared/rules';
 import type { ActiveBonus, BonusMessage, ConnectionApi, ConnectionStatus, RoomStoreApi } from '../types';
 import {
   defaultSessionStorage,
+  isFirstStart,
   readRelaunch,
   readSession,
   removeRelaunch,
@@ -164,7 +165,7 @@ export class RoomStore implements RoomStoreApi {
   private readonly storage: KeyValueStorage | null;
   private readonly relaunchStorage: KeyValueStorage | null;
   private readonly slotLock: SlotLock | null;
-  /** The stored session is not used before it is clear that no other window has it. */
+  /** This window's stored session is not used before it is clear that no other window has it. */
   private claiming = false;
   /** Date.now() of the last server message while in a room, and the one last written to the relaunch copy. */
   private lastHeardAt = 0;
@@ -203,12 +204,15 @@ export class RoomStore implements RoomStoreApi {
     this.relaunchStorage = opts.relaunchStorage ?? null;
     this.slotLock = opts.slotLock ?? null;
     this._session = readSession(this.storage);
-    if (!this._session) {
+    // A window that only reloads never takes a slot it did not have: the window that has it may be reloading too.
+    const firstStart = isFirstStart(this.storage);
+    if (this._session) {
+      if (this.slotLock) void this.claimSlot(this._session, this.slotLock);
+    } else if (firstStart) {
       const last = readRelaunch(this.relaunchStorage, Date.now());
       // Without a lock it cannot be told whether the window that stored it is still playing.
-      if (last && this.slotLock && (!opts.inviteCode || opts.inviteCode === last.code)) this._session = last;
+      if (last && this.slotLock && (!opts.inviteCode || opts.inviteCode === last.code)) void this.claimRelaunch(last, this.slotLock);
     }
-    if (this._session && this.slotLock) void this.claimSlot(this._session, this.slotLock);
     conn.onMessage((msg) => this.apply(msg));
     conn.onStatus((s) => this.handleStatus(s));
     if (conn.status === 'open') this.handleStatus('open');
@@ -349,17 +353,35 @@ export class RoomStore implements RoomStoreApi {
   // Message handling
   // ---------------------------------------------------------------------------------------------------------
 
+  /** A new window: takes over the slot of a closed one. Until that is certain, Home works as if there were none. */
+  private async claimRelaunch(last: StoredSession, lock: SlotLock): Promise<void> {
+    const claim = await lock.claim(last, SLOT_WAIT_MS);
+    if (this._session) return;
+    if (this.busy) {
+      // The player created or joined a room meanwhile.
+      lock.release();
+      return;
+    }
+    if (claim === 'busy') emit(this.slotBusyListeners, last.code);
+    if (claim !== 'held') return;
+    this._session = last;
+    writeSession(this.storage, last);
+    if (this.conn.status === 'open') this.handleStatus('open');
+    else this.emitChange();
+  }
+
+  /** A reload (or a duplicated tab, which starts with a copy of sessionStorage). */
   private async claimSlot(session: StoredSession, lock: SlotLock): Promise<void> {
     this.claiming = true;
     const claim = await lock.claim(session, SLOT_WAIT_MS);
     // Left meanwhile.
     if (this._session !== session) return;
     this.claiming = false;
-    if (claim === 'busy' || (claim === 'unsupported' && !readSession(this.storage))) {
+    if (claim === 'busy') {
       // The relaunch copy stays: it belongs to the window that is playing.
       this._session = null;
       removeSession(this.storage);
-      if (claim === 'busy') emit(this.slotBusyListeners, session.code);
+      emit(this.slotBusyListeners, session.code);
     }
     if (this.conn.status === 'open') this.handleStatus('open');
     else this.emitChange();
