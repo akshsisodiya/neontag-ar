@@ -1,5 +1,6 @@
 // Bonus target drawing (SPEC §6, ADR-0034): the local player's bonus target is a cut sand-gold crystal in a slim
-// graphite cradle (assets/blender/models/crystal.py, #66) and a thin countdown ring; it is told apart from the
+// graphite cradle (assets/blender/models/crystal.py, #66) and a thin countdown ring, with a "BONUS" tag
+// beside the ring while it is aimed at; it is told apart from the
 // practice drones by shape (no rotors), not only by colour.
 // (The shields are in shield.ts.)
 //
@@ -13,10 +14,12 @@
 
 import type { BonusVisual, ScreenPointer } from '../types';
 import type { CanvasFactory } from './canvas';
-import { freeCanvas, get2d } from './canvas';
+import { freeCanvas, get2d, roundRectPath } from './canvas';
 import { clamp01, easeOutBack } from './easing';
 import type { GfxSheet, GfxStore } from './gfx';
 import { drawGfxSheet, gfxSheet } from './gfx';
+import { PANEL_BG, PANEL_LINE, WARN } from './palette';
+import { makeStyle, TextCache } from './text';
 
 /** Line-art fallback: rotation frames over a quarter turn (the octahedron repeats every 90°; cross-faded while it spins). */
 export const BONUS_FRAMES = 4;
@@ -56,6 +59,44 @@ const SIXTH = Math.PI / 3;
 /** Target width (device px) above which the full-size pictures are used; below, copies at half size (no shimmer). */
 export const CRYSTAL_FULL_FROM = 130;
 
+/** Radius of the countdown ring in hull widths; it encloses crystal and cradle. */
+export const RING_R = 0.95;
+/** The "BONUS" tag of an aimed target (CSS px): height, gap to the ring, and how far down the panels at the top reach. */
+export const TAG_H = 18;
+const TAG_GAP = 7;
+const TAG_TOP = 72;
+const TAG_KEEP = 6;
+const TAG_EDGE = 12;
+
+export type TagPlace = 'above' | 'left' | 'right' | 'corner';
+const DIAGONAL = Math.SQRT1_2;
+
+/**
+ * Where the tag goes, clear of crystal, cradle and ring (`r` = ring radius, `w` = tag width): above the ring; beside it
+ * when the match timer is there or the target is too large. `scoped`: at its upper right, off both lines of the reticle,
+ * if there is room. `was` = the previous place, kept while it still fits
+ * (nearly), so the tag does not jump to and fro. Writes the tag's centre to `out`.
+ */
+export function placeBonusTag(x: number, y: number, r: number, w: number, screenW: number, screenH: number, was: TagPlace, out: { x: number; y: number }, scoped = false): TagPlace {
+  const top = y - r - TAG_GAP - TAG_H / 2;
+  const slack = (p: TagPlace): number => (p === was ? TAG_KEEP : 0);
+  const side = r + TAG_GAP + w / 2;
+  const diag = (r + TAG_GAP) * DIAGONAL;
+  let place: TagPlace;
+  if (scoped && y - diag - TAG_H + slack('corner') >= TAG_TOP && x + diag + w <= screenW - TAG_EDGE) place = 'corner';
+  else if (top - TAG_H / 2 + slack('above') >= TAG_TOP) place = 'above';
+  else if (x - side - w / 2 + slack('left') >= TAG_EDGE && was !== 'right') place = 'left';
+  else if (x + side + w / 2 + slack('right') <= screenW - TAG_EDGE) place = 'right';
+  else if (x - side - w / 2 >= TAG_EDGE) place = 'left';
+  else place = 'above';
+  const cx = place === 'corner' ? x + diag + w / 2 : place === 'above' ? x : place === 'left' ? x - side : x + side;
+  const cy = place === 'corner' ? y - diag - TAG_H / 2 : place === 'above' ? top : y;
+  // A target that fills the screen: the tag stays readable on it.
+  out.x = Math.max(TAG_EDGE + w / 2, Math.min(screenW - TAG_EDGE - w / 2, cx));
+  out.y = Math.max(TAG_TOP - TAG_KEEP + TAG_H / 2, Math.min(screenH - TAG_EDGE - TAG_H / 2, cy));
+  return place;
+}
+
 /** The rendered crystal in one size. */
 interface CrystalSet {
   cradle: GfxSheet;
@@ -94,6 +135,10 @@ export class BonusRenderer {
   /** Grey picture of the frame a target expired on (one canvas, repainted per target). */
   private ash: HTMLCanvasElement | null = null;
   private ashFrame = -1;
+  /** The tag as one picture (panel + text), painted when a target is first aimed at. */
+  private tag: { img: HTMLCanvasElement; w: number; dpr: number } | null = null;
+  private tagPlace: TagPlace = 'above';
+  private readonly tagAt = { x: 0, y: 0 };
   /** Sprites created so far (tests check the cache and the memory budget). */
   created = 0;
   /** Bytes of canvas memory held by the baked sprites (RGBA). */
@@ -224,7 +269,7 @@ export class BonusRenderer {
       // Countdown ring: one thin arc, clockwise from the top, shrinking as the life runs out.
       const life = clamp01(b.life);
       if (life > 0 && warp >= 1) {
-        const r = s * 0.95;
+        const r = s * RING_R;
         const late = life <= RING_PULSE_FROM;
         // Aimed / claiming: the ring firms up (no halo).
         const firm = b.state === 'claiming' ? 0.3 : b.aimed ? 0.15 : 0;
@@ -247,6 +292,23 @@ export class BonusRenderer {
     }
     ctx.globalAlpha = 1;
     ctx.setTransform(dpr, 0, 0, dpr, ox, oy);
+  }
+
+  /**
+   * The "BONUS" tag of an aimed target. Separate from draw(): it belongs over the scope, whose lines and shading would
+   * otherwise cross it. Same transform rules as draw().
+   */
+  drawTag(ctx: CanvasRenderingContext2D, b: BonusVisual, dpr: number, ox: number, oy: number, scoped: boolean): void {
+    if (!b.active || !(b.size > 0) || b.state === 'fizzle' || !(b.aimed || b.state === 'claiming')) return;
+    const warp = clamp01(b.warp);
+    const tag = this.tag && this.tag.dpr === dpr ? this.tag : this.bakeTag(dpr);
+    const { canvas } = ctx;
+    this.tagPlace = placeBonusTag(b.x, b.y, b.size * RING_R, tag.w, canvas.width / dpr, canvas.height / dpr, this.tagPlace, this.tagAt, scoped);
+    ctx.setTransform(dpr, 0, 0, dpr, ox, oy);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = warp >= 1 ? 1 : 0.3 + 0.7 * warp;
+    ctx.drawImage(tag.img, this.tagAt.x - tag.w / 2, this.tagAt.y - TAG_H / 2, tag.w, TAG_H);
+    ctx.globalAlpha = 1;
   }
 
   /** Sand chevron on a small dark panel at the screen edge pointing at an off-screen bonus target, with its life as a progress arc. */
@@ -281,6 +343,8 @@ export class BonusRenderer {
     if (this.half) for (const s of [this.half.cradle, this.half.spin]) freeCanvas(s.img as HTMLCanvasElement);
     freeCanvas(this.ash);
     freeCanvas(this.chevron);
+    freeCanvas(this.tag?.img);
+    this.tag = null;
     this.full = null;
     this.half = null;
     this.ash = null;
@@ -310,6 +374,28 @@ export class BonusRenderer {
     this.created++;
     this.bytes += w * h * 4;
     return this.create(w, h);
+  }
+
+  /** The tag in the style of the crosshair's captions. */
+  private bakeTag(dpr: number): { img: HTMLCanvasElement; w: number; dpr: number } {
+    const text = new TextCache(this.create);
+    text.setDpr(dpr);
+    const t = text.get('tag', '◆ BONUS', makeStyle({ size: 9.5, weight: 600, letterSpacing: 1.1, stroke: null, strokeWidth: 0, fill: WARN }));
+    const w = t.w + 8;
+    freeCanvas(this.tag?.img);
+    const img = this.create(Math.ceil(w * dpr), Math.ceil(TAG_H * dpr));
+    const g = get2d(img);
+    g.scale(img.width / w, img.height / TAG_H);
+    g.beginPath();
+    roundRectPath(g, 0.5, 0.5, w - 1, TAG_H - 1, 6);
+    g.fillStyle = PANEL_BG;
+    g.fill();
+    g.strokeStyle = PANEL_LINE;
+    g.lineWidth = 1;
+    g.stroke();
+    g.drawImage(t.canvas, (w - t.w) / 2, (TAG_H - t.h) / 2, t.w, t.h);
+    freeCanvas(t.canvas);
+    return (this.tag = { img, w, dpr });
   }
 
   /** One frame of the octahedron at rotation `rot` about the vertical axis. */

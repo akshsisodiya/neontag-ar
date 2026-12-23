@@ -86,7 +86,10 @@ def rail():
     def b(points):
         return [(bx(x), y) for x, y in points]
 
-    yield "line", [(154, 560), (64, 560), (58, 622), (44, 650)], 28, "mid"
+    # One solid stock, split at the same height as the receiver, with a rubber pad.
+    yield "mid", [(54, 582), (180, 582), (180, 644), (140, 644), (54, 630)]
+    yield "light", [(54, 538), (108, 532), (154, 524), (154, 592), (54, 592)]
+    yield "dark", rect(34, 532, 62, 638)
     yield "line", [(302, 640), (302, 668), (320, 686), (390, 686), (408, 664), (408, 640)], 16, "mid"
     yield "grip", [(206, 636), (312, 636), (260, 796), (260, 826), (162, 826), (174, 790)]
     yield "deep", b(rect(560, 548, 760, 620))

@@ -157,4 +157,29 @@ describe('GfxStore', () => {
     expect(store.ready('a')).toBe(true);
     expect(store.version).toBe(2);
   });
+
+  it('says when an asset was given up, and request() tries it again', async () => {
+    let broken = true;
+    const loader = vi.fn(async () => {
+      if (broken) throw new Error('offline');
+      return img;
+    });
+    const store = new GfxStore(new Map([asset('a', 'a1')]), urlsOf('a1'), loader, async () => undefined);
+    expect(store.failed('a')).toBe(false);
+    await store.load();
+    expect(store.failed('a')).toBe(true);
+    store.request('a');
+    expect(store.failed('a')).toBe(false); // on its way again
+    await store.load();
+    expect(store.failed('a')).toBe(true);
+    // Given back while it was failed: nothing to report, and request() still works.
+    store.release('a');
+    expect(store.failed('a')).toBe(false);
+    broken = false;
+    store.request('a');
+    await store.load();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(store.ready('a')).toBe(true);
+    expect(store.failed('a')).toBe(false);
+  });
 });

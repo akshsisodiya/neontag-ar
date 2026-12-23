@@ -30,6 +30,8 @@ describe('crosshair captions', () => {
     expect(crosshairCaption('blocked', label({ alive: false }))).toBe('DOWN');
     expect(crosshairCaption('blocked', null)).toBe('BLOCKED');
     expect(crosshairCaption('idle', label())).toBe('');
+    // The bonus target brings its own tag, beside its ring (bonus.ts).
+    expect(crosshairCaption('bonus', null)).toBe('');
   });
 
   it('uses the Graphite state colours (white cross, the teal accent for a lock, OK green for allies)', () => {

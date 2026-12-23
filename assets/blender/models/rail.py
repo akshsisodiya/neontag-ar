@@ -1,4 +1,4 @@
-"""Rail Lance: long precision twin-rail weapon. A slim skeleton stock ends at the player; the receiver behind it
+"""Rail Lance: long precision twin-rail weapon. One solid stock runs from the receiver to the player; the receiver
 carries a faceted scope, a flank-loaded energy cassette and an open bay with four capacitors; a bank of exposed coils
 feeds two long rails that are only joined by ceramic bridges."""
 
@@ -30,6 +30,7 @@ ASSET = Gun(
         # Lit charge bars: dark after the shot, back when the lance may fire again.
         Layer(
             "charge",
+            shadow=False,  # their light would leave a lilac smear on the stock
             fire=[key(0), key(30, alpha=0, ease="out"), key(560, alpha=0), key(1000, ease="in")],
             reload=[key(0), key(0.12), key(0.16, alpha=0), key(0.8, alpha=0), key(0.9, ease="in"), key(1)],
         ),
@@ -53,13 +54,17 @@ ASSET = Gun(
             reload=[
                 key(0, alpha=0),
                 key(0.18, move=(-0.12, 0, 0), ease="hold"),
-                key(0.25, move=(-0.42, -0.02, -0.04), rot=-0.08, ease="out"),
-                key(0.38, move=(-0.62, -1.5, -0.2), rot=-1.1, ease="in"),
-                key(0.3801, alpha=0, ease="hold"),
-                key(0.42, alpha=0),
-                key(0.4201, move=(-0.6, -1.4, -0.2), rot=-0.5, ease="hold"),
-                key(0.54, move=(-0.38, -0.01, -0.02), rot=-0.04, ease="out"),
-                key(0.60, move=(-0.10, 0, 0), ease="in"),
+                # Out to the left, shown for a moment beside the gun, dropped; the new one takes the same way back.
+                key(0.25, screen=(-0.29, -0.16), rot=-0.12, ease="out"),
+                key(0.30, screen=(-0.31, -0.17), rot=-0.16),
+                key(0.39, screen=(-0.38, 0.60), rot=-1.0, ease="in"),
+                key(0.3901, alpha=0, ease="hold"),
+                key(0.41, alpha=0),
+                key(0.4101, screen=(-0.38, 0.60), rot=0.5, ease="hold"),
+                key(0.49, screen=(-0.31, -0.16), rot=-0.04, ease="out"),
+                key(0.525, screen=(-0.29, -0.15), rot=-0.04),
+                key(0.58, move=(-0.12, 0, 0), ease="inout"),
+                key(0.60, move=(-0.10, 0, 0)),
                 key(0.6001, alpha=0, ease="hold"),
                 key(1, alpha=0),
             ],
@@ -167,8 +172,6 @@ def receiver(k):
     # Rear face: recessed plate with a machined frame.
     k.cut(up, k.prism(mirror_x([(0.185, 0.05), (0.205, 0.07), (0.205, 0.180), (0.135, 0.288), (0, 0.288)]), -0.4, -0.275, "gunmetal_dark"))
     k.cut(low, k.prism(chamfer_rect(-0.165, 0.165, -0.150, -0.02, (0.03, 0.0)), -0.4, -0.28, "polymer_dark"))
-    for i in range(4):
-        k.box(-0.150, 0.150, -0.138 + i * 0.030, -0.122 + i * 0.030, -0.293, -0.27, "gunmetal_dark", bevel=0.004)
     # Charge gauge on the left of the rear plate (its lit bars are the `charge` layer).
     k.box(-0.196, -0.108, 0.062, 0.206, -0.288, -0.26, "polymer_dark", bevel=0.006)
     for s in (-1, 1):
@@ -207,63 +210,39 @@ def receiver(k):
     # Bolt slot on the left shoulder.
     d = (-0.835, 0.55, 0)
     k.cut(up, k.on((-0.193, 0.250, -0.10), d, side(-1, [(z, y) for z, y in round_rect(-0.24, 0.20, -0.026, 0.026, 0.02, 4)]), 0.1, "void", sink=0.05))
-    for i in range(3):
-        k.groove(up, [(-0.236, 0.196, 0.20 + i * 0.05), (-0.162, 0.306, 0.20 + i * 0.05)], d, 0.014, 0.014)
-    # Scope deck: one smooth raised spine with sunk pockets, stepped at both ends.
+    # Scope deck: one smooth raised spine, stepped at both ends.
     deck = k.prism([(-0.24, 0.29), (-0.20, 0.352), (1.36, 0.352), (1.50, 0.29)], -0.092, 0.092, "steel_dark", bevel=0.010, axis="x")
     k.cut(deck, k.box(-0.058, 0.058, 0.338, 0.5, -0.165, 0.10, "polymer_dark"))
     for i in range(4):
         k.box(-0.046, 0.046, 0.330, 0.349, -0.145 + i * 0.060, -0.107 + i * 0.060, "gunmetal", bevel=0.006)
-    for i in range(3):
-        k.cut(deck, k.on((0, 0.352, 0.44 + i * 0.13), (0, 1, 0), chamfer_rect(-0.052, 0.052, -0.045, 0.045, 0.018), 0.05, "void", sink=0.022))
 
 
 def stock(k):
+    """Carries the receiver on towards the player: same metal, same shoulder and top line above, same polymer keel below,
+    split at the same height. It narrows once at the root and ends in a plain rubber pad."""
     k.layer("frame")
-    before = set(k.objects())
-    # Falls off towards the player: the part closest to the eye must not be the brightest.
-    shell = darken_to(k.mats.custom("shell", color="#4C5256", rough=0.48, wear=0.14, grain=0.05, coat=0.1), -0.86, -0.42, 0.32)
-    # Upper spine: machined bar sliding out of a collar, with position pips.
-    k.box(-0.095, 0.095, 0.060, 0.245, -0.345, -0.27, "steel_dark", bevel=0.012, chamfer=0.03)
-    spine = k.box(-0.060, 0.060, 0.088, 0.212, -0.90, -0.30, "gunmetal_dark", bevel=0.010, chamfer=0.022)
-    k.cut(spine, k.box(-0.2, -0.045, 0.125, 0.172, -0.80, -0.40, "polymer_dark"))
-    for i in range(6):
-        k.cyl((-0.055, 0.1485, -0.755 + i * 0.062), (-1, 0, 0), 0.013, 0.004, "void", sides=20)
-    # Cheek rest, in two pieces: a padded ceramic saddle and, behind a gap, a dark latch block with a release key.
-    def saddle(z0, z1, mat):
-        return k.loft([(z0, mirror_x([(0.070, 0.165), (0.080, 0.185), (0.080, 0.226), (0.045, 0.256), (0, 0.256)])), (z1, mirror_x([(0.070, 0.165), (0.080, 0.185), (0.080, 0.228), (0.042, 0.258), (0, 0.258)]))], mat, bevel=0.010)
-
-    cheek = saddle(-0.655, -0.40, shell)
-    k.cut(cheek, k.box(-0.050, 0.050, 0.246, 0.4, -0.625, -0.43, "polymer_dark"))
-    for i in range(4):
-        k.box(-0.038, 0.038, 0.236, 0.262, -0.612 + i * 0.046, -0.580 + i * 0.046, "rubber", bevel=0.006)
-    latch = saddle(-0.80, -0.672, "polymer")
-    k.cut(latch, k.box(-0.036, 0.036, 0.244, 0.4, -0.775, -0.70, "void"))
-    k.box(-0.027, 0.027, 0.235, 0.252, -0.766, -0.709, "steel_dark", bevel=0.006)
-    # Butt: thin crescent, ceramic horns around a dark spine and three separate rubber pads.
-    blade = [(-0.845, 0.262), (-0.800, 0.200), (-0.800, -0.06), (-0.842, -0.225), (-0.915, -0.330), (-0.985, -0.330), (-0.925, -0.205), (-0.895, -0.06), (-0.895, 0.190), (-0.935, 0.262)]
-    core = k.prism(blade, -0.066, 0.066, shell, bevel=0.014, axis="x")
-    k.cut(core, k.box(-0.040, 0.040, -0.203, 0.198, -1.2, -0.868, "gunmetal_dark"))
-    # Top of the horn: a sunk dark inlay between two seams instead of one bare plane.
-    k.cut(core, k.box(-0.040, 0.040, 0.250, 0.4, -0.915, -0.860, "polymer_dark"))
-    for z in (-0.900, -0.880):
-        k.box(-0.032, 0.032, 0.240, 0.257, z - 0.006, z + 0.006, "gunmetal_dark", bevel=0.003)
+    # Falls off a little towards the player: the part closest to the eye must not be the brightest.
+    shell = darken_to(k.mats.custom("stock_shell", color="#757D83", metallic=0.85, rough=0.38, wear=0.35), -0.74, -0.34, 0.62)
+    comb = k.loft(
+        [
+            (-0.735, mirror_x([(0.074, 0.012), (0.084, 0.030), (0.084, 0.196), (0.052, 0.262), (0, 0.262)])),
+            (-0.46, mirror_x([(0.086, 0.012), (0.098, 0.034), (0.098, 0.212), (0.062, 0.290), (0, 0.290)])),
+            (-0.27, mirror_x([(0.090, 0.012), (0.104, 0.040), (0.104, 0.222), (0.068, 0.308), (0, 0.308)])),
+        ],
+        shell,
+        bevel=0.012,
+    )
+    keel = k.prism([(-0.27, 0.014), (-0.27, -0.150), (-0.44, -0.120), (-0.60, -0.140), (-0.700, -0.205), (-0.735, -0.205), (-0.735, 0.014)], -0.078, 0.078, "polymer", bevel=0.016, axis="x")
     for s in (-1, 1):
-        k.groove(core, [(s * 0.066, 0.140, -0.86), (s * 0.066, -0.060, -0.86), (s * 0.066, -0.190, -0.895)], (s, 0, 0), 0.016, 0.012, "gunmetal_dark")
-    for y0, y1, z in ((0.075, 0.190, -0.915), (-0.060, 0.055, -0.915), (-0.195, -0.080, -0.928)):
-        pad = k.box(-0.047, 0.047, y0, y1, z, z + 0.08, "rubber", bevel=0.012, chamfer=0.018)
-        for i in range(2):
-            y = y0 + 0.030 + i * 0.030
-            k.cut(pad, k.prism([(-0.032, y), (0, y + 0.018), (0.032, y), (0.032, y + 0.011), (0, y + 0.029), (-0.032, y + 0.011)], z - 0.1, z + 0.010))
-    # Sling eye and a parting line in the lower horn.
-    k.cut(core, k.on((-0.066, -0.268, -0.912), (-1, 0, 0), side(-1, round_rect(-0.022, 0.022, -0.026, 0.026, 0.02, 4)), 0.3, "void", sink=0.3))
-    k.cut(core, k.box(-0.2, 0.2, -0.226, -0.219, -1.2, -0.90, "void"))
-    k.box(-0.020, 0.020, 0.217, 0.229, -0.9385, -0.92, "enamel", bevel=0.003)
-    # Pushed in by a fifth: keeps the butt away from the buttons on small phones.
-    for o in set(k.objects()) - before:
-        p = k.points(o)
-        p[:, 2] = -0.30 + (p[:, 2] + 0.30) * 0.80
-        k._set_points(o, p)
+        # One long sunk channel per side, in line with the step of the receiver.
+        k.cut(comb, k.on((s * 0.092, 0.112, -0.52), (s, 0, 0), side(s, chamfer_rect(-0.150, 0.150, -0.026, 0.026, 0.018)), 0.1, "polymer_dark", sink=0.018))
+    # Sunk rubber cheek strip along the top.
+    k.cut(comb, k.box(-0.036, 0.036, 0.262, 0.4, -0.66, -0.36, "rubber"))
+    # Pad: one piece over both halves, three plain ribs.
+    pad = k.prism(chamfer_rect(-0.078, 0.078, -0.200, 0.250, (0.022, 0.034)), -0.785, -0.730, "rubber", bevel=0.014)
+    for i in range(3):
+        k.cut(pad, k.box(-0.052, 0.052, -0.120 + i * 0.105, -0.104 + i * 0.105, -0.9, -0.773, "void"))
+    k.box(-0.020, 0.020, 0.190, 0.202, -0.7875, -0.77, "enamel", bevel=0.003)
 
 
 def grip(k):

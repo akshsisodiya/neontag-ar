@@ -117,8 +117,11 @@ describe('DroneRenderer with the rendered drone (#66)', () => {
     expect(-h.y).toBeGreaterThanOrEqual(HULL_HALF_H);
     expect(h.y + h.h).toBeGreaterThanOrEqual(HULL_HALF_H);
     expect(HULL_HALF_W).toBeLessThan(ARM_TO.u);
-    // ... and no solid part lies far outside them.
-    expect(Math.max(-h.y, h.y + h.h)).toBeLessThan(ARM_TO.v + ARM_R + 0.05);
+    // ... and no solid part lies outside them by more than about 2 px at a 100 px hull: a shot through it would miss.
+    for (const solid of [h, layer('tint')]) {
+      expect(Math.max(-solid.x, solid.x + solid.w)).toBeLessThan(ARM_TO.u + ARM_R + 0.025);
+      expect(Math.max(-solid.y, solid.y + solid.h)).toBeLessThan(ARM_TO.v + ARM_R + 0.015);
+    }
     // The eye sits in the core circle, the rotors over the arm tips.
     const e = layer('eye');
     expect(e.x + e.w / 2).toBeCloseTo(0, 1);
@@ -127,8 +130,8 @@ describe('DroneRenderer with the rendered drone (#66)', () => {
       const r = layer(n);
       expect(Math.abs(r.x + r.w / 2 - ARM_TO.u)).toBeLessThan(0.03);
       expect(Math.abs(r.y + r.h / 2 - sv * ARM_TO.v)).toBeLessThan(0.05);
-      // A visible guard far outside the capsule would swallow shots.
-      expect(r.x + r.w - (ARM_TO.u + ARM_R)).toBeLessThan(0.11);
+      // Only the see-through blur of the blades reaches further out.
+      expect(r.x + r.w - (ARM_TO.u + ARM_R)).toBeLessThan(0.08);
     }
   });
 

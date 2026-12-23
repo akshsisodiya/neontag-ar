@@ -2,7 +2,7 @@
   "id": "fx",
   "kind": "prop",
   "refPx": 128,
-  "bytes": 150048,
+  "bytes": 183552,
   "points": {},
   "layers": [
     {"name": "muzzle-blaster", "file": "fx.muzzle-blaster.webp", "x": -0.51562, "y": -0.65625, "w": 1.5, "h": 1.3125, "px": [192, 168], "frames": {"count": 6, "cols": 2}, "pivot": [0, 0], "rest": 1},

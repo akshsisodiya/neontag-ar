@@ -24,19 +24,21 @@ ASSET = Gun(
     pose=Pose(dip_x=-0.02, dip_y=0.12, rot=-0.16),
     layers=[
         # Mouth and inner barrel run back into the fins.
+        # The bottom of the chamber. It lies under the turbine, and the frame over both: the rim cuts and shades the blades.
+        Layer("tunnel", shadow=False),
         Layer("barrel", pivot=(0, CY, 1.75), fire=[key(0), key(50, move=KICK, ease="out"), key(120, move=KICK), key(480, ease="inout")]),
-        Layer("frame"),
-        # Fin gaps stay warm for a moment after a shot (dim, no glow).
-        Layer("heat", rest=0, fire=[key(0, alpha=0), key(60, alpha=0.65, ease="out"), key(220, alpha=0.65), key(1500, alpha=0, ease="out")]),
         # Chamber turbine: turns slowly, spins up with a shot. `disc`: rotates in its own plane, not in the screen's.
         Layer(
             "rotor",
-            pivot=(0, CY, -0.426),
+            pivot=(0, CY, -0.315),
             standalone=True,
             disc=True,
             idle=[key(0), key(30000, rot=TURN)],
             fire=[key(0), key(1300, rot=TURN, ease="out")],
         ),
+        Layer("frame"),
+        # Fin gaps stay warm for a moment after a shot (dim, no glow).
+        Layer("heat", rest=0, fire=[key(0, alpha=0), key(60, alpha=0.65, ease="out"), key(220, alpha=0.65), key(1500, alpha=0, ease="out")]),
     ],
 )
 
@@ -118,13 +120,9 @@ def housing(k, gold):
     k.cut(ring, k.on((0, CY, -0.434), n, arc(0.2445, 0.2675, 96, 204, 24), 0.05, "polymer_dark", sink=0.010))
     for i in range(6):
         k.on((0, CY, -0.426), n, arc(0.2485, 0.2635, 99 + i * 17.2, 113 + i * 17.2, 5), 0.005, "lamp")
-    # Tunnel behind the turbine: dark walls, a ring and slanted stator struts deep inside show between the blades.
-    k.cyl((0, CY, -0.10), (0, 0, 1), 0.27, 0.05, "void")
-    k.tube((0, CY, -0.33), (0, 0, 1), 0.262, 0.222, 0.05, "polymer_dark", bevel=0.008, sides=96)
-    for i in range(7):
-        t = math.radians(360 / 7 * i + 10)
-        k.on((0.15 * math.cos(t), CY + 0.15 * math.sin(t), -0.22), n, chamfer_rect(-0.016, 0.016, -0.10, 0.10, 0.004), 0.02, "steel_dark", bevel=0.005, up=(math.cos(t), math.sin(t), 0))
-    k.cyl((0, CY, -0.27), (0, 0, 1), 0.09, 0.10, "polymer_dark", bevel=0.01)
+    # Two dark steps lead down to the turbine and narrow the opening.
+    k.tube((0, CY, -0.400), (0, 0, 1), 0.268, 0.214, 0.05, "gunmetal_dark", bevel=0.010, sides=96)
+    k.tube((0, CY, -0.352), (0, 0, 1), 0.268, 0.194, 0.12, "polymer_dark", bevel=0.010, sides=96)
     # Flanks: ceramic armour with a sunk vent field, a dial-like pressure port, bolts.
     shell = k.mats.custom("shell", color="#6A7074", rough=0.45, wear=0.14, grain=0.05, coat=0.1)
     mark = k.mats.custom("mark", color="#A8906A", rough=0.5, vary=0.0, wear=0.0, grain=0.0, emit=0.12)
@@ -158,6 +156,16 @@ def housing(k, gold):
         for i in range(6):
             c = -0.128 + i * 0.051
             on(0.20, -0.026, [(c - 0.024, -0.052), (c - 0.002, -0.052), (c + 0.024, 0.052), (c + 0.002, 0.052)], 0.020, "gunmetal", bevel=0.005)
+
+
+def tunnel(k):
+    """What shows between the blades: a dark floor with slanted stator struts. It lies close behind them: further down,
+    the wall of the frame would cover their tips."""
+    k.layer("tunnel")
+    k.cyl((0, CY, -0.280), (0, 0, 1), 0.200, 0.02, "void")
+    for i in range(7):
+        t = math.radians(360 / 7 * i + 10)
+        k.on((0.14 * math.cos(t), CY + 0.14 * math.sin(t), -0.279), (0, 0, -1), chamfer_rect(-0.012, 0.012, -0.05, 0.05, 0.004), 0.008, "gunmetal_dark", bevel=0.003, up=(math.cos(t), math.sin(t), 0))
 
 
 def fins(k, gold):
@@ -270,9 +278,9 @@ def rotor(k, gold):
     c = (0, CY)
     # Eleven swept, pitched blades: the leading edge stands proud, the trailing edge dives under the next blade.
     # Only the blades are in this layer; between them the static tunnel of the frame shows.
-    metal = painted("blade", "#80878C")
+    metal = painted("blade", "#4A5055")
     count, nr, nt = 11, 16, 12
-    r0, r1, span, z_front, z_back = 0.080, 0.216, 31.0, -0.436, -0.410
+    r0, r1, span, z_front, z_back = 0.070, 0.190, 31.0, -0.325, -0.299
     for b in range(count):
         bm = bmesh.new()
         skins = []
@@ -314,16 +322,17 @@ def rotor(k, gold):
             tone.data[i].color = (t, t, t, 1)
     core = k.mats.custom("core", color="#A07F4C", rough=0.45, vary=0.0, wear=0.0, grain=0.0, emit=0.25)
     # Hub: stepped spinner with a thin bronze ring, dark well, small lit core behind a three-arm cap.
-    k.cyl((*c, -0.434), (0, 0, 1), 0.086, 0.05, "gunmetal_dark", bevel=0.010, sides=80)
-    k.tube((*c, -0.441), (0, 0, 1), 0.066, 0.054, 0.02, gold, bevel=0.004, sides=80)
-    k.cyl((*c, -0.4355), (0, 0, 1), 0.056, 0.01, "void")
-    k.lathe([(0.0, -0.008), (0.018, -0.006), (0.034, 0.002)], (*c, -0.437), (0, 0, 1), core, 64)
+    k.cyl((*c, -0.323), (0, 0, 1), 0.076, 0.05, "gunmetal_dark", bevel=0.010, sides=80)
+    k.tube((*c, -0.330), (0, 0, 1), 0.058, 0.048, 0.02, gold, bevel=0.004, sides=80)
+    k.cyl((*c, -0.3245), (0, 0, 1), 0.050, 0.01, "void")
+    k.lathe([(0.0, -0.008), (0.018, -0.006), (0.034, 0.002)], (*c, -0.326), (0, 0, 1), core, 64)
     for i in range(3):
-        k.on((*c, -0.437), n, arc(0.022, 0.058, 120 * i + 30 - 16, 120 * i + 30 + 16, 4), 0.010, "steel_dark", bevel=0.003)
+        k.on((*c, -0.326), n, arc(0.020, 0.051, 120 * i + 30 - 16, 120 * i + 30 + 16, 4), 0.010, "steel_dark", bevel=0.003)
 
 
 def build(k):
     gold = k.mats.custom("champagne", color="#7C6B4E", metallic=0.9, rough=0.38, vary=0.10, wear=0.25, grain=0.05)
+    tunnel(k)
     barrel(k, gold)
     housing(k, gold)
     fins(k, gold)

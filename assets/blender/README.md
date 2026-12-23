@@ -73,7 +73,8 @@ anti-aliased seams, so at rest the stack equals one full render.
 - `hide_mirrored=True`: readable text. The left-handed layout mirrors the gun; prefer symbols.
 - `disc=True`: `rot` keys turn the part about its own barrel-parallel axis, so a wheel seen at an angle stays a
   foreshortened circle. Keep the part flat, and use `standalone=True` so that no baked shadow turns with it (see the
-  turbine in `nova.py`). A `fire` spin adds to the `idle` turn.
+  turbine in `nova.py`). A `fire` spin adds to the `idle` turn. To sit deep in an opening, the disc goes under the frame,
+  whose rim then cuts its edge, with a still layer below it for what shows between the blades (`tunnel` in `nova.py`).
 - `frames=N` (props): the script's `pose(kit, layer_name, frame)` is called before each frame (turn the parts with
   `kit.pose(kit.objects(layer_name), yaw=...)`) and the frames are exported as one sheet. The manifest then has
   `frames: {count, cols}`; `bakeGfx(create, image, layer, w, h, frame)` in `gfx.ts` cuts and scales one frame.
@@ -90,7 +91,8 @@ Tracks are lists of `key(at, move=, screen=, rot=, alpha=, ease=)`:
 `move` is in model units and becomes a screen offset plus a perspective scale at the layer's `pivot`; choose the pivot
 at the depth that matters most. `Pose(dip_x, dip_y, rot)` is how the whole gun moves at the bottom of the reload (the
 defaults lower it almost out of view). The area around the crosshair must clear during a reload, because opponents
-stand there: about `dip_y=0.2` for a tall gun, with the cell swap played beside the gun (`rifle.py`, `rail.py`). With reduced motion the
+stand there: about `dip_y=0.2` for a tall gun, with the cell swap played beside the gun (`rifle.py`, `rail.py`): `screen=` offsets hold the
+loose part whole beside the gun for a moment, clear of the crosshair and the screen edge (`gun.test.ts` checks it). With reduced motion the
 layers keep still. `GunView` already adds recoil, sway, switching and the muzzle burst: do not repeat them in tracks.
 
 ## Look
@@ -112,8 +114,11 @@ colour and never a grey line) and the hot core.
 `SpriteCache.sheet(name, colour)` (`client/src/fx/sprites.ts`) puts a pair together once per colour, and
 `drawSheet()` draws a frame, `drawStrip()` stretches a bolt or the Rail Lance beam between two points. Directions: muzzle
 bursts point along +x with the muzzle at the manifest origin, and `GunView` turns them along the shot and draws them
-behind the gun; impacts (one sheet per weapon) throw their spray along +x, back towards the shooter. Pistol and rifle
-bursts have a feathered edge (`frames(..., feather)`) instead of the dark rim, which looked cut out on a bright wall.
+behind the gun; impacts (one sheet per weapon) throw their spray along +x, back towards the shooter.
+Muzzle bursts are painted as gas density (jets, globs, filaments, droplets) that `discharge()` turns into a pair, without the
+dark rim, which looked cut out on a bright wall; `thin` fades the outer gas (the rifle's green looked like smoke). They need
+a finer alpha channel (`ALPHA_QUALITY`). Keep them lopsided: the engine leans and mirrors them, so shots in a row differ. The
+beam changes from the weapon's to the player's colour along its length (`BEAM_BLEND` in `sprites.ts`).
 `derez` holds the line that dissolves an eliminated player and the fade of the hatch above it; `FxEngine.drawDerez()` cuts
 both to the body once per frame. Muzzle vapour is positioned relative to the muzzle, so it follows the recoil. The light of a
 muzzle burst on the gun is not a sprite: `GunView` brightens its own baked layers around the muzzle once. Check with

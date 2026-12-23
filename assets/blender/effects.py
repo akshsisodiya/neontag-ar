@@ -6,7 +6,8 @@
 
 Needs only numpy and pillow (no bpy). The look: a crisp energy discharge, not gunpowder and not a glow. Every pixel is
 drawn with normal blending, so an effect carries its own contrast: a hot, nearly white core, a body in the weapon's or
-player's colour, and a thin rim in a darker tone of it that keeps it readable on a bright wall.
+player's colour, and a thin rim in a darker tone of it that keeps it readable on a bright wall. Muzzle bursts have no rim:
+their gas thins out softly and only deepens in tone.
 
 The colour is only known in the game, so each frame is stored as a pair of cells: `tint` (white, its alpha = where the
 colour goes) followed by `over` (darkening and the hot core, already coloured). client/src/fx/sprites.ts paints the
@@ -121,127 +122,174 @@ def pair(tint, core, dark):
 
 
 # --- Muzzle bursts --------------------------------------------------------------------------------------------
-# Pointing along +x (towards the target), origin at the muzzle. Frames: strike (the largest and hottest), full, breaking
-# up. Each weapon has its own shape: crossed burst, compact star, twin prong arcs, wide ring and cone.
+# Pointing along +x (towards the target), origin at the muzzle. Frames: strike (small and hottest), full, breaking up.
+# A burst is a density, not an outline: hot gas thins out softly in every direction, so there is no edge that could look
+# cut out. Fine filaments give it scale. Each weapon has its own build: slim jet, short puff with side vents, twin
+# prong arcs, wide pressure ring.
 
 
-def arc(x, y, seed, angle, length, width, sway, start=0.0, step=9.0):
-    """A thin jagged discharge along `angle`: 1 on the line, 0 at its edge; thinner towards the tip."""
+def jet(x, y, seed, length, width, spread, erode, angle=0.0, hollow=0.0):
+    """A cone of gas leaving the origin along `angle`, up to 1 at its root; `erode` (0..1) tears it into streaks that fan
+    out, `hollow` empties it from the root outwards (px)."""
     c, s = math.cos(angle), math.sin(angle)
     u, v = x * c + y * s, -x * s + y * c
-    n = noise(u / step + seed * 3.7, u * 0 + seed * 1.3, seed, 3) * sway * smooth(0, length * 0.3, u)
-    t = np.clip((u - start) / (length - start), 0, 1)
-    d = 1 - np.abs(v - n) / np.maximum(width * (1 - t) ** 0.7 * smooth(0, 0.08, t + 0.03), 1e-3)
-    return np.where((u > start) & (u < length), d.clip(-4, 1), -4)
+    v = v + noise(u / 21 + seed, v / 17, seed, 2) * width * 0.55 * smooth(0, length * 0.7, u)
+    w = width + np.maximum(u, 0) * spread
+    along = np.where(u > 0, np.exp(-((np.maximum(u, 0) / length) ** 1.7)), np.exp(-((u / (width * 0.8)) ** 2)))
+    d = along * np.exp(-((v / w) ** 2)) * (width / w) ** 0.35
+    streak = noise(u / 34 + seed * 1.7, v / w * 2.3 + seed, seed + 3, 3)
+    clump = noise(u / 11 + seed, v / 8, seed + 5, 3)
+    tear = smooth(-0.55, 0.5, streak + clump * 0.45)
+    k = erode * smooth(0, length * 0.45, u)
+    return d * (1 - k + k * tear * 1.5) * (smooth(hollow * 0.4, hollow * 1.3, np.hypot(u, v)) if hollow else 1)
 
 
-def petal(x, y, seed, angle, length, width, start=0.0, bend=0.0, peak=0.3, tear=0.0, wavy=1.0):
-    """A sheet of hot plasma leaving the origin: slightly wavy edge, with streaks running along it."""
-    c, s = math.cos(angle), math.sin(angle)
-    u, v = x * c + y * s, -x * s + y * c
-    wave = noise(u / 13 + seed, v / 9, seed, 2) * width * 0.42 * wavy * smooth(0, length * 0.5, u)
-    d = blade(u, v + wave, 0, length, width, bend, start, peak)
-    streak = noise(u / 26 + seed * 1.7, v / 2.6, seed + 3, 2)
-    return d - smooth(-0.15, 0.5, streak) * (0.3 + tear) * smooth(0.0, 0.6, u / length)
-
-
-def ball(x, y, seed, r, squash=1.0, rough=0.2):
+def glob(x, y, seed, rx, ry, rough=0.22):
+    """A soft, slightly lumpy ball of light: 1 in the middle."""
     ang = np.arctan2(y, x)
-    return 1 - np.hypot(x / squash, y) / (r * (1 + rough * noise(np.cos(ang) * 1.9, np.sin(ang) * 1.9, seed)))
+    r = np.hypot(x / rx, y / ry) / (1 + rough * noise(np.cos(ang) * 1.4 + seed, np.sin(ang) * 1.4, seed, 2))
+    return np.exp(-(r**2.2))
 
 
-HOTS = ((0.1, 0.78), (0.24, 0.98), (0.35, 1.15))
-BODY = (1, 0.96, 0.85)
+def filament(x, y, seed, angle, length, width, sway, bend=0.0, start=0.0):
+    """A hair-thin discharge with a faint sheath, thinner and fainter towards its tip; it wanders, never runs straight."""
+    c, s = math.cos(angle), math.sin(angle)
+    u, v = x * c + y * s, -x * s + y * c
+    t = np.clip((u - start) / (length - start), 0, 1)
+    v = v - bend * t**2 * length - noise(u / 13 + seed * 3.7, u * 0 + seed * 1.3, seed, 3) * sway * smooth(0, 0.35, t)
+    w = width * (1 - 0.55 * t)
+    fade = smooth(0, 0.12, t) * (1 - t) ** 0.6 * ((u > start) & (u < length))
+    patchy = 0.55 + 0.45 * smooth(-0.4, 0.2, noise(u / 9 + seed, u * 0, seed + 1, 2))
+    return (np.exp(-((v / w) ** 2)) + 0.2 * np.exp(-((v / (w * 3.2)) ** 2))) * fade * patchy
 
 
-def frames(heats, feather=0.07):
-    """`feather`: share of the shape over which the colour fades in. A wide one gives a soft edge without a dark outline."""
-    soft = feather > 0.1
-    rims = (0.12, 0.12, 0.08) if soft else (0.42, 0.42, 0.3)
-    return [c for f, h in enumerate(heats) for c in energy(h, hot=HOTS[f], body=feather, rim=0.62 if soft else 0.24, body_gain=BODY[f], hot_gain=(1, 1, 0.7)[f], rim_alpha=rims[f])]
+def droplets(x, y, seed, n, reach, spread, size):
+    """A few sparks thrown ahead of the gas, drawn out along their way."""
+    rng = np.random.default_rng(seed)
+    out = np.zeros_like(x)
+    for _ in range(n):
+        a, r, s = rng.normal(0, spread), rng.uniform(*reach), rng.uniform(0.6, 1) * size
+        u, v = x * math.cos(a) + y * math.sin(a) - r, -x * math.sin(a) + y * math.cos(a)
+        out = np.maximum(out, np.exp(-((u / (s * 3.4)) ** 2) - (v / s) ** 2))
+    return out
+
+
+def discharge(d, frame, thin=1.0):
+    """Density -> tint / over pair. The colour deepens a little where the gas is thin, which carries it on a bright wall.
+    `thin` below 1 makes that thin gas fainter: a yellowish green, darker than the wall, looks like smoke, not light."""
+    # Nothing may reach the edge of the cell: thin gas cut off in a straight line shows on dark clothing.
+    h, w = d.shape
+    edge = np.minimum(np.minimum(np.arange(w), np.arange(w)[::-1])[None, :], np.minimum(np.arange(h), np.arange(h)[::-1])[:, None]) / SS
+    d = np.maximum(d * smooth(0, 13, edge) - 0.035, 0)
+    tint = (1 - np.exp(-3.4 * d)) * (1, 0.97, 0.9)[frame]
+    core = smooth(*((0.4, 1.35), (0.42, 1.25), (0.55, 1.3))[frame], d)
+    deep = smooth(0.0, 0.4, d) * (1 - smooth(0.3, 0.95, d)) * (0.13, 0.17, 0.2)[frame]
+    if thin < 1:
+        tint = tint * (thin + (1 - thin) * smooth(0.1, 0.6, d))
+        deep = deep * thin
+    return pair(tint, core, deep)
 
 
 def muzzle_blaster():
-    """Volt Pistol: a short crossed burst, one tongue forwards and four blades off the crown."""
+    """Volt Pistol: a slim jet off a small hot core, and a few hairs of charge that jump off the crown."""
     x, y = grid(128, 112, 44, 56)
+    hairs = ((0.62, 40, 0.16), (-0.42, 52, -0.12), (-1.25, 30, 0.2), (1.75, 21, -0.2), (0.12, 72, 0.04))
     out = []
     for f in range(3):
-        k, start = (0.86, 1.0, 1.06)[f], (0, 4, 22)[f]
-        w = (1.12, 0.9, 0.36)[f]
-        heat = petal(x, y, 11 + f, 0, 78 * k, 14 * w, start, 0.05, 0.28, (-0.1, 0.05, 0.4)[f], 0.5)
-        for i, (a, l, wd) in enumerate(((1.12, 46, 8), (-1.02, 50, 8.5), (2.35, 28, 6), (-2.2, 25, 6))):
-            heat = np.maximum(heat, petal(x, y, 21 + i * 4 + f, a, l * k, wd * 1.18 * w, start * 0.55, 0.1 * (-1) ** i, 0.25, (-0.1, 0, 0.3)[f], 0.5))
+        d = jet(x, y, 11 + f, (34, 46, 54)[f], (8.5, 7.5, 7)[f], (0.1, 0.16, 0.22)[f], (0.75, 0.9, 1)[f], 0.03, (0, 0, 26)[f]) * (1.15, 0.8, 0.42)[f]
         if f < 2:
-            heat = np.maximum(heat, ball(x - 3, y, 15 + f, (15, 10)[f], 1.15) * (1.7, 1.3)[f])
-        out.append(heat)
-    return frames(out, 0.32)
+            d += glob(x - 5, y, 15 + f, (12, 9)[f], (8.5, 6.5)[f]) * (0.95, 0.75)[f]
+            d += glob(x - 5, y, 16 + f, (21, 19)[f], (15, 13)[f], 0.4) * (0.24, 0.13)[f]
+        for i, (a, l, b) in enumerate(hairs):
+            d += filament(x, y, 21 + i * 5 + f, a + (0, 0.05, 0.1)[f] * (-1) ** i, l * (0.72, 1, 1.08)[f], (1.25, 1.1, 0.9)[f], (3, 5, 7)[f], b, (2, 5, l * 0.45)[f]) * (0.95, 0.9, 0.6)[f]
+        if f:
+            d += droplets(x, y, 29, 6, ((0, 0), (34, 66), (48, 78))[f], 0.3, (0, 0.9, 0.7)[f]) * (0, 0.4, 0.4)[f]
+        out += discharge(d, f)
+    return out
 
 
 def muzzle_rifle():
-    """Pulse Rifle: a compact, fat star with a white core; it fires fastest and has to read in one or two frames."""
+    """Pulse Rifle: a short, full puff with one strong swept side vent and a weak one; it fires fastest and has to read in
+    one or two frames. Lopsided on purpose: mirrored and leaning, consecutive shots differ."""
     x, y = grid(96, 96, 40, 48)
+    hairs = ((0.62, 36, 0.2), (-0.12, 44, -0.1), (-1.5, 17, 0.25), (1.75, 25, -0.2))
     out = []
     for f in range(3):
-        k, start, w = (1.0, 1.04, 1.1)[f], (0, 3, 17)[f], (1.15, 0.85, 0.3)[f]
-        heat = np.full(x.shape, -4.0)
-        for i, (a, l, wd) in enumerate(((0.06, 50, 11), (0.98, 36, 9.5), (-0.9, 38, 9.5), (1.95, 30, 8.5), (-1.95, 28, 8.5), (3.05, 24, 8))):
-            heat = np.maximum(heat, petal(x, y, 33 + i * 3 + f, a, l * k, wd * 1.18 * w, start, 0, 0.3, (-0.1, 0, 0.2)[f], 0.5))
+        d = jet(x, y, 33 + f, (27, 30, 33)[f], (10, 9, 9)[f], (0.2, 0.34, 0.45)[f], (0.75, 0.9, 1)[f], 0, (0, 0, 20)[f]) * (1.0, 0.8, 0.42)[f]
+        for i, a in enumerate((1.0, -1.2)):
+            d += jet(x, y, 41 + i * 4 + f, (18, 25, 29)[f] * (1, 0.6)[i], (5.5, 5, 5)[f], 0.24, (0.5, 0.9, 1)[f], a, (0, 0, 15)[f]) * (0.8, 0.62, 0.36)[f] * (1, 0.45)[i]
         if f < 2:
-            heat = np.maximum(heat, ball(x - 2, y, 37 + f, (18, 12)[f], 1.1) * (1.9, 1.4)[f])
-        out.append(heat)
-    return frames(out, 0.32)
+            d += glob(x - 5, y, 37 + f, (12, 8.5)[f], (10, 7.5)[f]) * (0.95, 0.75)[f]
+            d += glob(x - 5, y, 38 + f, (20, 18)[f], (17, 15)[f], 0.45) * (0.15, 0.08)[f]
+        for i, (a, l, b) in enumerate(hairs):
+            d += filament(x, y, 51 + i * 5 + f, a, l * (0.8, 1, 1.08)[f], (1.25, 1.1, 0.9)[f], (3, 4, 6)[f], b, (2, 5, l * 0.45)[f]) * (0.9, 0.8, 0.55)[f]
+        if f:
+            d += droplets(x, y, 45, 5, ((0, 0), (26, 46), (36, 52))[f], 0.45, (0, 0.8, 0.7)[f]) * (0, 0.35, 0.4)[f]
+        out += discharge(d, f, 0.5)
+    return out
 
 
 def muzzle_rail():
-    """Rail Lance: two parallel arcs run out along the prongs, tied together by cross discharges."""
+    """Rail Lance: two fine arcs run out along the prongs and close on the beam, inside a long thin sheath."""
     x, y = grid(176, 88, 30, 44)
     out = []
     for f in range(3):
-        length, w = (124, 128, 84)[f], (1.1, 0.85, 0.55)[f]
-        start = 0  # always rooted in the prongs: the arcs die back towards the gun
-        heat = np.full(x.shape, -4.0)
+        length = (112, 128, 92)[f]
+        t = np.clip(x / length, 0, 1)
+        d = jet(x, y, 51 + f, (56, 70, 60)[f], (8.5, 7.5, 7)[f], 0.02, (0.7, 0.9, 1)[f]) * (0.5, 0.32, 0.18)[f]
         for i, side in enumerate((-1, 1)):
-            t = np.clip(x / length, 0, 1)
             # The arcs leave the prongs side by side, bulge a little and close in at the tip.
-            path = side * (8.5 + 2.5 * np.sin(t * math.pi)) * (1 - 0.75 * t**2)
-            wave = noise(x / 17 + f * 3 + i * 9, x * 0 + i, 51 + f, 3) * (2.2, 4, 6)[f] * smooth(0, 0.2, t)
-            prof = 5.6 * w * smooth(0, 0.05, t - start / length + 0.02) * (1 - t) ** 0.9
-            heat = np.maximum(heat, np.where((x > start) & (x < length), (1 - np.abs(y - path - wave) / np.maximum(prof, 1e-3)).clip(-4, 1), -4))
-        for i, cx in enumerate(((22, 58), (30, 66), (20,))[f]):
-            n = noise(y / 6 + i * 5, y * 0 + f, 57 + i, 3) * 5
-            rung = 1 - np.abs(x - cx - n) / ((3.0, 2.5, 1.8)[f] * np.clip(1.3 - np.abs(y) / 16, 0, 1) + 1e-3)
-            heat = np.maximum(heat, np.where(np.abs(y) < 9, rung.clip(-4, 1), -4) * 0.45)
+            path = side * (8.5 + 3 * np.sin(t * math.pi)) * (1 - 0.8 * t**2)
+            wave = noise(x / 15 + f * 3 + i * 9, x * 0 + i, 53 + f, 3) * (3, 5.5, 8)[f] * smooth(0, 0.25, t)
+            w = (2.1, 1.7, 1.2)[f] * (1 - 0.45 * t)
+            v = y - path - wave
+            line = np.exp(-((v / w) ** 2)) + 0.26 * np.exp(-((v / (w * 3)) ** 2))
+            gaps = 1 if f == 0 else smooth((0, -0.7, -0.35)[f], (0, -0.2, 0.3)[f], noise(x / 19 + i * 7, x * 0 + f, 59 + i, 2))
+            d += line * smooth(-3, 4, x) * (1 - t) ** 0.6 * gaps * (1.05, 0.95, 0.7)[f]
+        for i, cx in enumerate(((24, 57), (33, 70), (22,))[f]):
+            n = noise(y / 6 + i * 5, y * 0 + f, 57 + i, 3) * 6
+            d += np.exp(-(((x - cx - n) / 1.1) ** 2)) * smooth(12, 7, np.abs(y)) * 0.42
         if f < 2:
-            for a, l in ((1.45, 30), (-1.35, 28)):
-                heat = np.maximum(heat, petal(x, y, 61 + f, a, l * (1, 0.9)[f], 6.5 * w, 0, 0.12, 0.25))
-            heat = np.maximum(heat, ball(x - 5, y, 63 + f, (16, 10)[f], 1.0) * (1.4, 1.1)[f])
-        out.append(heat)
-    return frames(out)
+            d += glob(x - 5, y, 63 + f, (13, 9)[f], (10, 7.5)[f]) * (0.9, 0.65)[f]
+            d += glob(x - 6, y, 64 + f, (25, 22)[f], (16, 14)[f], 0.4) * (0.22, 0.12)[f]
+            for i, (a, l, b) in enumerate(((0.75, 34, 0.25), (-0.5, 40, -0.2))):
+                d += filament(x, y, 65 + i * 3 + f, a, l, 1.1, 6, b, 6) * 0.7
+        out += discharge(d, f)
+    return out
 
 
 def muzzle_nova():
-    """Nova Cannon: a wide pressure ring thrown forwards, tied to the muzzle by a cone of plasma."""
+    """Nova Cannon: a wide pressure front thrown forwards, torn into uneven arcs, with streaks of gas behind it."""
     x, y = grid(160, 144, 46, 72)
-    ang = np.arctan2(y, x)
+    # Where the front holds together: (angle on the ellipse, half length, strength). 0 points ahead, down is positive.
+    arcs = ((-1.0, 0.95, 1.0), (0.85, 0.6, 0.85), (2.3, 0.42, 0.55))
     out = []
     for f in range(3):
-        cx, r, sq = (30, 44, 54)[f], (42, 54, 62)[f], 0.42
-        n = noise(np.cos(ang) * 2 + f, np.sin(ang) * 2, 141, 3)
-        eang = np.arctan2(y, (x - cx) / sq)
-        width = np.array((8.5, 6.0, 3.6)[f]) * (1 + 0.35 * noise(np.cos(eang) * 2.2 + f, np.sin(eang) * 2.2, 147)) * (1 if f == 0 else smooth((0, -0.55, -0.2)[f], (0, -0.2, 0.25)[f], noise(np.cos(eang) * 1.7 + f * 2, np.sin(eang) * 1.7, 143)))
-        heat = ring(x - cx, y + n * 2, r, width, sq) * 0.95
-        # Cone: strands from the muzzle to the ring.
-        t = np.clip(x / cx, 0, 1.4)
-        inside = 1 - np.abs(y) / np.maximum(9 + (r * 0.92 - 9) * t, 1)
-        strands = noise(np.arctan2(y, x + 12) * 5.5, np.hypot(x, y) / 60 + f, 149 + f, 3)
-        cone = np.where((x > 0) & (x < cx + r * sq), inside, -4) * 1.3 - (0.1, 0.45, 1.1)[f] - (0.55, 0.9, 1.2)[f] * smooth(-0.25, 0.45, strands) - 0.45 * smooth(cx * 0.8, cx + r * sq, x)
-        heat = np.maximum(heat, cone.clip(-4, 1))
-        for i, (a, l, wd) in enumerate(((0.05, 100, 12), (0.42, 86, 7), (-0.38, 90, 7), (1.9, 34, 8), (-1.9, 34, 8))):
-            heat = np.maximum(heat, petal(x, y, 151 + i * 3 + f, a, l * (0.9, 1, 1.04)[f], wd * (1.1, 0.8, 0.42)[f], (0, 8, 52 if i < 3 else 20)[f], 0, 0.3, (0, 0.2, 0.5)[f]))
+        cx, r, sq = (26, 40, 51)[f], (36, 50, 60)[f], 0.42
+        e = np.arctan2(y, (x - cx) / sq)
+        rad = np.hypot((x - cx) / sq, y) - r - noise(np.cos(e) * 1.6 + f, np.sin(e) * 1.6, 141, 3) * (7, 9, 11)[f]
+        w = (6.5, 4.6, 3.2)[f] * (1 + 0.4 * noise(np.cos(e) * 2.2 + f, np.sin(e) * 2.2, 147))
+        if f:
+            part = np.zeros_like(x)
+            for a, half, k in arcs:
+                off = np.abs(np.angle(np.exp(1j * (e - a)))) + noise(x / 14, y / 14, 145, 2) * 0.35
+                part = np.maximum(part, k * smooth(half * (1.2, 1.05)[f - 1], half * 0.25, off))
+            # The edge frays: the front comes apart into streaks blown outwards.
+            part *= 0.45 + 0.55 * smooth(-0.4, 0.2, noise(e * 3.2, rad / 20, 146, 2))
+        else:
+            part = smooth(-1.2, -0.5, noise(np.cos(e) * 1.7, np.sin(e) * 1.7, 143))
+        # A sharp front outside, a soft trail inside: air pushed ahead, not a drawn hoop.
+        d = np.where(rad > 0, np.exp(-((rad / (w * (0.55, 0.8, 0.8)[f])) ** 2)), np.exp(-((np.abs(rad) / (w * 1.7)) ** 1.3))) * part * (0.8, 0.95, 1.0)[f]
+        d += jet(x, y, 149 + f, (44, 58, 66)[f], (15, 12, 12)[f], (0.45, 0.5, 0.7)[f], (0.85, 1, 1)[f], 0, (0, 0, 34)[f]) * (0.7, 0.5, 0.34)[f]
         if f < 2:
-            heat = np.maximum(heat, ball(x - 6, y, 153 + f, (25, 15)[f], 1.1) * (1.7, 1.3)[f])
-        out.append(heat)
-    return frames(out)
+            d += glob(x - (20, 12)[f], y, 153 + f, (22, 15)[f], (20, 13)[f]) * (1.0, 0.75)[f]
+            d += glob(x - 18, y, 154 + f, (36, 30)[f], (34, 24)[f], 0.45) * (0.2, 0.05)[f]
+        for i, (a, l, b) in enumerate(((0.14, 98, 0.05), (-0.3, 88, -0.1), (0.95, 66, 0.12))):
+            d += filament(x, y, 161 + i * 3 + f, a, l * (0.8, 1, 1.05)[f], (1.6, 1.3, 1.1)[f], (4, 7, 9)[f], b, (20, 30, 50)[f]) * (0.9, 0.75, 0.6)[f]
+        if f:
+            d += droplets(x, y, 173, 9, ((0, 0), (52, 92), (72, 104))[f], 0.4, (0, 1.2, 0.9)[f]) * (0, 0.55, 0.45)[f]
+        out += discharge(d, f)
+    return out
 
 
 # --- Shots ----------------------------------------------------------------------------------------------------
@@ -256,10 +304,10 @@ def bolt():
     out = []
     # Dart: hot over its whole length, widest near the head.
     prof = 10 * np.where(t < 0.82, np.clip(t / 0.82, 0, 1) ** 0.8, np.sqrt(np.clip((1 - t) / 0.18, 0, 1)))
-    out += energy(np.where(t < 1, (1 - np.abs(y) / np.maximum(prof, 1e-3)).clip(-4, 1), -4), hot=(0.3, 0.5))
+    out += energy(np.where(t < 1, (1 - np.abs(y) / np.maximum(prof, 1e-3)).clip(-4, 1), -4), hot=(0.36, 0.68))
     # Dash: even thickness, blunt.
     prof = 9 * np.sqrt(np.clip(t / 0.28, 0, 1)) * np.sqrt(np.clip((1 - t) / 0.1, 0, 1))
-    out += energy(np.where(t < 1, (1 - np.abs(y) / np.maximum(prof, 1e-3)).clip(-4, 1), -4), hot=(0.24, 0.44))
+    out += energy(np.where(t < 1, (1 - np.abs(y) / np.maximum(prof, 1e-3)).clip(-4, 1), -4), hot=(0.32, 0.62))
     for f in range(2):
         n = noise(x / 15 + f * 7, y / 5, 171 + f, 3)
         cx, r = 160, 17
@@ -288,7 +336,7 @@ def beam():
         core = (1 - np.abs(y - wob) / thick).clip(-4, 1)
         gleam = 0.88 + 0.12 * smooth(-0.3, 0.3, noise(x / 22 + f * 4, y * 0, 189, 2))
         tint = smooth(0, 0.1, core) * (0.92, 0.9, 0.7)[f]
-        hot = smooth((0.22, 0.32, 0.6)[f], (0.44, 0.62, 1.0)[f], core) * gleam * (1, 1, 0.7)[f]
+        hot = smooth((0.34, 0.4, 0.6)[f], (0.72, 0.8, 1.0)[f], core) * gleam * (1, 1, 0.7)[f]
         dark = smooth(0, 0.1, core) * (1 - smooth(0.1, 0.24, core)) * 0.4
         if f == 2:  # the core dissolves in soft patches
             left = smooth(0.35, -0.3, noise(x / 40, y * 0 + 3, 187, 3) + noise(x / 12, y / 7, 188) * 0.6)
@@ -314,6 +362,21 @@ def beam():
 
 # --- Impacts --------------------------------------------------------------------------------------------------
 # +x points back towards the shooter: the spray leaves in a cone on that side.
+
+
+def arc(x, y, seed, angle, length, width, sway, start=0.0, step=9.0):
+    """A thin jagged discharge along `angle`: 1 on the line, 0 at its edge; thinner towards the tip."""
+    c, s = math.cos(angle), math.sin(angle)
+    u, v = x * c + y * s, -x * s + y * c
+    n = noise(u / step + seed * 3.7, u * 0 + seed * 1.3, seed, 3) * sway * smooth(0, length * 0.3, u)
+    t = np.clip((u - start) / (length - start), 0, 1)
+    d = 1 - np.abs(v - n) / np.maximum(width * (1 - t) ** 0.7 * smooth(0, 0.08, t + 0.03), 1e-3)
+    return np.where((u > start) & (u < length), d.clip(-4, 1), -4)
+
+
+def ball(x, y, seed, r, squash=1.0, rough=0.2):
+    ang = np.arctan2(y, x)
+    return 1 - np.hypot(x / squash, y) / (r * (1 + rough * noise(np.cos(ang) * 1.9, np.sin(ang) * 1.9, seed)))
 
 
 def spray(s, seed, rays, core, fronts=(0, 24, 36, 46), h=None, extra=None):
@@ -561,6 +624,9 @@ def shard():
 # Cell pixels per painted unit, for the large ones: drawn about twice their CSS size on a phone.
 RES = {"muzzle-blaster": 1.5, "muzzle-rifle": 1.5, "muzzle-rail": 1.25, "muzzle-nova": 1.25, "derez": 1.5}
 
+# The soft gas of the bursts shows steps below this.
+ALPHA_QUALITY = {f"muzzle-{w}": 92 for w in ("blaster", "rifle", "rail", "nova")}
+
 # name: (painter, origin in the cell as a fraction: x, and y when it is not the middle)
 LAYERS = {
     "muzzle-blaster": (muzzle_blaster, 44 / 128),
@@ -632,7 +698,7 @@ def main():
         for i, c in enumerate(cells):
             sheet[i // cols * h : (i // cols + 1) * h, i % cols * w : (i % cols + 1) * w] = c
         file = f"fx.{name}.webp"
-        Image.fromarray((sheet * 255 + 0.5).astype(np.uint8), "RGBA").save(out / file, "WEBP", quality=82, alpha_quality=70, method=6)
+        Image.fromarray((sheet * 255 + 0.5).astype(np.uint8), "RGBA").save(out / file, "WEBP", quality=82, alpha_quality=ALPHA_QUALITY.get(name, 70), method=6)
         total += os.path.getsize(out / file)
         pixels += sheet.shape[0] * sheet.shape[1]
         rows.append({"name": name, "file": file, "x": round(-ox * w / REF, 5), "y": round(-oy * h / REF, 5), "w": w / REF, "h": h / REF, "px": [w, h], "frames": {"count": n, "cols": cols}, "pivot": [0, 0], "rest": 1})

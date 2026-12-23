@@ -367,7 +367,8 @@ export class Hud {
     this.bindFire();
 
     // Graphite layout: the weapon panel + SWITCH on the left; SCOPE over RELOAD in a column beside FIRE on the right.
-    const left = h('div', { class: 'nt-bottom__left' }, this.weaponBox, h('div', { class: 'nt-actions' }, this.switchBtn));
+    // The notices stand on the weapon panel: clear of the gun, the crosshair and its caption, and the thumbs.
+    const left = h('div', { class: 'nt-bottom__left' }, this.notices, this.weaponBox, h('div', { class: 'nt-actions' }, this.switchBtn));
     const rightCluster = h('div', { class: 'nt-bottom__right' }, h('div', { class: 'nt-actions nt-actions--stack' }, this.scopeBtn, this.reloadBtn), this.fireBtn);
     const bottom = h('div', { class: 'nt-bottom' }, left, rightCluster);
 
@@ -394,7 +395,6 @@ export class Hud {
       top,
       this.banner,
       this.feed,
-      this.notices,
       this.countdown,
       this.centerMsg,
       this.death,

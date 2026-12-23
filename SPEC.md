@@ -544,8 +544,11 @@ fractions of the reference size (`gunReferenceSize()` for guns); a manifest also
 - Colours are multiplied in once per colour. `fx.prepare(color, droneColor?)` (called after `resize`) does this one picture
   per frame for the local player's shots and, in practice, the drones, so the first shot or drone does not wait for it.
 - Memory: a gun's decoded images are freed once it is scaled for the screen and decoded again when the size changes (the
-  old copy is stretched meanwhile); the drone's images are kept only in practice; `fx.releaseSprites()` at the end of a
+  old copy is drawn at the new size meanwhile); the drone's images are kept only in practice; `fx.releaseSprites()` at the end of a
   match frees everything tinted for its players. A gun that is decoded after the match began is raised into view.
+- Failure after that (offline, decode error): the gun keeps its old copies, scaled down once if they are larger than needed,
+  and `GunView` asks for the images again after 5, 15 and 45 s, then at the next size change. `gfx.failed(id)` tells that the
+  store gave up; `gfx.request(id)` tries again. One download gives up after 30 s.
 - Budget: 1.0 MB download for all sprites (`gfx.test.ts`); 40 MB for decoded images plus all overlay canvases in one match
   at 844x390, DPR 2 (`memory.test.ts`). The weapon panel's pictures are separate (`client/src/assets/hud/`, `game/weaponPictures.ts`).
 
@@ -559,7 +562,10 @@ fractions of the reference size (`gunReferenceSize()` for guns); a manifest also
    the drones by shape (no rotors), not only by colour. It repeats every 60 degrees: its frames are one sixth of a turn,
    drawn as two cross-faded pictures by `spin` plus the still cradle (half-size copies for small targets). A thin
    countdown ring (2 px on a dark underline, 2.5 px while aimed or claiming, pulsing at 1 Hz in the last 30 % of its
-   life; reduced motion: no spin, a static lighter colour instead of the pulse). Warp-in = easeOutBack scale + fade;
+   life; reduced motion: no spin, a static lighter colour instead of the pulse). While it is aimed at, a small
+   "◆ BONUS" tag stands above the ring, or beside it when there is no room below the top panels, or at its
+   upper right and over the reticle while scoped
+   (`placeBonusTag`); it never covers the crystal. Warp-in = easeOutBack scale + fade;
    expiry = shrinking and fading over 300 ms; claim = 10 sand shards + one ring wave (`fx.bonusClaimed`).
 2. Per target: body hit flash (a brief matte tint of the attacker colour at about 16 %, normal blending, 150 ms);
    hit marks (a small scorched mark in the shooter colour attached by anchor, held then faded over 1.5 s; a miss
@@ -578,7 +584,8 @@ fractions of the reference size (`gunReferenceSize()` for guns); a manifest also
    its time runs out) plus a line shield glyph (`label.shield`), and a "NOVA" tag on a small sand panel
    (`label.special`; sprite cached per plate).
 4. Particles (matte, batched per colour: thin streaks, small squares and dots, thin rings), tracers (a rendered bolt in
-   the shooter colour, 90-160 ms; the rail draws a beam along the full line), one impact burst per weapon that throws its
+   the shooter colour, 90-160 ms; the rail draws a beam along the full line, violet like its muzzle burst at the gun and wholly in the
+   shooter colour from half its length on), one impact burst per weapon that throws its
    spray back towards the shooter, floating damage numbers in Inter Tight 600
    (rise + fade 800 ms; headshot = bigger, sand, "HEADSHOT"), opponent muzzle bursts at `body.hands`; an eliminated
    player's silhouette is hatched and dissolved by a line running over the body, clipped to it on the main canvas; kill stamp
@@ -588,20 +595,23 @@ fractions of the reference size (`gunReferenceSize()` for guns); a manifest also
    life left). The Nova Cannon's tracer and impact are sand whatever the player colour.
 5. Crosshair at screen centre: a thin white gapped cross, a teal centre dot and a dashed ring in the state colour
    that closes in when locked (idle `#F1F3F4`, enemy `#8FD3CA` + "LOCKED · NAME" on a small dark panel, ally
-   `#9FD39A`, unknown `#9AA3AA`, blocked `#8FD3CA` (the shield tone; blue is a team colour), bonus `#E2C48F` + "◆ BONUS"), a hairline reload ring, thin hit
+   `#9FD39A`, unknown `#9AA3AA`, blocked `#8FD3CA` (the shield tone; blue is a team colour), bonus `#E2C48F`, whose tag belongs to the target, item 1), a hairline reload ring, thin hit
    marker "X" (white; sand for headshots; coral + larger on kill; a teal diamond when a bonus shield absorbed the whole hit — `confirmHit(hit, damage, killed, shielded)`).
 6. First-person weapon in the bottom-right corner (mirrored to the bottom-left when `hud.leftHanded`, matching the
    mirrored HUD buttons; slightly smaller on landscape screens): four pre-rendered guns (pistol, rifle, rail, Nova
    Cannon), each a stack of layers scaled once for the screen (`fx/gun.ts`): matte graphite with one small detail in the
    weapon accent colour; the manifest's tracks move the parts (slide kick, energy-cell swap on reload); recoil kick, a
-   short muzzle burst at the barrel tip that lights the gun for a moment, reload dip, switch lower/raise. Reduced motion:
+   short muzzle burst at the barrel tip that lights the gun for a moment (consecutive bursts lean to different sides of
+   the shot, the rifle's most; the rail's follow the beam), reload dip (rifle and rail show the old and the new
+   magazine whole beside the gun), switch lower/raise. Reduced motion:
    the parts keep still. No gun is drawn until its pictures are decoded. Hidden when zoom > 1 (scope vignette instead:
    graphite-tinted circular vignette with a hairline accent rim and reticle ticks).
 7. Screen effects (all normal blending): a subtle coral damage vignette plus a short attacker-colour edge tint
    (intensity by damage), shake (offset applied to the whole overlay drawing for 250 ms), low-health edges, spawn
    protection: faint teal edges; respawn: soft fade plus one thin teal ring; death: graphite tint plus "ELIMINATED"
    in Inter Tight with a 1 px coral underline; while the local player has a bonus shield (`hud.shield` = its life
-   0..1) a frame of the same shield plates along the screen edges, and a soft teal edge flash + light shake (no red) when it absorbs a hit
+   0..1) a frame of the same shield plates along the screen edges (a quiet rim all around, more plates only where no HUD
+   panel is), and a soft teal edge flash + light shake (no red) when it absorbs a hit
    (`fx.shieldTaken`).
 
 The local `fire()` must look great even when the network is slow: the predicted impact is drawn immediately;
@@ -771,7 +781,9 @@ query); the subtitle says "Score limit reached" for `kill_limit`. Bonuses off: u
   panel sand-edged ("Nova Cannon", diamond pips `◆◆◆◆◇◇` for the charges, the bar shows the time left); while not
   selected SWITCH carries a small sand "NOVA 9s" tag; "◆ 75" follows K/D (practice: the stats row) when bonuses are
   on; the timer pill gets " · ◆ 8" while the bonus target is alive but off screen (practice: "◆ 8" alone); teams
-  show team points with bonuses. Reward confirmations use the notices slot for 1.4 s ("◆ NOVA CANNON · 15 s · +25",
+  show team points with bonuses. The notices stand on top of the weapon panel (mirrored when left-handed), clear of gun and
+  crosshair; long ones wrap. Left-handed they share the screen edge with the kill feed, which then shows fewer rows on
+  short screens. Reward confirmations use them for 1.4 s ("◆ NOVA CANNON · 15 s · +25",
   "◆ SHIELD · 10 s · +25", "◆ +40 HEALTH · +25"; "◇ SHIELD BROKEN"); a hit the shield absorbed reads
   "HIT BY BOB ◇20" (or "−12 ◇20") in teal, with a teal edge flash and the `shield_hit` / `shield_break` sound
   instead of the red damage effects.

@@ -53,8 +53,11 @@ handoff's docs.
   building it. The whole app now uses it (ADR-0035): Home, Lobby, Results, sheets, banners, rotate prompt, in-match
   HUD, outfit scan, every canvas effect, the app icons and theme colour; Inter / Inter Tight are bundled and
   precached. Branch `claude/issue-57-ui-refresh`; E2E screenshots in `docs/screenshots/` are regenerated.
-  Needs a real-phone look (#8 / #20) before merge.
-- **#70 upright outfit scan: built (2026-12-23), awaiting review.** The scan works with the phone upright or sideways
+  The owner saw it on a phone and likes it; measurements on real phones stay with #8 / #20.
+- **#68 polish of the game assets: built (2026-12-23), awaiting review.** Rail Lance stock, Nova Cannon turbine, muzzle
+  bursts, reloads, reward notices, bonus tag, shield frame and drone outline (ADR-0037, note of 2026-12-23). Branch
+  `claude/issue-68-asset-polish`. Needs a look on a real phone, frame rate included.
+- **#70 upright outfit scan: merged (2026-12-23).** The scan works with the phone upright or sideways
   (ADR-0038); other screens stay landscape-only. To check on Android: the installed app turns upright on the scan screen.
 - **#66 game asset graphics: merged (2026-12-23).** Guns, drones, bonus crystal, shields, shots, impacts and
   the kill effect are rendered sprites (ADR-0037). Branch `claude/issue-66-game-assets`, on top of the #57 branch.

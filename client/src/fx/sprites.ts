@@ -3,6 +3,7 @@
 // colour in a small offscreen canvas and then blitted with drawImage: no shadowBlur, no gradients and no additive
 // blending in the render loop. While the sheets are loading, or when they failed, simple vector marks stand in.
 
+import { WEAPONS } from '../../../shared/constants';
 import type { AnyWeaponId } from '../../../shared/constants';
 import type { CanvasFactory } from './canvas';
 import { freeCanvas, get2d } from './canvas';
@@ -26,7 +27,13 @@ export const DEREZ_WIDTH = 256;
 export const HATCH_STEP = 4.2;
 export const HATCH_LINE = 1.5;
 
-/** A row of frames in one colour. */
+/**
+ * The Rail Lance beam leaves the prongs in the weapon's colour, like the muzzle burst around it, and is wholly in the
+ * player's colour from BEAM_BLEND[1] of its length on: the far part, where it is seen against the target, tells who fired.
+ */
+export const BEAM_BLEND = [0.12, 0.5] as const;
+
+/** A row of frames in one colour (the beam: blended from the weapon's colour). */
 export interface FxSheet {
   canvas: HTMLCanvasElement;
   count: number;
@@ -120,7 +127,23 @@ export class SpriteCache {
     if (step === 2) {
       g.globalCompositeOperation = 'source-in';
       g.fillStyle = c ? c.css : '#FFFFFF';
-      g.fillRect(0, 0, w * count, h);
+      if (name === 'beam' && c) {
+        for (let f = 0; f < count; f++) {
+          const blend = g.createLinearGradient(f * w, 0, (f + 1) * w, 0);
+          blend.addColorStop(BEAM_BLEND[0], WEAPONS.rail.accent);
+          blend.addColorStop(BEAM_BLEND[1], c.css);
+          g.fillStyle = blend;
+          // One fill per frame: "source-in" would clear the others, so each is clipped to its own.
+          g.save();
+          g.beginPath();
+          g.rect(f * w, 0, w, h);
+          g.clip();
+          g.fillRect(f * w, 0, w, h);
+          g.restore();
+        }
+      } else {
+        g.fillRect(0, 0, w * count, h);
+      }
       g.globalCompositeOperation = 'source-over';
       for (let f = 0; f < count; f++) put(f * 2 + 1, f);
     }

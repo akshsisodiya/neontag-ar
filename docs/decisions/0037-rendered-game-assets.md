@@ -44,3 +44,6 @@ picture, and more polygons did not add materials, light or shadow.
   4.1 -> 5.5 ms, kill 3.7 -> 5.5 ms, everything at once 5.8 -> 9.5 ms. Not yet measured on a phone.
 - Changing an asset means editing its script and rendering again (see `assets/blender/README.md`).
 - Guns are drawn from one viewpoint only; the left-handed layout mirrors them.
+- 2026-12-23, polish (#68): same technique and budgets. All sprites 732 KB (were 717 KB), weapon pictures 14 KB. Unit test
+  memory: 35.3 MB in practice, 36.2 MB in a full match (were 35.9 and 36.5). Frame cost in Chromium (harness, 844x390, DPR 2)
+  is the same as before within noise. Guns whose images fail after a rotation now ask for them again (SPEC §6).

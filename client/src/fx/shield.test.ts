@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createShellFit, fitShell, SHELL_HIT_MS, shellSize, ShieldFrame, ShieldShell } from './shield';
+import { createShellFit, fitShell, frameRoom, SHELL_HIT_MS, shellSize, ShieldFrame, ShieldShell } from './shield';
 import { makeBody, MockCanvas, mockCanvasFactory, type MockContext2D } from './test-helpers';
 
 function context(): { mock: MockContext2D; ctx: CanvasRenderingContext2D } {
@@ -67,6 +67,15 @@ describe('ShieldShell', () => {
 });
 
 describe('ShieldFrame', () => {
+  it('leaves the places of the HUD panels free', () => {
+    // Weapon panel, FIRE, vitals, menu, timer: x from the middle, distances to the side and the upper / lower edge.
+    for (const [w, h] of [[568, 320], [844, 390], [932, 430]]) {
+      for (const dx of [14, 100, 270]) for (const dy of [14, 60, 112]) expect(frameRoom(w / 2 - dx, dx, dy)).toBe(0);
+      expect(frameRoom(0, w / 2, 20)).toBe(0);
+      expect(frameRoom(w / 2, 0, h / 2)).toBeGreaterThan(0.9);
+    }
+  });
+
   it('draws two cached strips of a quarter, mirrored into the four corners', () => {
     let made = 0;
     const frame = new ShieldFrame((w, h) => {

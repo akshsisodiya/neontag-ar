@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildDroneBody, createDroneBody } from '../game/droneBody';
 import type { BonusVisual, HudRenderState, RenderTarget, ScreenPointer, TargetLabel } from '../types';
-import { BONUS_FRAMES, BONUS_HULL_CSS, BonusRenderer, crystalFrame, crystalSpriteSize, ringAlpha, spinPosition } from './bonus';
+import { BONUS_FRAMES, BONUS_HULL_CSS, BonusRenderer, crystalFrame, crystalSpriteSize, placeBonusTag, RING_R, ringAlpha, spinPosition, TAG_H, type TagPlace } from './bonus';
 
 import { GFX_MANIFESTS, GfxStore, type GfxImage } from './gfx';
 
@@ -118,6 +118,82 @@ describe('BonusRenderer (ADR-0034)', () => {
     expect(ringAlpha(0.1, 0.25, false)).toBeCloseTo(0.8);
     expect(ringAlpha(0.1, 0.75, false)).toBeCloseTo(0.4);
     expect(ringAlpha(0.1, 0.25, true)).toBe(0.8);
+  });
+
+  it('the tag stands clear of the crystal and its ring, on screen, and does not jump to and fro', () => {
+    const out = { x: 0, y: 0 };
+    const w = 64;
+    for (const [sw, sh] of [[568, 320], [667, 375], [844, 390], [932, 430]]) {
+      for (const size of [50, 75, 90, 140, 200]) {
+        for (const [dx, dy] of [[0, 0], [-0.5, 0], [0.5, 0], [0, -0.7], [0, 0.7]]) {
+          const x = sw / 2 + dx * size;
+          const y = sh / 2 + dy * size;
+          const r = size * RING_R;
+          const place = placeBonusTag(x, y, r, w, sw, sh, 'above', out);
+          // Distance from the ring's centre to the nearest point of the tag.
+          const gap = Math.hypot(Math.max(0, Math.abs(out.x - x) - w / 2), Math.max(0, Math.abs(out.y - y) - TAG_H / 2)) - r;
+          expect(gap, `${sw}x${sh} size ${size} ${place}`).toBeGreaterThan(3);
+          expect(out.x - w / 2).toBeGreaterThanOrEqual(12);
+          expect(out.x + w / 2).toBeLessThanOrEqual(sw - 12);
+          // Below the match timer.
+          expect(out.y - TAG_H / 2).toBeGreaterThanOrEqual(60);
+          expect(out.y + TAG_H / 2).toBeLessThanOrEqual(sh - 12);
+        }
+      }
+    }
+    // Near the screen edges.
+    expect(placeBonusTag(60, 100, 50, w, 844, 390, 'above', out)).toBe('right');
+    expect(placeBonusTag(790, 100, 50, w, 844, 390, 'above', out)).toBe('left');
+    placeBonusTag(20, 300, 50, w, 844, 390, 'above', out);
+    expect(out.x - w / 2).toBe(12);
+    // Small movements around the limit keep the place.
+    let was: TagPlace = 'above';
+    const seen = new Set<TagPlace>();
+    for (let i = 0; i < 40; i++) seen.add((was = placeBonusTag(422, 150 + 2 * Math.sin(i), 52, w, 844, 390, was, out)));
+    expect(seen.size).toBeLessThanOrEqual(1);
+    // Fills the screen: still inside it.
+    placeBonusTag(284, 160, 400, w, 568, 320, 'above', out);
+    expect(out.y).toBeGreaterThan(60);
+  });
+
+  it('while scoped the tag is clear of the ring and of both lines of the reticle', () => {
+    const out = { x: 0, y: 0 };
+    const w = 64;
+    for (const [sw, sh] of [[568, 320], [844, 390]]) {
+      for (const size of [30, 50, 75, 90]) {
+        const r = size * RING_R;
+        expect(placeBonusTag(sw / 2, sh / 2, r, w, sw, sh, 'above', out, true)).toBe('corner');
+        expect(out.x - w / 2 - sw / 2).toBeGreaterThan(12);
+        expect(sh / 2 - out.y - TAG_H / 2).toBeGreaterThan(12);
+        expect(Math.hypot(out.x - w / 2 - sw / 2, out.y + TAG_H / 2 - sh / 2) - r).toBeGreaterThan(3);
+      }
+      // Too large for that: placed as without the scope.
+      expect(placeBonusTag(sw / 2, sh / 2, 170, w, sw, sh, 'above', out, true)).not.toBe('corner');
+    }
+  });
+
+  it('draws the tag as one cached picture, only while the target is aimed at', () => {
+    const ctx = new MockCanvas(844, 390).getContext('2d') as MockContext2D;
+    const c = ctx as unknown as CanvasRenderingContext2D;
+    let made = 0;
+    const r = new BonusRenderer((w, h) => (made++, mockCanvasFactory(w, h)));
+    const at = { x: 422, y: 195 };
+    r.draw(c, visual(at), 0, 1, 0, 0, false);
+    const before = made;
+    const plain = ctx.images.length;
+    r.drawTag(c, visual(at), 1, 0, 0, false);
+    expect(ctx.images.length).toBe(plain);
+    r.drawTag(c, visual({ ...at, aimed: true }), 1, 0, 0, false);
+    expect(ctx.images.length).toBe(plain + 1);
+    expect(ctx.images.at(-1)!.h).toBe(TAG_H);
+    const first = made;
+    expect(first).toBeGreaterThan(before);
+    r.drawTag(c, visual({ ...at, aimed: true }), 1, 0, 0, false);
+    expect(made).toBe(first);
+    r.drawTag(c, visual({ ...at, state: 'fizzle', fizzle: 0.2, aimed: true }), 1, 0, 0, false);
+    expect(ctx.images.length).toBe(plain + 2);
+    expect(ctx.globalAlpha).toBe(1);
+    r.clear();
   });
 
   it('bonus pointer: sand chevron on a dark panel with a progress arc, no additive blending', () => {

@@ -31,6 +31,8 @@ def _down(d, x=0.0):
     return (x, -d * math.cos(_t), d * math.sin(_t))
 
 
+# The loose magazine is held further away than the gun: small enough to be seen whole.
+AWAY = (0, 0, 1.2)
 KICK = (0, 0, -0.20)
 TAIL = (0, 0, -0.036)
 
@@ -65,15 +67,19 @@ ASSET = Gun(
             reload=[
                 key(0, alpha=0),
                 key(0.1501, ease="hold"),
-                key(0.185, move=_down(0.05), ease="out"),
-                key(0.24, move=(-0.22, -0.42, 0.05), rot=0.10, ease="in"),
-                key(0.33, move=(-0.80, -1.5, 0.1), rot=0.55, ease="in"),
-                key(0.3301, move=(-0.80, -1.5, 0.1), alpha=0, ease="hold"),
-                key(0.38, move=(-0.75, -1.4, 0.1), rot=-0.45, alpha=0),
-                key(0.3801, move=(-0.75, -1.4, 0.1), rot=-0.45, ease="hold"),
-                key(0.46, move=(-0.50, -0.12, 0.05), rot=-0.12, ease="out"),
-                key(0.475, move=(-0.50, -0.12, 0.05), rot=-0.12),
-                key(0.525, move=_down(0.32), ease="inout"),
+                key(0.18, move=_down(0.05), ease="out"),
+                # Rocked out to the left and held up beside the gun, then dropped. The gun is so low that a magazine
+                # pulled straight down would leave the screen before anybody saw it.
+                key(0.25, move=AWAY, screen=(-0.215, -0.10), rot=0.72, ease="inout"),
+                key(0.30, move=AWAY, screen=(-0.23, -0.105), rot=0.78),
+                key(0.385, move=AWAY, screen=(-0.40, 0.50), rot=1.7, ease="in"),
+                key(0.3851, move=AWAY, screen=(-0.36, 0.50), rot=0.2, alpha=0, ease="hold"),
+                key(0.395, move=AWAY, screen=(-0.36, 0.50), rot=0.2, alpha=0),
+                key(0.3951, move=AWAY, screen=(-0.36, 0.50), rot=0.2, ease="hold"),
+                # The new one comes up to the same place, then swings into the well.
+                key(0.465, move=AWAY, screen=(-0.225, -0.10), rot=0.74, ease="out"),
+                key(0.49, move=AWAY, screen=(-0.215, -0.10), rot=0.70),
+                key(0.535, move=_down(0.16), ease="inout"),
                 key(0.56, ease="in"),
                 key(0.5601, alpha=0, ease="hold"),
                 key(1, alpha=0),
