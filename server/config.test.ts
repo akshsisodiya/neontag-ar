@@ -24,6 +24,7 @@ describe('parseConfig', () => {
       qr: true,
       dev: false,
       bonusConfig: null,
+      commit: null,
     });
   });
 
@@ -34,6 +35,14 @@ describe('parseConfig', () => {
     expect(c).toMatchObject({ port: 9000, host: '127.0.0.1', staticDir: '/work/build/web', https: true, tlsCert: '/work/c.pem', tlsKey: '/k.pem', qr: false });
     expect(cfg(parseConfig([], { HTTPS: '0' }, root, cwd)).https).toBe(false);
     expect(cfg(parseConfig([], { PORT: '' }, root, cwd)).port).toBe(DEFAULT_PORT);
+  });
+
+  it('takes the commit from Render, and only a full commit id', () => {
+    const commit = (v: string) => cfg(parseConfig([], { RENDER_GIT_COMMIT: v }, root, cwd)).commit;
+    const sha = '0517f98b934ccab104525ba683de7cf6b3fbc51e';
+    expect(commit(sha)).toBe(sha);
+    expect(commit(` ${sha.toUpperCase()}\n`)).toBe(sha);
+    for (const bad of ['', 'main', sha.slice(1), `${sha}0`, `"}${sha.slice(2)}`]) expect(commit(bad)).toBeNull();
   });
 
   it('flags win over the environment', () => {

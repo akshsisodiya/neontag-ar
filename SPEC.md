@@ -103,6 +103,7 @@ assets/blender/**        art            scripted models and effects behind the s
 client/dev/**            each agent its own harness page: vision.html, fx.html (dev only, not shipped)
 scripts/make-test-video.py  fixtures: e2e/fixtures/{solo_landscape,solo_red_landscape,duo_landscape,empty_room,solo_portrait}.{png,y4m}, person.png
 e2e/**                   integration (Playwright)
+scripts/release/**       Android releases: version, signing, verification, publishing (docs/release.md, ADR-0042)
 mobile/**                native Android / iOS app (React Native, §9); reuses shared/ and the modules listed in mobile/src/logic/index.ts
 ```
 
@@ -144,8 +145,9 @@ and the outfit-scan screen provides `calibration()` (`{ status, fraction, done, 
   otherwise an auto-generated self-signed cert (`selfsigned`, cached in `certs/`; SANs = localhost names,
   127.0.0.1, ::1 and the LAN **IPv4** addresses only — rotating IPv6 addresses would re-issue it), and print LAN URLs
   (`https://<lan-ip>:<port>`). Graceful shutdown on SIGINT/SIGTERM.
-- Routes: `GET /healthz` → `{ ok: true, rooms, players, uptimeSec }`; `/ws` → WebSocket upgrade
-  (`ws` `noServer`, `maxPayload: MAX_MESSAGE_BYTES`); everything else → static files from `STATIC_DIR`:
+- Routes: `GET /healthz` → `{ ok: true, rooms, players, uptimeSec, commit }`; `commit` is the full git commit from
+  `RENDER_GIT_COMMIT` (set by Render), `null` when it is missing or not a commit id. The release workflow waits for it (ADR-0042).
+  `/ws` → WebSocket upgrade (`ws` `noServer`, `maxPayload: MAX_MESSAGE_BYTES`); everything else → static files from `STATIC_DIR`:
   correct MIME (`.wasm` application/wasm, `.task` application/octet-stream, `.webmanifest`
   application/manifest+json, `.mjs/.js` text/javascript ...), serve precompressed `.br` / `.gz` siblings when the
   client accepts them (`Vary: Accept-Encoding`), `Cache-Control: public, max-age=31536000, immutable` for
@@ -982,8 +984,11 @@ vision contract are in `docs/design/native-app.md`; setup is in `mobile/README.m
   Frames follow §5: un-mirrored full-frame landmarks, `v = min(visibility, presence)`, `captureTime` on the `performance.now()` clock.
   MediaPipe runs natively in VIDEO mode on its own thread; JS reads only the newest result.
 - **Outfit descriptor:** `neontag_frame.cpp` computes the values of `descriptor.ts` (§5.3), so web and native players can compare outfits.
-- **Screens so far:** Home, Settings (detection model, server), Lobby (code, share, players, ready / start, match length, own team),
+- **Screens so far:** Home, Settings (detection model, server, app version), Lobby (code, share, players, ready / start, match length, own team),
   outfit scan (landscape only), AR check, and a placeholder for the match: clock and result, no shooting. While a match runs, a native
   player is a target the others can tag.
 - **Look:** the colours of §7.6 in `mobile/src/theme/tokens.ts`; system fonts. User-provided strings go into React Native `Text` only.
-- **Not built yet:** match HUD, weapons, effects, sound, haptics, practice mode, store setup, APK releases (#75), update notice (#76).
+- **Not built yet:** match HUD, weapons, effects, sound, haptics, practice mode, store setup (issues #79 to #90), update notice (#76).
+- **Versions and releases** (Android, ADR-0042): version name `<line>.<version code>`, tag `v` + version name, both from the release workflow;
+  `services.version` is the installed version (`null` on iOS), Settings shows it. Names of the release's files and the contract of
+  `neontag-release.json`: `docs/release.md`.

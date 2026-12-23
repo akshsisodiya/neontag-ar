@@ -3,7 +3,7 @@ import { BackHandler, StatusBar, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AppContext, useApp } from './src/app/AppContext';
 import { AppController } from './src/app/controller';
-import { createServices, storeServer } from './src/app/services';
+import { createServices, storeServer, type AppVersion } from './src/app/services';
 import { ArCheckScreen } from './src/screens/ArCheckScreen';
 import { HomeScreen } from './src/screens/HomeScreen';
 import { LobbyScreen } from './src/screens/LobbyScreen';
@@ -52,13 +52,15 @@ function Shell() {
   );
 }
 
-export default function App() {
+/** The start properties come from MainActivity.kt; iOS sends none. */
+export default function App({ versionName, versionCode }: Partial<AppVersion>) {
   // A new number replaces every service: the server address changed.
   const [run, setRun] = useState(0);
   const [app, setApp] = useState<AppController | null>(null);
   const restart = useCallback(() => setRun((n) => n + 1), []);
   useEffect(() => {
-    const services = createServices();
+    const version = versionName && versionCode ? { versionName, versionCode } : null;
+    const services = createServices(version);
     const controller = new AppController(services, (server) => {
       storeServer(services.storage, server);
       restart();
@@ -70,7 +72,7 @@ export default function App() {
       controller.dispose();
       services.dispose();
     };
-  }, [run, restart]);
+  }, [run, restart, versionName, versionCode]);
   return (
     <SafeAreaProvider style={styles.root}>
       <StatusBar barStyle="light-content" hidden />

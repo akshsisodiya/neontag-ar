@@ -54,15 +54,20 @@ handoff's docs.
   HUD, outfit scan, every canvas effect, the app icons and theme colour; Inter / Inter Tight are bundled and
   precached. Branch `claude/issue-57-ui-refresh`; E2E screenshots in `docs/screenshots/` are regenerated.
   The owner saw it on a phone and likes it; measurements on real phones stay with #8 / #20.
-- **#67 base of the native Android and iOS app: built (2026-12-23), awaiting review.** React Native app in `mobile/` (ADR-0040, ADR-0041,
+- **#75 APK in GitHub releases: built (2026-12-23), waits for the owner's signing key.** After the merge, every feature on `main` publishes a signed
+  APK (ADR-0042, `docs/release.md`; branch `claude/issue-75-apk-release`). **Owner, once:** create the key and save it on GitHub
+  (`docs/release.md` → "Create the signing key"). Until then the *Release* workflow fails in its first job and names what is missing. Never
+  run for real yet: publishing, waiting for Render, and updating the app on a phone.
+- **#67 base of the native Android and iOS app: merged (2026-12-23, pull request #78).** React Native app in `mobile/` (ADR-0040, ADR-0041,
   `docs/design/native-app.md`, setup in `mobile/README.md`). It creates and joins rooms and has lobby, outfit scan, AR check and settings; it cannot
-  play a match yet. Android builds and was seen running on a slow emulator; pose detection has not run on any phone, and iOS has never been
-  compiled by Xcode (the new *Mobile* workflow does that). Branch `claude/issue-67-native-base`.
+  play a match yet. Android builds and was seen running on a slow emulator; pose detection has not run on any phone. The
+  *Mobile* workflow is green on GitHub, including the first Xcode build (simulator). The rest of the native work is issues #79 to #90 (#79 match
+  screen, #90 `Podfile.lock`).
 - **#4 rejoin after a relaunch: merged (2026-12-23).** An installed app that was closed or killed takes its slot
   back within 60 s; a second window leaves a playing one alone (ADR-0039). Branch `claude/issue-4-resume-session`. To check on
   phones: swipe the installed app away during a match and open it again (Android and iPhone).
-- **New owner requests (2026-12-23):** #73 logo, #74 lobby redesign (both need the owner's pick of a direction first), #75 APK in a GitHub
-  release with every feature deploy and #76 update notice in the native app (P1, blocked by the native app base #67).
+- **New owner requests (2026-12-23):** #73 logo, #74 lobby redesign (both need the owner's pick of a direction first), #76 update notice in
+  the native app (P1; the version contract is in `docs/release.md`, it needs a first release from #75).
 - **#68 polish of the game assets: merged (2026-12-23).** Rail Lance stock, Nova Cannon turbine, muzzle
   bursts, reloads, reward notices, bonus tag, shield frame and drone outline (ADR-0037, note of 2026-12-23). Branch
   `claude/issue-68-asset-polish`. Needs a look on a real phone, frame rate included.
@@ -72,9 +77,10 @@ handoff's docs.
   the kill effect are rendered sprites (ADR-0037). Branch `claude/issue-66-game-assets`, on top of the #57 branch.
 - **Next, in the owner's order:**
   - #57 UI refresh;
-  - #58 decided (2026-12-22): React Native (ADR-0040);
-  - #59 native iOS / Android apps: the base is #67, the rest are follow-up issues.
+  - #58 decided and closed (2026-12-22): React Native (ADR-0040);
+  - #59 native iOS / Android apps: the base (#67) is merged, the rest are issues #79 to #90.
 - **Waiting for the owner:**
+  - the signing key for Android releases (#75, `docs/release.md`);
   - #56's 13 balance questions (defaults are implemented);
   - real-phone checks #8 and #20: iPhone black borders (ADR-0030), drone field of view (ADR-0031), rotate prompt
     and Android lock (ADR-0033), install sheet and update prompt.
@@ -86,7 +92,7 @@ handoff's docs.
 
 ## Known issues and limitations
 - Native app (#67, ADR-0040, ADR-0041), not yet tried on a real phone:
-  - camera, detection speed, GPU use and the fit of picture and skeleton are unproven; iOS is uncompiled until CI runs;
+  - camera, detection speed, GPU use and the fit of picture and skeleton are unproven; iOS compiles in CI but has run on no iPhone;
   - on a very slow emulator a white screen and a Home screen that ignored taps were seen and not explained (`docs/design/native-app.md`);
   - no match HUD: a native player in a match is a target that cannot shoot; the outfit scan is landscape only; invite links open the web app;
   - needs Android 9 or iOS 15.1. React Native's Android libraries come from `repo.reactnative.dev`, which cloud sessions block by default.

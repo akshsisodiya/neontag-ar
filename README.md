@@ -325,6 +325,7 @@ Tested so far in headless Chromium with fake cameras only; real-device testing i
 ## Native app
 
 An Android and iOS app is being built in [`mobile/`](mobile/README.md) with React Native. It joins the same rooms, but cannot play a match yet.
+Android testers get the APK from the [releases](https://github.com/akshsisodiya/neontag-ar/releases) ([how they are made](docs/release.md)).
 
 ## Project documentation
 - [`docs/STATUS.md`](docs/STATUS.md) — current state, next steps, open decisions, known issues.

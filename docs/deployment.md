@@ -6,6 +6,7 @@
 - Alternative, built and validated but not used (Oracle had no free capacity): Oracle Cloud Always Free in
   Mumbai ([ADR-0025](decisions/0025-oci-always-free-mumbai-sslip.md), [`deploy/oci/`](../deploy/oci),
   [Oracle runbook](#runbook-oracle-cloud-alternative)).
+- The Android app is released as an APK after each deploy that brings something new: [`docs/release.md`](release.md).
 - How to run locally and test on phones without a server: see the README ("Testing on phones").
 
 ## What is being deployed
@@ -17,7 +18,8 @@
   at startup when it is set.
 - Rooms are kept in memory → run **exactly one instance**; restarts end all matches.
 - Needs: trusted HTTPS in front (camera, service worker, install), WebSocket support, health check
-  `GET /healthz` (JSON, no-store).
+  `GET /healthz` (JSON, no-store). Its `commit` comes from `RENDER_GIT_COMMIT`, which Render sets itself (`null` elsewhere); the Android
+  release waits for it (ADR-0042).
 - Load: phones do the AR work; the server relays small messages. First visit downloads ~10 MB per phone
   (pose model + compressed WASM + app), then the service worker caches it — 100 testers ≈ 1 GB.
 
@@ -44,7 +46,7 @@ repository). The free plan needs no payment card.
    installed app breaks.
 
 ### 3. Check it works
-1. `https://<name>.onrender.com/healthz` shows `{"ok":true,...}`.
+1. `https://<name>.onrender.com/healthz` shows `{"ok":true,...}`, with the running git commit in `commit`.
 2. On a phone: open the address in **Chrome** (Android) or **Safari** (iPhone), allow the camera, play a
    practice round, then **Install app** / **Add to Home Screen**.
 3. With two phones: create a room on one, join it with the code on the other.
@@ -57,7 +59,7 @@ repository). The free plan needs no payment card.
 - **Updates**: every push or merge to `main` redeploys automatically (and ends running matches). To deploy by
   hand: service → **Manual Deploy** → **Deploy latest commit**.
 - **Rollback**: service → **Events** → pick an earlier successful deploy → **Rollback**. A rollback is just
-  another deploy: players get it through "Update available", like any release. A release that crashes before the
+  another deploy (the Android app stays as it is: `docs/release.md`, "Taking a release back"): players get it through "Update available", like any release. A release that crashes before the
   app starts cannot show that prompt; the boot-rescue script in `index.html` (ADR-0032) then switches to the newer
   deploy by itself at the player's next open (a few seconds on the splash screen). Players whose page is still
   open on the broken build reload or reopen the app once.

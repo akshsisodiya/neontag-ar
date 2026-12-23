@@ -19,7 +19,15 @@ import { NativeCamera, NativeVisionPipeline } from '../vision';
 
 export const SERVER_STORAGE_KEY = 'neontag.server';
 
+/** The installed Android app, for example 1.0.7 and 7 (docs/release.md). */
+export interface AppVersion {
+  readonly versionName: string;
+  readonly versionCode: number;
+}
+
 export interface Services {
+  /** null where the native side does not tell it (iOS). */
+  readonly version: AppVersion | null;
   readonly storage: KeyValueStorage;
   readonly server: string;
   readonly settings: LocalSettings;
@@ -37,7 +45,7 @@ export function storeServer(storage: KeyValueStorage, server: string): void {
   else storage.setItem(SERVER_STORAGE_KEY, server);
 }
 
-export function createServices(): Services {
+export function createServices(version: AppVersion | null = null): Services {
   const storage = createStorage(NeonTagStorage);
   const settings = loadSettings(storage);
   const server = parseServer(storage.getItem(SERVER_STORAGE_KEY) ?? '', __DEV__) ?? DEFAULT_SERVER;
@@ -56,6 +64,7 @@ export function createServices(): Services {
     else store.stampSession();
   });
   return {
+    version,
     storage,
     server,
     settings,

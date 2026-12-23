@@ -21,8 +21,14 @@ class MainActivity : ReactActivity() {
   override fun getMainComponentName(): String = "NeonTag"
 
   /**
-   * Returns the instance of the [ReactActivityDelegate].
+   * Returns the instance of the [ReactActivityDelegate]. It hands the app's version to App.tsx.
    */
   override fun createReactActivityDelegate(): ReactActivityDelegate =
-      DefaultReactActivityDelegate(this, mainComponentName)
+      object : DefaultReactActivityDelegate(this, mainComponentName) {
+        override fun getLaunchOptions(): Bundle =
+            Bundle().apply {
+              putString("versionName", BuildConfig.VERSION_NAME)
+              putInt("versionCode", BuildConfig.VERSION_CODE)
+            }
+      }
 }

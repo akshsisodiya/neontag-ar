@@ -17,7 +17,7 @@ const ADDRESS_HINT = __DEV__
 
 export function SettingsScreen() {
   const app = useApp();
-  const { settings, server } = app.services;
+  const { settings, server, version } = app.services;
   const [address, setAddress] = useState(server);
   const parsed = parseServer(address, __DEV__);
   const invalid = address.trim() !== '' && !parsed;
@@ -30,6 +30,11 @@ export function SettingsScreen() {
             <T variant="kicker">Detection quality</T>
             <Segmented label="Detection quality" options={MODELS} value={settings.model} onChange={(m) => app.setModel(m)} testID="settings-model" />
             <T variant="note">Lite is fast. Full finds people further away and needs a fast phone. AR check on the start screen shows the difference.</T>
+            {version ? (
+              <T variant="note" testID="settings-version">
+                {`App version ${version.versionName}`}
+              </T>
+            ) : null}
           </Card>
         }
         right={

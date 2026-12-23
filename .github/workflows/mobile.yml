@@ -1,4 +1,4 @@
-# Checks and builds of the native app (mobile/). Needs no secrets: nothing is signed for release or published (#75).
+# Checks and builds of the native app (mobile/). Needs no secrets. Releases are made by release.yml.
 name: Mobile
 
 on:

@@ -7,7 +7,8 @@ strict) that **reuses the tested game logic of the web app by importing it**, wi
 detection. Application id on both platforms: `com.neontag.ar`. Android 9 (API 28, required by MediaPipe) or
 newer, iOS 15.1 or newer. React Native was the owner's decision (issue #58, 2026-12-22).
 
-Not part of this base: match HUD, weapons and effects, sound, store setup, APK releases (#75), update notice (#76).
+Not part of this base: match HUD, weapons and effects, sound, store setup (issues #79 to #90), update notice (#76). APK releases:
+`docs/release.md` (#75).
 
 ## Architecture
 
@@ -165,14 +166,14 @@ Built and checked in a cloud session without a Mac, a phone or hardware emulatio
 - **Android, arm64-v8a:** debug and release APKs build, 29 Kotlin unit tests pass, lint reports no errors. The release APK is unsigned
   without signing properties and is 67 MB; the debug APK is 94 MB with its JavaScript. All native libraries are 16 KB page aligned.
 - These builds compiled **React Native from source**, because `repo.reactnative.dev` was blocked. The normal build with prebuilt
-  libraries runs for the first time in CI.
+  libraries passed in CI on 2026-12-23.
 - **Android 9 emulator in software mode (x86_64):** Home and Lobby work against a local server (`docs/screenshots/native-home.png`,
   `native-lobby.png`). The camera permission dialog appears and the emulated camera shows in AR check. MediaPipe loaded both models on the CPU, but was too
   slow there to deliver a result before the 10 s watchdog stopped it. **No pose has been detected on a device yet.**
 - Two things seen on that very slow emulator are **not explained**: a white screen on AR check after tapping the developer warning bar,
   and, after another start, a Home screen that did not react to two taps while the system reported pause and redraw timeouts.
-- **iOS:** the Swift logic passes 32 tests on Linux; the rest was only type-checked against hand-written stand-ins for Apple's frameworks. Xcode has not
-  compiled it yet.
+- **iOS:** the Swift logic passes 32 tests on Linux; the rest was only type-checked against hand-written stand-ins for Apple's frameworks. The first
+  Xcode build, unsigned for the simulator, passed in CI on 2026-12-23 (pull request #78); the app has not run on an iPhone.
 
 ## Known gaps
 

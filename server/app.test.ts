@@ -339,11 +339,17 @@ describe('game server: HTTP endpoints', () => {
     expect(res.status).toBe(200);
     expect(res.headers['content-type']).toBe('application/json; charset=utf-8');
     expect(res.headers['cache-control']).toBe('no-store');
-    expect(JSON.parse(res.body.toString())).toEqual({ ok: true, rooms: 1, players: 2, uptimeSec: 5 });
+    expect(JSON.parse(res.body.toString())).toEqual({ ok: true, rooms: 1, players: 2, uptimeSec: 5, commit: null });
     const head = await rawRequest(env.port, '/healthz', { method: 'HEAD' });
     expect(head.status).toBe(200);
     expect(head.body.length).toBe(0);
     expect((await rawRequest(env.port, '/healthz', { method: 'POST' })).status).toBe(405);
+  });
+
+  it('GET /healthz tells the commit it was built from', async () => {
+    const commit = '0517f98b934ccab104525ba683de7cf6b3fbc51e';
+    const env = await start({ commit });
+    expect(JSON.parse((await rawRequest(env.port, '/healthz')).body.toString())).toMatchObject({ ok: true, commit });
   });
 
   it('plain GET /ws -> 426; no static dir -> 404; security headers everywhere', async () => {

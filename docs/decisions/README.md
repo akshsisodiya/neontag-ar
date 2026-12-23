@@ -47,6 +47,7 @@ product owner's decision (see the open-decisions table in `docs/STATUS.md` and t
 | [0039](0039-resume-after-relaunch.md) | A relaunched app takes its slot back; one window per slot | Accepted |
 | [0040](0040-react-native-for-the-native-apps.md) | React Native for the Android and iOS apps, one project in `mobile/` | Accepted |
 | [0041](0041-own-vision-module-and-logic-reuse.md) | Own native vision module (CameraX / AVFoundation + MediaPipe) behind the web app's contract; game logic imported, not copied | Accepted |
+| [0042](0042-apk-releases-from-main.md) | Every feature on `main` becomes a signed APK in a GitHub release: version from the tags, key only in the signing job, published after the web deploy | Accepted |
 
 ## Template
 ```markdown
