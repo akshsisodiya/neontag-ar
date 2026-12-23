@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Graphite — Match HUD</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700&family=Inter:wght@400;500;600&display=swap">
+<style>
+body{margin:0}
+.h-pan{position:absolute;box-sizing:border-box;border:1px solid #FFFFFF1F;background:#0C0E10B8;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.h-num{font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1}
+.h-cap{font:600 10px/12px 'Inter',sans-serif;letter-spacing:0.12em;text-transform:uppercase;color:#A3ACB3}
+.h-btn{box-sizing:border-box;width:56px;height:56px;border-radius:14px;border:1px solid #FFFFFF2E;background:#0C0E10B8;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;cursor:pointer;padding:0}
+.h-c{flex:1;background:#E8ECEE;border-radius:1px}
+.h-c.h-e{background:none;border:1px solid #FFFFFF33}
+.h-pulse{animation:hpulse 2.4s ease-in-out infinite}
+@keyframes hpulse{50%{opacity:.45}}
+@media (prefers-reduced-motion: reduce){.h-pulse{animation:none}}
+</style>
+</helmet>
+<div style="width: 844px; height: 390px; position: relative; overflow: hidden; background: #24272B; color: #E9ECEE; font-family: 'Inter', sans-serif;">
+
+  <div aria-hidden="true" style="position: absolute; inset: 0;">
+    <div style="position: absolute; left: 0; right: 0; top: 0; height: 262px; background: linear-gradient(180deg, #2B2F33 0%, #262A2E 100%);"></div>
+    <div style="position: absolute; left: 112px; top: 54px; width: 96px; height: 208px; background: #30353A; box-shadow: inset 0 0 0 4px #2A2E32;"></div>
+    <div style="position: absolute; left: 196px; top: 158px; width: 6px; height: 6px; border-radius: 3px; background: #3B4147;"></div>
+    <div style="position: absolute; left: 600px; top: 96px; width: 132px; height: 84px; background: #2E3236; border: 1px solid #34393E;"></div>
+    <div style="position: absolute; left: 560px; top: 222px; width: 170px; height: 4px; background: #33383D;"></div>
+    <div style="position: absolute; left: 0; right: 0; top: 262px; height: 128px; background: linear-gradient(180deg, #1E2124 0%, #17191B 100%);"></div>
+    <div style="position: absolute; left: 0; right: 0; top: 262px; height: 1px; background: #383D42;"></div>
+    <svg width="844" height="128" viewBox="0 0 844 128" style="position: absolute; left: 0; top: 262px;" fill="none" stroke="#FFFFFF0A" stroke-width="1">
+      <path d="M422 0 L180 128 M422 0 L664 128 M422 0 L-80 128 M422 0 L924 128 M0 34 H844 M0 78 H844"></path>
+    </svg>
+    <div style="position: absolute; left: 404px; top: 314px; width: 56px; height: 8px; border-radius: 50%; background: #0F1112; filter: blur(3px); opacity: 0.8;"></div>
+    <svg width="80" height="200" viewBox="0 0 80 200" style="position: absolute; left: 390px; top: 118px;">
+      <circle cx="40" cy="17" r="12" fill="#16181B"></circle>
+      <path d="M34 28 H46 V35 H34 Z" fill="#16181B"></path>
+      <path d="M26 35 Q40 31 54 35 L60 41 Q64 68 64 92 L59 96 L57 70 L56 104 L54 110 L51 196 L43 196 L41 120 L39 120 L37 196 L29 196 L26 110 L24 104 L23 70 L21 96 L16 92 Q16 68 20 41 Z" fill="#16181B" stroke="#3A3F44" stroke-width="0.8"></path>
+    </svg>
+    <div style="position: absolute; inset: 0; background: radial-gradient(ellipse 70% 75% at 50% 48%, transparent 55%, #00000099 100%);"></div>
+  </div>
+
+  <div aria-hidden="true" style="position: absolute; left: 376px; top: 116px; width: 108px; height: 206px;">
+    <span style="position: absolute; left: 0; top: 0; width: 10px; height: 10px; border-left: 1px solid #8FD3CA80; border-top: 1px solid #8FD3CA80;"></span>
+    <span style="position: absolute; right: 0; top: 0; width: 10px; height: 10px; border-right: 1px solid #8FD3CA80; border-top: 1px solid #8FD3CA80;"></span>
+    <span style="position: absolute; left: 0; bottom: 0; width: 10px; height: 10px; border-left: 1px solid #8FD3CA80; border-bottom: 1px solid #8FD3CA80;"></span>
+    <span style="position: absolute; right: 0; bottom: 0; width: 10px; height: 10px; border-right: 1px solid #8FD3CA80; border-bottom: 1px solid #8FD3CA80;"></span>
+  </div>
+
+  <div role="group" aria-label="RAVEN, 64 health, shield 40" class="h-pan" style="left: 374px; top: 68px; width: 112px; height: 46px; border-radius: 8px; padding: 6px 9px; display: flex; flex-direction: column; gap: 5px;">
+    <div style="display: flex; align-items: center; justify-content: space-between; height: 14px;">
+      <span style="font: 600 12px/14px 'Inter Tight', sans-serif; letter-spacing: 0.1em; color: #F1F3F4;">RAVEN</span>
+      <span style="display: flex; align-items: center; gap: 3px;">
+        <svg width="10" height="11" viewBox="0 0 10 11" fill="none" stroke="#8FD3CA" stroke-width="1.1" stroke-linejoin="round" aria-hidden="true"><path d="M5 1 L9 2.5 V5.5 C9 8 7 9.5 5 10 C3 9.5 1 8 1 5.5 V2.5 Z"></path></svg>
+        <span class="h-num" style="font: 600 10px/12px 'Inter', sans-serif; color: #A9DDD6;">40</span>
+      </span>
+    </div>
+    <div style="height: 4px; border-radius: 2px; background: #FFFFFF1F; overflow: hidden;"><div style="width: 64%; height: 4px; background: #E8ECEE;"></div></div>
+    <div style="height: 2px; border-radius: 1px; background: #FFFFFF14; overflow: hidden;"><div style="width: 40%; height: 2px; background: #8FD3CA;"></div></div>
+  </div>
+  <span aria-hidden="true" style="position: absolute; left: 429px; top: 114px; width: 1px; height: 3px; background: #FFFFFF40;"></span>
+
+  <svg aria-hidden="true" width="64" height="64" viewBox="0 0 64 64" style="position: absolute; left: 390px; top: 163px;" fill="none" stroke-linecap="round">
+    <circle cx="32" cy="32" r="15" stroke="#8FD3CA" stroke-opacity="0.55" stroke-width="1" stroke-dasharray="2 4.28"></circle>
+    <path d="M32 6 V22 M32 42 V58 M6 32 H22 M42 32 H58" stroke="#F1F3F4" stroke-width="1.4"></path>
+    <circle cx="32" cy="32" r="1.6" fill="#8FD3CA"></circle>
+  </svg>
+  <span class="h-num" aria-hidden="true" style="position: absolute; left: 458px; top: 200px; font: 500 10px/12px 'Inter', sans-serif; color: #C9D0D4;">11 m</span>
+
+  <div class="h-pan" style="left: 28px; top: 16px; width: 188px; height: 72px; border-radius: 12px; padding: 9px 12px; display: flex; flex-direction: column; gap: 6px;">
+    <div style="display: flex; align-items: baseline; gap: 6px; height: 22px;">
+      <span class="h-num" style="font: 600 22px/22px 'Inter Tight', sans-serif; color: #F1F3F4;">82</span>
+      <span class="h-cap">HP</span>
+      <span style="flex: 1;"></span>
+      <span class="h-num" style="font: 500 12px/14px 'Inter', sans-serif; color: #C9D0D4;">K <b style="font-weight: 600; color: #F1F3F4;">7</b>&#160;&#160;D <b style="font-weight: 600; color: #F1F3F4;">3</b></span>
+    </div>
+    <div aria-hidden="true" style="display: flex; gap: 2px; height: 4px;">
+      <span style="flex: 82; background: #E8ECEE; border-radius: 2px 0 0 2px;"></span>
+      <span style="flex: 18; background: #FFFFFF24; border-radius: 0 2px 2px 0;"></span>
+    </div>
+    <span class="h-cap" style="letter-spacing: 0.08em; text-transform: none; font-weight: 500; color: #9AA3AA;">Team Ice · 2nd of 6</span>
+  </div>
+
+  <div class="h-pan" role="status" style="left: 28px; top: 96px; height: 26px; border-radius: 13px; padding: 0 10px; display: flex; align-items: center; gap: 6px;">
+    <svg class="h-pulse" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="#8FD3CA" stroke-width="1.2" aria-hidden="true"><path d="M5 0.8 L9.2 5 L5 9.2 L0.8 5 Z"></path></svg>
+    <span class="h-num" style="font: 500 11px/1 'Inter', sans-serif; color: #C9D0D4;">Bonus 2× <span style="color: #F1F3F4; font-weight: 600;">8 s</span></span>
+  </div>
+
+  <div class="h-pan" role="timer" aria-label="4 minutes 12 seconds left" style="left: 382px; top: 16px; width: 80px; height: 32px; border-radius: 16px; display: flex; align-items: center; justify-content: center; gap: 7px;">
+    <span aria-hidden="true" style="width: 5px; height: 5px; border-radius: 3px; background: #8FD3CA;"></span>
+    <span class="h-num" style="font: 600 15px/1 'Inter Tight', sans-serif; letter-spacing: 0.02em; color: #F1F3F4;">4:12</span>
+  </div>
+
+  <div style="position: absolute; right: 28px; top: 16px; width: 196px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px;">
+    <div class="h-pan" style="position: static; height: 26px; border-radius: 13px; padding: 0 10px; display: flex; align-items: center; gap: 7px;">
+      <svg width="14" height="10" viewBox="0 0 14 10" aria-hidden="true"><rect x="0" y="7" width="2.2" height="3" rx="0.6" fill="#C9D0D4"></rect><rect x="3.9" y="5" width="2.2" height="5" rx="0.6" fill="#C9D0D4"></rect><rect x="7.8" y="2.5" width="2.2" height="7.5" rx="0.6" fill="#C9D0D4"></rect><rect x="11.7" y="0" width="2.2" height="10" rx="0.6" fill="#FFFFFF33"></rect></svg>
+      <span class="h-num" style="font: 500 11px/1 'Inter', sans-serif; color: #C9D0D4;">32 ms</span>
+    </div>
+    <ul aria-label="Kill feed" style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 4px;">
+      <li class="h-pan" style="position: static; height: 24px; border-radius: 6px; padding: 0 9px; display: flex; align-items: center; gap: 7px; font: 500 11px/1 'Inter', sans-serif; color: #E3E7EA;">
+        <span style="color: #A9DDD6; font-weight: 600;">ORION</span>
+        <svg width="16" height="8" viewBox="0 0 16 8" fill="none" stroke="#9AA3AA" stroke-width="1.1" stroke-linecap="round" role="img" aria-label="tagged"><path d="M1 4 H13 M10 1 L13 4 L10 7"></path></svg>
+        <span>KITE</span>
+      </li>
+      <li class="h-pan" style="position: static; height: 24px; border-radius: 6px; padding: 0 9px; display: flex; align-items: center; gap: 7px; font: 500 11px/1 'Inter', sans-serif; color: #C9D0D4;">
+        <span>VEGA</span>
+        <svg width="16" height="8" viewBox="0 0 16 8" fill="none" stroke="#9AA3AA" stroke-width="1.1" stroke-linecap="round" role="img" aria-label="tagged"><path d="M1 4 H13 M10 1 L13 4 L10 7"></path></svg>
+        <span>NOVA</span>
+      </li>
+    </ul>
+  </div>
+
+  <div class="h-pan" style="left: 28px; bottom: 18px; width: 256px; height: 92px; border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px;">
+    <div style="display: flex; align-items: center; justify-content: space-between; height: 32px;">
+      <div style="display: flex; flex-direction: column; gap: 3px;">
+        <span style="font: 600 14px/16px 'Inter Tight', sans-serif; color: #F1F3F4;">Pulse Rifle</span>
+        <span class="h-cap" style="font-size: 9.5px; color: #9AA3AA;">Auto · 20 dmg</span>
+      </div>
+      <svg width="102" height="34" viewBox="0 0 120 40" fill="none" stroke="#DDE2E5" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M24 13 L31 9.5 H80 L87 13.5 V20.5 L81 23 H38 L30 21 H24 Z"></path>
+        <path d="M87 14.5 H109.5 A1.8 1.8 0 0 1 109.5 18.1 H87"></path>
+        <path d="M92 14.5 V18.1 M96 14.5 V18.1 M100 14.5 V18.1" stroke-width="0.9" stroke="#8E979F"></path>
+        <path d="M24 13 L7 15.5 L5 25.5 L11 26.5 L17 21 H24"></path>
+        <path d="M10 17.5 L19 16.6" stroke-width="0.9" stroke="#8E979F"></path>
+        <path d="M44 23 L40.5 33.5 L46.5 34.5 L50.5 23"></path>
+        <path d="M51 23 Q51 28.5 57 28.5 H58"></path>
+        <path d="M60 23 L58 32.5 L65.5 33 L67.5 23"></path>
+        <path d="M41 9.5 V7.2 H68 V9.5"></path>
+        <rect x="46" y="2.5" width="15" height="4.7" rx="1.6"></rect>
+        <path d="M35 16.5 H76" stroke="#8FD3CA" stroke-width="1.6"></path>
+        <circle cx="79.5" cy="16.5" r="1.2" fill="#8FD3CA" stroke="none"></circle>
+      </svg>
+    </div>
+    <div style="display: flex; align-items: center; gap: 12px; height: 20px;">
+      <span class="h-num" style="font: 600 20px/20px 'Inter Tight', sans-serif; color: #F1F3F4;">24<span style="font: 500 12px/1 'Inter', sans-serif; color: #9AA3AA;"> / 30</span></span>
+      <div role="img" aria-label="Magazine 8 of 10 cells" style="flex: 1; display: flex; gap: 3px; height: 8px;">
+        <span class="h-c"></span><span class="h-c"></span><span class="h-c"></span><span class="h-c"></span><span class="h-c"></span><span class="h-c"></span><span class="h-c"></span><span class="h-c"></span><span class="h-c h-e"></span><span class="h-c h-e"></span>
+      </div>
+    </div>
+  </div>
+
+  <div style="position: absolute; right: 28px; bottom: 18px; display: flex; align-items: flex-end; gap: 14px;">
+    <div style="display: flex; flex-direction: column; gap: 8px;">
+      <button type="button" class="h-btn" aria-label="Scope, 1.5 times">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#DDE2E5" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="7.5"></circle><path d="M12 2.5v4M12 17.5v4M2.5 12h4M17.5 12h4"></path></svg>
+        <span class="h-cap h-num" style="font-size: 9.5px; color: #C9D0D4;">1.5×</span>
+      </button>
+      <button type="button" class="h-btn" aria-label="Reload">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#DDE2E5" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"></path><path d="M19.5 4.5v4h-4"></path></svg>
+        <span class="h-cap" style="font-size: 9.5px; color: #C9D0D4;">Reload</span>
+      </button>
+    </div>
+    <button type="button" aria-label="Fire" style="position: relative; box-sizing: border-box; width: 96px; height: 96px; border-radius: 48px; border: 1.5px solid #8FD3CA; background: #0C0E10B8; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; cursor: pointer; padding: 0;">
+      <span aria-hidden="true" style="position: absolute; inset: 7px; border-radius: 50%; border: 1px solid #8FD3CA40;"></span>
+      <svg width="26" height="26" viewBox="0 0 26 26" fill="none" stroke="#F1F3F4" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="13" cy="13" r="5.5"></circle><path d="M13 1.5v6M13 18.5v6M1.5 13h6M18.5 13h6"></path></svg>
+      <span style="font: 600 11px/1 'Inter', sans-serif; letter-spacing: 0.18em; color: #F1F3F4; padding-left: 0.18em;">FIRE</span>
+    </button>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":844,"height":390}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

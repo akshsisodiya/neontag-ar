@@ -109,15 +109,16 @@ describe('drawParticles', () => {
     for (let i = 0; i < 200; i++) ps.spawn(PK_PIXEL, cyan.id, 200, 200, 0, -20, 1, 4, 0, 0, i / 200);
     ps.update(0.1);
     ctx.clearImages();
-    drawParticles(ctx as unknown as CanvasRenderingContext2D, ps, colors, sprites, 1.0);
-    // 300 sparks: 2 colours x 4 alpha buckets x 2 passes = at most 16 strokes, not 600.
-    // Pixels: 1 colour x 4 buckets fills + one glow sprite per pixel.
-    expect(ctx.ops).toBeLessThan(16 + 4 + 200 + 10);
+    drawParticles(ctx as unknown as CanvasRenderingContext2D, ps, colors, sprites);
+    // 300 sparks: 2 colours x 4 alpha buckets = at most 8 strokes, not 300.
+    // Pixels: 1 colour x 4 buckets fills; no per-particle sprites (Graphite: no glow halos).
+    expect(ctx.ops).toBeLessThanOrEqual(8 + 4);
+    expect(ctx.images.length).toBe(0);
     expect(ctx.globalCompositeOperation).toBe('source-over');
     expect(ctx.globalAlpha).toBe(1);
   });
 
-  it('draws smoke and embers with sprites', () => {
+  it('draws smoke with a sprite and embers as matte batched dots (no additive blending)', () => {
     const colors = new ColorTable();
     const sprites = new SpriteCache(mockCanvasFactory);
     const canvas = new MockCanvas(400, 400);
@@ -126,9 +127,10 @@ describe('drawParticles', () => {
     ps.spawn(PK_SMOKE, 0, 50, 50, 0, 0, 1, 10, 0, 0, 0.2);
     ps.spawn(PK_EMBER, 0, 80, 80, 0, 0, 1, 3, 0, 0, 0.7);
     ps.update(0.2);
-    drawParticles(ctx as unknown as CanvasRenderingContext2D, ps, colors, sprites, 0.5);
-    expect(ctx.images.length).toBe(2);
+    drawParticles(ctx as unknown as CanvasRenderingContext2D, ps, colors, sprites);
+    expect(ctx.images.length).toBe(1);
     expect(ctx.images[0].composite).toBe('source-over');
-    expect(ctx.images[1].composite).toBe('lighter');
+    expect(ctx.ops).toBe(2); // smoke sprite + one fill for the ember
+    expect(ctx.globalCompositeOperation).toBe('source-over');
   });
 });

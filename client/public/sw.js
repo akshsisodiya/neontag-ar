@@ -43,10 +43,11 @@ const SHELL_URL = '/';
 const SHELL_EXTRAS = ['/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/apple-touch-icon.png', '/icons/favicon-32.png'];
 
 const OFFLINE_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>NeonTag AR — offline</title><style>html,body{margin:0;height:100%;background:#070b14;color:#e8f6ff;font:600 18px/1.4 system-ui,sans-serif}
-main{min-height:100%;display:grid;place-items:center;text-align:center;padding:24px}h1{color:#00e5ff;letter-spacing:.2em;text-transform:uppercase;text-shadow:0 0 14px rgba(0,229,255,.7)}
-button{margin-top:18px;min-height:52px;padding:0 26px;border-radius:14px;border:1.5px solid #00e5ff;background:rgba(0,229,255,.12);color:#e8f6ff;font:800 16px system-ui;letter-spacing:.12em;text-transform:uppercase}</style></head>
-<body><main><div><h1>Offline</h1><p>NeonTag AR needs a connection to the game server.</p><button onclick="location.reload()">Retry</button></div></main></body></html>`;
+<title>NeonTag AR — offline</title><style>html,body{margin:0;height:100%;background:#0d0f11;color:#f1f3f4;font:400 14px/1.45 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}
+main{min-height:100%;display:grid;place-items:center;text-align:center;padding:24px}small{font-weight:600;font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:#9aa3aa}
+h1{margin:8px 0 6px;font-size:22px;font-weight:600}p{margin:0;color:#9aa3aa}
+button{margin-top:18px;height:48px;padding:0 22px;border-radius:10px;border:0;background:#d8ece8;color:#0d1513;font:600 14px system-ui,sans-serif}</style></head>
+<body><main><div><small>NeonTag AR</small><h1>You are offline</h1><p>NeonTag AR needs a connection to the game server.</p><button onclick="location.reload()">Retry</button></div></main></body></html>`;
 
 self.addEventListener('install', (event) => {
   event.waitUntil(precache());

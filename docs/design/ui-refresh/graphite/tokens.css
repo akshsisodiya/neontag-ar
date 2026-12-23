@@ -1,0 +1,36 @@
+/* Graphite (direction A) design tokens: shared by the mockups in this folder and the source for the app CSS. */
+@import url('https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700&family=Inter:wght@400;500;600&display=swap');
+:root{
+  --bg:#0D0F11; --surface:#111417; --field:#121518; --raise:#16191C;
+  --line:#23292D; --line-2:#2C3237; --line-3:#3A4248;
+  --text:#F1F3F4; --text-2:#C9D0D4; --text-3:#9AA3AA; --text-4:#7E878F;
+  --accent:#8FD3CA; --accent-soft:#8FD3CA1F; --accent-line:#2E4744; --accent-fill:#D8ECE8; --on-accent:#0D1513;
+  --warn:#E2C48F; --danger:#E5867A; --ok:#9FD39A;
+  --r-sm:6px; --r:10px; --r-lg:16px;
+  --font:'Inter',system-ui,sans-serif; --font-d:'Inter Tight','Inter',system-ui,sans-serif;
+  /* player colours: muted, distinct at a glance, 3:1+ on --bg */
+  --p1:#8FD3CA; --p2:#E2A9C8; --p3:#E2C48F; --p4:#9DB8EC; --p5:#E59A8C; --p6:#B9D58A; --p7:#C2AEEA; --p8:#C9D0D4;
+}
+*{box-sizing:border-box}
+body{margin:0;background:#2a2d30;font-family:var(--font);color:var(--text)}
+.frame{width:844px;height:390px;position:relative;overflow:hidden;background:var(--bg);padding:18px 44px 20px;display:flex;flex-direction:column;gap:14px}
+.grid-bg{position:absolute;inset:0;pointer-events:none;background-image:linear-gradient(#ffffff06 1px,transparent 1px),linear-gradient(90deg,#ffffff06 1px,transparent 1px);background-size:32px 32px;background-position:22px 10px}
+.eb{font:600 10.5px/14px var(--font);letter-spacing:.14em;text-transform:uppercase;color:#8E979F}
+.num{font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1,"ss01" 1}
+.hdr{position:relative;height:44px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.hdr-l{display:flex;align-items:center;gap:14px}
+.title{font:600 17px/1 var(--font-d);letter-spacing:.01em;color:var(--text)}
+.icon-btn{width:44px;height:44px;border-radius:12px;border:1px solid #262C30;background:transparent;display:flex;align-items:center;justify-content:center;color:#C3CACF;padding:0}
+.pill{display:flex;align-items:center;gap:8px;height:30px;padding:0 12px;border-radius:15px;border:1px solid #262C30;font:500 12px/1 var(--font);color:#B9C1C7}
+.dot{width:6px;height:6px;border-radius:3px;background:var(--accent)}
+.card{border:1px solid var(--line);border-radius:var(--r-lg);background:var(--surface)}
+.btn{height:44px;border-radius:var(--r);border:1px solid var(--line-2);background:transparent;color:#D5DADE;font:500 13px/1 var(--font);display:flex;align-items:center;justify-content:center;gap:8px;padding:0 14px}
+.btn-primary{white-space:nowrap;height:48px;border-radius:var(--r);border:0;background:var(--accent-fill);color:var(--on-accent);font:600 14px/1 var(--font);display:flex;align-items:center;justify-content:space-between;padding:0 16px}
+.btn-primary small{font:500 11.5px/1 var(--font);color:#33423F}
+.seg{display:flex;padding:3px;border:1px solid var(--line-2);border-radius:var(--r);background:var(--field);gap:2px}
+.seg span{flex:1;height:32px;display:flex;align-items:center;justify-content:center;border-radius:7px;font:500 12.5px/1 var(--font);color:var(--text-3)}
+.seg span.on{background:#1E2427;color:var(--text);box-shadow:inset 0 0 0 1px var(--line-3)}
+.tag{font:600 10px/1 var(--font);letter-spacing:.12em;text-transform:uppercase;padding:4px 6px;border-radius:4px;border:1px solid var(--line-2);color:var(--text-3)}
+.tag.acc{color:var(--accent);border-color:var(--accent-line)}
+.tag.warn{color:var(--warn);border-color:#4A4231}
+svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;flex:none}

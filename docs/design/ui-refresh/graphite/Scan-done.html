@@ -1,0 +1,57 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Graphite — Outfit scan (done)</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+.frame.cam{padding:0;background:#24272B}
+.scene{position:absolute;inset:0}
+.hud{position:absolute;inset:0;padding:16px 28px 18px;display:flex;flex-direction:column}
+.glass{background:#0C0E10B8;border:1px solid #FFFFFF14;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+.top{display:flex;align-items:center;justify-content:space-between}
+.top .icon-btn,.top .btn{background:#0C0E10B8;border-color:#FFFFFF14}
+.steps{display:flex;align-items:center;gap:8px;height:30px;padding:0 12px;border-radius:15px;font:500 12px/1 var(--font);color:var(--text-2)}
+.panel{margin-top:auto;width:300px;border-radius:14px;padding:14px;display:flex;gap:14px;align-items:center}
+.ring{position:relative;width:56px;height:56px;flex:none}
+.ring b{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font:600 14px/1 var(--font-d)}
+.st{display:flex;flex-direction:column;gap:5px}
+.st b{font:600 14px/1.2 var(--font-d)}
+.st span{font:400 12px/16px var(--font);color:var(--text-3)}
+.sw{width:56px;height:56px;border-radius:12px;flex:none;position:relative;border:1px solid #FFFFFF26}
+.q{display:flex;gap:3px;margin-top:2px}.q i{width:16px;height:3px;border-radius:2px;background:#FFFFFF24}.q i.on{background:var(--accent)}
+.acts{display:flex;gap:8px;margin-top:10px}
+.acts .btn{height:40px;flex:1}
+.acts .btn.pri{background:var(--accent-fill);color:var(--on-accent);border:0;font-weight:600}
+</style></head><body>
+<div class="frame cam">
+<div class="scene" aria-hidden="true">
+  <div style="position:absolute;inset:0;background:linear-gradient(180deg,#2B2F33,#24282C)"></div>
+  <div style="position:absolute;left:96px;top:40px;width:120px;height:250px;background:#30353A;box-shadow:inset 0 0 0 4px #2A2E32"></div>
+  <div style="position:absolute;left:640px;top:70px;width:140px;height:96px;background:#2E3236;border:1px solid #34393E"></div>
+  <svg width="300" height="360" viewBox="0 0 300 360" style="position:absolute;left:272px;top:44px">
+    <circle cx="150" cy="70" r="44" fill="#17191B"/>
+    <path d="M128 108h44v20h-44z" fill="#17191B"/>
+    <path d="M70 140 Q150 118 230 140 L262 170 Q276 260 280 360 L20 360 Q24 260 38 170 Z" fill="#3C4F5C"/>
+    <path d="M70 140 Q150 118 230 140 L262 170 Q276 260 280 360 L20 360 Q24 260 38 170 Z" fill="none" stroke="#FFFFFF10"/>
+  </svg>
+  <div style="position:absolute;inset:0;background:radial-gradient(ellipse 70% 75% at 50% 48%,transparent 55%,#00000099 100%)"></div>
+</div>
+<svg aria-hidden="true" width="844" height="390" style="position:absolute;inset:0" fill="none">
+  <path d="M422 70 a50 50 0 1 1 -0.1 0 M342 186 Q422 166 502 186 L534 216 Q548 300 552 390 M292 390 Q296 300 310 216 L342 186" stroke="#8FD3CA" stroke-opacity=".55" stroke-dasharray="6 7" stroke-width="1.2"/>
+  <rect x="372" y="222" width="100" height="84" rx="6" stroke="#F1F3F4" stroke-opacity=".9" stroke-width="1.2"/>
+  <path d="M372 236v-8a6 6 0 0 1 6-6h8M458 222h8a6 6 0 0 1 6 6v8M472 292v8a6 6 0 0 1-6 6h-8M386 306h-8a6 6 0 0 1-6-6v-8" stroke="#8FD3CA" stroke-width="2"/>
+  <text x="422" y="322" text-anchor="middle" fill="#C9D0D4" font-family="Inter" font-size="10.5" font-weight="500" letter-spacing="1.4">SAMPLE</text>
+</svg>
+<div class="hud">
+  <div class="top">
+    <div style="display:flex;gap:10px;align-items:center">
+      <button class="icon-btn" aria-label="Cancel"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      <div class="steps glass"><span class="eb" style="color:var(--text-2)">Outfit scan</span></div>
+    </div>
+    <button class="btn" style="height:40px"><svg class="i" viewBox="0 0 24 24"><path d="M4 9h13l-3-3M20 15H7l3 3"/></svg>Back camera</button>
+  </div>
+  <div class="panel glass" style="flex-direction:column;align-items:stretch;gap:0">
+    <div style="display:flex;gap:14px;align-items:center">
+      <div class="sw" style="background:linear-gradient(135deg,#46606F,#354957)"></div>
+      <div class="st"><span class="eb">Your outfit colour</span><b>Slate blue · good scan</b><div class="q"><i class="on"></i><i class="on"></i><i class="on"></i><i></i></div></div>
+    </div>
+    <div class="acts"><button class="btn pri">Save</button><button class="btn">Rescan</button></div>
+  </div>
+</div></div></body></html>

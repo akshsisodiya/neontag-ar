@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildDroneBody, createDroneBody } from '../game/droneBody';
 import type { BonusVisual, HudRenderState, RenderTarget, ScreenPointer, TargetLabel } from '../types';
-import { BONUS_FRAMES, BONUS_HALO, BONUS_HULL_CSS, BonusRenderer, crystalSpriteSize, hexShellSize, ringAlpha, spinPosition } from './bonus';
+import { BONUS_FRAMES, BONUS_HULL_CSS, BonusRenderer, crystalSpriteSize, hexShellSize, ringAlpha, spinPosition } from './bonus';
 
 const SPRITE2 = crystalSpriteSize(2);
 const SPRITE1 = crystalSpriteSize(1);
@@ -52,19 +52,19 @@ function label(patch: Partial<TargetLabel> = {}): TargetLabel {
 }
 
 describe('BonusRenderer (ADR-0034)', () => {
-  it('bakes 4 frames + grey + halo + chevron once at the canvas DPR, about 4 MB at DPR 2 with the shell, and cross-fades two frames', () => {
+  it('bakes 4 frames + grey + pointer once at the canvas DPR (no halo), under 4 MB at DPR 2 with the shell, and cross-fades two frames', () => {
     const canvas = new MockCanvas(400, 800);
     const ctx = canvas.getContext('2d') as MockContext2D;
     const r = new BonusRenderer(mockCanvasFactory);
     expect(r.created).toBe(0); // lazy: nothing before the first spawn
     ctx.setTransform(2, 0, 0, 2, 0, 0);
     for (let i = 0; i < 20; i++) r.draw(ctx as unknown as CanvasRenderingContext2D, visual({ spin: i * 0.05 }), i / 60, 2, 0, 0, false);
+    expect(r.created).toBe(BONUS_FRAMES + 2);
+    r.hexShell(2);
+    r.hexShell(2);
     expect(r.created).toBe(BONUS_FRAMES + 3);
-    r.hexShell(2);
-    r.hexShell(2);
-    expect(r.created).toBe(BONUS_FRAMES + 4);
     const shell = hexShellSize(2);
-    expect(r.bytes).toBe((BONUS_FRAMES + 1) * SPRITE2.w * SPRITE2.h * 4 + BONUS_HALO * BONUS_HALO * 4 + shell * shell * 4 + 64 * 64 * 4);
+    expect(r.bytes).toBe((BONUS_FRAMES + 1) * SPRITE2.w * SPRITE2.h * 4 + shell * shell * 4 + 64 * 64 * 4);
     expect(r.bytes).toBeLessThanOrEqual(4.2 * 1024 * 1024);
     const frames = ctx.images.filter((c) => c.srcW === SPRITE2.w && c.srcH === SPRITE2.h);
     expect(frames.length).toBeGreaterThanOrEqual(20);
@@ -96,7 +96,7 @@ describe('BonusRenderer (ADR-0034)', () => {
     // The shell for a DPR-2 canvas is twice as large as for DPR 1; a DPR change rebakes, the budget stays exact.
     expect(r.hexShell(2).width).toBe(2 * r.hexShell(1).width);
     r.draw(ctx as unknown as CanvasRenderingContext2D, visual(), 0, 1, 0, 0, true);
-    expect(r.bytes).toBe((BONUS_FRAMES + 1) * SPRITE1.w * SPRITE1.h * 4 + BONUS_HALO * BONUS_HALO * 4 + hexShellSize(1) ** 2 * 4 + 64 * 64 * 4);
+    expect(r.bytes).toBe((BONUS_FRAMES + 1) * SPRITE1.w * SPRITE1.h * 4 + hexShellSize(1) ** 2 * 4 + 64 * 64 * 4);
   });
 
   it('draws nothing when inactive; the fizzle uses the grey frame and shrinks', () => {
@@ -122,13 +122,14 @@ describe('BonusRenderer (ADR-0034)', () => {
     expect(ringAlpha(0.1, 0.25, true)).toBe(0.8);
   });
 
-  it('bonus pointer: gold chevron with a progress arc', () => {
+  it('bonus pointer: sand chevron on a dark panel with a progress arc, no additive blending', () => {
     const canvas = new MockCanvas(400, 800);
     const ctx = canvas.getContext('2d') as MockContext2D;
     const r = new BonusRenderer(mockCanvasFactory);
     const p: ScreenPointer = { active: true, x: 20, y: 300, angle: Math.PI, color: '#FFC94D', alpha: 1, kind: 'bonus', progress: 0.5 };
     r.drawPointer(ctx as unknown as CanvasRenderingContext2D, p, 0, 1, 0, 0, false);
     expect(ctx.images.filter((c) => c.srcW === 64)).toHaveLength(1);
+    expect(ctx.images.every((c) => c.composite === 'source-over')).toBe(true);
     expect(ctx.globalAlpha).toBe(1);
   });
 });
@@ -156,7 +157,7 @@ describe('FxEngine with bonus targets and shields', () => {
     const bonusPointer: ScreenPointer = { active: true, x: 10, y: 400, angle: Math.PI, color: '#FFC94D', alpha: 1, kind: 'bonus', progress: 0.4 };
     run(100, [], hud({ bonus: v, pointers: [bonusPointer], weapon: 'nova', crosshair: 'bonus' }));
     expect(ctx.images.some((c) => c.srcW === SPRITE1.w)).toBe(true);
-    expect(engine.bonusSprites.created).toBeGreaterThanOrEqual(BONUS_FRAMES + 3);
+    expect(engine.bonusSprites.created).toBeGreaterThanOrEqual(BONUS_FRAMES + 2);
     engine.fire('nova', { x: 200, y: 400 }, null, '#00E5FF');
     engine.bonusClaimed(v.x, v.y, v.size);
     v.active = false;
@@ -187,7 +188,7 @@ describe('FxEngine with bonus targets and shields', () => {
 });
 
 describe('nameplate bonus marks', () => {
-  it('draws a pearl shield strip with a hex glyph and caches the NOVA tag per plate', () => {
+  it('draws a thin shield bar with a shield glyph and caches the NOVA tag per plate', () => {
     const colors = new ColorTable();
     const text = new TextCache(mockCanvasFactory);
     const r = new NameplateRenderer(colors, text);
@@ -200,7 +201,7 @@ describe('nameplate bonus marks', () => {
     const plain: RenderTarget = { ...target, label: label() };
     const st2 = new PlateState();
     r.layout(st2, plain, 0, 0, 800, 400);
-    expect(st.box.h).toBeGreaterThan(st2.box.h); // room for the shield strip
+    expect(st.box.h).toBeGreaterThan(st2.box.h); // room for the shield bar
     const before = ctx.ops;
     r.draw(ctx as unknown as CanvasRenderingContext2D, st, target, 0);
     const withMarks = ctx.ops - before;

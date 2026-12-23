@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Glass — Match HUD</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap">
+<style>
+body{margin:0}
+.g{background:rgba(22,22,24,0.50);backdrop-filter:blur(18px) saturate(140%);-webkit-backdrop-filter:blur(18px) saturate(140%);border:1px solid rgba(255,255,255,0.14);box-shadow:0 8px 24px rgba(0,0,0,0.28)}
+.p{width:4px;height:6px;border-radius:2px;background:#FFFFFF}
+.p.e{background:rgba(255,255,255,0.20)}
+.rb{width:56px;height:56px;border-radius:28px;display:flex;align-items:center;justify-content:center;padding:0;color:#FFFFFF;cursor:pointer}
+.cap{font-size:11px;font-weight:600;letter-spacing:0.8px;color:rgba(255,255,255,0.80);text-align:center;width:56px}
+@keyframes ring{0%{transform:scale(1);opacity:0.5}100%{transform:scale(1.08);opacity:0}}
+.ring{animation:ring 2.2s ease-out infinite}
+@media (prefers-reduced-motion: reduce){.ring{animation:none;opacity:0}}
+</style>
+</helmet>
+<div style="width: 844px; height: 390px; position: relative; overflow: hidden; background: #34312E; font-family: Manrope, system-ui, sans-serif; color: #FFFFFF;">
+
+  <!-- camera feed: dim room drawn with planes -->
+  <div aria-hidden="true" style="position: absolute; inset: 0;">
+    <div style="position: absolute; left: 0; top: 0; width: 844px; height: 264px; background: #3B3733;"></div>
+    <div style="position: absolute; left: 0; top: 264px; width: 844px; height: 126px; background: #2A2724;"></div>
+    <div style="position: absolute; left: 0; top: 258px; width: 844px; height: 6px; background: #46413C;"></div>
+    <div style="position: absolute; left: 118px; top: 52px; width: 112px; height: 212px; border: 7px solid #45403B; border-bottom: 0; box-sizing: border-box; background: #322F2C;"></div>
+    <div style="position: absolute; left: 612px; top: 74px; width: 96px; height: 70px; border: 4px solid #4A453F; box-sizing: border-box; background: #403B37;"></div>
+    <div style="position: absolute; left: 360px; top: 340px; width: 140px; height: 22px; border-radius: 50%; background: rgba(0,0,0,0.30);"></div>
+    <svg style="position: absolute; left: 380px; top: 118px;" width="100" height="240" viewBox="0 0 100 240">
+      <ellipse cx="50" cy="22" rx="13" ry="15.5" fill="#191715"></ellipse>
+      <path d="M44 36h12v8h-12z" fill="#191715"></path>
+      <path d="M38 41Q50 47 62 41L78 46Q86 50 87 60L90 120Q90 127 86 127L82 125L78 76L76 130L73 234H56L52 142H48L44 234H27L24 130L22 76L18 125L14 127Q10 127 10 120L13 60Q14 50 22 46Z" fill="#191715"></path>
+    </svg>
+    <div style="position: absolute; inset: 0; background: radial-gradient(ellipse 70% 75% at 50% 50%, rgba(0,0,0,0) 55%, rgba(0,0,0,0.55) 100%);"></div>
+  </div>
+
+  <!-- opponent nameplate above head -->
+  <div class="g" role="group" aria-label="Opponent Raven, 64 health, shield 30" style="position: absolute; left: 364px; top: 70px; width: 132px; height: 44px; box-sizing: border-box; border-radius: 14px; padding: 8px 12px; display: flex; flex-direction: column; gap: 6px;">
+    <div style="height: 16px; display: flex; align-items: center; justify-content: space-between;">
+      <span style="font-size: 13px; line-height: 16px; font-weight: 700; letter-spacing: 1.2px;">RAVEN</span>
+      <svg aria-hidden="true" width="13" height="14" viewBox="0 0 24 26" fill="none" stroke="#B4D0EC" stroke-width="2.2" stroke-linejoin="round"><path d="M12 2l9 3.5v7c0 6-4 10-9 12-5-2-9-6-9-12v-7z"></path></svg>
+    </div>
+    <div aria-hidden="true" style="height: 4px; border-radius: 2px; background: rgba(255,255,255,0.18); display: flex; overflow: hidden;">
+      <span style="width: 64%; background: #FFFFFF;"></span>
+      <span style="width: 18%; background: #B4D0EC; margin-left: 1px;"></span>
+    </div>
+  </div>
+  <div aria-hidden="true" style="position: absolute; left: 429px; top: 114px; width: 1px; height: 8px; background: rgba(255,255,255,0.45);"></div>
+
+  <!-- crosshair -->
+  <svg aria-hidden="true" style="position: absolute; left: 400px; top: 173px;" width="44" height="44" viewBox="0 0 44 44" fill="none" stroke-linecap="round">
+    <g stroke="rgba(0,0,0,0.45)" stroke-width="3.5"><path d="M22 4v9M22 31v9M4 22h9M31 22h9"></path></g>
+    <g stroke="#FFFFFF" stroke-width="1.6"><path d="M22 4v9M22 31v9M4 22h9M31 22h9"></path></g>
+    <circle cx="22" cy="22" r="2.4" fill="#F4C38F" stroke="rgba(0,0,0,0.45)" stroke-width="1"></circle>
+  </svg>
+
+  <!-- top-left: own health + K/D -->
+  <div class="g" role="group" aria-label="Your health 82 of 100. 3 kills, 1 death" style="position: absolute; left: 28px; top: 16px; width: 184px; height: 60px; box-sizing: border-box; border-radius: 16px; padding: 10px 14px; display: flex; flex-direction: column; gap: 8px;">
+    <div style="height: 26px; display: flex; align-items: baseline; justify-content: space-between;">
+      <div style="display: flex; align-items: baseline; gap: 4px;">
+        <span style="font-size: 24px; line-height: 26px; font-weight: 800; letter-spacing: -0.5px;">82</span>
+        <span style="font-size: 11px; font-weight: 700; letter-spacing: 1px; color: rgba(255,255,255,0.72);">HP</span>
+      </div>
+      <span style="font-size: 12px; font-weight: 600; color: rgba(255,255,255,0.80);">K <b style="color: #FFFFFF;">3</b> · D <b style="color: #FFFFFF;">1</b></span>
+    </div>
+    <div aria-hidden="true" style="height: 4px; border-radius: 2px; background: rgba(255,255,255,0.18);"><div style="width: 82%; height: 4px; border-radius: 2px; background: #FFFFFF;"></div></div>
+  </div>
+
+  <!-- bonus indicator -->
+  <div class="g" role="status" aria-label="Damage bonus, 8 seconds left" style="position: absolute; left: 28px; top: 84px; height: 26px; border-radius: 13px; padding: 0 10px; display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: #F4C38F;">
+    <svg aria-hidden="true" width="10" height="10" viewBox="0 0 10 10"><path d="M5 0.5L9.5 5 5 9.5 0.5 5z" fill="#F4C38F"></path></svg>
+    8 s
+  </div>
+
+  <!-- top-centre: match timer -->
+  <div class="g" role="timer" aria-label="4 minutes 12 seconds left" style="position: absolute; left: 384px; top: 16px; width: 76px; height: 36px; box-sizing: border-box; border-radius: 18px; display: flex; align-items: center; justify-content: center; font-size: 17px; font-weight: 700; letter-spacing: 0.4px; font-variant-numeric: tabular-nums;">4:12</div>
+
+  <!-- top-right: ping + kill feed -->
+  <div style="position: absolute; right: 28px; top: 16px; width: 200px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px;">
+    <div class="g" style="height: 28px; border-radius: 14px; padding: 0 10px; display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600;">
+      <svg aria-hidden="true" width="14" height="12" viewBox="0 0 14 12" fill="#9FD8B4"><rect x="0" y="8" width="3" height="4" rx="1"></rect><rect x="5.5" y="4.5" width="3" height="7.5" rx="1"></rect><rect x="11" y="1" width="3" height="11" rx="1"></rect></svg>
+      24 ms
+    </div>
+    <ul aria-label="Kill feed" style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; align-items: flex-end; gap: 4px;">
+      <li class="g" style="height: 26px; border-radius: 13px; padding: 0 10px; display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600;">
+        <span style="color: #F4C38F;">Nova</span>
+        <svg role="img" aria-label="tagged" width="16" height="10" viewBox="0 0 16 10" fill="none" stroke="rgba(255,255,255,0.75)" stroke-width="1.5" stroke-linecap="round"><path d="M1 5h12M10 2l3 3-3 3"></path></svg>
+        <span>Kite</span>
+      </li>
+      <li class="g" style="height: 26px; border-radius: 13px; padding: 0 10px; display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; opacity: 0.85;">
+        <span>Raven</span>
+        <svg role="img" aria-label="tagged" width="16" height="10" viewBox="0 0 16 10" fill="none" stroke="rgba(255,255,255,0.75)" stroke-width="1.5" stroke-linecap="round"><path d="M1 5h12M10 2l3 3-3 3"></path></svg>
+        <span>Juno</span>
+      </li>
+    </ul>
+  </div>
+
+  <!-- bottom-left: weapon panel -->
+  <div class="g" role="group" aria-label="Pulse Rifle, 18 of 24 rounds" style="position: absolute; left: 28px; bottom: 16px; width: 252px; height: 80px; box-sizing: border-box; border-radius: 18px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px;">
+    <div style="height: 38px; display: flex; align-items: center; gap: 12px;">
+      <svg aria-hidden="true" width="96" height="36" viewBox="0 0 120 44" fill="none" stroke="#FFFFFF" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 17L19 14V27L9 31Q4 31 4 27Z"></path>
+        <path d="M19 13H83Q87 13 89 16L92 20V26H19Z"></path>
+        <path d="M92 18.5H111M92 23H108"></path>
+        <rect x="111" y="16" width="5" height="9" rx="1.2"></rect>
+        <rect x="38" y="5.5" width="26" height="7.5" rx="3.75"></rect>
+        <path d="M43 13V10.5M59 13V10.5"></path>
+        <path d="M33 26L29 39H37L41 26"></path>
+        <path d="M41 26Q42.5 32 49 32H52"></path>
+        <path d="M54 26L56 41H63V26"></path>
+        <path d="M24 19.5H84" stroke="#F4C38F" stroke-width="1.2" stroke-dasharray="3 2.5"></path>
+      </svg>
+      <div style="display: flex; flex-direction: column; gap: 2px;">
+        <span style="font-size: 13px; line-height: 16px; font-weight: 700;">Pulse Rifle</span>
+        <span style="font-size: 20px; line-height: 20px; font-weight: 800; font-variant-numeric: tabular-nums;">18<span style="font-size: 12px; font-weight: 600; color: rgba(255,255,255,0.70);"> / 24</span></span>
+      </div>
+    </div>
+    <div aria-hidden="true" style="height: 6px; display: flex; gap: 2px;">
+      <span class="p"></span><span class="p"></span><span class="p"></span><span class="p"></span><span class="p"></span><span class="p"></span><span class="p"></span><span class="p"></span><span class="p"></span><span class="p"></span><span class="p"></span><span class="p"></span><span class="p"></span><span class="p"></span><span class="p"></span><span class="p"></span><span class="p"></span><span class="p"></span><span class="p e"></span><span class="p e"></span><span class="p e"></span><span class="p e"></span><span class="p e"></span><span class="p e"></span>
+    </div>
+  </div>
+
+  <!-- bottom-right: reload, scope, fire -->
+  <div style="position: absolute; right: 120px; bottom: 22px; display: flex; gap: 8px;">
+    <div style="display: flex; flex-direction: column; align-items: center; gap: 4px;">
+      <button type="button" class="g rb" aria-label="Reload">
+        <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.4-5.7"></path><path d="M20 4v5h-5"></path></svg>
+      </button>
+      <span class="cap" aria-hidden="true">RELOAD</span>
+    </div>
+    <div style="display: flex; flex-direction: column; align-items: center; gap: 4px;">
+      <button type="button" class="g rb" aria-label="Scope, 1.5 times zoom">
+        <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="7.5"></circle><path d="M12 2v5M12 17v5M2 12h5M17 12h5"></path></svg>
+      </button>
+      <span class="cap" aria-hidden="true">SCOPE</span>
+    </div>
+  </div>
+  <div style="position: absolute; right: 28px; bottom: 22px; width: 84px; height: 84px;">
+    <span class="ring" aria-hidden="true" style="position: absolute; inset: 0; border-radius: 50%; border: 1.5px solid rgba(244,195,143,0.7);"></span>
+    <button type="button" aria-label="Fire" style="position: absolute; inset: 0; border-radius: 50%; border: 1px solid rgba(255,255,255,0.35); background: #F4C38F; color: #1C1814; font: 800 14px Manrope, system-ui, sans-serif; letter-spacing: 1.6px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 0; cursor: pointer; box-shadow: 0 10px 26px rgba(0,0,0,0.35);">
+      <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="5.5"></circle><circle cx="12" cy="12" r="1.2" fill="currentColor"></circle><path d="M12 2v4M12 18v4M2 12h4M18 12h4"></path></svg>
+      FIRE
+    </button>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":844,"height":390}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

@@ -165,7 +165,7 @@ describe('game server: WebSocket protocol', () => {
       results: null,
       serverNow: env.clock.now,
     });
-    expect(room.players[1]).toMatchObject({ id: guestId, name: 'Gus', color: '#FF2BD6', team: null, connected: true, health: 100, alive: true });
+    expect(room.players[1]).toMatchObject({ id: guestId, name: 'Gus', color: '#E2A9C8', team: null, connected: true, health: 100, alive: true });
     expect(Object.keys(room.players[0]!).sort()).toEqual(
       ['id', 'name', 'color', 'team', 'connected', 'ready', 'health', 'alive', 'respawnAt', 'protectedUntil', 'kills', 'deaths', 'shots', 'hits', 'headshots', 'signature', 'swatch', 'joinedAt', 'protocol', 'bonusPoints', 'bonusClaims', 'shield', 'special'].sort(),
     );

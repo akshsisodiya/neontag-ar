@@ -245,7 +245,7 @@ function drawLabel(body: BodyShapes, t: Track, color: string): void {
   ctx.roundRect(x, y, w, 22, 8);
   ctx.fill();
   ctx.stroke();
-  ctx.fillStyle = '#e8f6ff';
+  ctx.fillStyle = '#f1f3f4';
   ctx.textBaseline = 'middle';
   ctx.fillText(text, x + 7, y + 11);
   ctx.restore();
@@ -255,7 +255,7 @@ function drawCrosshair(hit: BodyHit | null): void {
   const cx = cssW / 2;
   const cy = cssH / 2;
   ctx.save();
-  ctx.strokeStyle = hit ? '#ff3b5c' : '#ffffff';
+  ctx.strokeStyle = hit ? '#e5867a' : '#ffffff';
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.moveTo(cx - 14, cy);
@@ -274,7 +274,7 @@ function drawCrosshair(hit: BodyHit | null): void {
   if (hit) {
     ctx.globalAlpha = 1;
     ctx.font = '700 13px system-ui, sans-serif';
-    ctx.fillStyle = '#ff3b5c';
+    ctx.fillStyle = '#e5867a';
     ctx.textAlign = 'center';
     ctx.fillText(`${hit.zone.toUpperCase()} u=${hit.anchor.u.toFixed(2)} v=${hit.anchor.v.toFixed(2)}`, cx, cy + 34);
   }

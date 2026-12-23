@@ -11,6 +11,9 @@
 //   latency=<ms> (default 60)  skeleton=1  left=1  muted=1  model=lite|full  delegate=auto|gpu|cpu
 //   thread=auto|worker|main    bobsig=1 (BOB gets the outfit signature saved by the scan screen)
 
+// The app shell's styles.css (which declares the fonts) is not loaded here: bring the bundled faces in directly.
+import '@fontsource-variable/inter';
+import '@fontsource-variable/inter-tight';
 import { COUNTDOWN_MS, DEFAULT_SETTINGS, PLAYER_COLORS, SPAWN_PROTECTION_MS } from '../../shared/constants';
 import type { GameSettings, HitZone, TeamId, WeaponId } from '../../shared/constants';
 import type {

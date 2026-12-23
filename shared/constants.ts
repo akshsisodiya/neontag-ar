@@ -105,7 +105,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     automatic: false,
     zoom: 1.5,
     aimAssist: 0.03,
-    accent: '#00E5FF',
+    accent: '#8FD3CA',
   },
   rifle: {
     id: 'rifle',
@@ -117,7 +117,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     automatic: true,
     zoom: 1.8,
     aimAssist: 0.022,
-    accent: '#B6FF00',
+    accent: '#B9D58A',
   },
   rail: {
     id: 'rail',
@@ -129,7 +129,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     automatic: false,
     zoom: 3,
     aimAssist: 0.012,
-    accent: '#FF2BD6',
+    accent: '#C2AEEA',
   },
 };
 
@@ -162,7 +162,7 @@ export const BONUS_WEAPONS: Record<BonusWeaponId, BonusWeaponDef> = {
     automatic: false,
     zoom: 2,
     aimAssist: 0.028,
-    accent: '#FFC94D',
+    accent: '#E2C48F',
     durationMs: 15_000,
     legacyAs: 'rail',
   },
@@ -222,18 +222,20 @@ export const WEAPON_SWITCH_MS = 350;
 // ---------------------------------------------------------------------------
 // Colours
 // ---------------------------------------------------------------------------
-/** Player colours, assigned in order to joining players (first unused). */
+/** Player colours, assigned in order to joining players (first unused). Muted Graphite tones (#57), every pair at
+ *  least CIEDE2000 10 apart (constants.test.ts). */
 export const PLAYER_COLORS: readonly string[] = [
-  '#00E5FF', // cyan
-  '#FF2BD6', // magenta
-  '#B6FF00', // lime
-  '#FFB300', // amber
-  '#8C6BFF', // violet
-  '#FF5A36', // orange-red
-  '#00FFA3', // mint
-  '#FF8AD8', // pink
+  '#8FD3CA', // ice teal
+  '#E2A9C8', // rose
+  '#B9D58A', // sage
+  '#E2C48F', // sand
+  '#C2AEEA', // lavender
+  '#E59A8C', // coral
+  '#9DB8EC', // steel blue (tokens.css --p4)
+  '#C9D0D4', // pale grey (tokens.css --p8)
 ];
-export const TEAM_COLORS: readonly [string, string] = ['#FF3B5C', '#2E9BFF'];
+/** Team colours (Red, Blue): muted Graphite tones (#57). */
+export const TEAM_COLORS: readonly [string, string] = ['#E5867A', '#8FB6EE'];
 export const TEAM_NAMES: readonly [string, string] = ['Red', 'Blue'];
 
 // ---------------------------------------------------------------------------

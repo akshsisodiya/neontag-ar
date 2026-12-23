@@ -1,6 +1,7 @@
 // Fixed-capacity particle system stored as a structure of typed arrays (no per-particle objects,
 // no allocation while running). Integration is pure and unit-tested; drawing is batched by
-// colour so hundreds of particles cost only a handful of canvas draw calls.
+// colour so hundreds of particles cost only a handful of canvas draw calls. Graphite (#57): every kind is drawn
+// matte with normal blending (thin streaks, small dots and squares; no additive glow).
 
 import type { ColorTable } from './color';
 import type { SpriteCache } from './sprites';
@@ -9,10 +10,10 @@ import type { SpriteCache } from './sprites';
 export const MAX_PARTICLES = 600;
 
 /** Particle kinds. */
-export const PK_SPARK = 0; // fast streak, white-hot core, additive
-export const PK_EMBER = 1; // soft glowing dot, additive, flickers
-export const PK_PIXEL = 2; // square "de-rez" voxel, solid colour + glow
-export const PK_SMOKE = 3; // soft dark puff, normal blending
+export const PK_SPARK = 0; // fast thin streak
+export const PK_EMBER = 1; // small slow dot
+export const PK_PIXEL = 2; // square "de-rez" voxel, solid colour
+export const PK_SMOKE = 3; // soft dark puff
 export const PARTICLE_KINDS = 4;
 
 export class ParticleSystem {
@@ -186,25 +187,60 @@ function bucketAlpha(b: number): number {
   return (b + 1) / BUCKETS;
 }
 
+/** Batches particles of one kind into a single path per colour and alpha bucket and fills / strokes it. */
+function drawBatched(ctx: CanvasRenderingContext2D, ps: ParticleSystem, colors: ColorTable, kind: number, stroke: boolean): void {
+  const n = collectColors(ps, kind);
+  for (let c = 0; c < n; c++) {
+    const entry = colors.byId(usedList[c]);
+    for (let b = 0; b < BUCKETS; b++) {
+      let any = false;
+      ctx.beginPath();
+      for (let i = 0; i < ps.count; i++) {
+        if (ps.kind[i] !== kind || ps.color[i] !== entry.id) continue;
+        const t = ps.t(i);
+        const a = particleAlpha(t);
+        if (bucketOf(a) !== b || a < 0.02) continue;
+        if (kind === PK_SPARK) {
+          // Short streak along the velocity (motion blur), capped.
+          const vx = ps.vx[i];
+          const vy = ps.vy[i];
+          const sp = Math.hypot(vx, vy);
+          const len = Math.min(sp * 0.02, 14) + 1;
+          const inv = sp > 1e-3 ? len / sp : 0;
+          ctx.moveTo(ps.x[i], ps.y[i]);
+          ctx.lineTo(ps.x[i] - vx * inv, ps.y[i] - vy * inv);
+        } else {
+          const sz = kind === PK_PIXEL ? ps.size[i] * (1 - 0.5 * t) : ps.size[i] * 0.6 * (1 - 0.4 * t);
+          ctx.rect(ps.x[i] - sz * 0.5, ps.y[i] - sz * 0.5, sz, sz);
+        }
+        any = true;
+      }
+      if (!any) continue;
+      const a = bucketAlpha(b);
+      if (stroke) {
+        ctx.strokeStyle = entry.rgba(a * 0.9);
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = entry.rgba(a * (kind === PK_PIXEL ? 0.9 : 0.75));
+        ctx.fill();
+      }
+    }
+  }
+}
+
 /**
  * Draws all particles. Expects the context transform to be set to CSS px; leaves
  * globalCompositeOperation / globalAlpha restored to 'source-over' / 1.
  */
-export function drawParticles(
-  ctx: CanvasRenderingContext2D,
-  ps: ParticleSystem,
-  colors: ColorTable,
-  sprites: SpriteCache,
-  timeSec: number,
-): void {
+export function drawParticles(ctx: CanvasRenderingContext2D, ps: ParticleSystem, colors: ColorTable, sprites: SpriteCache): void {
   if (ps.count === 0) return;
-
-  // --- Smoke (normal blending, under the glowing stuff) ---------------------------------
   ctx.globalCompositeOperation = 'source-over';
+
+  // Smoke first (under the rest).
   for (let i = 0; i < ps.count; i++) {
     if (ps.kind[i] !== PK_SMOKE) continue;
     const t = ps.t(i);
-    const a = particleAlpha(t) * 0.55;
+    const a = particleAlpha(t) * 0.5;
     if (a <= 0.01) continue;
     const s = ps.size[i] * (0.6 + 1.1 * t);
     ctx.globalAlpha = a;
@@ -212,87 +248,10 @@ export function drawParticles(
   }
   ctx.globalAlpha = 1;
 
-  // --- Pixels: solid squares batched per colour/alpha bucket ----------------------------
-  const nPix = collectColors(ps, PK_PIXEL);
-  if (nPix > 0) {
-    for (let c = 0; c < nPix; c++) {
-      const entry = colors.byId(usedList[c]);
-      for (let b = 0; b < BUCKETS; b++) {
-        let any = false;
-        ctx.beginPath();
-        for (let i = 0; i < ps.count; i++) {
-          if (ps.kind[i] !== PK_PIXEL || ps.color[i] !== entry.id) continue;
-          const t = ps.t(i);
-          // Pixels flicker while they dissolve.
-          const flick = 0.65 + 0.35 * Math.sin(timeSec * 40 + ps.seed[i] * 50);
-          const a = particleAlpha(t) * flick;
-          if (bucketOf(a) !== b || a < 0.02) continue;
-          const s = ps.size[i] * (1 - 0.5 * t);
-          ctx.rect(ps.x[i] - s * 0.5, ps.y[i] - s * 0.5, s, s);
-          any = true;
-        }
-        if (any) {
-          ctx.fillStyle = entry.hotRgba(bucketAlpha(b));
-          ctx.fill();
-        }
-      }
-    }
-  }
-
-  // --- Additive glows: embers + pixel halos ---------------------------------------------
-  ctx.globalCompositeOperation = 'lighter';
-  for (let i = 0; i < ps.count; i++) {
-    const k = ps.kind[i];
-    if (k !== PK_EMBER && k !== PK_PIXEL) continue;
-    const t = ps.t(i);
-    let a = particleAlpha(t);
-    if (k === PK_EMBER) a *= 0.7 + 0.3 * Math.sin(timeSec * 25 + ps.seed[i] * 40);
-    else a *= 0.45;
-    if (a <= 0.02) continue;
-    const s = ps.size[i] * (k === PK_PIXEL ? 2.6 : 2.2) * (k === PK_EMBER ? 1 - 0.4 * t : 1);
-    ctx.globalAlpha = a;
-    ctx.drawImage(sprites.glow(colors.byId(ps.color[i])), ps.x[i] - s, ps.y[i] - s, s * 2, s * 2);
-  }
-  ctx.globalAlpha = 1;
-
-  // --- Sparks: velocity-aligned streaks, coloured glow pass + white-hot core pass --------
-  const nSpark = collectColors(ps, PK_SPARK);
-  if (nSpark > 0) {
-    ctx.lineCap = 'round';
-    for (let pass = 0; pass < 2; pass++) {
-      for (let c = 0; c < nSpark; c++) {
-        const entry = colors.byId(usedList[c]);
-        for (let b = 0; b < BUCKETS; b++) {
-          let any = false;
-          ctx.beginPath();
-          for (let i = 0; i < ps.count; i++) {
-            if (ps.kind[i] !== PK_SPARK || ps.color[i] !== entry.id) continue;
-            const t = ps.t(i);
-            const a = particleAlpha(t);
-            if (bucketOf(a) !== b || a < 0.02) continue;
-            // Streak length proportional to speed (motion blur), capped.
-            const vx = ps.vx[i];
-            const vy = ps.vy[i];
-            const sp = Math.hypot(vx, vy);
-            const len = Math.min(sp * 0.028, 26) + 1;
-            const inv = sp > 1e-3 ? len / sp : 0;
-            ctx.moveTo(ps.x[i], ps.y[i]);
-            ctx.lineTo(ps.x[i] - vx * inv, ps.y[i] - vy * inv);
-            any = true;
-          }
-          if (!any) continue;
-          const a = bucketAlpha(b);
-          if (pass === 0) {
-            ctx.strokeStyle = entry.rgba(a * 0.75);
-            ctx.lineWidth = 3.2;
-          } else {
-            ctx.strokeStyle = entry.hotRgba(a);
-            ctx.lineWidth = 1.3;
-          }
-          ctx.stroke();
-        }
-      }
-    }
-  }
-  ctx.globalCompositeOperation = 'source-over';
+  drawBatched(ctx, ps, colors, PK_PIXEL, false);
+  drawBatched(ctx, ps, colors, PK_EMBER, false);
+  ctx.lineCap = 'round';
+  ctx.lineWidth = 1.1;
+  drawBatched(ctx, ps, colors, PK_SPARK, true);
+  ctx.lineCap = 'butt';
 }

@@ -1,23 +1,31 @@
-// Centre crosshair with state colours ("LOCKED · NAME" on enemies), fire spread, hit markers and
-// a reload progress ring.
+// Centre crosshair (Graphite, #57): a thin white cross with a gap, a centre dot and a dashed ring in the state
+// colour when the aim is on someone ("LOCKED · NAME" caption on a small panel), fire spread, hit markers and a thin
+// reload progress ring.
 
 import type { AnyWeaponId } from '../../../shared/constants';
 import type { CrosshairState, TargetLabel } from '../types';
+import { roundRectPath } from './canvas';
 import type { ColorEntry, ColorTable } from './color';
 import type { Spring } from './easing';
-import { clamp01, easeOutBack, springStep } from './easing';
+import { clamp01, easeOutCubic, springStep } from './easing';
+import { ACCENT, BAR_TRACK, DANGER, OK, PANEL_BG, PANEL_LINE, TEXT, TEXT_2, TEXT_3, UNDERLAY, WARN } from './palette';
 import type { TextCache, TextSprite, TextStyle } from './text';
 import { makeStyle } from './text';
 
+/** State colours (Graphite): the lock ring is the one accent; allies OK green; the bonus target sand. */
 export const CROSSHAIR_COLORS: Record<CrosshairState, string> = {
-  idle: '#FFFFFF',
-  enemy: '#FF3B5C',
-  ally: '#3DFF8B',
-  unknown: '#AAB3C5',
-  blocked: '#4DA6FF',
-  /** The local player's bonus target (ADR-0034): bonus gold. */
-  bonus: '#FFC94D',
+  idle: TEXT,
+  enemy: ACCENT,
+  ally: OK,
+  unknown: TEXT_3,
+  blocked: '#8FB6EE',
+  /** The local player's bonus target (ADR-0034): sand. */
+  bonus: WARN,
 };
+
+/** Dash pattern of the lock ring (2 on, 4.28 off at r = 15: 15 dashes around). */
+const RING_DASH: number[] = [2, 4.28];
+const NO_DASH: number[] = [];
 
 const SPREAD_KICK: Record<AnyWeaponId, number> = { blaster: 9, rifle: 5.5, rail: 16, nova: 14 };
 const HIT_MS = 260;
@@ -58,10 +66,10 @@ export class CrosshairRenderer {
   private captionProtected = false;
   private captionGen = -1;
   private readonly entries: Record<CrosshairState, ColorEntry>;
-  private readonly gold: ColorEntry;
+  private readonly warn: ColorEntry;
+  private readonly danger: ColorEntry;
   private readonly pearl: ColorEntry;
-  private readonly black: ColorEntry;
-  private readonly captionStyle: TextStyle = makeStyle({ size: 11, weight: 800, letterSpacing: 1.6, strokeWidth: 3 });
+  private readonly captionStyle: TextStyle = makeStyle({ size: 9.5, weight: 600, letterSpacing: 1.1, stroke: null, strokeWidth: 0 });
 
   constructor(
     colors: ColorTable,
@@ -75,16 +83,16 @@ export class CrosshairRenderer {
       blocked: colors.get(CROSSHAIR_COLORS.blocked),
       bonus: colors.get(CROSSHAIR_COLORS.bonus),
     };
-    this.gold = colors.get('#FFD23F');
-    this.pearl = colors.get('#CFE8FF');
-    this.black = colors.get('#000000');
+    this.warn = colors.get(WARN);
+    this.danger = colors.get(DANGER);
+    this.pearl = colors.get(ACCENT);
   }
 
   fire(weapon: AnyWeaponId): void {
     this.spread.v += (SPREAD_KICK[weapon] ?? 9) * 22;
   }
 
-  /** Hit marker; `absorbed` = a bonus shield took all of it (a hollow pearl diamond instead of the X, ADR-0034). */
+  /** Hit marker; `absorbed` = a bonus shield took all of it (a hollow diamond instead of the X, ADR-0034). */
   hit(killed: boolean, headshot: boolean, now: number, absorbed = false): void {
     this.hitT0 = now;
     this.hitKill = killed;
@@ -122,7 +130,7 @@ export class CrosshairRenderer {
     dim: number,
   ): void {
     if (state !== this.lastState) {
-      if (state === 'enemy') this.lockT0 = now;
+      if (state !== 'idle') this.lockT0 = now;
       this.lastState = state;
     }
     const sinceBlock = now - this.blockT0;
@@ -133,60 +141,63 @@ export class CrosshairRenderer {
     if (a <= 0.01) return;
     ctx.globalAlpha = a;
 
+    // Cross: four thin white arms around a gap (state colour only for the non-enemy states, so the lock reads by
+    // the ring, as in the mockup).
     const spread = Math.max(0, this.spread.x);
-    const gap = 6 + spread;
-    const len = 8;
+    const gap = 9 + spread;
+    const len = effState === 'idle' ? 11 : 15;
+    const armCol = effState === 'idle' || effState === 'enemy' ? this.entries.idle : col;
     ctx.lineCap = 'round';
-    for (let pass = 0; pass < 2; pass++) {
+    ctx.beginPath();
+    ctx.moveTo(cx - gap - len, cy);
+    ctx.lineTo(cx - gap, cy);
+    ctx.moveTo(cx + gap, cy);
+    ctx.lineTo(cx + gap + len, cy);
+    ctx.moveTo(cx, cy - gap - len);
+    ctx.lineTo(cx, cy - gap);
+    ctx.moveTo(cx, cy + gap);
+    ctx.lineTo(cx, cy + gap + len);
+    // A soft, thin underlay keeps it readable over bright walls without a heavy outline.
+    ctx.strokeStyle = UNDERLAY;
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.strokeStyle = armCol.rgba(1);
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    // Centre dot (accent).
+    ctx.beginPath();
+    ctx.arc(cx, cy, 1.6, 0, Math.PI * 2);
+    ctx.fillStyle = effState === 'idle' ? this.entries.enemy.rgba(1) : col.rgba(1);
+    ctx.fill();
+
+    // Dashed lock ring in the state colour: closes in from further out, then holds still.
+    if (effState !== 'idle') {
+      const k = easeOutCubic(clamp01((now - this.lockT0) / 160));
+      const r = 15 + 7 * (1 - k) + spread * 0.5;
       ctx.beginPath();
-      ctx.moveTo(cx - gap - len, cy);
-      ctx.lineTo(cx - gap, cy);
-      ctx.moveTo(cx + gap, cy);
-      ctx.lineTo(cx + gap + len, cy);
-      ctx.moveTo(cx, cy - gap - len);
-      ctx.lineTo(cx, cy - gap);
-      ctx.moveTo(cx, cy + gap);
-      ctx.lineTo(cx, cy + gap + len);
-      if (pass === 0) {
-        ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-        ctx.lineWidth = 4.2;
-      } else {
-        ctx.strokeStyle = col.rgba(1);
-        ctx.lineWidth = 2;
-      }
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.setLineDash(RING_DASH);
+      ctx.strokeStyle = col.rgba(0.55 + 0.3 * (1 - k));
+      ctx.lineWidth = 1;
+      ctx.lineCap = 'butt';
       ctx.stroke();
-    }
-    // Centre dot.
-    ctx.beginPath();
-    ctx.arc(cx, cy, 2.6, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(0,0,0,0.55)';
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(cx, cy, 1.5, 0, Math.PI * 2);
-    ctx.fillStyle = col.rgba(1);
-    ctx.fill();
-
-    // Lock-on diamond when on an enemy: snaps in, then slowly rotates.
-    if (effState === 'enemy') {
-      const since = now - this.lockT0;
-      const k = clamp01(since / 160);
-      const r = 26 - 9 * easeOutBack(k) + spread * 0.6;
-      const rot = Math.PI / 4 + (1 - k) * 0.8;
-      this.drawLockDiamond(ctx, cx, cy, r, rot, col, 0.5 + 0.5 * k);
+      ctx.setLineDash(NO_DASH);
+      ctx.lineCap = 'round';
     }
 
-    // Reload progress ring.
+    // Reload progress ring: hairline track + accent arc.
     if (reload !== null) {
       const p = clamp01(reload);
       ctx.beginPath();
-      ctx.arc(cx, cy, 22, 0, Math.PI * 2);
-      ctx.strokeStyle = 'rgba(0,0,0,0.45)';
-      ctx.lineWidth = 4.5;
+      ctx.arc(cx, cy, 24, 0, Math.PI * 2);
+      ctx.strokeStyle = BAR_TRACK;
+      ctx.lineWidth = 2;
       ctx.stroke();
       ctx.beginPath();
-      ctx.arc(cx, cy, 22, -Math.PI / 2, -Math.PI / 2 + p * Math.PI * 2);
+      ctx.arc(cx, cy, 24, -Math.PI / 2, -Math.PI / 2 + p * Math.PI * 2);
       ctx.strokeStyle = accent.rgba(1);
-      ctx.lineWidth = 2.5;
+      ctx.lineWidth = 2;
       ctx.stroke();
     }
 
@@ -197,80 +208,48 @@ export class CrosshairRenderer {
       // Fully absorbed by a bonus shield: a hollow diamond.
       const k = hitAge / hitMs;
       const alpha = k < 0.6 ? 1 : 1 - (k - 0.6) / 0.4;
-      const r = 11 * (1 + 0.3 * Math.max(0, 1 - hitAge / 90));
-      for (let pass = 0; pass < 2; pass++) {
-        ctx.beginPath();
-        ctx.moveTo(cx, cy - r);
-        ctx.lineTo(cx + r, cy);
-        ctx.lineTo(cx, cy + r);
-        ctx.lineTo(cx - r, cy);
-        ctx.closePath();
-        ctx.strokeStyle = pass === 0 ? this.black.rgba(0.55 * alpha) : this.pearl.rgba(alpha);
-        ctx.lineWidth = pass === 0 ? 4 : 2;
-        ctx.stroke();
-      }
+      const r = 11 * (1 + 0.2 * Math.max(0, 1 - hitAge / 90));
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - r);
+      ctx.lineTo(cx + r, cy);
+      ctx.lineTo(cx, cy + r);
+      ctx.lineTo(cx - r, cy);
+      ctx.closePath();
+      ctx.strokeStyle = this.pearl.rgba(alpha);
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
     } else if (hitAge >= 0 && hitAge < hitMs) {
       const k = hitAge / hitMs;
-      const pop = 1 + 0.35 * Math.max(0, 1 - hitAge / 90);
-      const r1 = (this.hitKill ? 9 : 7) * pop;
-      const r2 = (this.hitKill ? 22 : 15) * pop;
-      const color = this.hitKill ? this.entries.enemy : this.hitHead ? this.gold : this.entries.idle;
+      const pop = 1 + 0.2 * Math.max(0, 1 - hitAge / 90);
+      const r1 = (this.hitKill ? 8 : 6) * pop;
+      const r2 = (this.hitKill ? 17 : 12) * pop;
+      const color = this.hitKill ? this.danger : this.hitHead ? this.warn : this.entries.idle;
       const alpha = k < 0.6 ? 1 : 1 - (k - 0.6) / 0.4;
       const d = Math.SQRT1_2;
-      for (let pass = 0; pass < 2; pass++) {
-        ctx.beginPath();
-        ctx.moveTo(cx - r1 * d, cy - r1 * d);
-        ctx.lineTo(cx - r2 * d, cy - r2 * d);
-        ctx.moveTo(cx + r1 * d, cy - r1 * d);
-        ctx.lineTo(cx + r2 * d, cy - r2 * d);
-        ctx.moveTo(cx - r1 * d, cy + r1 * d);
-        ctx.lineTo(cx - r2 * d, cy + r2 * d);
-        ctx.moveTo(cx + r1 * d, cy + r1 * d);
-        ctx.lineTo(cx + r2 * d, cy + r2 * d);
-        if (pass === 0) {
-          ctx.strokeStyle = this.black.rgba(0.6 * alpha);
-          ctx.lineWidth = this.hitKill ? 6 : 4.5;
-        } else {
-          ctx.strokeStyle = color.rgba(alpha);
-          ctx.lineWidth = this.hitKill ? 3.4 : 2.4;
-        }
-        ctx.stroke();
-      }
+      ctx.beginPath();
+      ctx.moveTo(cx - r1 * d, cy - r1 * d);
+      ctx.lineTo(cx - r2 * d, cy - r2 * d);
+      ctx.moveTo(cx + r1 * d, cy - r1 * d);
+      ctx.lineTo(cx + r2 * d, cy - r2 * d);
+      ctx.moveTo(cx - r1 * d, cy + r1 * d);
+      ctx.lineTo(cx - r2 * d, cy + r2 * d);
+      ctx.moveTo(cx + r1 * d, cy + r1 * d);
+      ctx.lineTo(cx + r2 * d, cy + r2 * d);
+      ctx.strokeStyle = UNDERLAY;
+      ctx.lineWidth = 3.5;
+      ctx.stroke();
+      ctx.strokeStyle = color.rgba(alpha);
+      ctx.lineWidth = this.hitKill ? 2 : 1.6;
+      ctx.stroke();
     }
 
-    // Caption ("LOCKED · BOB").
-    this.drawCaption(ctx, cx, cy + 34, effState, label, col);
+    // Caption ("LOCKED · BOB") on a small panel under the cross.
+    this.drawCaption(ctx, cx, cy + 42, effState, label);
     ctx.lineCap = 'butt';
     ctx.globalAlpha = 1;
   }
 
-  private drawLockDiamond(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, rot: number, col: ColorEntry, alpha: number): void {
-    const arm = 0.42;
-    for (let pass = 0; pass < 2; pass++) {
-      ctx.beginPath();
-      for (let k = 0; k < 4; k++) {
-        const a = rot + (k * Math.PI) / 2;
-        const px = cx + Math.cos(a) * r;
-        const py = cy + Math.sin(a) * r;
-        // Short chevron at each corner of the diamond.
-        const a1 = a + Math.PI * 0.75;
-        const a2 = a - Math.PI * 0.75;
-        ctx.moveTo(px + Math.cos(a1) * r * arm, py + Math.sin(a1) * r * arm);
-        ctx.lineTo(px, py);
-        ctx.lineTo(px + Math.cos(a2) * r * arm, py + Math.sin(a2) * r * arm);
-      }
-      if (pass === 0) {
-        ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-        ctx.lineWidth = 4;
-      } else {
-        ctx.strokeStyle = col.rgba(alpha);
-        ctx.lineWidth = 1.8;
-      }
-      ctx.stroke();
-    }
-  }
-
-  private drawCaption(ctx: CanvasRenderingContext2D, cx: number, y: number, state: CrosshairState, label: TargetLabel | null, col: ColorEntry): void {
+  private drawCaption(ctx: CanvasRenderingContext2D, cx: number, y: number, state: CrosshairState, label: TargetLabel | null): void {
     if (state === 'idle') return;
     const name = label ? label.name : null;
     const alive = label ? label.alive : true;
@@ -283,7 +262,7 @@ export class CrosshairRenderer {
       this.captionProtected !== prot
     ) {
       const text = crosshairCaption(state, label);
-      this.captionStyle.fill = CROSSHAIR_COLORS[state];
+      this.captionStyle.fill = state === 'enemy' ? TEXT_2 : CROSSHAIR_COLORS[state];
       this.caption = text ? this.text.get(`x|${state}|${text}`, text, this.captionStyle) : null;
       this.captionState = state;
       this.captionName = name;
@@ -293,20 +272,13 @@ export class CrosshairRenderer {
     }
     const sp = this.caption;
     if (!sp) return;
-    // Dark backplate for readability on bright scenes.
-    const w = sp.w + 6;
-    const h = sp.h - 4;
-    ctx.fillStyle = 'rgba(4,8,16,0.55)';
+    const w = sp.w + 8;
+    const h = 18;
     ctx.beginPath();
-    ctx.moveTo(cx - w / 2 + 5, y - h / 2);
-    ctx.lineTo(cx + w / 2 - 5, y - h / 2);
-    ctx.lineTo(cx + w / 2, y);
-    ctx.lineTo(cx + w / 2 - 5, y + h / 2);
-    ctx.lineTo(cx - w / 2 + 5, y + h / 2);
-    ctx.lineTo(cx - w / 2, y);
-    ctx.closePath();
+    roundRectPath(ctx, cx - w / 2, y - h / 2, w, h, 6);
+    ctx.fillStyle = PANEL_BG;
     ctx.fill();
-    ctx.strokeStyle = col.rgba(0.55);
+    ctx.strokeStyle = PANEL_LINE;
     ctx.lineWidth = 1;
     ctx.stroke();
     ctx.drawImage(sp.canvas, cx - sp.w / 2, y - sp.h / 2, sp.w, sp.h);

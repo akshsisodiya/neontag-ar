@@ -4,7 +4,6 @@ import type { DroneVisual, HudRenderState, RenderTarget, ScreenPointer, TargetLa
 import { ColorTable } from './color';
 import { DRONE_LARGE_FROM, DRONE_SPRITE, DRONE_SPRITE_LARGE, DroneRenderer } from './drone';
 import { FxEngine } from './FxEngine';
-import { SpriteCache } from './sprites';
 import { MockCanvas, mockCanvasFactory } from './test-helpers';
 import type { MockContext2D } from './test-helpers';
 
@@ -56,7 +55,7 @@ describe('DroneRenderer', () => {
     const colors = new ColorTable();
     const canvas = new MockCanvas(400, 800);
     const ctx = canvas.getContext('2d') as MockContext2D;
-    const r = new DroneRenderer(mockCanvasFactory, colors, new SpriteCache(mockCanvasFactory));
+    const r = new DroneRenderer(mockCanvasFactory, colors);
     const targets = [droneTarget(1, 100, 200), droneTarget(2, 300, 200), droneTarget(3, 200, 500, { warp: 0.3 }, { color: '#00E5FF' })];
     ctx.setTransform(2, 0, 0, 2, 0, 0);
     for (let i = 0; i < 10; i++) r.draw(ctx as unknown as CanvasRenderingContext2D, targets, 1000 + i * FRAME, 2, 0, 0);
@@ -76,7 +75,7 @@ describe('DroneRenderer', () => {
     const colors = new ColorTable();
     const canvas = new MockCanvas(400, 800);
     const ctx = canvas.getContext('2d') as MockContext2D;
-    const r = new DroneRenderer(mockCanvasFactory, colors, new SpriteCache(mockCanvasFactory));
+    const r = new DroneRenderer(mockCanvasFactory, colors);
     const big: RenderTarget = { ...droneTarget(1, 200, 400), body: buildDroneBody(200, 400, 300, 0, createDroneBody()) };
     const small = droneTarget(2, 100, 200);
     ctx.setTransform(2, 0, 0, 2, 0, 0);
@@ -92,13 +91,14 @@ describe('DroneRenderer', () => {
     const colors = new ColorTable();
     const canvas = new MockCanvas(400, 800);
     const ctx = canvas.getContext('2d') as MockContext2D;
-    const r = new DroneRenderer(mockCanvasFactory, colors, new SpriteCache(mockCanvasFactory));
+    const r = new DroneRenderer(mockCanvasFactory, colors);
     const person = { ...droneTarget(1, 100, 200), drone: null };
     r.draw(ctx as unknown as CanvasRenderingContext2D, [person], 0, 1, 0, 0);
     r.drawPointers(ctx as unknown as CanvasRenderingContext2D, [pointer({ active: false })], 0, 1, 0, 0);
     expect(ctx.images).toHaveLength(0);
     r.drawPointers(ctx as unknown as CanvasRenderingContext2D, [pointer(), pointer({ x: 10, angle: Math.PI })], 0, 1, 0, 0);
-    expect(ctx.images.length).toBe(4); // glow + chevron each
+    expect(ctx.images.length).toBe(2); // one chevron sprite each (no glow)
+    expect(ctx.images.every((c) => c.composite === 'source-over')).toBe(true);
     expect(r.created).toBe(1); // one chevron for the colour
   });
 });

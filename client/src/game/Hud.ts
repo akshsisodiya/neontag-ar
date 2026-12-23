@@ -3,9 +3,12 @@
 // banner, countdown, death overlay, spawn-protection tag and the practice header.
 //
 // Bonus targets (ADR-0034) live inside the existing panels, never in new floating rows (the 568×320 budget): the
-// bonus shield is a pearl overlay on the HP bar plus "◇ 7s", the bonus weapon fills the weapon panel (gold name,
+// bonus shield is a teal line under the HP bar plus "◇ 7s", the bonus weapon fills the weapon panel (warm edge,
 // diamond pips, a time bar) or badges SWITCH while not selected, bonus points follow K/D ("◆ 75"), the bonus
 // countdown is a suffix of the timer pill, and reward confirmations use the notices slot (aria-live).
+//
+// Graphite look (#57, game.css): translucent dark panels with hairline borders, a white HP bar, a celled magazine
+// meter, square SCOPE / RELOAD buttons beside a round outlined FIRE button, kill feed pills "A → B".
 //
 // The controller pushes a HudView at ≤ 10 Hz (and right after important events); every field is diffed so
 // the DOM is only touched when something changed. Transient rows (kill feed, notices) expire in tick().
@@ -15,6 +18,7 @@ import type { AnyWeaponId, BonusWeaponId, TeamId, WeaponId } from '../../../shar
 import { isAnyWeaponId, weaponDef } from '../../../shared/rules';
 import { Disposer, h, setHidden, setText, toggleClass } from './dom';
 import {
+  ammoCells,
   chargePips,
   formatAccuracy,
   formatBonusPoints,
@@ -24,8 +28,9 @@ import {
   shieldText,
   specialBadge,
   timerText,
-  weaponName,
+  weaponCaption,
   weaponShortName,
+  weaponTitle,
 } from './hudFormat';
 
 export type FireState = 'ready' | 'reloading' | 'switching' | 'locked' | 'dead';
@@ -149,13 +154,25 @@ export function icon(paths: string[], cls = 'nt-icon'): SVGSVGElement {
 }
 
 export const ICONS = {
-  reload: ['M20 11a8 8 0 1 0-2.3 5.7', 'M20 4v7h-7'],
-  swap: ['M4 8h13', 'M13 4l4 4-4 4', 'M20 16H7', 'M11 12l-4 4 4 4'],
-  scope: ['M12 3v5', 'M12 16v5', 'M3 12h5', 'M16 12h5', 'M12 5.5a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13'],
-  menu: ['M4 7h16', 'M4 12h16', 'M4 17h16'],
+  reload: ['M19.5 12a7.5 7.5 0 1 1-2.2-5.3', 'M19.5 4.5v4h-4'],
+  swap: ['M4 9h13l-3-3', 'M20 15H7l3 3'],
+  scope: ['M12 2.5v4', 'M12 17.5v4', 'M2.5 12h4', 'M17.5 12h4', 'M12 4.5a7.5 7.5 0 1 0 0 15a7.5 7.5 0 1 0 0-15'],
+  menu: ['M5 7h14', 'M5 12h14', 'M5 17h14'],
   close: ['M6 6l12 12', 'M18 6L6 18'],
-  fire: ['M12 2v5', 'M12 17v5', 'M2 12h5', 'M17 12h5', 'M12 9.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5'],
+  fire: ['M12 1.5v5', 'M12 17.5v5', 'M1.5 12h5', 'M17.5 12h5', 'M12 7a5 5 0 1 0 0 10a5 5 0 1 0 0-10'],
+  /** Kill feed "A → B" (drawn in a 16×8 box, see feedArrow()). */
+  arrow: ['M1 4h12', 'M10 1l3 3-3 3'],
 };
+
+/** The kill-feed arrow between killer and victim (announced as "tagged"). */
+function feedArrow(): SVGSVGElement {
+  const svg = icon(ICONS.arrow, 'nt-feed__arrow');
+  svg.setAttribute('viewBox', '0 0 16 8');
+  svg.removeAttribute('aria-hidden');
+  svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', 'tagged');
+  return svg;
+}
 
 export class Hud {
   readonly el: HTMLElement;
@@ -191,6 +208,8 @@ export class Hud {
   // Weapon + controls.
   private readonly weaponBox: HTMLElement;
   private readonly weaponNameEl: HTMLElement;
+  private readonly weaponCapEl: HTMLElement;
+  private readonly ammoBar: HTMLElement;
   private readonly ammoCount: HTMLElement;
   private readonly ammoMag: HTMLElement;
   private readonly ammoFill: HTMLElement;
@@ -240,7 +259,7 @@ export class Hud {
     const vitals = h(
       'div',
       { class: 'nt-vitals nt-panel', attrs: { 'data-testid': 'hud-vitals' } },
-      h('div', { class: 'nt-vitals__row' }, h('span', { class: 'nt-vitals__label', text: 'HP' }), this.hpValue, this.shieldTag, this.bonusShieldTag),
+      h('div', { class: 'nt-vitals__row' }, this.hpValue, h('span', { class: 'nt-vitals__label', text: 'HP' }), this.shieldTag, this.bonusShieldTag),
       this.hpBar,
       this.kd,
     );
@@ -303,18 +322,20 @@ export class Hud {
     this.notices = h('div', { class: 'nt-notices', attrs: { 'aria-live': 'assertive', 'data-testid': 'hud-notices' } });
 
     // --- Weapon panel + controls -------------------------------------------------------------------------
-    this.weaponNameEl = h('div', { class: 'nt-weapon__name', text: weaponName('blaster') });
+    this.weaponNameEl = h('div', { class: 'nt-weapon__name', text: weaponTitle('blaster') });
+    this.weaponCapEl = h('div', { class: 'nt-weapon__cap', text: weaponCaption('blaster') });
     this.ammoCount = h('span', { class: 'nt-weapon__count', text: '0' });
-    this.ammoMag = h('span', { class: 'nt-weapon__mag', text: '/0' });
+    this.ammoMag = h('span', { class: 'nt-weapon__mag', text: ' / 0' });
     this.ammoFill = h('div', { class: 'nt-weapon__fill' });
     this.reloadBar = h('div', { class: 'nt-weapon__reload' });
+    this.ammoBar = h('div', { class: 'nt-weapon__bar', attrs: { 'aria-hidden': 'true' } }, this.ammoFill, this.reloadBar);
     this.pips = h('span', { class: 'nt-weapon__pips', text: '', hidden: true, attrs: { 'data-testid': 'hud-pips', 'aria-hidden': 'true' } });
     this.weaponBox = h(
       'div',
       { class: 'nt-weapon nt-panel', attrs: { 'data-testid': 'hud-weapon' } },
-      this.weaponNameEl,
-      h('div', { class: 'nt-weapon__ammo' }, this.ammoCount, this.ammoMag, this.pips),
-      h('div', { class: 'nt-weapon__bar' }, this.ammoFill, this.reloadBar),
+      h('div', { class: 'nt-weapon__head' }, this.weaponNameEl, this.pips),
+      this.weaponCapEl,
+      h('div', { class: 'nt-weapon__row' }, h('div', { class: 'nt-weapon__ammo' }, this.ammoCount, this.ammoMag), this.ammoBar),
     );
 
     this.reloadBtn = this.actionButton('nt-act nt-act--reload', ICONS.reload, 'RELOAD', 'hud-reload', () => cb.reload());
@@ -337,8 +358,9 @@ export class Hud {
     );
     this.bindFire();
 
-    const left = h('div', { class: 'nt-bottom__left' }, this.weaponBox, h('div', { class: 'nt-actions' }, this.reloadBtn, this.switchBtn));
-    const rightCluster = h('div', { class: 'nt-bottom__right' }, this.scopeBtn, this.fireBtn);
+    // Graphite layout: the weapon panel + SWITCH on the left; SCOPE over RELOAD in a column beside FIRE on the right.
+    const left = h('div', { class: 'nt-bottom__left' }, this.weaponBox, h('div', { class: 'nt-actions' }, this.switchBtn));
+    const rightCluster = h('div', { class: 'nt-bottom__right' }, h('div', { class: 'nt-actions nt-actions--stack' }, this.scopeBtn, this.reloadBtn), this.fireBtn);
     const bottom = h('div', { class: 'nt-bottom' }, left, rightCluster);
 
     // --- Centre overlays ---------------------------------------------------------------------------------
@@ -377,7 +399,7 @@ export class Hud {
   // ---------------------------------------------------------------------------------------------------------
 
   update(v: HudView): void {
-    const accent = isAnyWeaponId(v.weapon) ? weaponDef(v.weapon).accent : '#00E5FF';
+    const accent = isAnyWeaponId(v.weapon) ? weaponDef(v.weapon).accent : '#8FD3CA';
     if (this.changed('accent', accent)) this.el.style.setProperty('--weapon', accent);
 
     // Health.
@@ -464,7 +486,10 @@ export class Hud {
     // Weapon panel. A selected bonus weapon: gold name, charge pips, and the bar shows the time left.
     const sp = v.special ?? null;
     const special = !!sp && sp.selected;
-    if (this.changed('weapon', v.weapon)) setText(this.weaponNameEl, weaponName(v.weapon));
+    if (this.changed('weapon', v.weapon)) {
+      setText(this.weaponNameEl, weaponTitle(v.weapon));
+      setText(this.weaponCapEl, weaponCaption(v.weapon));
+    }
     if (this.changed('special', special)) {
       toggleClass(this.weaponBox, 'is-special', special);
       setHidden(this.pips, !special);
@@ -475,16 +500,18 @@ export class Hud {
       if (this.changed('specialTime', Math.round(f * 100))) this.ammoFill.style.transform = `scaleX(${f.toFixed(2)})`;
       if (this.changed('ammo', `s${v.ammo}/${v.magazine}`)) {
         setText(this.ammoCount, String(v.ammo));
-        setText(this.ammoMag, `/${v.magazine}`);
+        setText(this.ammoMag, ` / ${v.magazine}`);
         toggleClass(this.weaponBox, 'is-low', false);
         toggleClass(this.weaponBox, 'is-empty', false);
       }
     } else if (this.changed('ammo', `${v.ammo}/${v.magazine}`)) {
       this.last.specialTime = undefined;
       setText(this.ammoCount, String(v.ammo));
-      setText(this.ammoMag, `/${v.magazine}`);
-      const f = v.magazine > 0 ? v.ammo / v.magazine : 0;
-      this.ammoFill.style.transform = `scaleX(${f.toFixed(3)})`;
+      setText(this.ammoMag, ` / ${v.magazine}`);
+      // Magazine meter: whole cells (the bar is masked into --cells segments by CSS).
+      const m = ammoCells(v.ammo, v.magazine);
+      if (this.changed('cells', m.cells)) this.ammoBar.style.setProperty('--cells', String(m.cells));
+      this.ammoFill.style.transform = `scaleX(${(m.filled / m.cells).toFixed(3)})`;
       toggleClass(this.weaponBox, 'is-low', v.ammo <= Math.max(1, Math.floor(v.magazine * 0.25)));
       toggleClass(this.weaponBox, 'is-empty', v.ammo === 0);
     }
@@ -557,8 +584,9 @@ export class Hud {
       'div',
       { class: `nt-feed__row${entry.involvesMe ? ' is-mine' : ''}` },
       this.coloredName(entry.killer.name, entry.killer.color),
-      h('span', { class: 'nt-feed__weapon', text: entry.headshot ? `${weaponShortName(entry.weapon)} ◎` : weaponShortName(entry.weapon) }),
+      feedArrow(),
       this.coloredName(entry.victim.name, entry.victim.color),
+      h('span', { class: 'nt-feed__weapon', text: entry.headshot ? `${weaponShortName(entry.weapon)} ◎` : weaponShortName(entry.weapon) }),
     );
     // Newest row on top; feedRows stays oldest-first so expiry / trimming look at index 0.
     this.feed.prepend(row);

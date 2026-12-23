@@ -4,7 +4,7 @@ import type { HudRenderState, LocalHitInfo, RenderTarget, TargetLabel } from '..
 import { anchorToScreen } from './anchor';
 import { FxEngine, fxScale } from './FxEngine';
 import { MAX_PARTICLES } from './particles';
-import { GLOW_SIZE } from './sprites';
+import { MARK_SIZE } from './sprites';
 import { MockCanvas, mockCanvasFactory, makeBody } from './test-helpers';
 import type { DrawImageCall, MockContext2D } from './test-helpers';
 
@@ -64,8 +64,8 @@ function setup(w = 400, h = 800, dpr = 1) {
   return { canvas, engine, ctx, run, frame, now: () => t };
 }
 
-/** Draw calls of 64x64 sprites (glow / scorch sprites; text and gun sprites have other sizes). */
-const glowCalls = (calls: DrawImageCall[]): DrawImageCall[] => calls.filter((c) => c.srcW === GLOW_SIZE && c.srcH === GLOW_SIZE);
+/** Draw calls of 64x64 sprites (hit marks / pops; text and gun sprites have other sizes). */
+const markCalls = (calls: DrawImageCall[]): DrawImageCall[] => calls.filter((c) => c.srcW === MARK_SIZE && c.srcH === MARK_SIZE);
 
 describe('FxEngine', () => {
   it('sizes the backing store by DPR (capped at 2) and keeps CSS size', () => {
@@ -105,27 +105,68 @@ describe('FxEngine', () => {
     run(300, targets, hud());
   });
 
-  it('keeps scorch marks attached to the body as it moves and turns', () => {
+  it('draws everything matte: no additive blending and no shadow blur in any frame or baked sprite (Graphite)', () => {
+    const created: MockCanvas[] = [];
+    const factory = (w: number, h: number): HTMLCanvasElement => {
+      const c = new MockCanvas(Math.max(1, Math.ceil(w)), Math.max(1, Math.ceil(h)));
+      created.push(c);
+      return c as unknown as HTMLCanvasElement;
+    };
+    const canvas = new MockCanvas();
+    const engine = new FxEngine(canvas as unknown as HTMLCanvasElement, { createCanvas: factory, seed: 5 });
+    engine.resize(844, 390, 2);
+    const ctx = canvas.getContext('2d') as MockContext2D;
+    const body = makeBody({ x: 420, y: 160, scale: 80 });
+    const targets: RenderTarget[] = [
+      { trackId: 1, body, alpha: 1, label: label({ shield: { frac: 0.5, timeFrac: 0.8 } }), aimed: true },
+      { trackId: 2, body: makeBody({ x: 650, y: 170, scale: 60 }), alpha: 1, label: label({ playerId: 'p3', protected: true }), aimed: false },
+    ];
+    let t = 1000;
+    const hit: LocalHitInfo = { trackId: 1, anchor: { u: 0, v: 0.5 }, zone: 'torso' };
+    for (const weapon of ['blaster', 'rifle', 'rail'] as const) {
+      engine.switchWeapon(weapon);
+      for (let i = 0; i < 30; i++) {
+        if (i === 25) {
+          engine.fire(weapon, { x: 422, y: 195 }, hit, '#E2A9C8');
+          engine.confirmHit(hit, 20, weapon === 'rail');
+          engine.remoteFire(2, '#B9D58A');
+          engine.remoteImpact(1, null, 'head', '#B9D58A', false);
+          engine.damageTaken(25, '#E2A9C8');
+          engine.blocked(2, null);
+        }
+        t += FRAME;
+        engine.render(t, targets, hud({ showWeapon: true, weapon, crosshair: 'enemy', reloading: i < 10 ? i / 10 : null, lowHealth: 0.5, protected: true, shield: 0.5 }));
+      }
+    }
+    expect([...ctx.composites]).toEqual(['source-over']);
+    expect(ctx.shadowBlur).toBe(0);
+    expect(ctx.getLineDash()).toEqual([]);
+    for (const c of created) {
+      const g = c.getContext('2d') as MockContext2D;
+      expect(g.shadowBlur).toBe(0);
+      expect(g.composites.has('lighter')).toBe(false);
+    }
+  });
+
+  it('keeps hit marks attached to the body as it moves and turns', () => {
     const { engine, run, frame } = setup();
     const body = makeBody({ x: 200, y: 300, scale: 100 });
     const target: RenderTarget = { trackId: 7, body, alpha: 1, label: null, aimed: false };
     run(FRAME, [target]);
     const hit: LocalHitInfo = { trackId: 7, anchor: { u: 0.1, v: 0.5 }, zone: 'torso' };
     engine.fire('blaster', { x: 200, y: 400 }, hit, '#00E5FF');
-    // After 1 s only the scorch mark (1.5 s) remains of the impact.
+    // After 1 s only the hit mark (1.5 s) remains of the impact.
     run(1000, [target]);
-    // Scorch = dark burn + glow centred on the anchor, then 3 ember specks orbiting close to it.
+    // Hit mark = one crisp ring + dot sprite centred on the anchor, matte (no additive blending).
     const expectScorchAt = (calls: DrawImageCall[], p: { x: number; y: number }): void => {
-      expect(calls.length).toBe(5);
-      for (const c of calls.slice(0, 2)) {
-        expect(c.cx).toBeCloseTo(p.x, 6);
-        expect(c.cy).toBeCloseTo(p.y, 6);
-      }
-      for (const c of calls.slice(2)) expect(Math.hypot(c.cx - p.x, c.cy - p.y)).toBeLessThan(20);
+      expect(calls.length).toBe(1);
+      expect(calls[0].cx).toBeCloseTo(p.x, 6);
+      expect(calls[0].cy).toBeCloseTo(p.y, 6);
+      expect(calls[0].composite).toBe('source-over');
     };
-    expectScorchAt(glowCalls(frame([target])), anchorToScreen(body, 0.1, 0.5, { x: 0, y: 0 }));
+    expectScorchAt(markCalls(frame([target])), anchorToScreen(body, 0.1, 0.5, { x: 0, y: 0 }));
     const moved = makeBody({ x: 260, y: 340, scale: 120, angle: 0.5 });
-    expectScorchAt(glowCalls(frame([{ ...target, body: moved }])), anchorToScreen(moved, 0.1, 0.5, { x: 0, y: 0 }));
+    expectScorchAt(markCalls(frame([{ ...target, body: moved }])), anchorToScreen(moved, 0.1, 0.5, { x: 0, y: 0 }));
     // All transient effects are gone after the scorch has faded.
     run(800, [{ ...target, body: moved }]);
     expect(engine.effectCount).toBe(0);
@@ -139,16 +180,16 @@ describe('FxEngine', () => {
     run(FRAME, [target]);
     engine.fire('blaster', { x: 150, y: 300 }, { trackId: 3, anchor: { u: -0.2, v: 0.6 }, zone: 'torso' }, '#00E5FF');
     run(1000, [target]);
-    const visible = glowCalls(frame([target]));
-    expect(visible.length).toBe(5); // scorch: burn + glow + 3 ember specks
+    const visible = markCalls(frame([target]));
+    expect(visible.length).toBe(1); // the hit mark
     const p = anchorToScreen(body, -0.2, 0.6, { x: 0, y: 0 });
     // Track gone: still drawn at the last known position, but fading.
-    const fading = glowCalls(frame([]));
-    expect(fading.length).toBe(5);
+    const fading = markCalls(frame([]));
+    expect(fading.length).toBe(1);
     expect(fading[0].cx).toBeCloseTo(p.x, 6);
     expect(fading[0].alpha).toBeLessThan(visible[0].alpha);
     run(400, []);
-    expect(glowCalls(frame([])).length).toBe(0);
+    expect(markCalls(frame([])).length).toBe(0);
   });
 
   it('confirmHit adds a floating damage number above the impact point', () => {
@@ -164,7 +205,7 @@ describe('FxEngine', () => {
     const calls = frame([target]);
     expect(engine.effectCount).toBeGreaterThan(before - 1);
     const p = anchorToScreen(body, 0, 0.6, { x: 0, y: 0 });
-    const texts = calls.filter((c) => c.srcW !== GLOW_SIZE && c.composite === 'source-over' && c.cy < p.y && Math.abs(c.cx - p.x) < 40);
+    const texts = calls.filter((c) => c.srcW !== MARK_SIZE && c.composite === 'source-over' && c.cy < p.y && Math.abs(c.cx - p.x) < 40);
     expect(texts.length).toBeGreaterThan(0);
     run(900, [target]);
   });
@@ -199,7 +240,7 @@ describe('FxEngine', () => {
     engine.confirmHit(head, 18, false); // merges into the first headshot number
     run(100, [target]);
     expect(engine.effectCount).toBe(1);
-    const calls = frame([target]).filter((c) => c.srcW !== GLOW_SIZE && c.composite === 'source-over');
+    const calls = frame([target]).filter((c) => c.srcW !== MARK_SIZE && c.composite === 'source-over');
     // Number + HEADSHOT caption beside the head; the only other sprite is the "?" pill of the
     // unlabelled target, centred above the head.
     const beside = calls.filter((c) => Math.abs(c.cx - body.head.c.x) > body.head.r);
@@ -218,7 +259,7 @@ describe('FxEngine', () => {
     engine.fire('rail', { x: 200, y: 215 }, hit, '#FF2BD6');
     engine.confirmHit(hit, 100, true);
     run(FRAME, [target]);
-    expect(engine.particleCount).toBeGreaterThan(150);
+    expect(engine.particleCount).toBeGreaterThan(100);
     for (let i = 0; i < 12; i++) {
       engine.fire('rifle', { x: 200, y: 300 }, hit, '#B6FF00');
       engine.remoteImpact(1, null, 'torso', '#FFB300', true);
@@ -234,7 +275,7 @@ describe('FxEngine', () => {
 
   it('mirrors the first-person weapon to the bottom-left for left-handed players', () => {
     const W = 400;
-    // Gun body sprite: large, drawn with normal compositing (its glow uses 'lighter').
+    // Gun body sprite: large, drawn with normal compositing.
     const gunBody = (calls: DrawImageCall[]): DrawImageCall[] => calls.filter((c) => c.srcW > 120 && c.composite === 'source-over');
     const shoot = (leftHanded: boolean): DrawImageCall[] => {
       const s = setup(W, 800);
@@ -261,9 +302,11 @@ describe('FxEngine', () => {
     const target: RenderTarget = { trackId: 5, body, alpha: 1, label: label(), aimed: false };
     run(FRAME, [target]);
     engine.remoteFire(5, '#FFB300');
-    const calls = frame([target]).filter((c) => c.composite === 'lighter');
-    const atHand = calls.filter((c) => Math.abs(c.cx - 240) < 1e-6 && Math.abs(c.cy - 330) < 1e-6);
-    expect(atHand.length).toBeGreaterThanOrEqual(2);
+    const calls = frame([target]);
+    const atHand = markCalls(calls).filter((c) => Math.abs(c.cx - 240) < 1e-6 && Math.abs(c.cy - 330) < 1e-6);
+    expect(atHand.length).toBe(1);
+    // Graphite: nothing is drawn with additive blending.
+    expect(calls.some((c) => c.composite === 'lighter')).toBe(false);
   });
 
   it('survives bad input: unknown tracks, NaN numbers, non-usable bodies, events before render', () => {

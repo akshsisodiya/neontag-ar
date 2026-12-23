@@ -64,7 +64,7 @@ export function openIosInstallSheet(guide: IosInstallGuide, opts: { onClose?: ()
     h(
       'li',
       { class: 'install-step' },
-      h('span', { class: 'install-step__num', text: String(i + 1), attrs: { 'aria-hidden': 'true' } }),
+      h('span', { class: 'install-step__num', text: `Step ${i + 1}`, attrs: { 'aria-hidden': 'true' } }),
       h('span', { class: 'install-step__icon' }, icon(s.icon)),
       h('span', { class: 'install-step__text' }, s.before, h('strong', { text: s.strong }), s.after),
     ),

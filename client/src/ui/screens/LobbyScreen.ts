@@ -9,7 +9,7 @@ import { Disposer, copyText, h, icon, setClass, setText } from '../dom';
 import { durationLabel, inviteUrl, killLimitLabel, outfitScanMatters, settingsSummary, startBlockReason, unscannedWarning, withPendingSettings, type PendingSettings } from '../format';
 import { qrSvg } from '../qr';
 import { connectionChip, type ShellContext } from '../shell';
-import { button, confirmSheet, segmented, setButtonLabel, type Segmented, type SheetHandle } from '../widgets';
+import { button, confirmSheet, iconButton, segmented, setButtonLabel, type Segmented, type SheetHandle } from '../widgets';
 
 /** How long the kick button stays armed after the first tap. */
 const KICK_ARM_MS = 3000;
@@ -63,8 +63,9 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
 
       // --- header -------------------------------------------------------------------------------------------
       const chip = connectionChip();
-      const leaveBtn = button('Leave', { variant: 'ghost', small: true, icon: 'exit', testid: 'lobby-leave', onClick: () => store.leave() });
-      const header = h('header', { class: 'scr-top' }, leaveBtn, h('div', { class: 'scr-top__title', text: 'Lobby' }), chip.el);
+      const leaveBtn = iconButton('exit', 'Leave the room', { testid: 'lobby-leave', onClick: () => store.leave() });
+      const hostTag = h('span', { class: 'ui-tag scr-top__tag', text: 'You host', hidden: true });
+      const header = h('header', { class: 'scr-top' }, leaveBtn, h('div', { class: 'scr-top__title', text: 'Lobby' }), hostTag, chip.el);
       const offlineBanner = h('div', { class: 'app-banner', hidden: true, attrs: { role: 'status' } }, h('span', { class: 'ui-spinner', attrs: { 'aria-hidden': 'true' } }), h('span', { text: 'Connection lost — reconnecting…' }));
 
       // --- invite card --------------------------------------------------------------------------------------
@@ -246,13 +247,14 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
         { class: 'scr scr--lobby', testid: 'screen-lobby' },
         header,
         offlineBanner,
-        // Landscape (ADR-0033): two columns — the invite code, your outfit, the settings and the tip on the left, the
+        // Landscape (ADR-0033): two columns — the invite code, Start / Ready, the settings and the tip on the left, the
         // match length above the players on the right (in view without scrolling), so the columns stay balanced as
         // people join. One column: the columns dissolve and CSS `order` puts the match length and then the players right
         // after the invite (desktop portrait windows); on the narrowest landscape phones the compact length card goes
         // first, so the host can tap it without scrolling.
-        h('div', { class: 'lobby-grid' }, h('div', { class: 'lobby-col' }, invite, meCard, settingsCard, tip), h('div', { class: 'lobby-col' }, lengthCard, players, resultsBtn)),
-        footer,
+        // Graphite (#57): Start / Ready sits right under the room code in the left column (sticky at the bottom of the
+        // screen while the column scrolls); your outfit and team follow the player list on the right.
+        h('div', { class: 'lobby-grid' }, h('div', { class: 'lobby-col' }, invite, footer, settingsCard, tip), h('div', { class: 'lobby-col' }, lengthCard, players, meCard, resultsBtn)),
       );
       root.append(view);
 
@@ -358,6 +360,7 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
         setText(settingsNote, host ? rule : `${rule} Only the host (${store.player(room.hostId)?.name ?? '—'}) can change the settings.`);
 
         // Footer
+        hostTag.hidden = !host;
         readyBtn.hidden = host;
         startBtn.hidden = !host;
         if (me) {
@@ -403,14 +406,14 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
           el: h('li', { class: 'lobby-player', testid: 'lobby-player' }),
           avatar: h('span', { class: 'lobby-player__avatar', attrs: { 'aria-hidden': 'true' } }),
           name: h('span', { class: 'lobby-player__name', testid: 'lobby-player-name' }),
-          crown: h('span', { class: 'lobby-player__crown', attrs: { title: 'Host' } }, icon('crown'), h('span', { class: 'sr-only', text: 'Host' })),
+          crown: h('span', { class: 'lobby-player__crown ui-tag ui-tag--off', text: 'Host', attrs: { title: 'Host' } }),
           you: h('span', { class: 'ui-tag', text: 'You' }),
           team: h('span', { class: 'ui-tag ui-tag--team' }),
           outfit: h('span', { class: 'lobby-player__outfit' }, swatch, outfitText),
           swatch,
           outfitText,
           offline: h('span', { class: 'ui-tag ui-tag--off', text: 'Offline' }),
-          legacy: h('span', { class: 'ui-tag ui-tag--off', text: 'Update app · no bonuses', testid: 'lobby-player-legacy', attrs: { title: 'This player runs an older app version: no bonus targets for them' } }),
+          legacy: h('span', { class: 'ui-tag ui-tag--warn', text: 'Update app · no bonuses', testid: 'lobby-player-legacy', attrs: { title: 'This player runs an older app version: no bonus targets for them' } }),
           ready: h('span', { class: 'lobby-player__ready', testid: 'lobby-player-ready' }),
           kick,
           kickArmed: null,
@@ -448,7 +451,7 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
         setClass(row.el, 'is-me', isMe);
         setClass(row.el, 'is-offline', !p.connected);
         setClass(row.el, 'is-ready', p.ready);
-        setText(row.avatar, Array.from(p.name.trim())[0]?.toUpperCase() ?? '?');
+        setText(row.avatar, Array.from(p.name.trim()).slice(0, 2).join('').toUpperCase() || '?');
         setText(row.name, p.name);
         row.crown.hidden = room.hostId !== p.id;
         row.you.hidden = !isMe;

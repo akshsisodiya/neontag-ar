@@ -32,10 +32,11 @@ describe('crosshair captions', () => {
     expect(crosshairCaption('idle', label())).toBe('');
   });
 
-  it('uses the SPEC state colours', () => {
-    expect(CROSSHAIR_COLORS.idle).toBe('#FFFFFF');
-    expect(CROSSHAIR_COLORS.enemy.toUpperCase()).toBe('#FF3B5C');
-    expect(CROSSHAIR_COLORS.ally.toUpperCase()).toBe('#3DFF8B');
+  it('uses the Graphite state colours (white cross, the teal accent for a lock, OK green for allies)', () => {
+    expect(CROSSHAIR_COLORS.idle).toBe('#F1F3F4');
+    expect(CROSSHAIR_COLORS.enemy.toUpperCase()).toBe('#8FD3CA');
+    expect(CROSSHAIR_COLORS.ally.toUpperCase()).toBe('#9FD39A');
+    expect(CROSSHAIR_COLORS.bonus.toUpperCase()).toBe('#E2C48F');
   });
 });
 

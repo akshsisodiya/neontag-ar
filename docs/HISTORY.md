@@ -3,6 +3,22 @@
 Newest first. One entry per working session: what was done, why, and what is next. Keep it short and link
 to ADRs / designs for details.
 
+## 2026-12-22 (#57 Graphite UI refresh)
+- The owner chose direction **A · Graphite** for #57 and approved building it. Built by a workflow: four area
+  agents in parallel (app shell + screens, in-match HUD + outfit scan, canvas effects, brand / icons), then an
+  integration pass. ADR-0035; SPEC §6 and §7.3–§7.7 updated.
+- Look: graphite surfaces, 1 px hairlines, one ice-teal accent, no glow; Inter / Inter Tight bundled from
+  `@fontsource-variable` and precached (`ui/fonts.ts`, `fontsReady()`); muted player / team / weapon colours in
+  `shared/constants.ts`; canvas effects matte with `source-over` only (visor cracks, death glitch, rail spiral and
+  gun glow removed); new icons from `npm run icons` (`scripts/make-icons.mjs`) plus a 1024 px master.
+- Review: three lenses (visual fidelity, mobile / accessibility rules, tests / PWA / contracts) → adversarial
+  verifiers → repair → independent final check. 12 findings, all confirmed and fixed (touch targets back to
+  44 px, a player palette that was too hard to tell apart, install-sheet and Results layout gaps at 568 px,
+  dead code).
+- Checks: typecheck clean, 63 test files / 905 unit tests, build OK, E2E 22/22; E2E screenshots regenerated;
+  every screen looked at at 568×320, 844×390 and 932×430, and at DPR 2 and 3 for asset quality.
+- Next: owner review on a real phone; then #58 / #59. Mockup details that need new data are listed in STATUS.
+
 ## 2026-12-22
 - Owner report: bystanders in a full room are labelled as players, and a scanned player is recognised only while the
   camera points at the outfit, not at the face. Tracked and fixed as #61, ADR-0036.
@@ -29,7 +45,11 @@ to ADRs / designs for details.
   v2 → client → three reviewers (rules, client, tests; 16 findings incl. a blocker: unclaimable targets
   without motion sensors) → repair (with mutation checks on the server rules) → final two-browser check.
   ADR-0034. Result: 60 test files / 890 tests, E2E 22/22.
-- Next: owner answers #56's open questions (defaults applied); #57 UI refresh mockups.
+- Pull request #60 (bonus targets) merged by the owner's request. #57 started: three directions (Graphite,
+  Glass, Arena), each as Home and in-match HUD at 844×390, drawn by three designers in parallel and checked
+  by a QA reviewer; rendered and looked at. Sources and previews: `docs/design/ui-refresh/`.
+- The owner stopped new work here and handed over to another developer: STATUS has a handoff section. Next:
+  the owner picks a UI direction on #57, then #58 / #59 (native apps).
 
 ## 2026-12-19 (landscape, match length)
 - Pull request #51 merged by the owner's request (#45–#47, #49, #50).

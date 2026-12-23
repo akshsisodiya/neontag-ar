@@ -10,6 +10,9 @@
 //
 // Query params: ?scene=solo|duo  ?ui=0 (hide panel)  ?demo=1 (auto-play)  ?sway=0  ?seed=N  ?paused=1
 
+// The bundled fonts the app shell loads before a match (canvas text uses the same family names).
+import '@fontsource-variable/inter';
+import '@fontsource-variable/inter-tight';
 import { PLAYER_COLORS, SPAWN_PROTECTION_MS, WEAPONS, WEAPON_IDS, WEAPON_SWITCH_MS } from '../../shared/constants';
 import type { HitZone, WeaponId } from '../../shared/constants';
 import { Haptics } from '../src/audio/Haptics';
@@ -66,7 +69,7 @@ interface LandmarkFile {
 
 const ME_COLOR = PLAYER_COLORS[0];
 const THIRD_PARTY_COLOR = PLAYER_COLORS[3];
-const DUMMY_COLOR = '#FFB300';
+const DUMMY_COLOR = '#E2C48F';
 const RESPAWN_MS = 5000;
 const FRAME_MS = 1000 / 60;
 

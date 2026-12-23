@@ -18,6 +18,7 @@ import { RoomStore } from './state/RoomStore';
 import { loadSettings, sanitizeSettingsPatch, storeSettings } from './state/settings';
 import type { ConnectionApi, LocalSettings, Route, Screen, VisionPipelineApi } from './types';
 import { friendlyError, leftMessage } from './ui/errors';
+import { fontsReady } from './ui/fonts';
 import { InstallManager, iosVersion, isIosDevice } from './ui/install';
 import { HistoryGuard } from './ui/historyGuard';
 import { OrientationGate } from './ui/orientation';
@@ -43,6 +44,8 @@ const TAP_FEEDBACK_SELECTOR = '.ui-btn, .ui-iconbtn, .ui-seg__opt, .ui-switch__i
 function boot(): void {
   const appRoot = document.getElementById('app');
   if (!appRoot) throw new Error('#app element missing');
+  // The bundled UI fonts (Graphite, #57): start loading now, so canvas text in a match draws with them.
+  void fontsReady();
 
   // Created first: the browser may fire `beforeinstallprompt` very early.
   const install = new InstallManager(window);

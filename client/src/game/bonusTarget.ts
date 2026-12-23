@@ -1,4 +1,4 @@
-// The local player's bonus target (SPEC §7.3, ADR-0034): a gold crystal that appears on the server's (or practice's)
+// The local player's bonus target (SPEC §7.3, ADR-0034): a faceted crystal that appears on the server's (or practice's)
 // schedule, lives for BONUS_LIFETIME_MS and is claimed by shooting it. Every player only ever sees their own.
 //
 // Two frames, like the practice drones (ADR-0031):

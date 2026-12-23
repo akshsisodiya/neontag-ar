@@ -117,7 +117,7 @@ export async function copyText(text: string): Promise<boolean> {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Icons (24x24, stroke based; drawn with currentColor)
+// Icons (Graphite line style: 24x24, 1.5 stroke, round caps / joins — set in styles.css; drawn with currentColor)
 // ---------------------------------------------------------------------------------------------------------------
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -128,42 +128,45 @@ function circle(cx: number, cy: number, r: number): string {
 }
 
 const ICONS = {
-  check: ['M5 12.5l4.5 4.5L19 7'],
-  close: ['M6 6l12 12', 'M18 6L6 18'],
-  copy: ['M9 9h11v11H9z', 'M5 15H4V4h11v1'],
-  share: ['M12 3v12', 'M7.5 7.5L12 3l4.5 4.5', 'M5 12v8h14v-8'],
+  check: ['M5 12.5l4.5 4.5L19 7.5'],
+  close: ['M6.5 6.5l11 11', 'M17.5 6.5l-11 11'],
+  copy: ['M10 8.5h8a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5h-8A1.5 1.5 0 0 1 8.5 18v-8A1.5 1.5 0 0 1 10 8.5z', 'M15.5 8.5V6A1.5 1.5 0 0 0 14 4.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5'],
+  share: ['M12 4v11', 'M8 8l4-4 4 4', 'M5 13v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5'],
   link: ['M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1', 'M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1'],
-  crown: ['M3 8l4.5 4L12 5l4.5 7L21 8l-2 10H5z'],
-  play: ['M7 4.5v15l12-7.5z'],
+  play: ['M7.5 5.5v13l11-6.5z'],
   plus: ['M12 5v14', 'M5 12h14'],
-  crosshair: [circle(12, 12, 7.5), 'M12 2v5', 'M12 17v5', 'M2 12h5', 'M17 12h5', circle(12, 12, 1)],
-  shirt: ['M8.5 3.5L3 6.5l2 4.5 3-1.2V20.5h8V9.8l3 1.2 2-4.5-5.5-3c-.6 1.5-2 2.5-3.5 2.5s-2.9-1-3.5-2.5z'],
-  users: [circle(9, 8, 3.5), 'M2.5 20a6.5 6.5 0 0 1 13 0', 'M15.5 4.8a3.5 3.5 0 0 1 0 6.4', 'M18 14.2a6.5 6.5 0 0 1 3.5 5.8'],
-  back: ['M15 5l-7 7 7 7'],
-  exit: ['M14 4h5v16h-5', 'M10 8l-4 4 4 4', 'M6 12h10'],
-  download: ['M12 4v11', 'M7 10.5l5 4.5 5-4.5', 'M5 20h14'],
-  info: [circle(12, 12, 9), 'M12 11v6', 'M12 7.2v.6'],
-  trophy: ['M8 4h8v5a4 4 0 0 1-8 0z', 'M8 6H5a3 3 0 0 0 3 4', 'M16 6h3a3 3 0 0 1-3 4', 'M12 13v4', 'M8 20h8', 'M10 17h4'],
-  qr: ['M4 4h6v6H4z', 'M14 4h6v6h-6z', 'M4 14h6v6H4z', 'M14 14h2v2h-2z', 'M18 18h2v2h-2z', 'M14 18h2', 'M18 14h2'],
-  kick: [circle(9, 8, 3.8), 'M2.5 20a6.5 6.5 0 0 1 13 0', 'M17 8l4 4', 'M21 8l-4 4'],
-  swap: ['M5 8h13l-3.5-3.5', 'M19 16H6l3.5 3.5'],
+  crosshair: [circle(12, 12, 8), circle(12, 12, 4), circle(12, 12, 0.8)],
+  shirt: [
+    'M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8',
+    'M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8',
+    'M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16',
+    'M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16',
+    circle(12, 9.5, 2.2),
+    'M8.5 17c.6-2.2 1.9-3.3 3.5-3.3s2.9 1.1 3.5 3.3',
+  ],
+  users: [circle(9, 9, 3), 'M3.5 19c.8-3 2.8-4.5 5.5-4.5s4.7 1.5 5.5 4.5', 'M16 6.5a3 3 0 0 1 0 5.5', 'M17.5 14.8c1.6.6 2.6 2 3 4.2'],
+  exit: ['M15 5h3a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1h-3', 'M10 8l-4 4 4 4', 'M6 12h10'],
+  download: ['M12 4.5v10.5', 'M7.5 10.5L12 15l4.5-4.5', 'M5 19.5h14'],
+  info: [circle(12, 12, 8.5), 'M12 11v5', 'M12 8v.01'],
+  trophy: ['M8 4.5h8V9a4 4 0 0 1-8 0z', 'M8 6.5H5.5a2.5 2.5 0 0 0 2.7 3.5', 'M16 6.5h2.5a2.5 2.5 0 0 1-2.7 3.5', 'M12 13v4', 'M8.5 19.5h7', 'M10 17h4'],
+  kick: [circle(9.5, 8.5, 3.2), 'M3.5 19c.8-3 3-4.6 6-4.6s5.2 1.6 6 4.6', 'M16.5 9.5l4 4', 'M20.5 9.5l-4 4'],
+  swap: ['M5 8.5h13', 'M14.5 5l3.5 3.5-3.5 3.5', 'M19 15.5H6', 'M9.5 12L6 15.5 9.5 19'],
   settings: ['M4 7h9', 'M17 7h3', 'M4 17h3', 'M11 17h9', circle(15, 7, 2), circle(9, 17, 2)],
-  sound: ['M4 9.5h4l5-4v13l-5-4H4z', 'M16.5 8.5a5 5 0 0 1 0 7', 'M19 6a8.5 8.5 0 0 1 0 12'],
-  vibrate: ['M8 4h8v16H8z', 'M4 8v8', 'M20 8v8', 'M11 17h2'],
-  hand: ['M8 13V5.5a1.5 1.5 0 0 1 3 0V12', 'M11 11V4.5a1.5 1.5 0 0 1 3 0V11', 'M14 11V6a1.5 1.5 0 0 1 3 0v8a7 7 0 0 1-7 7 6 6 0 0 1-5-3l-2.5-4a1.5 1.5 0 0 1 2.5-1.6L8 15'],
-  skeleton: [circle(12, 5, 2.5), 'M12 7.5v7', 'M6 10l6-1 6 1', 'M12 14.5l-3.5 6', 'M12 14.5l3.5 6'],
-  chip: ['M7 7h10v10H7z', 'M10 3v4', 'M14 3v4', 'M10 17v4', 'M14 17v4', 'M3 10h4', 'M3 14h4', 'M17 10h4', 'M17 14h4'],
-  refresh: ['M20 11a8 8 0 1 0-2.3 5.7', 'M20 4v7h-7'],
-  wifi: ['M2.5 9a14 14 0 0 1 19 0', 'M5.5 12.5a9.5 9.5 0 0 1 13 0', 'M8.5 16a5 5 0 0 1 7 0', 'M12 19.5v.5'],
-  addbox: ['M4.5 4.5h15v15h-15z', 'M12 8v8', 'M8 12h8'],
-  more: ['M5.5 12h.5', 'M11.75 12h.5', 'M18 12h.5'],
-  phone: ['M7 2.5h10v19H7z', 'M11 18.5h2'],
-  timer: [circle(12, 13.5, 7.5), 'M12 9.5v4l2.5 2', 'M9.5 3h5', 'M18.5 6.5l1.5-1.5'],
+  sound: ['M4.5 9.5h3L12 6v12l-4.5-3.5h-3z', 'M15.5 9.2a4 4 0 0 1 0 5.6', 'M18 6.7a7.5 7.5 0 0 1 0 10.6'],
+  vibrate: ['M9.5 4.5h5A1.5 1.5 0 0 1 16 6v12a1.5 1.5 0 0 1-1.5 1.5h-5A1.5 1.5 0 0 1 8 18V6a1.5 1.5 0 0 1 1.5-1.5z', 'M4.5 9v6', 'M19.5 9v6'],
+  hand: ['M8 13V6a1.5 1.5 0 0 1 3 0v5.5', 'M11 11V4.5a1.5 1.5 0 0 1 3 0V11', 'M14 11V6.5a1.5 1.5 0 0 1 3 0v7.5a6.5 6.5 0 0 1-6.5 6.5 6 6 0 0 1-5-2.7l-2.2-3.6a1.5 1.5 0 0 1 2.5-1.6L8 15'],
+  skeleton: [circle(12, 5, 2.2), 'M12 7.5v7', 'M6.5 10l5.5-1 5.5 1', 'M12 14.5L9 20', 'M12 14.5l3 5.5'],
+  chip: ['M8.5 7h7A1.5 1.5 0 0 1 17 8.5v7a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 7 15.5v-7A1.5 1.5 0 0 1 8.5 7z', 'M10 4v3', 'M14 4v3', 'M10 17v3', 'M14 17v3', 'M4 10h3', 'M4 14h3', 'M17 10h3', 'M17 14h3'],
+  addbox: ['M6.5 4.5h11a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-11a2 2 0 0 1-2-2v-11a2 2 0 0 1 2-2z', 'M12 8.5v7', 'M8.5 12h7'],
+  more: [circle(5.5, 12, 0.7), circle(12, 12, 0.7), circle(18.5, 12, 0.7)],
+  phone: ['M8.5 3h7A1.5 1.5 0 0 1 17 4.5v15a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 7 19.5v-15A1.5 1.5 0 0 1 8.5 3z', 'M11 6h2'],
+  timer: [circle(12, 13.5, 7), 'M12 10v3.5l2.2 1.8', 'M10 3.5h4', 'M18 7l1.3-1.3'],
+  arrow: ['M5 12h14', 'M13 6l6 6-6 6'],
 } as const;
 
 export type IconName = keyof typeof ICONS;
 
-const FILLED_ICONS: ReadonlySet<IconName> = new Set<IconName>(['crown', 'play']);
+const FILLED_ICONS: ReadonlySet<IconName> = new Set<IconName>(['play']);
 
 /** Inline SVG icon (decorative: aria-hidden). */
 export function icon(name: IconName, cls = ''): SVGSVGElement {
@@ -180,17 +183,21 @@ export function icon(name: IconName, cls = ''): SVGSVGElement {
   return svg;
 }
 
-/** The NeonTag logo mark: a neon crosshair inside a target ring (inline SVG, styled by CSS). */
+/**
+ * The NeonTag brand mark (Graphite, #57): a crosshair in a circle — a quiet outer ring, an accent inner ring, four
+ * ticks and a centre dot. Inline SVG, coloured by CSS (.ui-logo__*).
+ */
 export function logoMark(cls = ''): SVGSVGElement {
   const svg = document.createElementNS(SVG_NS, 'svg');
-  svg.setAttribute('viewBox', '0 0 100 100');
+  svg.setAttribute('viewBox', '0 0 30 30');
   svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
   svg.setAttribute('class', `ui-logo${cls ? ` ${cls}` : ''}`);
   const parts: [string, string][] = [
-    ['ui-logo__ring', circle(50, 50, 38)],
-    ['ui-logo__inner', circle(50, 50, 22)],
-    ['ui-logo__ticks', 'M50 4v18M50 78v18M4 50h18M78 50h18'],
-    ['ui-logo__dot', circle(50, 50, 6)],
+    ['ui-logo__ring', circle(15, 15, 13.3)],
+    ['ui-logo__inner', circle(15, 15, 6.5)],
+    ['ui-logo__ticks', 'M15 1.7v5.2M15 23.1v5.2M1.7 15h5.2M23.1 15h5.2'],
+    ['ui-logo__dot', circle(15, 15, 1.4)],
   ];
   for (const [cls2, d] of parts) {
     const path = document.createElementNS(SVG_NS, 'path');

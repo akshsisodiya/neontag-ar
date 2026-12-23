@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Glass — Home</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap">
+<style>
+body{margin:0}
+.g{background:rgba(24,24,27,0.56);backdrop-filter:blur(20px) saturate(140%);-webkit-backdrop-filter:blur(20px) saturate(140%);border:1px solid rgba(255,255,255,0.13);box-shadow:0 10px 30px rgba(0,0,0,0.30)}
+.code{width:48px;height:52px;box-sizing:border-box;border-radius:14px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.16);color:#FFFFFF;font:700 22px/1 Manrope,system-ui,sans-serif;text-align:center;padding:0}
+@keyframes breathe{0%,100%{opacity:1}50%{opacity:0.45}}
+.dot{animation:breathe 2.4s ease-in-out infinite}
+@media (prefers-reduced-motion: reduce){.dot{animation:none}}
+</style>
+</helmet>
+<div style="width: 844px; height: 390px; position: relative; overflow: hidden; background: #161618; font-family: Manrope, system-ui, sans-serif; color: #FFFFFF;">
+
+  <!-- dimmed live camera preview: wall, floor, door frame -->
+  <div aria-hidden="true" style="position: absolute; left: 0; top: 0; width: 844px; height: 252px; background: #29272A;"></div>
+  <div aria-hidden="true" style="position: absolute; left: 0; top: 252px; width: 844px; height: 138px; background: #1E1D20;"></div>
+  <div aria-hidden="true" style="position: absolute; left: 0; top: 248px; width: 844px; height: 4px; background: #333136;"></div>
+  <div aria-hidden="true" style="position: absolute; left: 610px; top: 40px; width: 120px; height: 212px; border: 6px solid #312F33; border-bottom: 0; box-sizing: border-box;"></div>
+  <div aria-hidden="true" style="position: absolute; inset: 0; background: rgba(12,12,14,0.58);"></div>
+
+  <!-- top bar -->
+  <header style="position: absolute; left: 44px; right: 44px; top: 20px; height: 44px; display: flex; align-items: center; justify-content: space-between;">
+    <div style="display: flex; align-items: center; gap: 12px;">
+      <svg aria-hidden="true" width="34" height="34" viewBox="0 0 34 34" fill="none" stroke="#F4C38F" stroke-width="1.6" stroke-linecap="round">
+        <circle cx="17" cy="17" r="12.5"></circle>
+        <circle cx="17" cy="17" r="3" fill="#F4C38F" stroke="none"></circle>
+        <path d="M17 2.5v6M17 25.5v6M2.5 17h6M25.5 17h6"></path>
+      </svg>
+      <div style="display: flex; align-items: baseline; gap: 6px;">
+        <span style="font-size: 20px; font-weight: 800; letter-spacing: -0.2px;">NeonTag</span>
+        <span style="font-size: 12px; font-weight: 600; letter-spacing: 1.6px; color: rgba(255,255,255,0.72);">AR</span>
+      </div>
+    </div>
+    <div style="display: flex; align-items: center; gap: 10px;">
+      <div class="g" role="status" style="height: 32px; padding: 0 14px 0 12px; border-radius: 16px; display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600;">
+        <span class="dot" aria-hidden="true" style="width: 7px; height: 7px; border-radius: 50%; background: #9FD8B4;"></span>
+        AR ready
+      </div>
+      <button type="button" class="g" aria-label="Settings" style="width: 44px; height: 44px; border-radius: 22px; display: flex; align-items: center; justify-content: center; padding: 0; color: #FFFFFF; cursor: pointer;">
+        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="3"></circle>
+          <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"></path>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- main: left intro + callsign, right match card -->
+  <main style="position: absolute; left: 44px; top: 82px; width: 756px; height: 286px; display: flex; gap: 24px;">
+
+    <section style="width: 340px; display: flex; flex-direction: column;">
+      <p style="margin: 0; height: 16px; font-size: 12px; font-weight: 600; letter-spacing: 1.4px; text-transform: uppercase; color: rgba(255,255,255,0.70);">Augmented-reality laser tag</p>
+      <h1 style="margin: 8px 0 0; font-size: 30px; line-height: 36px; font-weight: 700; letter-spacing: -0.6px;">Laser tag for the<br>room you're in.</h1>
+
+      <label for="callsign" style="margin-top: 22px; height: 16px; font-size: 12px; font-weight: 600; color: rgba(255,255,255,0.72);">Your callsign</label>
+      <div class="g" style="margin-top: 6px; height: 48px; border-radius: 14px; display: flex; align-items: center; gap: 10px; padding: 0 14px; box-sizing: border-box;">
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.72)" stroke-width="1.7" stroke-linecap="round">
+          <circle cx="12" cy="8" r="4"></circle>
+          <path d="M4 21c1.2-4 4.3-6 8-6s6.8 2 8 6"></path>
+        </svg>
+        <input id="callsign" type="text" value="Nova" maxlength="16" autocomplete="nickname" style="flex: 1; min-width: 0; height: 46px; border: 0; background: transparent; color: #FFFFFF; font: 600 16px Manrope, system-ui, sans-serif; outline: none; padding: 0;">
+        <span style="font-size: 12px; color: rgba(255,255,255,0.62);">4/16</span>
+      </div>
+
+      <div style="margin-top: 16px; display: flex; gap: 10px;">
+        <button type="button" class="g" style="flex: 1; height: 44px; border-radius: 22px; display: flex; align-items: center; justify-content: center; gap: 8px; color: #FFFFFF; font: 600 14px Manrope, system-ui, sans-serif; cursor: pointer;">
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+            <circle cx="12" cy="12" r="8"></circle><circle cx="12" cy="12" r="3.5"></circle><path d="M12 1.5v4M12 18.5v4M1.5 12h4M18.5 12h4"></path>
+          </svg>
+          Practice
+        </button>
+        <button type="button" class="g" style="flex: 1; height: 44px; border-radius: 22px; display: flex; align-items: center; justify-content: center; gap: 8px; color: #FFFFFF; font: 600 14px Manrope, system-ui, sans-serif; cursor: pointer;">
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3"></path>
+            <path d="M9 8.5l3-1.5 3 1.5v2l-1 .5V16h-4v-5l-1-.5z"></path>
+          </svg>
+          Outfit scan
+        </button>
+      </div>
+    </section>
+
+    <section class="g" aria-labelledby="matchTitle" style="width: 392px; height: 274px; box-sizing: border-box; border-radius: 24px; padding: 20px; display: flex; flex-direction: column;">
+      <h2 id="matchTitle" style="margin: 0; height: 20px; font-size: 15px; line-height: 20px; font-weight: 700;">Start a match</h2>
+
+      <button type="button" style="margin-top: 14px; height: 52px; border: 0; border-radius: 16px; background: #F4C38F; color: #1C1814; font: 700 16px Manrope, system-ui, sans-serif; display: flex; align-items: center; justify-content: center; gap: 10px; cursor: pointer; box-shadow: 0 6px 18px rgba(0,0,0,0.25);">
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"></path></svg>
+        Create room
+      </button>
+
+      <div aria-hidden="true" style="margin-top: 16px; height: 16px; display: flex; align-items: center; gap: 12px; font-size: 12px; font-weight: 500; color: rgba(255,255,255,0.66);">
+        <span style="flex: 1; height: 1px; background: rgba(255,255,255,0.12);"></span>
+        or join with a code
+        <span style="flex: 1; height: 1px; background: rgba(255,255,255,0.12);"></span>
+      </div>
+
+      <fieldset style="margin: 14px 0 0; padding: 0; border: 0; min-width: 0;">
+        <legend style="padding: 0; height: 16px; font-size: 12px; font-weight: 600; color: rgba(255,255,255,0.72);">Room code</legend>
+        <div style="margin-top: 8px; display: flex; gap: 12px; align-items: center;">
+          <div style="display: flex; gap: 8px;">
+            <input class="code" type="text" maxlength="1" value="K" aria-label="Room code letter 1" autocapitalize="characters">
+            <input class="code" type="text" maxlength="1" value="7" aria-label="Room code letter 2" autocapitalize="characters">
+            <input class="code" type="text" maxlength="1" value="Q" aria-label="Room code letter 3" autocapitalize="characters">
+            <input class="code" type="text" maxlength="1" value="" aria-label="Room code letter 4" autocapitalize="characters" style="border-color: rgba(244,195,143,0.85); background: rgba(244,195,143,0.08);">
+          </div>
+          <button type="button" class="g" style="width: 124px; height: 52px; border-radius: 16px; color: #FFFFFF; font: 700 15px Manrope, system-ui, sans-serif; display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; background: rgba(255,255,255,0.10);">
+            Join
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"></path></svg>
+          </button>
+        </div>
+      </fieldset>
+
+      <p style="margin: 10px 0 0; height: 16px; font-size: 12px; line-height: 16px; color: rgba(255,255,255,0.66);">Or open the invite link / scan the host's QR code.</p>
+    </section>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":844,"height":390}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

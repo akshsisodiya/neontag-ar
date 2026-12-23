@@ -129,6 +129,20 @@ export function readTraits(win: Window = window): DeviceTraits {
 }
 
 /** Owns the rotate prompt and the landscape lock (created once by main.ts). */
+/** The small curved arrow under the phone in the rotate prompt (decorative). */
+function turnArrow(doc: Document): SVGSVGElement {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = doc.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 60 14');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
+  svg.setAttribute('class', 'rotate-prompt__arrow');
+  const path = doc.createElementNS(ns, 'path');
+  path.setAttribute('d', 'M4 10Q30-2 56 10M50 4l6 6-8 1');
+  svg.append(path);
+  return svg;
+}
+
 export class OrientationGate implements OrientationApi {
   readonly el: HTMLElement;
   private readonly listeners = new Set<(blocked: boolean) => void>();
@@ -160,7 +174,7 @@ export class OrientationGate implements OrientationApi {
     this.el = h(
       'div',
       { class: 'rotate-prompt', testid: 'rotate-prompt', hidden: true, attrs: { role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'rotate-prompt-title' } },
-      h('div', { class: 'rotate-prompt__art', attrs: { 'aria-hidden': 'true' } }, icon('phone', 'rotate-prompt__phone')),
+      h('div', { class: 'rotate-prompt__art', attrs: { 'aria-hidden': 'true' } }, icon('phone', 'rotate-prompt__phone'), turnArrow(doc)),
       h('h2', { class: 'rotate-prompt__title', text: 'Turn your phone sideways', attrs: { id: 'rotate-prompt-title' } }),
       h('p', { class: 'rotate-prompt__text', text: 'NeonTag is played in landscape.' }),
       h('p', { class: 'rotate-prompt__hint', testid: 'rotate-ios-hint', hidden: true, text: 'Still upright? Turn off Portrait Orientation Lock in Control Center.' }),

@@ -34,7 +34,7 @@ import {
 
 export const DRONE_COUNT = 3;
 export const DRONE_MAX_HEALTH = 60;
-export const DRONE_COLOR = '#FF7A1A';
+export const DRONE_COLOR = '#E5867A';
 /** Physical radius used for the apparent size (hull width = 2 · f · R / distance). */
 export const DRONE_RADIUS_M = 0.3;
 export const DRONE_DIST_MIN = 3.5;

@@ -1,13 +1,16 @@
-// Floating nameplates over people's heads: name + health bar (+ damage ghost, ticks, identity
-// confidence dots, aim brackets, ally / dummy / protected / dead / unidentified variants). Bonus rewards
-// (ADR-0034): a pearl shield strip with a hex glyph over the health bar, and a gold "NOVA" tag beside it.
+// Floating nameplates over people's heads (Graphite, #57): a small dark translucent panel with a hairline border,
+// the name in Inter Tight, a white health bar (+ damage ghost, segment ticks), a thin teal shield bar and a 1 px
+// leader tick down to the head; identity confidence dots, target-lock corner brackets around the body, and ally /
+// dummy / protected / dead / unidentified variants. Bonus rewards (ADR-0034): the shield bar with a shield glyph,
+// and a sand "NOVA" tag beside the panel.
 
 import type { RenderTarget, TargetLabel } from '../types';
 import { plateScale } from './anchor';
 import { roundRectPath } from './canvas';
 import type { ColorEntry, ColorTable } from './color';
 import { healthColorCss } from './color';
-import { clamp, clamp01, damp, easeInOutCubic, lerp } from './easing';
+import { clamp, clamp01, damp, easeInOutCubic, easeOutCubic, lerp } from './easing';
+import { ACCENT, ACCENT_TEXT, BAR_TRACK, BAR_TRACK_THIN, DANGER, LEADER, OK, PANEL_BG, PANEL_LINE, TEXT, TEXT_3, UNDERLAY, WARN } from './palette';
 import type { TextCache, TextSprite, TextStyle } from './text';
 import { makeStyle } from './text';
 
@@ -162,19 +165,44 @@ export class PlateState {
   tagGen = -1;
 }
 
-/** Pearl (bonus shield) and bonus gold (ADR-0034). */
-export const SHIELD_PEARL = '#CFE8FF';
-export const BONUS_GOLD = '#FFC94D';
 
-const ALLY_TINT = '#9DFFC6';
-const DEAD_GREY = '#8A93A6';
-const UNKNOWN_GREY = '#AAB3C5';
-const AIM_RED = '#FF3B5C';
-const PROTECT_CYAN = '#7DF9FF';
+/** Bonus weapon tag colour (sand, ADR-0034 / #57). */
+export const BONUS_TAG = WARN;
+
+const DEAD_GREY = TEXT_3;
+const UNKNOWN_GREY = TEXT_3;
+/** Dark fill under the ticks / inside glyphs (the panel colour, opaque enough to cut the bar). */
+const CUT = 'rgba(12,14,16,0.85)';
 
 /** Quantises plate scale so text sprites are only re-rasterised on meaningful size changes. */
 function scaleBucket(s: number): number {
   return Math.round(s * 10) / 10;
+}
+
+/** Panel metrics in CSS px for a plate scale. */
+interface PlateMetrics {
+  padX: number;
+  padY: number;
+  nameH: number;
+  gap: number;
+  barH: number;
+  shieldGap: number;
+  shieldH: number;
+  leader: number;
+  radius: number;
+}
+
+function metrics(s: number, out: PlateMetrics): PlateMetrics {
+  out.padX = 8 * s;
+  out.padY = 6 * s;
+  out.nameH = Math.max(11, 14 * s);
+  out.gap = 5 * s;
+  out.barH = Math.max(3, 4 * s);
+  out.shieldGap = 3 * s;
+  out.shieldH = Math.max(1.5, 2 * s);
+  out.leader = Math.max(3, 4 * s);
+  out.radius = Math.max(5, 8 * s);
+  return out;
 }
 
 /**
@@ -183,23 +211,14 @@ function scaleBucket(s: number): number {
  */
 export class NameplateRenderer {
   private readonly ticks: number[] = [];
-  private readonly nameStyle: TextStyle = makeStyle({ size: 13, weight: 800, letterSpacing: 1.2, strokeWidth: 3 });
-  private readonly statusStyle: TextStyle = makeStyle({
-    size: 10,
-    weight: 800,
-    letterSpacing: 1,
-    strokeWidth: 0,
-    stroke: null,
-    fill: '#FFD7DD',
-  });
-  private readonly qStyle: TextStyle = makeStyle({ size: 14, weight: 900, strokeWidth: 0, stroke: null, fill: UNKNOWN_GREY });
-  private readonly tagStyle: TextStyle = makeStyle({ size: 9, weight: 900, letterSpacing: 1.2, strokeWidth: 2.5, fill: BONUS_GOLD, stroke: 'rgba(30,18,0,0.92)' });
-  private readonly pearl: ColorEntry;
-  private readonly aimRed: ColorEntry;
-  private readonly allyTint: ColorEntry;
+  private readonly m: PlateMetrics = { padX: 0, padY: 0, nameH: 0, gap: 0, barH: 0, shieldGap: 0, shieldH: 0, leader: 0, radius: 0 };
+  private readonly nameStyle: TextStyle = makeStyle({ size: 12, weight: 600, family: 'display', stroke: null, strokeWidth: 0 });
+  private readonly statusStyle: TextStyle = makeStyle({ size: 9.5, weight: 600, letterSpacing: 1, stroke: null, strokeWidth: 0, fill: DANGER });
+  private readonly qStyle: TextStyle = makeStyle({ size: 12, weight: 600, family: 'display', stroke: null, strokeWidth: 0, fill: UNKNOWN_GREY });
+  private readonly tagStyle: TextStyle = makeStyle({ size: 9, weight: 600, letterSpacing: 1, stroke: null, strokeWidth: 0, fill: BONUS_TAG });
+  private readonly accent: ColorEntry;
+  private readonly ok: ColorEntry;
   private readonly grey: ColorEntry;
-  private readonly unknownGrey: ColorEntry;
-  private readonly cyan: ColorEntry;
   private readonly white: ColorEntry;
   /** "?" sprites per pixel size (avoids building cache keys every frame). */
   private readonly qSprites: Array<TextSprite | undefined> = [];
@@ -209,13 +228,10 @@ export class NameplateRenderer {
     private readonly colors: ColorTable,
     private readonly text: TextCache,
   ) {
-    this.aimRed = colors.get(AIM_RED);
-    this.allyTint = colors.get(ALLY_TINT);
+    this.accent = colors.get(ACCENT);
+    this.ok = colors.get(OK);
     this.grey = colors.get(DEAD_GREY);
-    this.unknownGrey = colors.get(UNKNOWN_GREY);
-    this.cyan = colors.get(PROTECT_CYAN);
     this.white = colors.get('#FFFFFF');
-    this.pearl = colors.get(SHIELD_PEARL);
   }
 
   /**
@@ -226,7 +242,7 @@ export class NameplateRenderer {
     const body = target.body;
     const s = plateScale(body.scale);
     const tx = body.headTop.x;
-    const ty = body.headTop.y - 5 * s;
+    const ty = body.headTop.y - 3 * s;
     if (!st.initialized || Math.hypot(tx - st.x, ty - st.y) > 140) {
       st.x = tx;
       st.y = ty;
@@ -251,13 +267,16 @@ export class NameplateRenderer {
     if (aimed && !st.wasAimed) st.aimedSince = now;
     st.wasAimed = aimed;
 
+    const m = metrics(s, this.m);
     const box = st.box;
     if (!label) {
-      box.w = 24 * s;
-      box.h = 24 * s;
+      const d = Math.max(16, 20 * s);
+      box.w = d;
+      box.h = d + m.leader;
     } else {
-      box.w = Math.max(this.barWidth(s), this.nameWidth(label, s)) + 14 * s;
-      box.h = (label.alive ? (label.shield ? 37 : 33) : 46) * s;
+      this.refreshSprites(st, label, s);
+      box.w = Math.max(this.barWidth(s), this.rowWidth(st, label, s)) + m.padX * 2;
+      box.h = this.panelHeight(label, m) + m.leader;
     }
     const halfW = box.w / 2;
     box.cx = clamp(st.x, halfW + 4, Math.max(halfW + 4, screenW - halfW - 4));
@@ -271,132 +290,158 @@ export class NameplateRenderer {
     const s = plateScale(target.body.scale);
     const alpha = clamp01(target.alpha) * (label ? confidenceAlpha(label.confidence) : 0.85);
     if (alpha <= 0.01) return;
+    const m = metrics(s, this.m);
     const cx = st.box.cx;
     const bottom = st.box.bottom + st.box.dy;
+    ctx.globalAlpha = alpha;
     if (!label) {
-      this.drawUnknown(ctx, cx, bottom, s, alpha);
+      this.drawUnknown(ctx, cx, bottom, s, m);
+      ctx.globalAlpha = 1;
       return;
     }
     this.refreshSprites(st, label, s);
 
-    // Hit reaction: brief horizontal jolt.
+    if (target.aimed && label.relation !== 'ally') this.drawBrackets(ctx, target, st, s, now, !label.alive);
+
+    // Hit reaction: brief, small horizontal nudge (no shake).
     const sinceHit = now - st.meter.hitAt;
-    const jolt = sinceHit >= 0 && sinceHit < 180 ? Math.sin(sinceHit * 0.11) * 2.2 * s * (1 - sinceHit / 180) : 0;
+    const jolt = sinceHit >= 0 && sinceHit < 160 ? Math.sin(sinceHit * 0.1) * 1.2 * s * (1 - sinceHit / 160) : 0;
     const x = cx + jolt;
 
     const ally = label.relation === 'ally';
     const dead = !label.alive;
-    const baseColor = dead ? this.grey : this.colors.get(label.color);
-    const barW = this.barWidth(s);
-    const barH = Math.max(6, 9 * s);
-    const pointerH = 5 * s;
+    const w = st.box.w;
+    const h = st.box.h - m.leader;
+    const left = x - w / 2;
+    const top = bottom - st.box.h;
+    const panelBottom = top + h;
 
-    ctx.globalAlpha = alpha;
-    let barBottom: number;
+    // Leader tick from the panel down towards the head.
+    ctx.fillStyle = LEADER;
+    ctx.fillRect(Math.round(x) - 0.5, panelBottom, 1, m.leader);
+
+    // Panel.
+    ctx.beginPath();
+    roundRectPath(ctx, left, top, w, h, m.radius);
+    ctx.fillStyle = PANEL_BG;
+    ctx.fill();
+    ctx.strokeStyle = ally && !dead ? this.ok.rgba(0.45) : PANEL_LINE;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Name row: [chip] NAME .......... [shield glyph] [confidence dots]
+    const innerL = left + m.padX;
+    const innerR = left + w - m.padX;
+    const rowCy = top + m.padY + m.nameH / 2;
+    const chip = 6 * s;
+    this.drawIcon(ctx, innerL + chip / 2, rowCy, s, label, dead, ally);
+    const name = st.nameSprite;
+    if (name) ctx.drawImage(name.canvas, innerL + chip + 5 * s - 2, rowCy - name.h / 2, name.w, name.h);
+    let right = innerR;
+    if (label.relation !== 'dummy' && !dead) {
+      right = this.drawConfidence(ctx, right, rowCy, s, label.confidence);
+    }
+    if (!dead && label.shield) this.drawShieldGlyph(ctx, right - 6 * s, rowCy, s);
+
+    const barW = innerR - innerL;
+    const barTop = rowCy + m.nameH / 2 + m.gap;
     if (dead) {
       const status = st.statusSprite;
-      const sh = status ? status.h : 14 * s;
-      const statusY = bottom - sh / 2 - 1 * s;
-      if (status) this.drawStatusPill(ctx, x, statusY, status, s);
-      barBottom = statusY - sh / 2 - 2 * s;
+      if (status) ctx.drawImage(status.canvas, innerL - 2, barTop - 1 * s, status.w, status.h);
     } else {
-      this.drawPointer(ctx, x, bottom, pointerH, s, baseColor);
-      barBottom = bottom - pointerH;
-    }
-    const barTop = barBottom - barH;
-    this.drawBar(ctx, x - barW / 2, barTop, barW, barH, label, st, now, baseColor, dead);
-    if (!dead && label.shield) this.drawShieldStrip(ctx, x - barW / 2, barTop, barW, s, label.shield.frac, label.shield.timeFrac);
-    if (!dead && label.special) this.drawSpecialTag(ctx, st, label.special, x + barW / 2 + 3 * s, barTop + barH / 2, s);
-
-    // Name row: [icon] NAME [confidence dots]
-    const name = st.nameSprite;
-    if (name) {
-      const nameCy = barTop - 3 * s - name.h * 0.5 + 3 * s;
-      const iconW = 11 * s;
-      const dotsW = label.relation === 'dummy' ? 0 : 13 * s;
-      const rowW = iconW + name.w - 6 + dotsW;
-      const left = x - rowW / 2;
-      this.drawIcon(ctx, left + iconW / 2, nameCy, s, label, dead, ally);
-      ctx.drawImage(name.canvas, left + iconW - 3, nameCy - name.h / 2, name.w, name.h);
-      if (dotsW > 0) this.drawConfidence(ctx, left + iconW + name.w - 6 + 4 * s, nameCy, s, label.confidence, baseColor);
-    }
-
-    if (target.aimed && label.relation !== 'ally') {
-      this.drawBrackets(ctx, x, bottom, st, s, now, dead);
+      this.drawBar(ctx, innerL, barTop, barW, m.barH, label, st, now);
+      if (label.shield) this.drawShieldBar(ctx, innerL, barTop + m.barH + m.shieldGap, barW, m.shieldH, label.shield.frac, label.shield.timeFrac);
+      if (label.special) this.drawSpecialTag(ctx, st, label.special, left + w + 4 * s, top + h / 2, s);
     }
     ctx.globalAlpha = 1;
   }
 
-  /** Bonus shield: a pearl strip just above the health bar (HP left), dimming as its time runs out, + a hex glyph. */
-  private drawShieldStrip(ctx: CanvasRenderingContext2D, x: number, barTop: number, w: number, s: number, frac: number, timeFrac: number): void {
-    const h = Math.max(2, 3 * s);
-    const y = barTop - h - 2 * s;
+  private panelHeight(label: TargetLabel, m: PlateMetrics): number {
+    const base = m.padY * 2 + m.nameH + m.gap;
+    if (!label.alive) return base + Math.max(10, m.nameH * 0.85);
+    return base + m.barH + (label.shield ? m.shieldGap + m.shieldH : 0);
+  }
+
+  /** Thin teal shield bar under the health bar (shield HP left), dimming as its time runs out. */
+  private drawShieldBar(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, frac: number, timeFrac: number): void {
     const a = ctx.globalAlpha;
-    ctx.fillStyle = 'rgba(2,5,12,0.6)';
-    ctx.fillRect(x - 1, y - 1, w + 2, h + 2);
+    ctx.fillStyle = BAR_TRACK_THIN;
+    ctx.fillRect(x, y, w, h);
     ctx.globalAlpha = a * (0.55 + 0.45 * clamp01(timeFrac));
-    ctx.fillStyle = this.pearl.css;
+    ctx.fillStyle = this.accent.css;
     ctx.fillRect(x, y, w * clamp01(frac), h);
     ctx.globalAlpha = a;
-    // Hex glyph at the left end (the shield is told by shape, not only by colour).
-    const r = Math.max(3, 4 * s);
-    const gx = x - r - 3 * s;
-    const gy = y + h / 2;
+  }
+
+  /** Line shield glyph (the shield is told by shape, not only by colour). */
+  private drawShieldGlyph(ctx: CanvasRenderingContext2D, cx: number, cy: number, s: number): void {
+    const hw = 4 * s;
+    const hh = 4.5 * s;
     ctx.beginPath();
-    for (let k = 0; k < 6; k++) {
-      const ang = Math.PI / 6 + (k * Math.PI) / 3;
-      const px = gx + Math.cos(ang) * r;
-      const py = gy + Math.sin(ang) * r;
-      if (k === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
-    }
+    ctx.moveTo(cx, cy - hh);
+    ctx.lineTo(cx + hw, cy - hh + 1.5 * s);
+    ctx.lineTo(cx + hw, cy);
+    ctx.quadraticCurveTo(cx + hw, cy + hh * 0.7, cx, cy + hh);
+    ctx.quadraticCurveTo(cx - hw, cy + hh * 0.7, cx - hw, cy);
+    ctx.lineTo(cx - hw, cy - hh + 1.5 * s);
     ctx.closePath();
-    ctx.fillStyle = 'rgba(8,14,26,0.85)';
-    ctx.fill();
-    ctx.strokeStyle = this.pearl.css;
-    ctx.lineWidth = 1.25;
+    ctx.strokeStyle = ACCENT_TEXT;
+    ctx.lineWidth = 1.1;
+    ctx.lineJoin = 'round';
     ctx.stroke();
   }
 
-  /** Gold weapon tag ("NOVA") right of the health bar; the sprite is cached per plate. */
+  /** Sand weapon tag ("NOVA") right of the panel; the sprite is cached per plate. */
   private drawSpecialTag(ctx: CanvasRenderingContext2D, st: PlateState, weapon: string, left: number, cy: number, s: number): void {
     const bucket = scaleBucket(s);
     const gen = this.text.generation;
     if (!st.tagSprite || st.tagWeapon !== weapon || st.tagScale !== bucket || st.tagGen !== gen) {
       const text = weapon.toUpperCase();
-      this.tagStyle.size = Math.max(8, 9.5 * bucket);
+      this.tagStyle.size = Math.max(8, 9 * bucket);
+      this.tagStyle.letterSpacing = 1 * bucket;
       st.tagSprite = this.text.get(`tag|${text}|${bucket}`, text, this.tagStyle);
       st.tagWeapon = weapon;
       st.tagScale = bucket;
       st.tagGen = gen;
     }
     const sp = st.tagSprite;
-    ctx.drawImage(sp.canvas, left, cy - sp.h / 2, sp.w, sp.h);
+    const pw = sp.w + 2 * s;
+    const ph = Math.max(12, 15 * s);
+    ctx.beginPath();
+    roundRectPath(ctx, left, cy - ph / 2, pw, ph, 4 * s);
+    ctx.fillStyle = PANEL_BG;
+    ctx.fill();
+    ctx.strokeStyle = PANEL_LINE;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.drawImage(sp.canvas, left + 1 * s, cy - sp.h / 2, sp.w, sp.h);
   }
 
   private barWidth(s: number): number {
-    return Math.max(62, 92 * s);
+    return Math.max(60, 84 * s);
   }
 
-  private nameWidth(label: TargetLabel, s: number): number {
-    // Approximation for layout (exact width is known once the sprite exists).
-    return label.name.length * 8.6 * s + 30 * s;
+  /** Width of the name row (chip + name + right cluster). */
+  private rowWidth(st: PlateState, label: TargetLabel, s: number): number {
+    const nameW = st.nameSprite ? st.nameSprite.w - 4 : label.name.length * 8 * s;
+    const dots = label.relation === 'dummy' || !label.alive ? 0 : 14 * s;
+    const shield = label.alive && label.shield ? 12 * s : 0;
+    const status = !label.alive && st.statusSprite ? st.statusSprite.w - 4 : 0;
+    return Math.max(6 * s + 5 * s + nameW + (dots || shield ? 8 * s : 0) + dots + shield, status);
   }
 
   private refreshSprites(st: PlateState, label: TargetLabel, s: number): void {
     const bucket = scaleBucket(s);
-    const ally = label.relation === 'ally';
     const dead = !label.alive;
-    const fill = dead ? DEAD_GREY : ally ? ALLY_TINT : '#FFFFFF';
+    const fill = dead ? DEAD_GREY : TEXT;
     const gen = this.text.generation;
     // Compare raw inputs first so steady frames build no strings at all.
     const stale = st.textGen !== gen || st.spriteScale !== bucket;
     if (stale || st.rawName !== label.name || st.nameFill !== fill) {
       const nameText = label.name.toUpperCase();
       const style = this.nameStyle;
-      style.size = Math.max(10.5, 13.5 * bucket);
-      style.letterSpacing = 1.2 * bucket;
-      style.strokeWidth = Math.max(2.2, 3 * bucket);
+      style.size = Math.max(10, 12 * bucket);
+      style.letterSpacing = style.size * 0.1;
       style.fill = fill;
       st.nameSprite = this.text.get(`n|${nameText}|${fill}|${bucket}`, nameText, style);
       st.rawName = label.name;
@@ -407,8 +452,8 @@ export class NameplateRenderer {
       if (stale || st.statusSecs !== secs || !st.statusSprite) {
         const statusText = secs >= 0 ? `ELIMINATED · ${secs}s` : 'ELIMINATED';
         const style = this.statusStyle;
-        style.size = Math.max(9, 10.5 * bucket);
-        style.letterSpacing = 1 * bucket;
+        style.size = Math.max(8.5, 9.5 * bucket);
+        style.letterSpacing = 0.9 * bucket;
         st.statusSprite = this.text.get(`s|${statusText}|${bucket}`, statusText, style);
         st.statusSecs = secs;
       }
@@ -417,246 +462,178 @@ export class NameplateRenderer {
     st.textGen = gen;
   }
 
-  private drawPointer(ctx: CanvasRenderingContext2D, x: number, tipY: number, h: number, s: number, color: ColorEntry): void {
-    const w = 5 * s;
-    ctx.beginPath();
-    ctx.moveTo(x - w, tipY - h);
-    ctx.lineTo(x + w, tipY - h);
-    ctx.lineTo(x, tipY);
-    ctx.closePath();
-    ctx.fillStyle = 'rgba(4,8,16,0.85)';
-    ctx.fill();
-    ctx.strokeStyle = color.rgba(0.95);
-    ctx.lineWidth = 1.5;
-    ctx.lineJoin = 'round';
-    ctx.stroke();
-  }
-
-  private drawBar(
-    ctx: CanvasRenderingContext2D,
-    x: number,
-    y: number,
-    w: number,
-    h: number,
-    label: TargetLabel,
-    st: PlateState,
-    now: number,
-    border: ColorEntry,
-    dead: boolean,
-  ): void {
-    const r = h / 2;
+  private drawBar(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, label: TargetLabel, st: PlateState, now: number): void {
     const meter = st.meter;
-    // Dark outer halo for contrast on bright camera images.
-    ctx.beginPath();
-    roundRectPath(ctx, x - 2.5, y - 2.5, w + 5, h + 5, r + 2.5);
-    ctx.fillStyle = 'rgba(2,5,12,0.55)';
-    ctx.fill();
-    // Track.
-    ctx.beginPath();
-    roundRectPath(ctx, x, y, w, h, r);
-    ctx.fillStyle = 'rgba(8,12,24,0.92)';
-    ctx.fill();
-
-    if (!dead) {
-      ctx.save();
-      ctx.beginPath();
-      roundRectPath(ctx, x, y, w, h, r);
-      ctx.clip();
-      const fillW = w * meter.value;
-      // Damage ghost (white, drains after a hit).
-      if (meter.ghost > meter.value + 0.002) {
-        const gw = w * (meter.ghost - meter.value);
-        const sinceHit = now - meter.hitAt;
-        ctx.fillStyle = sinceHit < 90 ? 'rgba(255,255,255,1)' : 'rgba(255,255,255,0.82)';
-        ctx.fillRect(x + fillW, y, gw, h);
-      }
-      if (fillW > 0.5) {
-        ctx.fillStyle = healthColorCss(meter.value);
-        ctx.fillRect(x, y, fillW, h);
-        // Gloss on the upper half.
-        ctx.fillStyle = 'rgba(255,255,255,0.28)';
-        ctx.fillRect(x, y, fillW, h * 0.42);
-        // Fresh-hit flash over the fill.
-        const sinceHit = now - meter.hitAt;
-        if (sinceHit >= 0 && sinceHit < 140) {
-          ctx.fillStyle = this.white.rgba(0.55 * (1 - sinceHit / 140));
-          ctx.fillRect(x, y, fillW, h);
-        }
-      }
-      // Segment ticks.
-      healthTicks(label.maxHealth, this.ticks);
-      if (this.ticks.length > 0) {
-        ctx.fillStyle = 'rgba(4,8,16,0.75)';
-        for (let i = 0; i < this.ticks.length; i++) {
-          ctx.fillRect(Math.round(x + w * this.ticks[i]) - 0.75, y, 1.5, h);
-        }
-      }
-      ctx.restore();
+    ctx.fillStyle = BAR_TRACK;
+    ctx.fillRect(x, y, w, h);
+    const fillW = w * meter.value;
+    // Damage ghost (coral, drains after a hit).
+    if (meter.ghost > meter.value + 0.002) {
+      const sinceHit = now - meter.hitAt;
+      ctx.fillStyle = sinceHit < 90 ? 'rgba(229,134,122,0.95)' : 'rgba(229,134,122,0.7)';
+      ctx.fillRect(x + fillW, y, w * (meter.ghost - meter.value), h);
     }
-
-    // Border in the label colour.
-    ctx.beginPath();
-    roundRectPath(ctx, x, y, w, h, r);
-    ctx.strokeStyle = border.rgba(dead ? 0.7 : 1);
-    ctx.lineWidth = 2;
-    ctx.stroke();
+    if (fillW > 0.5) {
+      ctx.fillStyle = healthColorCss(meter.value);
+      ctx.fillRect(x, y, fillW, h);
+      // Fresh-hit flash over the fill.
+      const sinceHit = now - meter.hitAt;
+      if (sinceHit >= 0 && sinceHit < 120) {
+        ctx.fillStyle = this.white.rgba(0.45 * (1 - sinceHit / 120));
+        ctx.fillRect(x, y, fillW, h);
+      }
+    }
+    // Segment ticks: 1 px cuts in the panel colour.
+    healthTicks(label.maxHealth, this.ticks);
+    if (this.ticks.length > 0) {
+      ctx.fillStyle = CUT;
+      for (let i = 0; i < this.ticks.length; i++) ctx.fillRect(Math.round(x + w * this.ticks[i]) - 0.5, y, 1, h);
+    }
   }
 
-  private drawStatusPill(ctx: CanvasRenderingContext2D, x: number, cy: number, sprite: TextSprite, s: number): void {
-    const w = sprite.w + 4 * s;
-    const h = sprite.h - 2;
-    ctx.beginPath();
-    roundRectPath(ctx, x - w / 2, cy - h / 2, w, h, h / 2);
-    ctx.fillStyle = 'rgba(70,8,20,0.85)';
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255,59,92,0.9)';
-    ctx.lineWidth = 1.25;
-    ctx.stroke();
-    ctx.drawImage(sprite.canvas, x - sprite.w / 2, cy - sprite.h / 2, sprite.w, sprite.h);
-  }
-
-  private drawIcon(
-    ctx: CanvasRenderingContext2D,
-    x: number,
-    y: number,
-    s: number,
-    label: TargetLabel,
-    dead: boolean,
-    ally: boolean,
-  ): void {
-    const r = 4.2 * s;
+  private drawIcon(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, label: TargetLabel, dead: boolean, ally: boolean): void {
+    const r = 3 * s;
     ctx.lineJoin = 'round';
-    ctx.lineWidth = 1.5;
-    ctx.strokeStyle = 'rgba(4,8,16,0.9)';
+    ctx.lineCap = 'round';
     if (label.protected && !dead) {
-      // Hexagon shield.
+      // Hexagon outline (spawn protection).
       ctx.beginPath();
       for (let k = 0; k < 6; k++) {
         const a = (Math.PI / 3) * k + Math.PI / 6;
-        const px = x + Math.cos(a) * r * 1.15;
-        const py = y + Math.sin(a) * r * 1.15;
+        const px = x + Math.cos(a) * r * 1.2;
+        const py = y + Math.sin(a) * r * 1.2;
         if (k === 0) ctx.moveTo(px, py);
         else ctx.lineTo(px, py);
       }
       ctx.closePath();
-      ctx.fillStyle = this.cyan.rgba(0.9);
-      ctx.fill();
+      ctx.strokeStyle = this.accent.css;
+      ctx.lineWidth = 1.2;
       ctx.stroke();
+      ctx.lineCap = 'butt';
       return;
     }
     if (label.relation === 'dummy') {
-      // Target rings.
+      // Target ring with a centre dot.
       ctx.beginPath();
-      ctx.arc(x, y, r * 1.05, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(4,8,16,0.85)';
+      ctx.arc(x, y, r * 1.1, 0, Math.PI * 2);
+      ctx.strokeStyle = this.colors.get(label.color).css;
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(x, y, r * 0.4, 0, Math.PI * 2);
+      ctx.fillStyle = this.colors.get(label.color).css;
       ctx.fill();
-      ctx.strokeStyle = this.colors.get(label.color).rgba(1);
+      ctx.lineCap = 'butt';
+      return;
+    }
+    if (ally && !dead) {
+      // Chevron (friendly marker), line style.
+      ctx.beginPath();
+      ctx.moveTo(x - r, y + r * 0.55);
+      ctx.lineTo(x, y - r * 0.55);
+      ctx.lineTo(x + r, y + r * 0.55);
+      ctx.strokeStyle = this.ok.css;
       ctx.lineWidth = 1.4;
       ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(x, y, r * 0.42, 0, Math.PI * 2);
-      ctx.fillStyle = this.colors.get(label.color).rgba(1);
-      ctx.fill();
+      ctx.lineCap = 'butt';
       return;
     }
-    if (ally) {
-      // Chevron (friendly marker).
-      ctx.beginPath();
-      ctx.moveTo(x - r, y - r * 0.2);
-      ctx.lineTo(x, y - r);
-      ctx.lineTo(x + r, y - r * 0.2);
-      ctx.lineTo(x + r, y + r * 0.45);
-      ctx.lineTo(x, y - r * 0.35);
-      ctx.lineTo(x - r, y + r * 0.45);
-      ctx.closePath();
-      ctx.fillStyle = this.allyTint.rgba(1);
-      ctx.fill();
-      ctx.stroke();
-      return;
-    }
-    // Diamond chip in the player's colour.
+    // Player colour chip.
     ctx.beginPath();
-    ctx.moveTo(x, y - r);
-    ctx.lineTo(x + r, y);
-    ctx.lineTo(x, y + r);
-    ctx.lineTo(x - r, y);
-    ctx.closePath();
-    ctx.fillStyle = dead ? this.grey.rgba(1) : this.colors.get(label.color).rgba(1);
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fillStyle = dead ? this.grey.css : this.colors.get(label.color).css;
     ctx.fill();
-    ctx.stroke();
-  }
-
-  private drawConfidence(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, confidence: number, color: ColorEntry): void {
-    const n = confidenceDots(confidence);
-    const r = Math.max(1.3, 1.7 * s);
-    for (let i = 0; i < 3; i++) {
-      const px = x + i * r * 2.7;
-      ctx.beginPath();
-      ctx.arc(px, y, r, 0, Math.PI * 2);
-      ctx.fillStyle = i < n ? color.rgba(1) : 'rgba(4,8,16,0.75)';
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(4,8,16,0.85)';
-      ctx.lineWidth = 1;
-      ctx.stroke();
-    }
-  }
-
-  private drawBrackets(ctx: CanvasRenderingContext2D, x: number, bottom: number, st: PlateState, s: number, now: number, dead: boolean): void {
-    const box = st.box;
-    const since = now - st.aimedSince;
-    // Lock-on: brackets slam in from further out, then breathe gently.
-    const lockIn = since < 140 ? 1 - since / 140 : 0;
-    const breathe = Math.sin(now * 0.008) * 1.2;
-    const pad = 5 * s + lockIn * 14 + breathe;
-    const left = x - box.w / 2 - pad;
-    const right = x + box.w / 2 + pad;
-    const top = bottom - box.h - pad;
-    const bot = bottom + pad * 0.4;
-    const arm = 7 * s;
-    const color = dead ? this.grey : this.aimRed;
-    for (let pass = 0; pass < 2; pass++) {
-      ctx.beginPath();
-      ctx.moveTo(left, top + arm);
-      ctx.lineTo(left, top);
-      ctx.lineTo(left + arm, top);
-      ctx.moveTo(right - arm, top);
-      ctx.lineTo(right, top);
-      ctx.lineTo(right, top + arm);
-      ctx.moveTo(right, bot - arm);
-      ctx.lineTo(right, bot);
-      ctx.lineTo(right - arm, bot);
-      ctx.moveTo(left + arm, bot);
-      ctx.lineTo(left, bot);
-      ctx.lineTo(left, bot - arm);
-      if (pass === 0) {
-        ctx.strokeStyle = 'rgba(4,8,16,0.8)';
-        ctx.lineWidth = 4;
-      } else {
-        ctx.strokeStyle = color.rgba(1 - lockIn * 0.5);
-        ctx.lineWidth = 2;
-      }
-      ctx.lineCap = 'square';
-      ctx.stroke();
-    }
     ctx.lineCap = 'butt';
   }
 
-  private drawUnknown(ctx: CanvasRenderingContext2D, x: number, bottom: number, s: number, alpha: number): void {
-    const r = 10 * s;
-    const cy = bottom - r - 2 * s;
-    ctx.globalAlpha = alpha;
+  /** Three small identity-confidence dots ending at `right`; returns the x left of them. */
+  private drawConfidence(ctx: CanvasRenderingContext2D, right: number, y: number, s: number, confidence: number): number {
+    const n = confidenceDots(confidence);
+    const r = Math.max(1, 1.3 * s);
+    const step = r * 3;
+    for (let i = 0; i < 3; i++) {
+      const px = right - r - (2 - i) * step;
+      ctx.beginPath();
+      ctx.arc(px, y, r, 0, Math.PI * 2);
+      ctx.fillStyle = i < n ? TEXT_3 : BAR_TRACK;
+      ctx.fill();
+    }
+    return right - 2 * r - 2 * step - 4 * s;
+  }
+
+  /** Thin accent corner brackets around the aimed body (target lock): ease in from further out, then hold. */
+  private drawBrackets(ctx: CanvasRenderingContext2D, target: RenderTarget, st: PlateState, s: number, now: number, dead: boolean): void {
+    const b = target.body;
+    let x0 = b.head.c.x - b.head.r;
+    let y0 = b.head.c.y - b.head.r;
+    let x1 = b.head.c.x + b.head.r;
+    let y1 = b.head.c.y + b.head.r;
+    for (let k = 0; k < b.limbs.length; k++) {
+      const c = b.limbs[k];
+      x0 = Math.min(x0, c.a.x, c.b.x);
+      y0 = Math.min(y0, c.a.y, c.b.y);
+      x1 = Math.max(x1, c.a.x, c.b.x);
+      y1 = Math.max(y1, c.a.y, c.b.y);
+    }
+    for (let k = 0; k < b.torso.length; k++) {
+      const p = b.torso[k];
+      x0 = Math.min(x0, p.x);
+      y0 = Math.min(y0, p.y);
+      x1 = Math.max(x1, p.x);
+      y1 = Math.max(y1, p.y);
+    }
+    if (!(x1 > x0 && y1 > y0)) return;
+    const lockIn = 1 - easeOutCubic(clamp01((now - st.aimedSince) / 180));
+    const pad = 6 * s + lockIn * 12;
+    // Keep the top brackets clear of the nameplate's leader tick.
+    const left = Math.round(x0 - pad) + 0.5;
+    const right = Math.round(x1 + pad) - 0.5;
+    const top = Math.round(Math.max(y0 - pad, st.box.bottom + st.box.dy + 2)) + 0.5;
+    const bot = Math.round(y1 + pad) - 0.5;
+    if (bot - top < 8) return;
+    const arm = Math.min(10 * s, (right - left) / 3, (bot - top) / 3);
+    const a = ctx.globalAlpha;
+    ctx.globalAlpha = a * (0.5 + 0.3 * lockIn);
     ctx.beginPath();
-    ctx.arc(x, cy, r + 2.5, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(2,5,12,0.45)';
-    ctx.fill();
+    ctx.moveTo(left, top + arm);
+    ctx.lineTo(left, top);
+    ctx.lineTo(left + arm, top);
+    ctx.moveTo(right - arm, top);
+    ctx.lineTo(right, top);
+    ctx.lineTo(right, top + arm);
+    ctx.moveTo(right, bot - arm);
+    ctx.lineTo(right, bot);
+    ctx.lineTo(right - arm, bot);
+    ctx.moveTo(left + arm, bot);
+    ctx.lineTo(left, bot);
+    ctx.lineTo(left, bot - arm);
+    ctx.lineCap = 'butt';
+    ctx.lineJoin = 'miter';
+    // A faint dark underlay keeps the thin accent readable over light walls.
+    ctx.strokeStyle = UNDERLAY;
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.strokeStyle = dead ? this.grey.css : this.accent.css;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.globalAlpha = a;
+  }
+
+  /** Unidentified person: a small round panel with "?" and the leader tick. */
+  private drawUnknown(ctx: CanvasRenderingContext2D, x: number, bottom: number, s: number, m: PlateMetrics): void {
+    const d = Math.max(16, 20 * s);
+    const r = d / 2;
+    const cy = bottom - m.leader - r;
+    ctx.fillStyle = LEADER;
+    ctx.fillRect(Math.round(x) - 0.5, cy + r, 1, m.leader);
     ctx.beginPath();
     ctx.arc(x, cy, r, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(8,12,24,0.88)';
+    ctx.fillStyle = PANEL_BG;
     ctx.fill();
-    ctx.strokeStyle = this.unknownGrey.rgba(0.95);
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = PANEL_LINE;
+    ctx.lineWidth = 1;
     ctx.stroke();
-    const size = Math.round(Math.max(10, 13 * s));
+    const size = Math.round(Math.max(10, 12 * s));
     if (this.qGen !== this.text.generation) {
       this.qSprites.length = 0;
       this.qGen = this.text.generation;
@@ -667,7 +644,6 @@ export class NameplateRenderer {
       q = this.text.get(`q|${size}`, '?', this.qStyle);
       this.qSprites[size] = q;
     }
-    ctx.drawImage(q.canvas, x - q.w / 2, cy - q.h / 2 + 0.5, q.w, q.h);
-    ctx.globalAlpha = 1;
+    ctx.drawImage(q.canvas, x - q.w / 2, cy - q.h / 2, q.w, q.h);
   }
 }

@@ -17,7 +17,7 @@ export interface ButtonOptions {
   lockLandscape?: boolean;
 }
 
-/** A neon button. Its label lives in `.ui-btn__label` so it can be updated with setButtonLabel(). */
+/** A Graphite button. Its label lives in `.ui-btn__label` so it can be updated with setButtonLabel(). */
 export function button(label: string, opts: ButtonOptions = {}): HTMLButtonElement {
   const cls = ['ui-btn', `ui-btn--${opts.variant ?? 'ghost'}`];
   if (opts.small) cls.push('ui-btn--small');
