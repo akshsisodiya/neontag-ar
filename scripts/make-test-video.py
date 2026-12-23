@@ -4,6 +4,7 @@
 Outputs (in e2e/fixtures/):
   person.png            full-body person on a plain wall (source photo, black shirt)
   solo_landscape.png     1280x720 landscape frame, one person centred (black shirt)
+  solo_portrait.png      720x1280 upright frame, the person standing head to feet (outfit scan held upright, ADR-0038)
   duo_landscape.png      1280x720 landscape frame, two people: left = black shirt, right = red shirt
   solo_red_landscape.png 1280x720 landscape frame, the same person wearing a RED shirt
   solo_landscape.y4m     2 s @ 15 fps of solo_landscape with a slight sway
@@ -76,6 +77,14 @@ def solo_frame(person, dx=0, red=False):
     return frame
 
 
+def solo_portrait_frame(person, dx=0):
+    W, H = 720, 1280
+    frame = Image.new('RGB', (W, H), WALL)
+    p = scaled(person, 1040)
+    frame.paste(p, ((W - p.width) // 2 + dx, 160))
+    return frame
+
+
 def duo_frame(person, dx=0):
     W, H = 1280, 720
     frame = Image.new('RGB', (W, H), WALL)
@@ -133,11 +142,13 @@ def main():
     person = load_person()
     solo_frame(person).save(os.path.join(OUT, 'solo_landscape.png'))
     solo_frame(person, red=True).save(os.path.join(OUT, 'solo_red_landscape.png'))
+    solo_portrait_frame(person).save(os.path.join(OUT, 'solo_portrait.png'))
     duo_frame(person).save(os.path.join(OUT, 'duo_landscape.png'))
     n = FPS * SECONDS
     sway = [int(8 * __import__('math').sin(i / n * 6.283)) for i in range(n)]
     write_y4m([solo_frame(person, d) for d in sway], os.path.join(OUT, 'solo_landscape.y4m'))
     write_y4m([solo_frame(person, d, red=True) for d in sway], os.path.join(OUT, 'solo_red_landscape.y4m'))
+    write_y4m([solo_portrait_frame(person, d) for d in sway], os.path.join(OUT, 'solo_portrait.y4m'))
     write_y4m([duo_frame(person, d) for d in sway], os.path.join(OUT, 'duo_landscape.y4m'))
     for f in sorted(os.listdir(OUT)):
         print(f'[fixtures] {f}: {os.path.getsize(os.path.join(OUT, f)) / 1e6:.1f} MB')

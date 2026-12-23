@@ -14,6 +14,7 @@ import { calibrationColor, calibrationPrompt, cameraHelp, detectPlatform, qualit
 import { ErrorOverlay, LoadingOverlay } from '../../game/overlays';
 import { saveSignature } from '../../game/signatureStore';
 import { FULL_FRAME, LM } from '../../types';
+import { isHandheld, readTraits } from '../orientation';
 import type {
   AppContext,
   CalibrationProgress,
@@ -40,7 +41,7 @@ export interface CalibrationDebugState {
   samples: number;
   signatureLength: number;
   error: string | null;
-  /** Scanning is held (page hidden or the rotate prompt is showing). */
+  /** Scanning is held (page hidden). */
   paused: boolean;
 }
 
@@ -105,10 +106,8 @@ class CalibrateController {
   private readonly cal = new Calibration();
   private readonly viewport = new Viewport();
   private disposed = false;
-  /** Scanning is held: the page is hidden and/or the rotate prompt covers the screen (ADR-0033). */
+  /** Scanning is held: the page is hidden. */
   private paused = false;
-  private hidden = false;
-  private rotateBlocked = false;
 
   private root!: HTMLElement;
   private stage!: HTMLElement;
@@ -117,7 +116,9 @@ class CalibrateController {
   private loading!: LoadingOverlay;
   private error!: ErrorOverlay;
   private statusEl!: HTMLElement;
-  private hintEl!: HTMLElement;
+  private hintBaseEl!: HTMLElement;
+  private hintTurnEl!: HTMLElement;
+  private readonly handheld = isHandheld(readTraits());
   private ringFill!: SVGCircleElement;
   private ringText!: HTMLElement;
   private panel!: HTMLElement;
@@ -198,12 +199,14 @@ class CalibrateController {
     const ring = h('div', { class: 'nt-ring__wrap', attrs: { role: 'progressbar', 'aria-label': 'Scan progress' } }, svg, this.ringText);
 
     this.statusEl = h('div', { class: 'nt-cal__status', text: 'Starting camera…', attrs: { 'data-testid': 'cal-status', 'aria-live': 'polite' } });
-    this.hintEl = h('div', { class: 'nt-cal__hint' });
+    this.hintBaseEl = h('span', { class: 'nt-cal__hint-base' });
+    this.hintTurnEl = h('span', { text: ' Upright fits you better.', hidden: true });
+    const hint = h('div', { class: 'nt-cal__hint' }, this.hintBaseEl, this.hintTurnEl);
     this.panel = h(
       'div',
       { class: 'nt-cal__panel nt-panel', attrs: { 'data-testid': 'cal-panel' } },
       ring,
-      h('div', { class: 'nt-cal__texts' }, this.statusEl, this.hintEl),
+      h('div', { class: 'nt-cal__texts' }, this.statusEl, hint),
     );
 
     this.swatchEl = h('div', { class: 'nt-cal__swatch', attrs: { 'data-testid': 'cal-swatch' } });
@@ -256,19 +259,9 @@ class CalibrateController {
       this.d.add(() => ro.disconnect());
     }
     this.d.on(document, 'visibilitychange', () => {
-      this.hidden = document.hidden;
-      this.syncPaused();
+      if (document.hidden) this.pause();
+      else this.resume();
     });
-    // The rotate prompt hides the scan (phone held upright): stop collecting samples from frames the player cannot
-    // see or frame against the guide; a fresh scan starts when the phone is sideways again (ADR-0033).
-    this.rotateBlocked = this.ctx.orientation.blocked;
-    this.d.add(
-      this.ctx.orientation.onChange((blocked) => {
-        this.rotateBlocked = blocked;
-        this.syncPaused();
-      }),
-    );
-    this.paused = this.rotateBlocked;
     this.d.on(this.root, 'contextmenu', (e) => e.preventDefault());
     this.d.on(this.root, 'pointerdown', () => {
       this.ctx.sfx.unlock().catch(() => undefined);
@@ -532,17 +525,21 @@ class CalibrateController {
 
   private exit(): void {
     if (this.disposed) return;
+    // The next screen is landscape-only: from a tap, Android may enter fullscreen and lock it (ADR-0033 / ADR-0038).
+    void this.ctx.orientation.requestLandscape();
     this.ctx.navigate(this.returnTo === 'lobby' ? { name: 'lobby' } : { name: 'home' });
   }
 
   private updateHint(): void {
     const selfie = this.facing === 'user';
     setText(
-      this.hintEl,
+      this.hintBaseEl,
       selfie
         ? 'Prop the phone up 2–3 m away so your top and trousers are in view.'
         : 'Let a friend point this camera at you from 2–3 m away.',
     );
+    // Upright fits a standing person best; sideways works too (ADR-0038). Not for desktop windows.
+    setHidden(this.hintTurnEl, !(this.handheld && this.width > this.height));
     const label = this.flipBtn.querySelector('span');
     if (label) label.textContent = selfie ? 'Back camera' : 'Selfie camera';
     this.flipBtn.setAttribute('aria-label', selfie ? 'Use the back camera (a friend scans you)' : 'Use the selfie camera');
@@ -551,11 +548,6 @@ class CalibrateController {
   // -------------------------------------------------------------------------------------------------------
   // Visibility
   // -------------------------------------------------------------------------------------------------------
-
-  private syncPaused(): void {
-    if (this.hidden || this.rotateBlocked) this.pause();
-    else this.resume();
-  }
 
   private pause(): void {
     if (this.paused || this.disposed) return;
@@ -589,6 +581,7 @@ class CalibrateController {
     this.canvas.width = Math.round(w * dpr);
     this.canvas.height = Math.round(hh * dpr);
     this.root.dataset.orient = w > hh ? 'landscape' : 'portrait';
+    this.updateHint();
     this.draw();
   }
 

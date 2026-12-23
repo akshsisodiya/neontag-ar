@@ -195,6 +195,19 @@ describe('Calibration', () => {
     await expect(cal.result()).resolves.toMatchObject({ samples: 3 });
   });
 
+  it('turning the phone during a scan keeps the samples: one unsteady frame, then it finishes (ADR-0038)', async () => {
+    const pipe = new FakePipeline();
+    const cal = new Calibration({ samples: 4 });
+    const seen: [string, number][] = [];
+    cal.onProgress((p) => seen.push([p.status, p.fraction]));
+    const upright = uprightPose({ cx: 0.5, shoulderY: 0.3, shoulderW: 0.4, torsoH: 0.25, thighH: 0.2 });
+    cal.start(pipe);
+    for (let i = 0; i < 2; i++) pipe.emit(makeFrame([makeDetected(PERSON, RED)], i, 1280, 720));
+    for (let i = 2; i < 5; i++) pipe.emit(makeFrame([makeDetected(upright, RED)], i, 720, 1280));
+    expect(seen).toEqual([['capturing', 0.25], ['capturing', 0.5], ['hold_still', 0.5], ['capturing', 0.75], ['done', 1]]);
+    await expect(cal.result()).resolves.toMatchObject({ samples: 4 });
+  });
+
   it('stop() cancels a pending result with an AbortError, and start() retries', async () => {
     const pipe = new FakePipeline();
     const cal = new Calibration({ samples: 2 });

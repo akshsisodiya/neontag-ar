@@ -1111,7 +1111,8 @@ button {
   position: fixed;
   top: calc(var(--safe-t) + 12px);
   left: 50%;
-  z-index: 1000;
+  /* Above the rotate prompt too: "Outfit saved" after an upright scan (ADR-0038). */
+  z-index: 5001;
   width: min(92vw, 440px);
   transform: translateX(-50%);
   display: flex;
@@ -3162,6 +3163,14 @@ td.res-table__name > * + * {
     linear-gradient(90deg, rgba(255, 255, 255, 0.024) 1px, transparent 1px);
   background-size: 32px 32px;
   touch-action: none;
+  /* Shown a moment late: when Android is turning the screen itself (leaving an upright outfit scan) it never flashes. */
+  animation: rotate-prompt-in 0.15s 0.45s backwards;
+}
+
+@keyframes rotate-prompt-in {
+  from {
+    opacity: 0;
+  }
 }
 
 .rotate-prompt__art {

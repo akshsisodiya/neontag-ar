@@ -101,7 +101,7 @@ client/src/game/**       game agent     GameController, WeaponState, PracticeAut
 client/src/main.ts, client/index.html, client/public/(manifest, sw.js, icons)   app agent
 assets/blender/**        art            scripted models and effects behind the sprites in client/src/assets/ (offline, ADR-0037)
 client/dev/**            each agent its own harness page: vision.html, fx.html (dev only, not shipped)
-scripts/make-test-video.py  fixtures: e2e/fixtures/{solo_landscape,solo_red_landscape,duo_landscape,empty_room}.{png,y4m}, person.png
+scripts/make-test-video.py  fixtures: e2e/fixtures/{solo_landscape,solo_red_landscape,duo_landscape,empty_room,solo_portrait}.{png,y4m}, person.png
 e2e/**                   integration (Playwright)
 ```
 
@@ -793,7 +793,8 @@ query); the subtitle says "Score limit reached" for `kill_limit`. Bonuses off: u
 ### 7.4 Calibrate screen
 Front camera (toggle back), mirrored preview, guide skeleton (own small canvas drawing), status text per
 `CalibrationStatus`, progress ring; done → swatch + quality hint ("Good"/"Try better light") → Save
-(`signature` message, or local storage only when not in a room) → navigate back; Retry; Cancel.
+(`signature` message, or local storage only when not in a room) → navigate back; Retry; Cancel. Works with the phone
+upright (recommended by the hint) or sideways, also when it is turned during a scan (ADR-0038).
 
 ### 7.5 PWA
 `manifest.webmanifest` (name "NeonTag AR", display fullscreen, orientation landscape (ADR-0033), theme `#0D0F11`, icons 192,
@@ -879,7 +880,8 @@ tabular numbers; line icons (1.5 px stroke, round caps). Fonts bundled from `@fo
 (`scripts/make-icons.mjs`). Buttons ≥ 44 px tall; safe-area insets respected.
 
 ### 7.7 Landscape only (ADR-0033, `ui/orientation.ts`)
-The whole app (Home, Lobby, Results, outfit scan, game) is laid out for a phone held sideways; landscape is the main
+The whole app (Home, Lobby, Results, game) is laid out for a phone held sideways, except the outfit scan, which also
+works upright (ADR-0038); landscape is the main
 layout (`@media (orientation: landscape)`: two-column Home / Lobby (≥ 640 px wide: invite, outfit, settings, tips |
 match length, players — the length card in view without scrolling; one column: landscape phones (< 640 px) put the
 length card first, compact in one row, above the invite so it is tapped without scrolling, then the players;
@@ -888,7 +890,7 @@ headers, buttons, banners, toasts, sheet actions kept at the bottom of the panel
 panel in the bottom-left corner (Graphite, ADR-0035; it was bottom-right) — narrower below 720 px wide, clear of the framing guide; the canvas "ELIMINATED"
 title sized by min(10 % of the width, 12 % of the height)). Portrait rules remain for desktop windows. Checked at 568×320, 667×375, 740×360, 844×390.
 - **Lock (Android).** The manifest locks the installed app (`orientation: landscape`). In a tab, a click on a
-  button with `data-lock-landscape` (`button(…, { lockLandscape: true })`: Create, Join, Return, Practice, Scan,
+  button with `data-lock-landscape` (`button(…, { lockLandscape: true })`: Create, Join, Return, Practice,
   Ready, Start, Back to lobby) runs `OrientationGate.requestLandscape()` in the capture phase of the gesture:
   `landscapeLockPlan()` → `'fullscreen-lock'` (`requestFullscreen({ navigationUI: 'hide' })`, then
   `screen.orientation.lock('landscape')`), `'lock'` (already fullscreen / installed) or `'none'` (desktop, iOS, no
@@ -897,16 +899,18 @@ title sized by min(10 % of the width, 12 % of the height)). Portrait rules remai
   a coarse, non-hovering primary pointer) whose viewport is portrait (height > width), unless
   `screen.orientation.type` is landscape (split screen / Slide Over). While a text field has focus (soft keyboard:
   the viewport can be wider than tall in portrait), a screen type that was landscape when typing started and is
-  portrait now also counts as portrait (`ViewState.editingFrom`). Then `rotate-prompt` (z-index above sheets,
-  toasts and the update banner; opaque) shows "Turn your phone sideways" — on iOS plus `rotate-ios-hint` (turn off
+  portrait now also counts as portrait (`ViewState.editingFrom`). Then `rotate-prompt` (z-index above sheets
+  and the update banner, below toasts; opaque, fades in after 0.45 s so it does not flash while Android turns the screen) shows "Turn your phone sideways" — on iOS plus `rotate-ios-hint` (turn off
   Portrait Orientation Lock in Control Center), on Android with a usable lock plus `rotate-lock` ("Play in
   landscape", hidden after a refusal). Re-evaluated on `resize`, `orientationchange`, `screen.orientation` change,
   the portrait media query and `fullscreenchange`. Never on desktop.
 - **While shown** (`AppContext.orientation.blocked`, `<html data-rotate="prompt">`): `#app` is `inert`, the focused
   element is blurred; the game releases its triggers and ignores fire input (`firingAllowed` false, debug
   `inputBlocked`), but nothing else stops: camera, detection, match clock, connection and room session continue.
-  The outfit scan holds (pipeline and sampling stopped, debug `calibration().paused`) and starts a fresh scan once
-  the prompt hides.
+- **Outfit scan (ADR-0038).** While the route is `calibrate`, `OrientationGate.setUprightAllowed(true)`: no prompt, and where
+  the plan is `'lock'` the lock becomes `lock('any')`; leaving restores `lock('landscape')`. Chrome's `any` follows the
+  phone's auto-rotate setting: with auto-rotate off the scan stays as the system is set (usually upright). Save / Cancel call
+  `requestLandscape()`; the Scan buttons do not.
 
 ---
 
@@ -929,7 +933,7 @@ title sized by min(10 % of the width, 12 % of the height)). Portrait rules remai
   Control Center hint), none in landscape or in a portrait desktop window, a portrait moment in a lobby (room and
   session kept), in practice (the automatic rifle's held trigger released and not resuming by itself, no input, the
   game keeps running, input back afterwards), in a running online match (same player, socket open, health kept,
-  the host hits the guest afterwards) and during the outfit scan (held, then a fresh scan), joining with the
+  the host hits the guest afterwards) and the outfit scan upright and turned (fixture `solo_portrait`, ADR-0038), joining with the
   keyboard's Go key (fullscreen requested), and the 568×320 layout (no sideways overflow, main actions on screen); bonus
   targets (ADR-0034): practice (`practice-bonus.spec.ts`: claim → Nova Cannon panel with pips at 844×390 and
   568×320; the second target claimed without centring it — its screen-mode sweep brings it under the crosshair and
