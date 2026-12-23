@@ -1,13 +1,15 @@
-// Landscape-only app (SPEC §7.7, ADR-0033). The whole app — Home, Lobby, Results, the outfit scan and the game —
-// is laid out for a phone held sideways:
+// Landscape-only app (SPEC §7.7, ADR-0033). The app — Home, Lobby, Results and the game — is laid out for a
+// phone held sideways:
 // - Android: the installed app is locked by the manifest (`orientation: landscape`); in a browser tab a button
-//   that starts something (Create / Join / Practice / Scan / Start …, marked `data-lock-landscape`) asks for
+//   that starts something (Create / Join / Practice / Start …, marked `data-lock-landscape`) asks for
 //   fullscreen and then `screen.orientation.lock('landscape')` (Chrome only locks in fullscreen). Every failure is
 //   ignored: the rotate prompt below covers it.
 // - Everywhere (iPhone / iPad have no lock API; Portrait Orientation Lock keeps the page portrait even when the phone
 //   is sideways; a refused lock): while a phone / tablet shows a portrait viewport, a full-screen "Turn your phone
 //   sideways" prompt covers the app. The app under it stays mounted (a match keeps running and its session is kept)
 //   but takes no input (`#app` is inert; the game releases its triggers). Never on desktop. No software rotation.
+// - Exception (ADR-0038): the outfit scan may be used upright too. While it is shown main.ts calls
+//   `setUprightAllowed(true)`: no prompt, and a landscape lock is replaced by `lock('any')`.
 //
 // The decisions are pure functions (unit-tested); OrientationGate wires them to the DOM.
 
@@ -50,6 +52,8 @@ export interface ViewState {
    * The keyboard shortens the viewport, so a phone turned upright while typing can show a viewport wider than tall.
    */
   editingFrom?: string | null;
+  /** The current screen also works upright (the outfit scan, ADR-0038): never show the prompt. */
+  uprightAllowed?: boolean;
 }
 
 /**
@@ -58,7 +62,7 @@ export interface ViewState {
  * app is shown as it is.
  */
 export function needsRotatePrompt(v: ViewState): boolean {
-  if (!v.handheld) return false;
+  if (!v.handheld || v.uprightAllowed) return false;
   // Turned from landscape to portrait while the keyboard is up: the viewport may be wider than tall, but the screen
   // says portrait. (A portrait screen that was already portrait when typing started — e.g. the app in the
   // landscape-shaped half of a split screen — keeps the viewport rule below.)
@@ -151,6 +155,7 @@ export class OrientationGate implements OrientationApi {
   private isBlocked = false;
   /** A lock attempt from the prompt's own button failed: hide the button (the plain text stays). */
   private lockFailed = false;
+  private uprightAllowed = false;
   private raf = 0;
   /** Screen type at the last evaluation with no text field focused (see ViewState.editingFrom). */
   private idleScreenType: string | null = null;
@@ -213,6 +218,18 @@ export class OrientationGate implements OrientationApi {
   }
 
   /**
+   * The current screen may (true) or may not (false) be used upright (ADR-0038). Where the app can lock the screen
+   * without a gesture (Android: installed, or already fullscreen) the lock follows: 'any' while allowed, else landscape.
+   * `unlock()` would not do: in the installed app it returns to the manifest's landscape.
+   */
+  setUprightAllowed(allowed: boolean): void {
+    if (allowed === this.uprightAllowed) return;
+    this.uprightAllowed = allowed;
+    if (landscapeLockPlan(this.lockEnv()) === 'lock') void this.requestLandscape();
+    this.update();
+  }
+
+  /**
    * Call synchronously inside a user gesture (a click handler): fullscreen + landscape lock where the browser allows
    * it. Resolves true when the lock was applied; never rejects.
    */
@@ -222,7 +239,8 @@ export class OrientationGate implements OrientationApi {
     const so = this.win.screen.orientation as LockableOrientation;
     const lock = (): Promise<boolean> =>
       Promise.resolve()
-        .then(() => so.lock?.('landscape'))
+        // Read when the lock is applied: entering fullscreen takes a moment and the screen may have changed meanwhile.
+        .then(() => so.lock?.(this.uprightAllowed ? 'any' : 'landscape'))
         .then(
           () => true,
           () => false,
@@ -259,6 +277,7 @@ export class OrientationGate implements OrientationApi {
       handheld: isHandheld(this.traits),
       screenType,
       editingFrom: editing ? this.idleScreenType : null,
+      uprightAllowed: this.uprightAllowed,
     });
     const changed = blocked !== this.isBlocked;
     this.isBlocked = blocked;

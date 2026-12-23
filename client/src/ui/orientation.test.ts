@@ -79,6 +79,12 @@ describe('needsRotatePrompt', () => {
     expect(needsRotatePrompt({ ...phone, handheld: false, width: 360, height: 350, screenType: 'portrait-primary', editingFrom: 'landscape-primary' })).toBe(false);
   });
 
+  it('the outfit scan may be used upright: no prompt, also when turned while a field had focus', () => {
+    expect(needsRotatePrompt({ ...phone, width: 390, height: 844, uprightAllowed: true })).toBe(false);
+    expect(needsRotatePrompt({ ...phone, width: 390, height: 844, uprightAllowed: false })).toBe(true);
+    expect(needsRotatePrompt({ ...phone, width: 360, height: 350, screenType: 'portrait-primary', editingFrom: 'landscape-primary', uprightAllowed: true })).toBe(false);
+  });
+
   it('no size yet (hidden / not laid out) is not portrait', () => {
     expect(needsRotatePrompt({ ...phone, width: 0, height: 0 })).toBe(false);
     expect(needsRotatePrompt({ ...phone, width: 0, height: 800 })).toBe(false);

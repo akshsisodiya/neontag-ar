@@ -1503,6 +1503,14 @@
   border-color: var(--g-border-strong);
 }
 
+/* The narrowest phones upright (ADR-0038): the title fits between the two buttons. */
+@media (max-width: 359px) {
+  .nt-cal .nt-cal__title {
+    padding: 0 9px;
+    letter-spacing: 0.04em;
+  }
+}
+
 /* Phones sideways (ADR-0033): the status / result panel moves to the bottom-left corner (Graphite board
    Scan.html), so the person in the middle of the picture stays visible while scanning. */
 @media (orientation: landscape) and (max-height: 500px) {
@@ -1524,7 +1532,7 @@
   }
 }
 /* The smallest phones sideways (568×320, 667×375): the framing guide spans the centre ±~75 px, so the panel gets
-   narrower — a single-line status beside a smaller ring, no secondary hint, Save / Rescan stacked. */
+   narrower — a single-line status beside a smaller ring, a short hint, Save / Rescan stacked. */
 @media (orientation: landscape) and (max-height: 500px) and (max-width: 720px) {
   .nt-cal :is(.nt-cal__panel, .nt-cal__result) {
     width: min(calc(30% - var(--safe-l)), 210px);
@@ -1545,6 +1553,11 @@
     line-height: 1.15;
   }
   .nt-cal .nt-cal__hint {
+    font-size: 11px;
+    line-height: 14px;
+  }
+  /* No room for the long instructions: only "Upright fits you better." */
+  .nt-cal .nt-cal__hint-base {
     display: none;
   }
   .nt-cal .nt-cal__result {

@@ -3,6 +3,13 @@
 Newest first. One entry per working session: what was done, why, and what is next. Keep it short and link
 to ADRs / designs for details.
 
+## 2026-12-23 (#70 upright outfit scan)
+- Owner feedback from a phone: likes the new UI (#57), but the outfit scan refused an upright phone. It now works upright and
+  sideways; the rest of the app stays landscape-only. ADR-0038; SPEC §7.4 and §7.7.
+- Tests: new `solo_portrait` fake camera (run `npm run e2e:fixtures` again), two new tests in `rotate.spec.ts` replacing the
+  one that expected the scan to pause.
+- Next: owner tries the scan on the phone; polish of the assets (#68).
+
 ## 2026-12-23 (#66 rendered game assets)
 - The guns, practice drones, bonus crystal, shields and shot / impact / kill effects are now sprites rendered from scripted
   Blender models (`assets/blender/`), drawn by the same Canvas 2D engine. ADR-0037; SPEC §6 and §7.5. The weapon panel got a

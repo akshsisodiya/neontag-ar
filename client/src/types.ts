@@ -702,6 +702,7 @@ export interface Screen {
 /**
  * Landscape-only app (ADR-0033, `ui/orientation.ts`): `blocked` is true while the "Turn your phone sideways" prompt
  * covers the app (a phone / tablet showing a portrait viewport). Screens stay mounted under it but take no input.
+ * Never on the outfit scan, which also works upright (ADR-0038).
  */
 export interface OrientationApi {
   readonly blocked: boolean;

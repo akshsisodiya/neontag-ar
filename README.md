@@ -56,7 +56,7 @@ Progressive Web App (PWA). This is the first proof of concept.
   is replaced automatically when the MediaPipe runtime or a model changes. A new version shows **Update available** (never
   during a match); it applies when the player taps Update. The system back button / gesture asks before leaving a
   room instead of closing the app.
-- **Landscape only**: the whole game (home, lobby, results, outfit scan, match) is played with the phone held
+- **Landscape only** (except the outfit scan, which works best upright): the game (home, lobby, results, match) is played with the phone held
   sideways. Android locks the screen (the installed app always; in Chrome the game goes full screen and locks
   when you start something); on iPhone, and whenever the lock is not possible, a **"Turn your phone sideways"**
   screen covers the game while the phone is upright (with a hint to switch off Portrait Orientation Lock in
@@ -293,7 +293,7 @@ npm run e2e              # production build + Playwright
 - **Fixtures**: `scripts/make-test-video.py` composites MediaPipe's public sample photo into
   landscape (1280×720, as a phone held sideways delivers) `e2e/fixtures/solo_landscape` (black shirt),
   `solo_red_landscape` and `duo_landscape` (both) `.png`/`.y4m`, and draws `empty_room` (nobody in it, for the
-  practice drones);
+  practice drones); `solo_portrait` is upright (720×1280), for the outfit scan;
   the `.y4m` videos (~41 MB each) are generated, not committed.
 - The tests read game state through `window.__neontag.debug()` (see SPEC §3) and save the screenshots used in
   this README to `docs/screenshots/`.

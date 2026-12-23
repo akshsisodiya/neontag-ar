@@ -1,5 +1,5 @@
 # ADR-0033: Landscape-only app — Android lock, rotate prompt everywhere else
-- Status: Accepted
+- Status: Accepted; the outfit scan may also be used upright since ADR-0038
 - Date: 2026-12-19
 - Decided by: owner (issue #52), implemented by engineering
 - Changes: `client/public/manifest.webmanifest` (`orientation: landscape`), SPEC §7.2, §7.5, §7.6, §7.7 (new), §8;

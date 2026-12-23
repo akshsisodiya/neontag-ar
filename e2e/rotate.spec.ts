@@ -44,6 +44,22 @@ async function promptShown(page: Page): Promise<boolean> {
   });
 }
 
+/** Every element is fully inside the viewport and is what a tap at its centre hits. */
+async function expectInView(page: Page, testids: readonly string[]): Promise<void> {
+  const bad = await page.evaluate(
+    (ids) =>
+      ids.filter((id) => {
+        const el = document.querySelector(`[data-testid=${id}]`);
+        if (!el) return true;
+        const r = el.getBoundingClientRect();
+        if (r.width < 1 || r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight) return true;
+        return !el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+      }),
+    [...testids],
+  );
+  expect(bad).toEqual([]);
+}
+
 test('rotate prompt: portrait phone → prompt; sideways → app; desktop portrait → no prompt', async ({ browser }) => {
   // Android phone held upright: the prompt covers Home, with the fullscreen + lock button.
   const android = await browser.newContext({ ...ANDROID, viewport: ANDROID_PORTRAIT, baseURL: BASE_URL, deviceScaleFactor: 1 });
@@ -57,7 +73,7 @@ test('rotate prompt: portrait phone → prompt; sideways → app; desktop portra
   await expect(page.getByTestId('rotate-lock')).toBeVisible();
   await expect(page.getByTestId('rotate-ios-hint')).toBeHidden();
   expect(await promptShown(page)).toBe(true);
-  await page.waitForTimeout(300);
+  await page.waitForTimeout(900); // The prompt fades in after a short delay.
   await screenshot(page, 'rotate-prompt.png');
   // The button asks for fullscreen, then the landscape lock (which headless Chromium may refuse: ignored).
   await page.getByTestId('rotate-lock').click();
@@ -273,33 +289,78 @@ test('rotate prompt: an online match goes on while the guest holds the phone upr
   }
 });
 
-test('rotate prompt: the outfit scan pauses while the phone is upright', async () => {
+test('outfit scan: works upright and sideways, without the rotate prompt', async () => {
   let player: Player | undefined;
   try {
-    player = await launchPlayer('scan-rotate', 'solo_landscape', ANDROID_LANDSCAPE, ANDROID);
+    player = await launchPlayer('scan-upright', 'solo_portrait', ANDROID_LANDSCAPE, ANDROID);
     const page = player.page;
     await openHome(player, 'Scanner');
     await page.getByTestId('home-scan').click();
     await waitRoute(page, 'calibrate');
+    // Held upright: the scan goes on and finishes, at the first try.
+    await turn(page, ANDROID_PORTRAIT);
+    await expect(page.getByTestId('rotate-prompt')).toBeHidden();
+    await expect(page.getByTestId('cal-panel')).toContainText('Prop the phone up');
+    await expect(page.getByText('Upright fits you better')).toBeHidden();
+    await expect.poll(async () => (await calibrationState(page))?.done ?? null, { timeout: 90_000 }).toBe(true);
+    expect(await promptShown(page)).toBe(false);
+    expect((await calibrationState(page))!.paused).toBe(false);
+    await screenshot(page, 'scan-upright-result.png');
+    await expectInView(page, ['cal-cancel', 'cal-flip', 'cal-save', 'cal-retry']);
+    // Turned both ways during a second scan: it still finishes.
+    await page.getByTestId('cal-retry').click();
     await turn(page, ANDROID_LANDSCAPE);
-    // Capturing lasts only a second or two: poll fast enough not to miss it on a busy machine.
-    await expect
-      .poll(async () => (await calibrationState(page))?.status ?? null, { timeout: 90_000, intervals: [50] })
-      .toBe('capturing');
+    await expect(page.getByText('Upright fits you better')).toBeVisible();
+    await turn(page, ANDROID_PORTRAIT);
+    await expect.poll(async () => (await calibrationState(page))?.done ?? null, { timeout: 90_000 }).toBe(true);
+    // The smallest phone upright.
+    await turn(page, { width: 320, height: 568 });
+    await expectInView(page, ['cal-cancel', 'cal-flip', 'cal-save', 'cal-retry']);
+    // Saved; every other screen is still landscape-only.
+    await page.getByTestId('cal-save').click();
+    await waitRoute(page, 'home');
+    // Save asks for fullscreen + the landscape lock, like every button that leads to a landscape-only screen.
+    await expect.poll(() => page.evaluate(() => document.fullscreenElement !== null)).toBe(true);
     await turn(page, ANDROID_PORTRAIT);
     await expect(page.getByTestId('rotate-prompt')).toBeVisible();
-    await expect.poll(async () => (await calibrationState(page))?.paused ?? null).toBe(true);
-    // No samples are taken from frames the player cannot see: the scan neither moves on nor finishes.
-    const held = (await calibrationState(page))!;
-    await page.waitForTimeout(4_000);
-    const later = (await calibrationState(page))!;
-    expect(later.done).toBe(false);
-    expect(later.fraction).toBe(held.fraction);
-    // Sideways again: a fresh scan runs to the end.
     await turn(page, ANDROID_LANDSCAPE);
-    await expect(page.getByTestId('rotate-prompt')).toBeHidden();
-    await expect.poll(async () => (await calibrationState(page))?.paused ?? null).toBe(false);
-    await expect.poll(async () => (await calibrationState(page))?.done ?? null, { timeout: 90_000 }).toBe(true);
+    await expect(page.getByTestId('home-scan')).toContainText('Saved on this phone');
+    expectNoErrors([player]);
+  } finally {
+    await closePlayers([player]);
+  }
+});
+
+test('outfit scan: the installed Android app unlocks the screen for the scan and locks it again after', async () => {
+  let player: Player | undefined;
+  try {
+    player = await launchPlayer('scan-lock', 'solo_portrait', ANDROID_LANDSCAPE, ANDROID);
+    const page = player.page;
+    await page.addInitScript(() => {
+      const w = window as unknown as { __locks: string[] };
+      w.__locks = [];
+      // An installed app, on a phone that accepts the lock (headless Chromium refuses it).
+      Object.defineProperty(navigator, 'standalone', { value: true });
+      Object.defineProperty(ScreenOrientation.prototype, 'lock', {
+        configurable: true,
+        value: (o: string) => {
+          w.__locks.push(o);
+          return Promise.resolve();
+        },
+      });
+    });
+    const lastLock = (): Promise<string | null> =>
+      page.evaluate(() => (window as unknown as { __locks: string[] }).__locks.at(-1) ?? null);
+    await openHome(player, 'Scanner');
+    for (const leave of ['cancel', 'back'] as const) {
+      await page.getByTestId('home-scan').click();
+      await waitRoute(page, 'calibrate');
+      await expect.poll(lastLock).toBe('any');
+      if (leave === 'cancel') await page.getByTestId('cal-cancel').click();
+      else await page.goBack();
+      await waitRoute(page, 'home');
+      await expect.poll(lastLock).toBe('landscape');
+    }
     expectNoErrors([player]);
   } finally {
     await closePlayers([player]);

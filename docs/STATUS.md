@@ -49,12 +49,14 @@ The tasks themselves are GitHub issues #2–#44 (ADR-0016); this is only the out
 The owner handed the project to another developer. Everything is on `main` up to pull request #60, plus this
 handoff's docs.
 - **Live:** Render free plan, Singapore (ADR-0026), auto-deploys from `main`.
-- **#57 UI refresh: built (2026-12-22), awaiting review.** The owner picked direction **A · Graphite** and approved
+- **#57 UI refresh: merged (2026-12-23).** The owner picked direction **A · Graphite** and approved
   building it. The whole app now uses it (ADR-0035): Home, Lobby, Results, sheets, banners, rotate prompt, in-match
   HUD, outfit scan, every canvas effect, the app icons and theme colour; Inter / Inter Tight are bundled and
   precached. Branch `claude/issue-57-ui-refresh`; E2E screenshots in `docs/screenshots/` are regenerated.
   Needs a real-phone look (#8 / #20) before merge.
-- **#66 game asset graphics: built (2026-12-23), awaiting review.** Guns, drones, bonus crystal, shields, shots, impacts and
+- **#70 upright outfit scan: built (2026-12-23), awaiting review.** The scan works with the phone upright or sideways
+  (ADR-0038); other screens stay landscape-only. To check on Android: the installed app turns upright on the scan screen.
+- **#66 game asset graphics: merged (2026-12-23).** Guns, drones, bonus crystal, shields, shots, impacts and
   the kill effect are rendered sprites (ADR-0037). Branch `claude/issue-66-game-assets`, on top of the #57 branch.
 - **Next, in the owner's order:**
   - #57 UI refresh;

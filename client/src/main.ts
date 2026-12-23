@@ -245,6 +245,8 @@ function boot(): void {
     },
   );
   router.onChange(() => guard.sync());
+  // The outfit scan is the one screen that also works upright: a standing person fits it better (ADR-0038).
+  router.onChange((route) => orientation.setUprightAllowed(route.name === 'calibrate'));
   onSheetsChange(() => guard.sync());
   window.addEventListener('popstate', () => guard.handlePopState());
 
@@ -334,7 +336,7 @@ function boot(): void {
     });
   };
   for (const t of unlockEvents) window.addEventListener(t, unlockAudio, { capture: true, passive: true });
-  // Buttons that start something (Create / Join / Practice / Scan / Start …) carry `data-lock-landscape`: on
+  // Buttons that start something (Create / Join / Practice / Start …) carry `data-lock-landscape`: on
   // Android their tap enters fullscreen and locks the screen to landscape (ADR-0033). Capture phase: the request
   // must run inside the gesture, before the screen's own handler navigates away.
   document.addEventListener(

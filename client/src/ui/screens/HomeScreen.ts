@@ -199,7 +199,7 @@ export function createHomeScreen(ctx: ShellContext): Screen {
         variant: 'ghost',
         icon: 'shirt',
         sub: saved ? 'Saved on this phone' : 'Helps the game spot you',
-        testid: 'home-scan', lockLandscape: true,
+        testid: 'home-scan',
         onClick: () => ctx.navigate({ name: 'calibrate', returnTo: 'home' }),
       });
       if (saved) {

@@ -100,7 +100,7 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
       // --- me: outfit + team --------------------------------------------------------------------------------
       const mySwatch = h('span', { class: 'ui-swatch ui-swatch--lg', attrs: { 'aria-hidden': 'true' } });
       const myOutfitText = h('span', { class: 'lobby-me__status' });
-      const scanBtn = button('Scan', { variant: 'accent', small: true, icon: 'shirt', testid: 'lobby-scan', lockLandscape: true, onClick: () => ctx.navigate({ name: 'calibrate', returnTo: 'lobby' }) });
+      const scanBtn = button('Scan', { variant: 'accent', small: true, icon: 'shirt', testid: 'lobby-scan', onClick: () => ctx.navigate({ name: 'calibrate', returnTo: 'lobby' }) });
       const teamSeg = segmented<TeamId>({
         label: 'Your team',
         options: [
