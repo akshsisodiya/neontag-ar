@@ -34,6 +34,8 @@ export interface GameServerOptions {
   random?: Rng;
   /** Bonus test hooks (server config with NEONTAG_TEST_HOOKS=1 only). */
   bonusConfig?: BonusConfig | null;
+  /** Git commit of this build for /healthz; the release workflow waits for it (ADR-0042). */
+  commit?: string | null;
 }
 
 export interface GameServer {
@@ -114,6 +116,7 @@ export function createGameServer(opts: GameServerOptions = {}): GameServer {
         rooms: s.rooms,
         players: s.players,
         uptimeSec: Math.max(0, Math.floor((clock() - startedAt) / 1000)),
+        commit: opts.commit ?? null,
       });
       res.writeHead(200, {
         'Content-Type': 'application/json; charset=utf-8',

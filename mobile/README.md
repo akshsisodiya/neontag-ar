@@ -75,6 +75,9 @@ Settings → Game server. The default is the public server. Debug builds with Me
 
 ## Release build
 
+Testers get the app from the [GitHub releases](https://github.com/akshsisodiya/neontag-ar/releases). They are built, signed and published by a
+workflow after each merge into `main`: [`docs/release.md`](../docs/release.md). By hand, for example to try a release build on your own phone:
+
 `./gradlew :app:assembleRelease` makes an **unsigned** APK, which phones refuse to install. To sign it, give all four Gradle
 properties, for example through the environment. The key file and passwords never belong in the repository.
 
@@ -84,6 +87,10 @@ export ORG_GRADLE_PROJECT_NEONTAG_STORE_PASSWORD=...
 export ORG_GRADLE_PROJECT_NEONTAG_KEY_ALIAS=...
 export ORG_GRADLE_PROJECT_NEONTAG_KEY_PASSWORD=...
 ```
+
+Version: local builds are version code 1, `1.0.0-dev`. The release workflow passes `-PNEONTAG_VERSION_CODE=7 -PNEONTAG_VERSION_NAME=1.0.7`;
+the first two numbers have to be `NEONTAG_VERSION_LINE` in `android/gradle.properties`. A phone that has the released app refuses a build with
+another key or a lower version code: uninstall the app first.
 
 ## When something fails
 

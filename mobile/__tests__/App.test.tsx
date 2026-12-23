@@ -296,6 +296,19 @@ it('pings at once when the app comes to the front', async () => {
   expect(FakeSocket.last.sent.length).toBe(pings + 1);
 });
 
+it('shows the version that the native side gives', async () => {
+  await start();
+  await press('home-settings');
+  expect(has('settings-version')).toBe(false);
+  await act(async () => tree.unmount());
+  await act(async () => {
+    tree = renderer.create(<App versionName="1.0.7" versionCode={7} />);
+    await flush();
+  });
+  await press('home-settings');
+  expect(words()).toContain('App version 1.0.7');
+});
+
 it('changes the server and stores it', async () => {
   await start();
   await press('home-settings');

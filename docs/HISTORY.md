@@ -3,6 +3,17 @@
 Newest first. One entry per working session: what was done, why, and what is next. Keep it short and link
 to ADRs / designs for details.
 
+## 2026-12-23 (#75 Android releases)
+- Every merge into `main` that reaches players now publishes a signed APK as a GitHub release: `.github/workflows/release.yml`, tested scripts in
+  `scripts/release/`, runbook and version contract in `docs/release.md`, ADR-0042.
+- Versions come from the tags alone (`v1.0.7` = version code 7). Everything since the last release counts, so failed or cancelled runs are made
+  up for. The key is seen only by a job that signs; a changed or debug key is refused; the release appears only when the web server runs the commit.
+- `/healthz` tells the commit (`RENDER_GIT_COMMIT`). Settings in the Android app shows the version. SPEC §4.1, §9.
+- `scripts/release/create-key.sh` makes the signing key, on a computer or in a GitHub codespace.
+@@CHECKS@@
+- Docs: #67 is merged (#78) and CI is green, the first Xcode build included; the notes that said otherwise are corrected.
+- Next: the owner creates the key and starts the first release; then update an installed app from one release to the next on a phone; #76, #79.
+
 ## 2026-12-23 (#67 base of the native app)
 - The owner chose React Native (#58). New app in `mobile/`: bare React Native 0.89.1, imports the game logic from `shared/` and `client/src/`
   instead of copying it. ADR-0040, ADR-0041, SPEC §9, `docs/design/native-app.md`, `mobile/README.md`.

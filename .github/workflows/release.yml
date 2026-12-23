@@ -1,0 +1,312 @@
+# Publishes the Android app as a GitHub release after every feature that reaches main (ADR-0042, docs/release.md).
+# On a pull request that touches this pipeline or the Android project it is a rehearsal: the same jobs and scripts with a
+# throwaway key and a local server, and nothing is published.
+#
+# Values from GitHub reach the scripts only through `env`, never inside `run`: titles and names are untrusted text.
+name: Release
+
+on:
+  push:
+    branches: [main] # no `paths` here: scripts/release/plan.mjs decides from everything since the last release
+  workflow_dispatch:
+    inputs:
+      rebuild:
+        description: Release even when nothing that reaches players changed since the last release
+        type: boolean
+        default: false
+      new_key:
+        description: The signing key was lost and replaced. Everybody has to uninstall the app and install it again!
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - '.github/workflows/release.yml'
+      - 'scripts/release/**'
+      - 'mobile/android/**'
+      - 'mobile/modules/neontag-native/android/**'
+      - 'mobile/modules/neontag-native/cpp/**'
+      - 'mobile/package.json'
+      - 'mobile/package-lock.json'
+      - 'server/app.ts'
+      - 'server/config.ts'
+      - 'server/index.ts'
+
+permissions:
+  contents: read
+
+# One release at a time. When several merges wait, GitHub keeps only the newest run; it releases the others' changes too.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('release-rehearsal-{0}', github.ref) || 'release' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  COMMIT: ${{ github.sha }}
+  DRY_RUN: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  plan:
+    name: Decide
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      release: ${{ steps.plan.outputs.release }}
+      dry_run: ${{ steps.plan.outputs.dry_run }}
+      version_name: ${{ steps.plan.outputs.version_name }}
+      version_code: ${{ steps.plan.outputs.version_code }}
+      last_version_code: ${{ steps.plan.outputs.last_version_code }}
+    steps:
+      - uses: actions/checkout@1af3b93b6815bc44a9784bd300feb67ff0d1eeb3 # v6.0.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6.0.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Decide whether to release, choose the version, check the signing setup
+        id: plan
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          REBUILD: ${{ inputs.rebuild }}
+          NEW_KEY: ${{ inputs.new_key }}
+          # Only whether they exist: the secrets themselves go to the signing step alone.
+          HAS_KEYSTORE: ${{ secrets.NEONTAG_KEYSTORE_BASE64 != '' }}
+          HAS_PASSWORD: ${{ secrets.NEONTAG_KEYSTORE_PASSWORD != '' }}
+          CERT_SHA256: ${{ vars.NEONTAG_CERT_SHA256 }}
+        run: node scripts/release/plan.mjs
+
+  web:
+    name: Check web app and server
+    needs: plan
+    if: needs.plan.outputs.release == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@1af3b93b6815bc44a9784bd300feb67ff0d1eeb3 # v6.0.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6.0.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  mobile:
+    name: Check app JavaScript
+    needs: plan
+    if: needs.plan.outputs.release == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@1af3b93b6815bc44a9784bd300feb67ff0d1eeb3 # v6.0.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6.0.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            mobile/package-lock.json
+      - run: npm ci
+      - run: npm ci
+        working-directory: mobile
+      - run: npm run typecheck
+        working-directory: mobile
+      - run: npm test
+        working-directory: mobile
+
+  # Runs the code of many npm and Gradle packages, so it never sees the key: it builds an unsigned APK.
+  android:
+    name: Test and build Android
+    needs: plan
+    if: needs.plan.outputs.release == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@1af3b93b6815bc44a9784bd300feb67ff0d1eeb3 # v6.0.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6.0.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            mobile/package-lock.json
+      # Gradle runs on 21 (the last one is the default); React Native compiles with a Java 17 toolchain.
+      - uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165 # v5.0.0
+        with:
+          distribution: temurin
+          java-version: |
+            17
+            21
+          cache: gradle
+          cache-dependency-path: |
+            mobile/android/**/*.gradle
+            mobile/android/gradle/wrapper/gradle-wrapper.properties
+            mobile/modules/neontag-native/android/build.gradle
+            mobile/package-lock.json
+      - name: Install the Android SDK packages
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0" "ndk;28.2.13676358" "cmake;3.22.1"'
+      - name: Install the pose models
+        run: npm ci
+      - run: npm ci
+        working-directory: mobile
+      - name: Unit tests, lint and unsigned release APK
+        working-directory: mobile/android
+        env:
+          ORG_GRADLE_PROJECT_NEONTAG_VERSION_NAME: ${{ needs.plan.outputs.version_name }}
+          ORG_GRADLE_PROJECT_NEONTAG_VERSION_CODE: ${{ needs.plan.outputs.version_code }}
+        # The CPU types have to be those of ABIS in scripts/release/contract.mjs.
+        run: >-
+          ./gradlew :neontag-native:testDebugUnitTest :neontag-native:lintDebug :app:lintDebug :app:assembleRelease
+          -PreactNativeArchitectures=arm64-v8a,armeabi-v7a --console=plain
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: unsigned-apk
+          path: mobile/android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  # The only job that sees the key. It installs no packages.
+  sign:
+    name: Sign and verify
+    needs: [plan, web, mobile, android]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      VERSION_NAME: ${{ needs.plan.outputs.version_name }}
+      VERSION_CODE: ${{ needs.plan.outputs.version_code }}
+      LAST_VERSION_CODE: ${{ needs.plan.outputs.last_version_code }}
+    steps:
+      - uses: actions/checkout@1af3b93b6815bc44a9784bd300feb67ff0d1eeb3 # v6.0.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6.0.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165 # v5.0.0
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Install the Android build tools
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;37.0.0"'
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: unsigned-apk
+          path: unsigned
+      - name: Sign with the release key
+        if: github.event_name != 'pull_request'
+        env:
+          NEONTAG_KEYSTORE_BASE64: ${{ secrets.NEONTAG_KEYSTORE_BASE64 }}
+          NEONTAG_KEYSTORE_PASSWORD: ${{ secrets.NEONTAG_KEYSTORE_PASSWORD }}
+        run: |
+          mkdir release
+          node scripts/release/sign-apk.mjs unsigned/app-release-unsigned.apk "release/neontag-$VERSION_NAME.apk"
+      - name: Rehearsal - sign with a throwaway key, made like the real one
+        id: throwaway
+        if: github.event_name == 'pull_request'
+        run: |
+          mkdir release
+          key="$RUNNER_TEMP/throwaway-key"
+          bash scripts/release/create-key.sh "$key"
+          NEONTAG_KEYSTORE_BASE64="$(cat "$key/NEONTAG_KEYSTORE_BASE64.txt")" \
+          NEONTAG_KEYSTORE_PASSWORD="$(cat "$key/NEONTAG_KEYSTORE_PASSWORD.txt")" \
+            node scripts/release/sign-apk.mjs unsigned/app-release-unsigned.apk "release/neontag-$VERSION_NAME.apk"
+          echo "cert=$(cat "$key/NEONTAG_CERT_SHA256.txt")" >> "$GITHUB_OUTPUT"
+      - name: Remove every key file
+        if: always()
+        run: rm -rf "$RUNNER_TEMP"/neontag-key-* "$RUNNER_TEMP/throwaway-key"
+      - name: Verify what would be published
+        env:
+          CERT_SHA256: ${{ github.event_name == 'pull_request' && steps.throwaway.outputs.cert || vars.NEONTAG_CERT_SHA256 }}
+        run: >-
+          node scripts/release/verify-apk.mjs --apk "release/neontag-$VERSION_NAME.apk" --version-name "$VERSION_NAME"
+          --version-code "$VERSION_CODE" --above "$LAST_VERSION_CODE" --cert "$CERT_SHA256" --commit "$COMMIT"
+          --metadata release/neontag-release.json
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: signed-release
+          path: release/
+          if-no-files-found: error
+          retention-days: 7
+
+  web-live:
+    name: Wait for the web deploy
+    needs: [plan, sign]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      deployments: read
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@1af3b93b6815bc44a9784bd300feb67ff0d1eeb3 # v6.0.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6.0.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Wait until Render runs this commit or a newer one
+        if: github.event_name != 'pull_request'
+        env:
+          SERVER_URL: https://neontag-ar.onrender.com
+        run: node scripts/release/wait-for-web.mjs
+      - name: Rehearsal - wait for a server started here
+        if: github.event_name == 'pull_request'
+        env:
+          SERVER_URL: http://127.0.0.1:8787
+          TIMEOUT_MINUTES: 1
+        run: |
+          npm ci --ignore-scripts
+          npm run build:server
+          RENDER_GIT_COMMIT="$COMMIT" node dist/server/index.mjs &
+          server=$!
+          node scripts/release/wait-for-web.mjs
+          kill "$server"
+
+  # The only job that may write to the repository. It runs the scripts of this commit and no packages.
+  publish:
+    name: Publish
+    needs: [plan, sign, web-live]
+    if: github.event_name != 'pull_request' && needs.plan.outputs.dry_run == 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      pull-requests: read
+    steps: &publish-steps
+      - uses: actions/checkout@1af3b93b6815bc44a9784bd300feb67ff0d1eeb3 # v6.0.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6.0.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: signed-release
+          path: release
+      - name: Tag and release (a rehearsal only prints them)
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/release/publish.mjs release
+
+  rehearse:
+    name: Rehearse publishing
+    needs: [plan, sign, web-live]
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read
+    steps: *publish-steps

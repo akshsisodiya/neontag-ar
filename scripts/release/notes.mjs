@@ -1,0 +1,87 @@
+// Text of a GitHub release. Titles come from pull requests: untrusted, so they are cut and escaped.
+
+const SITE = 'https://neontag-ar.onrender.com';
+
+/** What testers have to know. Remove the first line together with the placeholder match screen (#79). */
+const LIMITS = [
+  'The app cannot shoot yet: in a match you are a target only. To play a full match, use the web app.',
+  'Pose detection in the app is new and has not been tried on many phones. Tell us what you see.',
+];
+
+/** One line of plain text for Markdown: no formatting, HTML, links or mentions. */
+export function plain(text) {
+  const line = text
+    .replace(/[\p{Cc}\p{Cf}\u2028\u2029]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const short = [...line].length > 160 ? `${[...line].slice(0, 159).join('')}…` : line;
+  return short
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/[\\`*_{}[\]|~]/g, '\\$&')
+    .replace(/@/g, '@<!-- -->')
+    .replace(/:\/\//g, ':<!-- -->//')
+    .replace(/\bwww\./gi, 'www<!-- -->.');
+}
+
+/** Title and number of the pull request, read from the message GitHub writes for a merge or squash commit. */
+export function changeFromCommit({ sha, subject, body }) {
+  const merge = /^Merge pull request #(\d+) /.exec(subject);
+  if (merge) return { number: Number(merge[1]), title: body.split('\n')[0].trim() || subject };
+  const squash = /^(.*) \(#(\d+)\)$/.exec(subject);
+  if (squash) return { number: Number(squash[2]), title: squash[1] };
+  return { number: null, title: subject, sha };
+}
+
+/** One entry per pull request that reached players. The message of the commit is used when GitHub does not know one. */
+export async function collectChanges(commits, github, log = console.log) {
+  const changes = new Map();
+  for (const commit of commits) {
+    if (!commit.app) continue;
+    let change = changeFromCommit(commit);
+    try {
+      const pulls = await github.get(`/commits/${commit.sha}/pulls`);
+      const pull = pulls.find((p) => p.merge_commit_sha === commit.sha) ?? pulls.find((p) => p.merged_at);
+      if (pull) change = { number: pull.number, title: pull.title };
+    } catch (e) {
+      log(`Pull request of ${commit.sha}: ${e.message}`);
+    }
+    changes.set(change.number ?? commit.sha, change);
+  }
+  return [...changes.values()];
+}
+
+const MAX_CHANGES = 30;
+
+export function releaseNotes({ metadata, changes, previousTag, repo }) {
+  const github = `https://github.com/${repo}`;
+  const list = changes.slice(0, MAX_CHANGES).map((c) => `- ${plain(c.title)}${c.number ? ` (#${c.number})` : ''}`);
+  if (changes.length > MAX_CHANGES) list.push(`- and ${changes.length - MAX_CHANGES} more`);
+  if (list.length === 0) list.push('- The same app, built again');
+  const compare = previousTag ? `\n\n[Every change since ${previousTag}](${github}/compare/${previousTag}...${metadata.tag})` : '';
+  return `NeonTag AR for Android, version ${metadata.versionName}. Needs Android ${metadata.minSdk === 28 ? '9' : `API ${metadata.minSdk}`} or newer. On an iPhone, use the web app: ${SITE}
+
+## What is new
+${previousTag ? '' : 'First release of the Android app.\n\n'}${list.join('\n')}${compare}
+
+## Install
+1. On the phone, tap **${metadata.apk.name}** under *Assets* below.
+2. Open the downloaded file. The first time, Android asks you to allow installs from your browser: allow it, go back, tap **Install**. Google Play Protect may offer to scan the app first.
+3. An older release is updated in place; your name and settings stay.
+
+If Android says the app was not installed, a version from another source is on the phone (for example a test build): uninstall that one first.
+
+## Good to know
+${LIMITS.map((l) => `- ${l}`).join('\n')}
+
+## Check the download
+| | |
+|---|---|
+| Version | ${metadata.versionName} (version code ${metadata.versionCode}) |
+| Size | ${(metadata.apk.size / 1e6).toFixed(1)} MB |
+| SHA-256 of the APK | \`${metadata.apk.sha256}\` |
+| SHA-256 of the signing certificate | \`${metadata.certificateSha256}\` |
+| Built from | ${metadata.commit} |
+`;
+}

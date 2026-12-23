@@ -14,7 +14,7 @@ Code: https://github.com/akshsisodiya/neontag-ar (default branch `main`; new wor
    owner action is an issue. Follow "Working from GitHub issues" below; if the owner named an issue, take it.
 3. Before changing behaviour, read the relevant section of **`SPEC.md`** (module contracts) and the ADRs in
    **`docs/decisions/`** (why things are the way they are). Proposals for upcoming work: **`docs/design/`**.
-   Product requirements: **`docs/REQUIREMENTS.md`**. Deployment: **`docs/deployment.md`**.
+   Product requirements: **`docs/REQUIREMENTS.md`**. Deployment: **`docs/deployment.md`**. Android releases: **`docs/release.md`**.
 4. Set up and check the baseline:
    ```bash
    npm install            # postinstall downloads the pose models + copies the MediaPipe WASM (needs internet)
@@ -110,9 +110,19 @@ Native app, in `mobile/` (after `npm ci` in the root **and** in `mobile/`; tools
 | `client/dev/` | Dev-only harness pages for vision, effects and gameplay (not shipped) |
 | `mobile/` | Native Android / iOS app (React Native): `src/` screens and app shell, `src/logic/index.ts` the reused web modules, `modules/neontag-native/` camera + pose detection in Kotlin, Swift and C++ |
 | `.github/workflows/mobile.yml` | CI of the native app: JS checks, Android build + tests, iOS simulator build |
+| `.github/workflows/release.yml`, `scripts/release/` | Android release after each merge that reaches players (below) |
 | `e2e/` | Playwright specs and fixtures (the `.y4m` videos are generated and git-ignored) |
-| `scripts/` | Asset download, precompression, dev runner, test-video generator |
+| `scripts/` | Asset download, precompression, dev runner, test-video generator, Android releases (`release/`) |
 | `docs/` | Status, history, requirements, decisions (ADRs), designs, deployment, process records, screenshots |
+
+## Releases of the Android app
+Runbook and contract: `docs/release.md`; reasons: ADR-0042.
+- A merge into `main` that changes what players get publishes a signed APK as GitHub release `v<line>.<version code>`, after checks and after the
+  web deploy of that commit is live. Nobody tags, uploads or raises a version code by hand. Never create or delete `v*` tags.
+- The pull request's title appears in the release text: write it so that players understand it.
+- What counts as a change for players: `isAppChange` in `scripts/release/changes.mjs`. New folders that ship need to be added there.
+- A pull request that touches the pipeline or `mobile/android/` runs a rehearsal with a throwaway key: it has to be green before the merge.
+- The signing key belongs to the owner alone (GitHub secrets). Never ask for it, print it or create a second one.
 
 ## Rules
 - **Documentation is part of "done".** Every change that alters behaviour, architecture or plans updates,
@@ -134,7 +144,7 @@ Native app, in `mobile/` (after `npm ci` in the root **and** in `mobile/`; tools
   The server validates every incoming message.
 - Mobile performance: never block the render loop on detection; no `shadowBlur` in per-frame drawing;
   canvas DPR ≤ 2; avoid per-frame allocations in hot paths.
-- Tests: colocated `*.test.ts` (vitest in node, no DOM) for logic; `mobile/__tests__` (Jest) for the native app; browser behaviour via Playwright with fake
+- Tests: colocated `*.test.ts` (in `scripts/`: `*.test.mjs`; vitest in node, no DOM) for logic; `mobile/__tests__` (Jest) for the native app; browser behaviour via Playwright with fake
   cameras. Run typecheck + tests before declaring work done.
 - Large/generated files are git-ignored and reproducible: pose models + WASM (`npm install`), E2E videos
   (`npm run e2e:fixtures`), `certs/`, `dist/`.

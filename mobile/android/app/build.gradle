@@ -21,6 +21,19 @@ if (missingSigning && missingSigning.size() < signingNames.size()) {
     throw new GradleException("Release signing is incomplete, missing: ${missingSigning.join(', ')}")
 }
 
+// Version (docs/release.md). The release workflow passes both numbers; every other build is version code 1, "<version line>.0-dev".
+def versionCodeProperty = project.findProperty("NEONTAG_VERSION_CODE")?.toString()
+def versionNameProperty = project.findProperty("NEONTAG_VERSION_NAME")?.toString()
+if ((versionCodeProperty == null) != (versionNameProperty == null)) {
+    throw new GradleException("Give both NEONTAG_VERSION_CODE and NEONTAG_VERSION_NAME, or neither")
+}
+if (versionCodeProperty != null && !(versionCodeProperty ==~ /[1-9][0-9]{0,8}/)) {
+    throw new GradleException("NEONTAG_VERSION_CODE is not a whole number from 1 to 999999999: ${versionCodeProperty}")
+}
+if (versionNameProperty != null && versionNameProperty != "${project.property('NEONTAG_VERSION_LINE')}.${versionCodeProperty}".toString()) {
+    throw new GradleException("NEONTAG_VERSION_NAME has to be <NEONTAG_VERSION_LINE>.<NEONTAG_VERSION_CODE>, not ${versionNameProperty}")
+}
+
 android {
     ndkVersion rootProject.ext.ndkVersion
     buildToolsVersion rootProject.ext.buildToolsVersion
@@ -31,8 +44,8 @@ android {
         applicationId "com.neontag.ar"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode versionCodeProperty?.toInteger() ?: 1
+        versionName versionNameProperty ?: "${project.property('NEONTAG_VERSION_LINE')}.0-dev"
     }
     signingConfigs {
         // The well-known key of the React Native template, so that debug builds from every computer update each other.

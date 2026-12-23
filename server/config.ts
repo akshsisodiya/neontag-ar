@@ -23,6 +23,8 @@ export interface ServerConfig {
    * from BONUS_FIRST_MS, BONUS_INTERVAL_MS, BONUS_FORCE_REWARD. null when the hooks are off.
    */
   bonusConfig: BonusConfig | null;
+  /** Git commit this build was made from (Render sets RENDER_GIT_COMMIT); shown by /healthz. null = unknown. */
+  commit: string | null;
 }
 
 export type ConfigResult = { ok: true; config: ServerConfig } | { ok: false; help: true } | { ok: false; error: string };
@@ -46,11 +48,18 @@ Options:
   --dev              Behind the Vite dev server (npm run dev): banner points to the Vite URLs.
   -h, --help         Show this help.
 
-Environment: PORT, HOST, STATIC_DIR, HTTPS=1, TLS_CERT, TLS_KEY, NO_QR=1
+Environment: PORT, HOST, STATIC_DIR, HTTPS=1, TLS_CERT, TLS_KEY, NO_QR=1,
+             RENDER_GIT_COMMIT (set by Render; shown by /healthz)
 Test only (never in production): NEONTAG_TEST_HOOKS=1 enables BONUS_FIRST_MS, BONUS_INTERVAL_MS
 (${TEST_DELAY_MIN_MS}-${TEST_DELAY_MAX_MS}) and BONUS_FORCE_REWARD (weapon | shield | heal, or a comma-separated list cycled per claim).`;
 
 const truthy = (v: string | undefined): boolean => v !== undefined && /^(1|true|yes|on)$/i.test(v.trim());
+
+/** A full git commit id, lower case; null for anything else, so /healthz never repeats an odd environment value. */
+export function parseCommit(raw: string | undefined): string | null {
+  const v = raw?.trim().toLowerCase() ?? '';
+  return /^[0-9a-f]{40}$/.test(v) ? v : null;
+}
 
 /** Walks up from `startDir` to the closest directory containing package.json (the project root). */
 export function findProjectRoot(startDir: string, fallback: string = process.cwd()): string {
@@ -175,5 +184,8 @@ export function parseConfig(
   if ((tlsCert === null) !== (tlsKey === null)) {
     return { ok: false, error: 'TLS_CERT and TLS_KEY must be set together' };
   }
-  return { ok: true, config: { port, host, staticDir, https, tlsCert, tlsKey, qr, dev, bonusConfig } };
+  return {
+    ok: true,
+    config: { port, host, staticDir, https, tlsCert, tlsKey, qr, dev, bonusConfig, commit: parseCommit(env.RENDER_GIT_COMMIT) },
+  };
 }
