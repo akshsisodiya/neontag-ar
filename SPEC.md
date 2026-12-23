@@ -99,6 +99,7 @@ client/src/ui/screens/GameScreen.ts       game agent
 client/src/ui/screens/CalibrateScreen.ts  game agent
 client/src/game/**       game agent     GameController, WeaponState, PracticeAuthority, HUD
 client/src/main.ts, client/index.html, client/public/(manifest, sw.js, icons)   app agent
+assets/blender/**        art            scripted models and effects behind the sprites in client/src/assets/ (offline, ADR-0037)
 client/dev/**            each agent its own harness page: vision.html, fx.html (dev only, not shipped)
 scripts/make-test-video.py  fixtures: e2e/fixtures/{solo_landscape,solo_red_landscape,duo_landscape,empty_room}.{png,y4m}, person.png
 e2e/**                   integration (Playwright)
@@ -524,68 +525,83 @@ samples — desktop / headless Chromium sends one all-null event — or a stall)
 ## 6. Effects & audio (`client/src/fx/**`, `client/src/audio/**`)
 
 Visual style: Graphite (#57, ADR-0035), tactical minimal. Matte effects with normal (`source-over`) compositing
-only, no glow and no `shadowBlur`; small cached sprites (hit mark, muzzle burst, vignette, smoke, text); crisp
+only, no glow and no `shadowBlur`; small cached sprites (rendered assets, below; vignette, text); crisp
 1–2 px lines; colours from the muted player/team/weapon palette (`shared/constants.ts`) and the canvas tokens in
 `fx/palette.ts`. Canvas text uses the bundled fonts: `'Inter Tight Variable'` (names, numbers) and
 `'Inter Variable'` (captions), fallback `system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif`; numbers
 tabular. Cached text sprites are redrawn once the fonts have loaded (`fx.fontsLoaded()`, `document.fonts`
 `loadingdone`).
 
+**Rendered assets (#66, ADR-0037).** Guns, drones, crystal and effect sheets are WebP sprites rendered offline by
+`assets/blender/` (its README is the guide). One asset = `client/src/assets/gfx/<id>.json` + `<id>.<layer>.webp`,
+collected by glob in `fx/gfx.ts`; ids `blaster`, `rifle`, `rail`, `nova`, `drone`, `crystal`, `fx`. Manifest numbers are
+fractions of the reference size (`gunReferenceSize()` for guns); a manifest also holds the muzzle point, reload pose,
+`cell` (where and when an energy cell leaves and locks in) and animation tracks.
+- `main.ts` fetches and decodes them (`gfx.load()`) when Home is up and the browser is idle; failed images are retried after
+  2 s and 8 s. The service worker precaches every `.webp` (§7.5).
+- **Never required:** muzzle position, recoil and hit logic use the manifests, which are in the bundle. While pictures are
+  missing, no gun is drawn, and drones, crystal and effects use simple line art.
+- Colours are multiplied in once per colour. `fx.prepare(color, droneColor?)` (called after `resize`) does this one picture
+  per frame for the local player's shots and, in practice, the drones, so the first shot or drone does not wait for it.
+- Memory: a gun's decoded images are freed once it is scaled for the screen and decoded again when the size changes (the
+  old copy is stretched meanwhile); the drone's images are kept only in practice; `fx.releaseSprites()` at the end of a
+  match frees everything tinted for its players. A gun that is decoded after the match began is raised into view.
+- Budget: 1.0 MB download for all sprites (`gfx.test.ts`); 40 MB for decoded images plus all overlay canvases in one match
+  at 844x390, DPR 2 (`memory.test.ts`). The weapon panel's pictures are separate (`client/src/assets/hud/`, `game/weaponPictures.ts`).
+
 `FxEngine` draws, in order, every frame:
-1. Debug skeletons (if `showSkeleton`), then practice drones (`fx/drone.ts`, targets with `drone` set, ADR-0031):
-   cached hull sprite per colour in two sizes (192 px; 512 px, built on first need, once the small one would be
-   magnified more than 2×) (matte two-tone graphite hull outlined in the drone colour, line-art arms and rotor discs,
-   a small sensor dot, teal `#8FD3CA` while aimed), all placed with
-   `setTransform` (bank = tilt towards the direction of motion); warp-in = easeOutBack scale + a thin ring; above 50 %
-   damage a spark or smoke puff every 120 ms. Then the local bonus target (`hud.bonus`, `fx/bonus.ts`
-   `BonusRenderer`, ADR-0034): a faceted octahedral crystal of matte graphite facets with crisp sand (`#E2C48F`) edges and
-   one sand dot, no halo — told apart from the coral drones by shape (no rotors), not only colour. 4 rotation
-   frames cross-faded by `spin` (2 drawImage calls), baked at the canvas DPR (≤ 2) for a 140 CSS px hull and cropped
-   to the crystal (1.15 × 1.55 hull widths: 322 × 434 px at DPR 2), so the screen-mode maximum is drawn 1:1 and a near
-   / scoped world-mode target is upscaled at most 1.6×; and a thin countdown ring (1 px; 1.5 px and firmer while aimed or claiming; at 60 %, pulsing 40–80 % at 1 Hz in the last 30 % of its life;
-   reduced motion: no spin, a static lighter colour instead of the pulse). Warp-in = easeOutBack scale + fade;
-   expiry = the grey frame shrinking over 300 ms; claim = 10 sand pixel shards + one ring wave (`fx.bonusClaimed`).
-   All bonus sprites are baked lazily at the first spawn / shield (a DPR change rebakes them): 4 + 1 crystal frames,
-   a hex shell of 256 CSS px × DPR (line widths scaled with it) and a 64 px chevron, ≈ 3.9 MB at DPR 2 and
-   ≈ 1 MB at DPR 1; no shadowBlur, no per-frame allocation.
+1. Debug skeletons (if `showSkeleton`), then practice drones (`fx/drone.ts`, targets with `drone` set, ADR-0031): a
+   rendered graphite quad with a gimballed sensor eye and smeared rotor blades. The drone colour (teal `#8FD3CA` in the
+   eye while aimed) is multiplied into its neutral `tint` / `iris` layers once per colour and size; 6-7 `drawImage`
+   calls each, placed with `setTransform` (bank = tilt towards the direction of motion); warp-in = easeOutBack scale +
+   a thin ring; above 50 % damage a spark or smoke puff every 120 ms. Then the local bonus target (`hud.bonus`,
+   `fx/bonus.ts` `BonusRenderer`, ADR-0034): a rendered sand-gold crystal in a slim graphite cradle, told apart from
+   the drones by shape (no rotors), not only by colour. It repeats every 60 degrees: its frames are one sixth of a turn,
+   drawn as two cross-faded pictures by `spin` plus the still cradle (half-size copies for small targets). A thin
+   countdown ring (2 px on a dark underline, 2.5 px while aimed or claiming, pulsing at 1 Hz in the last 30 % of its
+   life; reduced motion: no spin, a static lighter colour instead of the pulse). Warp-in = easeOutBack scale + fade;
+   expiry = shrinking and fading over 300 ms; claim = 10 sand shards + one ring wave (`fx.bonusClaimed`).
 2. Per target: body hit flash (a brief matte tint of the attacker colour at about 16 %, normal blending, 150 ms);
-   hit marks (a crisp ring and dot in the shooter colour attached by anchor, held then faded over 1.5 s); spawn
-   protection when `label.protected`: a hairline teal ellipse with a faint fill around head + torso (ripple when
-   blocked). Bonus shield (`label.shield`, people only): a hairline teal (`#8FD3CA`) hex shell over head + torso
-   (slow breathing), firmer for 250 ms after an absorbed hit (`fx.shieldHit`: ring + sparks; 8 shards when it broke).
+   hit marks (a small scorched mark in the shooter colour attached by anchor, held then faded over 1.5 s; a miss
+   leaves no mark, because nothing ties it to the wall when the phone turns). Shields (`fx/shield.ts`): one look for
+   spawn protection (`label.protected`) and the bonus shield (`label.shield`, people only): small bevelled glass plates
+   in a hex grid, as a segmented rim fitted to head, trunk and legs with nothing over the body; a hit lights up plates
+   of the same grid running outwards (`fx.shieldHit`; 8 shards when it broke).
 3. Nameplates above `body.headTop`: a dark translucent rounded panel with a hairline border; name in Inter Tight
    600, letter-spaced, after a player-colour dot (ally: green chevron; dummy: target ring; spawn protection: teal
    hexagon outline); a white 4 px health bar (near-white → sand → coral as it drops) with 1 px segment cuts every
    25 HP and a coral "damage ghost" that drains ~400 ms after a hit; small identity-confidence dots; a 1 px leader
    tick down to the head; size scaled by `clamp(body.scale/90, 0.6, 1.35)`;
    position smoothed. Dead: grey bar + "ELIMINATED · Ns". Unidentified: small grey "?" pill.
-   Aimed target: thin accent corner brackets (about 50 % alpha) around the body's bounding box. Allies: no bracket. Dummies (practice): "DUMMY n";
+   Aimed target: thin accent corner brackets (about 50 % alpha) around the body's bounding box. Allies and drones (their eye turns teal): no bracket. Dummies (practice): "DUMMY n";
    drones: "DRONE n". Bonus marks (ADR-0034): a thin teal shield bar under the health bar (shield HP share, dimming as
    its time runs out) plus a line shield glyph (`label.shield`), and a "NOVA" tag on a small sand panel
    (`label.special`; sprite cached per plate).
-4. Particles (matte, batched per colour: thin streaks, small squares and dots, thin rings; kills dissolve into
-   about 120 small squares), tracers (short thin streaks, 1.4–2.4 px, in the shooter colour at 75 % with a light
-   hairline core, 90–160 ms; the rail draws the full line), floating damage numbers in Inter Tight 600
-   (rise + fade 800 ms; headshot = bigger, sand, "HEADSHOT"), opponent muzzle bursts at `body.hands`; kill stamp
+4. Particles (matte, batched per colour: thin streaks, small squares and dots, thin rings), tracers (a rendered bolt in
+   the shooter colour, 90-160 ms; the rail draws a beam along the full line), one impact burst per weapon that throws its
+   spray back towards the shooter, floating damage numbers in Inter Tight 600
+   (rise + fade 800 ms; headshot = bigger, sand, "HEADSHOT"), opponent muzzle bursts at `body.hands`; an eliminated
+   player's silhouette is hatched and dissolved by a line running over the body, clipped to it on the main canvas; kill stamp
    "ELIMINATED" on a small dark panel with a coral underline ("DESTROYED" + an extra ring for a drone). Then
    `hud.pointers`: a small dark round panel with a line chevron for each active pointer to an off-screen drone; a
    pointer with `kind: 'bonus'` is sand with a small diamond and a progress arc (`progress` = the bonus target's
    life left). The Nova Cannon's tracer and impact are sand whatever the player colour.
 5. Crosshair at screen centre: a thin white gapped cross, a teal centre dot and a dashed ring in the state colour
    that closes in when locked (idle `#F1F3F4`, enemy `#8FD3CA` + "LOCKED · NAME" on a small dark panel, ally
-   `#9FD39A`, unknown `#9AA3AA`, blocked `#8FB6EE`, bonus `#E2C48F` + "◆ BONUS"), a hairline reload ring, thin hit
+   `#9FD39A`, unknown `#9AA3AA`, blocked `#8FD3CA` (the shield tone; blue is a team colour), bonus `#E2C48F` + "◆ BONUS"), a hairline reload ring, thin hit
    marker "X" (white; sand for headshots; coral + larger on kill; a teal diamond when a bonus shield absorbed the whole hit — `confirmHit(hit, damage, killed, shielded)`).
 6. First-person weapon in the bottom-right corner (mirrored to the bottom-left when `hud.leftHanded`, matching the
-   mirrored HUD buttons; slightly smaller on landscape screens): three distinct procedurally drawn guns (pistol, rifle,
-   rail; the Nova Cannon is the lance frame in its sand finish, baked on first use) with matte graphite bodies,
-   hairline edge highlights and one small detail in the weapon accent colour; recoil kick, a short crisp muzzle burst at the
-   barrel tip, reload dip/rotate animation, switch lower/raise. Hidden when zoom > 1 (scope vignette instead:
+   mirrored HUD buttons; slightly smaller on landscape screens): four pre-rendered guns (pistol, rifle, rail, Nova
+   Cannon), each a stack of layers scaled once for the screen (`fx/gun.ts`): matte graphite with one small detail in the
+   weapon accent colour; the manifest's tracks move the parts (slide kick, energy-cell swap on reload); recoil kick, a
+   short muzzle burst at the barrel tip that lights the gun for a moment, reload dip, switch lower/raise. Reduced motion:
+   the parts keep still. No gun is drawn until its pictures are decoded. Hidden when zoom > 1 (scope vignette instead:
    graphite-tinted circular vignette with a hairline accent rim and reticle ticks).
 7. Screen effects (all normal blending): a subtle coral damage vignette plus a short attacker-colour edge tint
    (intensity by damage), shake (offset applied to the whole overlay drawing for 250 ms), low-health edges, spawn
    protection: faint teal edges; respawn: soft fade plus one thin teal ring; death: graphite tint plus "ELIMINATED"
    in Inter Tight with a 1 px coral underline; while the local player has a bonus shield (`hud.shield` = its life
-   0..1) a faint teal edge, and a soft teal edge flash + light shake (no red) when it absorbs a hit
+   0..1) a frame of the same shield plates along the screen edges, and a soft teal edge flash + light shake (no red) when it absorbs a hit
    (`fx.shieldTaken`).
 
 The local `fire()` must look great even when the network is slow: the predicted impact is drawn immediately;
@@ -787,7 +803,7 @@ navigations to app routes — extension-less paths and `/index.html` — answere
 `VERSION`, so each release installs a new worker and drops the previous shell cache; skip `/ws`). The model cache
 is `neontag-models-${MODEL_VERSION}`, where the build stamps `MODEL_VERSION` = hash of the tasks-vision version and
 the shipped `/mediapipe/` + `/models/` bytes: it survives ordinary releases and is replaced when the runtime or a
-model changes. Install also precaches `PRECACHE` = every built JS/CSS file and the bundled `.woff2` fonts, including the
+model changes. Install also precaches `PRECACHE` = every built JS/CSS file and the bundled `.woff2` fonts and `.webp` game sprites (ADR-0037), including the
 lazily loaded vision chunks (ADR-0022; helpers in `client/src/ui/swBuild.ts`); install fails (and the half-filled shell cache is
 deleted) when `/`, a file it references or a `PRECACHE` file cannot be stored, so the browser retries at its next
 update check (icons and the manifest are optional). iOS meta tags (`apple-mobile-web-app-capable`,

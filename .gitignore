@@ -18,3 +18,8 @@ certs/
 *.tfplan
 *.tfvars
 crash.log
+# Blender environment for the game sprites (assets/blender/README.md)
+.venv-blender/
+
+# Python bytecode of the Blender asset scripts
+__pycache__/

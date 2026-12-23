@@ -1,37 +1,70 @@
-// First-person weapon view: bakes each gun model (gunModel.ts) into one matte sprite for the current screen size
-// (Graphite, #57: no glow layer), then animates it every frame with cheap 2D transforms (idle sway, recoil springs,
-// a short muzzle burst, reload dip, switch lower/raise, death drop).
+// First-person weapon view. Each weapon is a stack of pre-rendered layers (gfx.ts, #66: body, slide, energy cell, ...),
+// scaled once for the current screen size and animated with cheap 2D transforms: the whole gun (idle sway, recoil
+// springs, reload dip, switch lower/raise, death drop) and each layer by the tracks in its manifest (slide kick, cell
+// swap). While the sprites of a weapon are loading, or when they failed, no gun is drawn, but everything that hangs on
+// it (muzzle position, recoil, burst, tracer origin) works from the manifest, which is part of the bundle.
+//
+// The decoded images are given back once a gun is copied into its canvases (about 9 MB for all guns). A change of the
+// screen size decodes them again; until then the old copies are drawn stretched.
 //
 // The sprite is placed so that its projection centre lies on the screen centre: the barrel then
 // converges on the crosshair by perspective alone, exactly like a gun held in front of the camera.
 
-import { BONUS_WEAPONS, WEAPONS, WEAPON_IDS, WEAPON_SWITCH_MS } from '../../../shared/constants';
-import type { AnyWeaponId, WeaponId } from '../../../shared/constants';
-import { isBonusWeaponId, weaponDef } from '../../../shared/rules';
+import { BONUS_WEAPONS, WEAPONS, WEAPON_SWITCH_MS } from '../../../shared/constants';
+import type { AnyWeaponId } from '../../../shared/constants';
 import type { HudRenderState, Vec2 } from '../types';
 import type { CanvasFactory } from './canvas';
-import { get2d } from './canvas';
+import { freeCanvas, get2d } from './canvas';
 import type { ColorEntry, ColorTable } from './color';
 import type { Spring } from './easing';
 import { clamp, clamp01, easeInCubic, easeInOutCubic, easeOutCubic, springStep } from './easing';
-import { buildGunModel, drawGunBody, modelBounds, placePoint, project, shadeModel } from './gunModel';
+import type { GfxKey, GfxLayer, GfxManifest, GfxPose, GfxStore } from './gfx';
+import { bakeGfx, createGfxPose, gfx, sampleTrack, trackEnd } from './gfx';
 import type { Rng } from './rng';
 import type { SpriteCache } from './sprites';
+import { drawSheet } from './sprites';
 
-interface GunSprite {
-  body: HTMLCanvasElement;
-  /** Sprite size in CSS px. */
+/** One layer, scaled for the screen. All positions in CSS px relative to the projection centre. */
+interface GunLayer {
+  image: HTMLCanvasElement;
+  x: number;
+  y: number;
   w: number;
   h: number;
-  /** Projection centre (vanishing point of the barrel) inside the sprite (CSS px). */
-  ppX: number;
-  ppY: number;
-  /** Grip pivot and muzzle inside the sprite (CSS px). */
+  pivotX: number;
+  pivotY: number;
+  rest: number;
+  hideMirrored: boolean;
+  /** See GfxLayer.plane. */
+  plane: GfxLayer['plane'] | null;
+  fire: readonly GfxKey[] | null;
+  reload: readonly GfxKey[] | null;
+  idle: readonly GfxKey[] | null;
+  /** The part near the muzzle as the flash lights it (null: too far away). */
+  lit: { image: HTMLCanvasElement; x: number; y: number; w: number; h: number } | null;
+}
+
+interface GunSprite {
+  /** Draw order, bottom first. */
+  layers: GunLayer[];
+  /** Grip pivot and muzzle relative to the projection centre = vanishing point of the barrel (CSS px). */
   gripX: number;
   gripY: number;
   muzzleX: number;
   muzzleY: number;
+  /** Where and when (reload progress) the energy cell leaves and enters the gun (see GfxManifest.cell). */
+  cell: { x: number; y: number; out: number; in: number } | null;
+  /** Movement of the whole gun at the bottom of a reload. */
+  pose: { dipX: number; dipY: number; rot: number };
+  /** Copied from the images at this size; false: `layers` is empty, or a stretched copy of another size. */
+  ready: boolean;
 }
+
+/** Reload movement of a gun without its own pose. */
+const DEFAULT_POSE = { dipX: 0.06, dipY: 0.34, rot: -0.42 };
+/** Muzzle and grip of a gun without a manifest (cannot happen in a build): a hand's width below and right of the centre. */
+const DEFAULT_MUZZLE = [0.17, 0.35] as const;
+const DEFAULT_GRIP = [0.45, 0.82] as const;
 
 interface RecoilProfile {
   /** Peak backwards kick as a fraction of the gun reference size. */
@@ -40,23 +73,28 @@ interface RecoilProfile {
   rise: number;
   stiffness: number;
   damping: number;
-  /** Muzzle flash size (fraction of reference size) and lifetime (ms). */
+  /** Muzzle burst: drawn frame width (fraction of reference size) and lifetime (ms). */
   flashSize: number;
   flashMs: number;
 }
 
 const RECOIL: Record<AnyWeaponId, RecoilProfile> = {
-  blaster: { kick: 0.07, rise: 0.11, stiffness: 340, damping: 24, flashSize: 0.2, flashMs: 60 },
-  rifle: { kick: 0.045, rise: 0.05, stiffness: 560, damping: 34, flashSize: 0.16, flashMs: 45 },
-  rail: { kick: 0.13, rise: 0.2, stiffness: 150, damping: 15, flashSize: 0.3, flashMs: 90 },
+  blaster: { kick: 0.07, rise: 0.11, stiffness: 340, damping: 24, flashSize: 0.46, flashMs: 75 },
+  rifle: { kick: 0.045, rise: 0.05, stiffness: 560, damping: 34, flashSize: 0.4, flashMs: 60 },
+  rail: { kick: 0.13, rise: 0.2, stiffness: 150, damping: 15, flashSize: 0.52, flashMs: 120 },
   // Bonus weapon (ADR-0034): a heavy, slow push rather than a snap.
-  nova: { kick: 0.11, rise: 0.15, stiffness: 170, damping: 17, flashSize: 0.28, flashMs: 100 },
+  nova: { kick: 0.11, rise: 0.15, stiffness: 170, damping: 17, flashSize: 0.56, flashMs: 130 },
 };
 
-/** Geometry a weapon is built from: the Nova Cannon (ADR-0034) is the lance frame with its sand accent. */
-function modelOf(id: AnyWeaponId): WeaponId {
-  return isBonusWeaponId(id) ? 'rail' : id;
-}
+const ALL_WEAPONS = Object.keys(RECOIL) as AnyWeaponId[];
+
+const MUZZLE_SHEET = { blaster: 'muzzle-blaster', rifle: 'muzzle-rifle', rail: 'muzzle-rail', nova: 'muzzle-nova' } as const;
+
+/** The flash lights the gun this long (ms) and this far from the muzzle (fraction of the reference size). */
+const LIT_MS = 55;
+/** Reduced motion: how long a gun that was loaded late takes to fade in (ms). */
+const FADE_IN_MS = 150;
+const LIT_RADIUS = 0.34;
 
 /**
  * Gun reference size for a screen (CSS px). Landscape screens get a smaller gun (down to 0.5 x the height from a
@@ -89,6 +127,12 @@ export function switchShowsNew(p: number): boolean {
   return p >= 0.5;
 }
 
+/** A layer drawn `k` times as large from the same picture. */
+function stretch(l: GunLayer, k: number): GunLayer {
+  const lit = l.lit && { image: l.lit.image, x: l.lit.x * k, y: l.lit.y * k, w: l.lit.w * k, h: l.lit.h * k };
+  return { ...l, x: l.x * k, y: l.y * k, w: l.w * k, h: l.h * k, pivotX: l.pivotX * k, pivotY: l.pivotY * k, lit };
+}
+
 export class GunView {
   private readonly sprites = new Map<AnyWeaponId, GunSprite>();
   private w = 0;
@@ -102,9 +146,23 @@ export class GunView {
   private flashT0 = -Infinity;
   private flashWeapon: AnyWeaponId = 'blaster';
   private flashRot = 0;
+  /** Where the shot goes: the burst points there (NaN: at the crosshair). */
+  private aimX = NaN;
+  private aimY = NaN;
+  /** Strength of the flash light on the gun this frame. */
+  private litK = 0;
+  /** Start and current opacity of the fade-in (see FADE_IN_MS). */
+  private fadeT0 = -Infinity;
+  private fade = 1;
   private lastFireT = -Infinity;
   private reloadT0 = -Infinity;
   private reloadMs = 0;
+  /** Reload progress of this frame (null = not reloading). */
+  private reloadP: number | null = null;
+  private cueP = 0;
+  private reducedMotion = false;
+  private gfxVersion = -1;
+  private readonly pose: GfxPose = createGfxPose();
   private switchT0 = -Infinity;
   private switchFrom: AnyWeaponId = 'blaster';
   private switchTo: AnyWeaponId = 'blaster';
@@ -124,6 +182,7 @@ export class GunView {
     private readonly colors: ColorTable,
     private readonly spritesCache: SpriteCache,
     private readonly rng: Rng,
+    private readonly store: GfxStore = gfx,
   ) {
     this.accents = {
       blaster: colors.get(WEAPONS.blaster.accent),
@@ -134,58 +193,150 @@ export class GunView {
   }
 
   resize(w: number, h: number, dpr: number): void {
-    if (w === this.w && h === this.h && dpr === this.dpr && this.sprites.size > 0) return;
+    const ref = gunReferenceSize(w, h);
+    const same = ref === this.ref && dpr === this.dpr;
     this.w = w;
     this.h = h;
+    if (w <= 0 || h <= 0 || (same && this.sprites.size > 0)) return;
     this.dpr = dpr;
-    this.ref = gunReferenceSize(w, h);
-    this.sprites.clear();
-    if (w <= 0 || h <= 0) return;
-    // Bake all three up front so a weapon switch never hitches (bonus weapons: on first use, see sprite()).
-    for (const id of WEAPON_IDS) this.sprites.set(id, this.bake(id));
+    this.ref = ref;
+    // All of them up front, so a switch or a bonus weapon never costs a frame. The copies are smaller than the images.
+    for (const id of ALL_WEAPONS) this.rebake(id);
+    this.gfxVersion = this.store.version;
   }
 
-  /** The baked sprite of a weapon; a bonus weapon is baked the first time it is shown. */
-  private sprite(id: AnyWeaponId): GunSprite | undefined {
-    let sp = this.sprites.get(id);
-    if (!sp && isBonusWeaponId(id) && this.w > 0 && this.h > 0) {
-      sp = this.bake(id);
-      this.sprites.set(id, sp);
+  private rebake(id: AnyWeaponId): void {
+    const old = this.sprites.get(id);
+    const sp = this.bake(id, old?.layers);
+    this.sprites.set(id, sp);
+    if (sp.ready && old) {
+      for (const l of old.layers) {
+        freeCanvas(l.image);
+        freeCanvas(l.lit?.image);
+      }
     }
-    return sp;
   }
 
-  private bake(id: AnyWeaponId): GunSprite {
-    const model = buildGunModel(modelOf(id), weaponDef(id).accent);
+  /** Swaps in rendered sprites that finished loading after resize(): one weapon per frame. */
+  private refreshSprites(now: number): void {
+    if (this.gfxVersion === this.store.version) return;
+    for (const [id, sp] of this.sprites) {
+      if (sp.ready || !this.store.ready(id)) continue;
+      this.rebake(id);
+      // A gun that was not there yet is raised into view instead of popping up.
+      if (sp.layers.length === 0 && id === this.shown && now - this.switchT0 >= WEAPON_SWITCH_MS) {
+        if (this.reducedMotion) this.fadeT0 = now;
+        else {
+          this.switchFrom = id;
+          this.switchTo = id;
+          this.switchT0 = now - WEAPON_SWITCH_MS * 0.5;
+        }
+      }
+      return;
+    }
+    this.gfxVersion = this.store.version;
+  }
+
+  /**
+   * Places a weapon on this screen and scales its pre-rendered layers. While they are not decoded, `old` (the layers of
+   * another screen size) stands in.
+   */
+  private bake(id: AnyWeaponId, old: readonly GunLayer[] = []): GunSprite {
+    const m = this.store.manifest(id);
     const G = this.ref;
-    const focal = model.focal * G;
-    const b = modelBounds(model, focal);
-    const pad = Math.ceil(0.06 * G);
-    const w = Math.ceil(b.maxX - b.minX + pad * 2);
-    const h = Math.ceil(b.maxY - b.minY + pad * 2);
-    const ox = -b.minX + pad;
-    const oy = -b.minY + pad;
-    const faces = shadeModel(model, focal, ox, oy);
-    const dpr = this.dpr;
-
-    const body = this.create(w * dpr, h * dpr);
-    const bctx = get2d(body);
-    bctx.scale(dpr, dpr);
-    drawGunBody(bctx, faces, Math.max(0.75, G / 260));
-
-    const v = { x: 0, y: 0, z: 0 };
-    const p = { x: 0, y: 0 };
-    placePoint(model.muzzle, model.placement, v);
-    project(v, focal, ox, oy, p);
-    const muzzleX = p.x;
-    const muzzleY = p.y;
-    placePoint(model.grip, model.placement, v);
-    project(v, focal, ox, oy, p);
-    return { body, w, h, ppX: ox, ppY: oy, gripX: p.x, gripY: p.y, muzzleX, muzzleY };
+    const [gx, gy] = m?.points.grip ?? DEFAULT_GRIP;
+    const [mx, my] = m?.points.muzzle ?? DEFAULT_MUZZLE;
+    const ready = this.store.ready(id);
+    const cell = m?.cell;
+    let layers: GunLayer[] = [];
+    if (m && ready) {
+      layers = this.bakeLayers(id, m, [mx, my]);
+      this.store.release(id);
+    } else {
+      this.store.request(id);
+      const k = old.length > 0 && m ? (m.layers[0].w * G) / old[0].w : 1;
+      layers = old.map((l) => stretch(l, k));
+    }
+    return {
+      layers,
+      gripX: gx * G,
+      gripY: gy * G,
+      muzzleX: mx * G,
+      muzzleY: my * G,
+      cell: cell ? { x: cell.at[0] * G, y: cell.at[1] * G, out: cell.out ?? Infinity, in: cell.in } : null,
+      pose: m?.pose ?? DEFAULT_POSE,
+      ready,
+    };
   }
 
-  /** Local shot: kick the springs and start the muzzle flash. */
-  fire(weapon: AnyWeaponId, now: number): void {
+  private bakeLayers(id: AnyWeaponId, m: GfxManifest, muzzle: readonly [number, number]): GunLayer[] {
+    const G = this.ref;
+    const layers: GunLayer[] = [];
+    const copies = new Map<string, HTMLCanvasElement>();
+    for (const l of m.layers) {
+      const img = this.store.image(l);
+      if (!img) continue;
+      const w = l.w * G;
+      const h = l.h * G;
+      // Two layers may show the same picture (a cell in place and the same one flying free).
+      const image = copies.get(l.file) ?? bakeGfx(this.create, img, l, w * this.dpr, h * this.dpr);
+      copies.set(l.file, image);
+      layers.push({
+        image,
+        x: l.x * G,
+        y: l.y * G,
+        w,
+        h,
+        pivotX: l.pivot[0] * G,
+        pivotY: l.pivot[1] * G,
+        rest: l.rest,
+        hideMirrored: l.hideMirrored === true,
+        plane: l.plane ?? null,
+        fire: l.fire ?? null,
+        reload: l.reload ?? null,
+        idle: l.idle ?? null,
+        lit: l.rest > 0 ? this.bakeLit(image, l.x * G, l.y * G, w, h, muzzle, this.accents[id]) : null,
+      });
+    }
+    return layers;
+  }
+
+  /** The part of a layer near the muzzle, brightened by the discharge: its own shading, dodged with the accent colour. */
+  private bakeLit(image: HTMLCanvasElement, x: number, y: number, w: number, h: number, muzzle: readonly [number, number], accent: ColorEntry): GunLayer['lit'] {
+    const r = LIT_RADIUS * this.ref;
+    const mx = muzzle[0] * this.ref;
+    const my = muzzle[1] * this.ref;
+    const x0 = Math.max(x, mx - r);
+    const y0 = Math.max(y, my - r);
+    const cw = Math.min(x + w, mx + r) - x0;
+    const ch = Math.min(y + h, my + r) - y0;
+    if (cw < 2 || ch < 2) return null;
+    const dpr = this.dpr;
+    const canvas = this.create(Math.ceil(cw * dpr), Math.ceil(ch * dpr));
+    const g = get2d(canvas);
+    const put = (): void => g.drawImage(image, x - x0, y - y0, w, h);
+    g.scale(dpr, dpr);
+    put();
+    for (const [color, reach] of [
+      [accent.rgba(0.8), 1],
+      ['rgba(250,251,247,0.55)', 0.5],
+    ] as const) {
+      const light = g.createRadialGradient(mx - x0, my - y0, 0, mx - x0, my - y0, r * reach);
+      light.addColorStop(0, color);
+      light.addColorStop(1, 'rgba(0,0,0,0)');
+      g.globalCompositeOperation = 'color-dodge';
+      g.fillStyle = light;
+      g.fillRect(0, 0, cw, ch);
+    }
+    g.globalCompositeOperation = 'destination-in';
+    put();
+    return { image: canvas, x: x0, y: y0, w: Math.ceil(cw * dpr) / dpr, h: Math.ceil(ch * dpr) / dpr };
+  }
+
+  /** Local shot towards (aimX, aimY): kick the springs and start the muzzle flash. */
+  fire(weapon: AnyWeaponId, now: number, aimX = NaN, aimY = NaN): void {
+    this.aimX = aimX;
+    this.aimY = aimY;
     const r = RECOIL[weapon];
     const omega = Math.sqrt(r.stiffness);
     // Velocity impulse that peaks near the profile's kick/rise for this spring.
@@ -222,6 +373,9 @@ export class GunView {
   /** Advances animation state and computes the current transform. */
   update(now: number, dt: number, hud: HudRenderState): void {
     this.mirrored = hud.leftHanded === true;
+    this.reducedMotion = hud.reducedMotion === true;
+    this.refreshSprites(now);
+    this.fade = this.reducedMotion ? clamp01((now - this.fadeT0) / FADE_IN_MS) : 1;
     const prof = RECOIL[this.recoilWeapon];
     springStep(this.kick, dt, prof.stiffness, prof.damping);
     springStep(this.rise, dt, prof.stiffness, prof.damping);
@@ -255,11 +409,12 @@ export class GunView {
     // Reload progress.
     let reloadP: number | null = hud.reloading;
     if (reloadP === null && now - this.reloadT0 < this.reloadMs) reloadP = (now - this.reloadT0) / this.reloadMs;
+    this.reloadP = reloadP !== null ? clamp01(reloadP) : null;
     const dip = reloadP !== null ? reloadDip(clamp01(reloadP)) : 0;
     // Small upward jolt as the new cell slots in.
     const jolt = reloadP !== null ? Math.exp(-Math.pow((reloadP - 0.56) / 0.05, 2)) : 0;
 
-    const sprite = this.sprite(this.shown);
+    const sprite = this.sprites.get(this.shown);
     this.visible = !!sprite && hud.showWeapon && hud.zoom <= 1.001 && this.drop.x < 0.98;
     if (!sprite) return;
 
@@ -268,8 +423,8 @@ export class GunView {
     const cx = this.w / 2;
     const cy = this.h / 2;
     // Rest pose: projection centre on the screen centre (see header comment).
-    const restX = cx - sprite.ppX + sprite.gripX;
-    const restY = cy - sprite.ppY + sprite.gripY;
+    const restX = cx + sprite.gripX;
+    const restY = cy + sprite.gripY;
     // "Backwards" (towards the shooter) on screen = away from the vanishing point through the grip.
     let backX = restX - cx;
     let backY = restY - cy;
@@ -277,16 +432,16 @@ export class GunView {
     backX /= backLen;
     backY /= backLen;
 
-    // Idle breathing sway (stronger while not shooting).
-    const calm = clamp01((now - this.lastFireT - 300) / 700);
+    // Idle breathing sway (stronger while not shooting; none with reduced motion).
+    const calm = this.reducedMotion ? 0 : clamp01((now - this.lastFireT - 300) / 700);
     const swayX = Math.sin(t * 1.3) * 1.6 * calm;
     const swayY = Math.sin(t * 2.1) * 2.2 * calm;
     const swayRot = Math.sin(t * 0.9) * 0.006 * calm;
 
     const back = this.kick.x;
-    this.px = restX + swayX + backX * back + dip * 0.06 * G;
-    this.py = restY + swayY + backY * back + dip * 0.34 * G - jolt * 0.035 * G + switchLower * 0.95 * G + this.drop.x * 1.1 * G;
-    this.rot = swayRot + this.rise.x - dip * 0.42 + switchLower * 0.3;
+    this.px = restX + swayX + backX * back + dip * sprite.pose.dipX * G;
+    this.py = restY + swayY + backY * back + dip * sprite.pose.dipY * G - jolt * 0.035 * G + switchLower * 0.95 * G + this.drop.x * 1.1 * G;
+    this.rot = swayRot + this.rise.x + dip * sprite.pose.rot + switchLower * 0.3;
   }
 
   /** Screen position of the current weapon's muzzle (CSS px). */
@@ -298,14 +453,83 @@ export class GunView {
       out.y = this.h + 10;
       return out;
     }
-    const dx = sprite.muzzleX - sprite.gripX;
-    const dy = sprite.muzzleY - sprite.gripY;
+    return this.toScreen(sprite, sprite.muzzleX, sprite.muzzleY, out);
+  }
+
+  /**
+   * One-off moments of a reload: 1 = the energy cell just left the gun, 2 = the new one just locked in, 0 = nothing.
+   * `out` = where on the screen. Call once per frame after update().
+   */
+  reloadCue(out: Vec2): 0 | 1 | 2 {
+    const from = this.cueP;
+    const p = this.reloadP ?? 0;
+    this.cueP = p;
+    const sprite = this.sprites.get(this.shown);
+    if (!sprite?.cell || !this.visible || p <= from) return 0;
+    const c = sprite.cell;
+    const cue = from < c.out && p >= c.out ? 1 : from < c.in && p >= c.in ? 2 : 0;
+    if (cue) this.toScreen(sprite, c.x, c.y, out);
+    return cue;
+  }
+
+  /** A point of the sprite (relative to the projection centre) under the current gun transform. */
+  private toScreen(sprite: GunSprite, sx: number, sy: number, out: Vec2): Vec2 {
+    const dx = sx - sprite.gripX;
+    const dy = sy - sprite.gripY;
     const c = Math.cos(this.rot);
     const s = Math.sin(this.rot);
     const x = this.px + dx * c - dy * s;
     out.x = this.mirrored ? this.w - x : x;
     out.y = this.py + dx * s + dy * c;
     return out;
+  }
+
+  /** Draws one layer, moved by its active track (reload before fire before the idle loop). */
+  private drawLayer(ctx: CanvasRenderingContext2D, l: GunLayer, now: number): void {
+    if (this.mirrored && l.hideMirrored) return;
+    const p = this.pose;
+    const shotAge = now - this.lastFireT;
+    if (this.reducedMotion) {
+      // The gun still dips and kicks as a whole; its parts keep still.
+      if (l.rest > 0) this.drawImage(ctx, l, l.rest);
+      return;
+    }
+    if (l.reload && this.reloadP !== null) sampleTrack(l.reload, this.reloadP, p);
+    else if (l.fire && this.recoilWeapon === this.shown && shotAge >= 0 && shotAge < trackEnd(l.fire)) {
+      // A part that also turns in a loop keeps its angle: the shot adds to it.
+      const loop = l.idle ? sampleTrack(l.idle, now % trackEnd(l.idle), p).rot : 0;
+      sampleTrack(l.fire, shotAge, p);
+      p.rot += loop;
+    }
+    else if (l.idle) sampleTrack(l.idle, now % trackEnd(l.idle), p);
+    else {
+      if (l.rest > 0) this.drawImage(ctx, l, l.rest);
+      return;
+    }
+    if (p.alpha <= 0.003) return;
+    ctx.save();
+    ctx.translate(l.pivotX + p.dx * this.ref, l.pivotY + p.dy * this.ref);
+    const m = l.plane;
+    if (m) {
+      ctx.transform(m[0], m[1], m[2], m[3], 0, 0);
+      ctx.rotate(p.rot);
+      ctx.transform(m[3], -m[1], -m[2], m[0], 0, 0);
+    } else ctx.rotate(p.rot);
+    ctx.scale(p.scale, p.scale);
+    ctx.translate(-l.pivotX, -l.pivotY);
+    this.drawImage(ctx, l, p.alpha);
+    ctx.restore();
+  }
+
+  private drawImage(ctx: CanvasRenderingContext2D, l: GunLayer, opacity: number): void {
+    const alpha = opacity * this.fade;
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(l.image, l.x, l.y, l.w, l.h);
+    if (l.lit && this.litK > 0) {
+      ctx.globalAlpha = alpha * this.litK;
+      ctx.drawImage(l.lit.image, l.lit.x, l.lit.y, l.lit.w, l.lit.h);
+    }
+    ctx.globalAlpha = 1;
   }
 
   get isVisible(): boolean {
@@ -321,6 +545,10 @@ export class GunView {
     if (!this.visible) return;
     const sprite = this.sprites.get(this.shown);
     if (!sprite) return;
+    // The discharge leaves the far end of the barrel, so the gun covers its root.
+    const burst = this.drawMuzzle(ctx, now, muzzleOut);
+    const lit = (now - this.flashT0) / LIT_MS;
+    this.litK = lit >= 0 && lit < 1 && this.flashWeapon === this.shown && !this.reducedMotion ? 1 - lit * lit : 0;
     ctx.save();
     if (this.mirrored) {
       ctx.translate(this.w, 0);
@@ -329,23 +557,44 @@ export class GunView {
     ctx.translate(this.px, this.py);
     ctx.rotate(this.rot);
     ctx.translate(-sprite.gripX, -sprite.gripY);
-    ctx.drawImage(sprite.body, 0, 0, sprite.w, sprite.h);
+    for (let i = 0; i < sprite.layers.length; i++) this.drawLayer(ctx, sprite.layers[i], now);
     ctx.restore();
 
-    // Muzzle burst (screen space at the transformed muzzle point): short, crisp, no glow.
+    if (!burst) this.drawFallbackBurst(ctx, now, muzzleOut);
+  }
+
+  /** Rendered muzzle burst along the shot: strike, full, breaking up. False when it is not loaded. */
+  private drawMuzzle(ctx: CanvasRenderingContext2D, now: number, at: Vec2): boolean {
     const prof = RECOIL[this.flashWeapon];
     const age = now - this.flashT0;
-    if (age >= 0 && age < prof.flashMs && this.flashWeapon === this.shown) {
-      this.muzzle(muzzleOut);
-      const k = age / prof.flashMs;
-      const size = prof.flashSize * this.ref * (0.8 + 0.4 * easeOutCubic(Math.min(1, k * 2)));
-      ctx.globalAlpha = 1 - k * k;
-      ctx.save();
-      ctx.translate(muzzleOut.x, muzzleOut.y);
-      ctx.rotate(this.flashRot);
-      ctx.drawImage(this.spritesCache.burst(this.accents[this.flashWeapon]), -size / 2, -size / 2, size, size);
-      ctx.restore();
-      ctx.globalAlpha = 1;
-    }
+    if (!(age >= 0 && age < prof.flashMs) || this.flashWeapon !== this.shown) return true;
+    const sheet = this.spritesCache.sheet(MUZZLE_SHEET[this.flashWeapon], this.accents[this.flashWeapon]);
+    if (!sheet) return false;
+    this.muzzle(at);
+    const k = age / prof.flashMs;
+    // Along the shot, like the tracer; each shot varies a little in size and is mirrored at random.
+    const tx = Number.isFinite(this.aimX) ? this.aimX : this.w / 2;
+    const ty = Number.isFinite(this.aimY) ? this.aimY : this.h / 2;
+    const rot = Math.atan2(ty - at.y, tx - at.x);
+    const size = prof.flashSize * this.ref * (1 + 0.08 * Math.cos(this.flashRot * 3)) * (0.97 + 0.08 * k);
+    ctx.globalAlpha = k < 0.7 ? 1 : 1 - (k - 0.7) * 2.2;
+    drawSheet(ctx, sheet, this.reducedMotion ? 1 : k < 0.38 ? 0 : k < 0.72 ? 1 : 2, at.x, at.y, size, rot, this.flashRot > Math.PI);
+    ctx.globalAlpha = 1;
+    return true;
+  }
+
+  /** Vector star in screen space, while the rendered burst is missing. */
+  private drawFallbackBurst(ctx: CanvasRenderingContext2D, now: number, muzzleOut: Vec2): void {
+    const prof = RECOIL[this.flashWeapon];
+    const k = (now - this.flashT0) / prof.flashMs;
+    this.muzzle(muzzleOut);
+    const size = prof.flashSize * 0.5 * this.ref * (0.8 + 0.4 * easeOutCubic(Math.min(1, k * 2)));
+    ctx.globalAlpha = 1 - k * k;
+    ctx.save();
+    ctx.translate(muzzleOut.x, muzzleOut.y);
+    ctx.rotate(this.flashRot);
+    ctx.drawImage(this.spritesCache.burst(this.accents[this.flashWeapon]), -size / 2, -size / 2, size, size);
+    ctx.restore();
+    ctx.globalAlpha = 1;
   }
 }

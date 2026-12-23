@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { WeaponId } from '../../../shared/constants';
+import type { GfxStore } from './gfx';
 import type { HudRenderState, LocalHitInfo, RenderTarget, TargetLabel } from '../types';
 import { anchorToScreen } from './anchor';
 import { FxEngine, fxScale } from './FxEngine';
 import { MAX_PARTICLES } from './particles';
 import { MARK_SIZE } from './sprites';
+import { loadedStore } from './sprites.fixture';
 import { MockCanvas, mockCanvasFactory, makeBody } from './test-helpers';
 import type { DrawImageCall, MockContext2D } from './test-helpers';
 
@@ -42,9 +44,9 @@ function label(patch: Partial<TargetLabel> = {}): TargetLabel {
   };
 }
 
-function setup(w = 400, h = 800, dpr = 1) {
+function setup(w = 400, h = 800, dpr = 1, gfx?: GfxStore) {
   const canvas = new MockCanvas();
-  const engine = new FxEngine(canvas as unknown as HTMLCanvasElement, { createCanvas: mockCanvasFactory, seed: 1234 });
+  const engine = new FxEngine(canvas as unknown as HTMLCanvasElement, { createCanvas: mockCanvasFactory, seed: 1234, gfx });
   engine.resize(w, h, dpr);
   const ctx = canvas.getContext('2d') as MockContext2D;
   let t = 10_000;
@@ -250,6 +252,55 @@ describe('FxEngine', () => {
     for (const c of beside) expect(c.cy).toBeGreaterThan(body.head.c.y - body.head.r);
   });
 
+  it('tints the pictures of a shot ahead of it, one per frame, so firing creates none', async () => {
+    let made = 0;
+    const engine = new FxEngine(new MockCanvas() as unknown as HTMLCanvasElement, {
+      createCanvas: (w, h) => {
+        made++;
+        return mockCanvasFactory(w, h);
+      },
+      gfx: await loadedStore(),
+    });
+    engine.resize(844, 390, 1);
+    engine.prepare('#8FD3CA');
+    const target: RenderTarget = { trackId: 1, body: makeBody({ x: 420, y: 120, scale: 60 }), alpha: 1, label: label(), aimed: false };
+    const state = hud({ showWeapon: true });
+    let t = 1000;
+    for (let i = 0; i < 60; i++) {
+      const before = made;
+      engine.render((t += FRAME), [target], state);
+      if (i > 0) expect(made - before).toBeLessThanOrEqual(1);
+    }
+    const before = made;
+    const hit: LocalHitInfo = { trackId: 1, anchor: { u: 0, v: 0.5 }, zone: 'torso' };
+    engine.fire('blaster', { x: 420, y: 160 }, hit, '#8FD3CA');
+    engine.remoteFire(1, '#FF2BD6');
+    for (let i = 0; i < 20; i++) engine.render((t += FRAME), [target], state);
+    expect(made).toBe(before);
+    // Asked for again (turned phone): nothing to do.
+    engine.prepare('#8FD3CA');
+    engine.render((t += FRAME), [target], state);
+    expect(made).toBe(before);
+  });
+
+  it('muzzle vapour stays on the gun and goes away with the weapon', async () => {
+    const engine = new FxEngine(new MockCanvas() as unknown as HTMLCanvasElement, { createCanvas: mockCanvasFactory, seed: 3, gfx: await loadedStore() });
+    engine.resize(844, 390, 1);
+    const rail = hud({ weapon: 'rail', showWeapon: true });
+    let t = 0;
+    const run = (ms: number, state: HudRenderState): void => {
+      for (const end = t + ms; t < end; ) engine.render((t += FRAME), [], state);
+    };
+    run(100, rail);
+    engine.fire('rail', { x: 422, y: 195 }, null, '#8FD3CA');
+    run(FRAME, rail);
+    const all = engine.particleCount;
+    run(FRAME, hud({ weapon: 'blaster', showWeapon: true }));
+    run(400, hud({ weapon: 'blaster', showWeapon: true }));
+    expect(all).toBeGreaterThan(3);
+    expect(engine.particleCount).toBeLessThanOrEqual(all - 3);
+  });
+
   it('kills dissolve the body into particles, capped at MAX_PARTICLES', () => {
     const { engine, run } = setup();
     const body = makeBody({ x: 200, y: 300, scale: 110 });
@@ -273,23 +324,26 @@ describe('FxEngine', () => {
     expect(engine.effectCount).toBe(0);
   });
 
-  it('mirrors the first-person weapon to the bottom-left for left-handed players', () => {
+  it('mirrors the first-person weapon to the bottom-left for left-handed players', async () => {
     const W = 400;
-    // Gun body sprite: large, drawn with normal compositing.
+    const stores = [await loadedStore(), await loadedStore()]; // a gun takes its images out of the store
+    // Gun sprites: large, drawn with normal compositing.
     const gunBody = (calls: DrawImageCall[]): DrawImageCall[] => calls.filter((c) => c.srcW > 120 && c.composite === 'source-over');
     const shoot = (leftHanded: boolean): DrawImageCall[] => {
-      const s = setup(W, 800);
+      const s = setup(W, 800, 1, stores[leftHanded ? 1 : 0]);
       const state = hud({ showWeapon: true, leftHanded });
       s.run(600, [], state);
       return gunBody(s.frame([], state));
     };
     const right = shoot(false);
     const left = shoot(true);
-    expect(right.length).toBe(1);
-    expect(left.length).toBe(1);
-    expect(right[0].cx).toBeGreaterThan(W / 2);
-    expect(left[0].cx).toBeCloseTo(W - right[0].cx, 3);
-    expect(left[0].cy).toBeCloseTo(right[0].cy, 3);
+    expect(right.length).toBeGreaterThan(0);
+    expect(left.length).toBe(right.length);
+    for (let i = 0; i < right.length; i++) {
+      expect(right[i].cx).toBeGreaterThan(W / 2);
+      expect(left[i].cx).toBeCloseTo(W - right[i].cx, 3);
+      expect(left[i].cy).toBeCloseTo(right[i].cy, 3);
+    }
   });
 
   it('flashes remote muzzle fire at the opponent hand', () => {
@@ -332,10 +386,10 @@ describe('FxEngine', () => {
     run(400, [], hud({ showWeapon: true, weapon: bogus }));
   });
 
-  it('blocked shots ripple on the target shield', () => {
+  it('blocked shots show at the hit point when the target has no shell (with one, its plates light up: shield.test.ts)', () => {
     const { engine, run, frame } = setup();
     const body = makeBody({ x: 200, y: 300, scale: 100 });
-    const target: RenderTarget = { trackId: 2, body, alpha: 1, label: label({ protected: true }), aimed: true };
+    const target: RenderTarget = { trackId: 2, body, alpha: 1, label: label(), aimed: true };
     run(FRAME, [target]);
     engine.blocked(2, { u: 0.2, v: 0.3 });
     const calls = frame([target]);

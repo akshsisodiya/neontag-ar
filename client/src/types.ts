@@ -508,6 +508,14 @@ export interface LocalHitInfo {
 export interface FxEngineApi {
   /** Call on layout change. cssW/cssH = canvas CSS size, dpr = devicePixelRatio (cap 2). */
   resize(cssW: number, cssH: number, dpr: number): void;
+  /**
+   * The local player's colour is known: its effect pictures are tinted over the next frames, not on the first shot.
+   * `droneColor`: practice drones will appear in this colour, prepare them too (without it their pictures
+   * are freed: a match has none).
+   */
+  prepare(color: string, droneColor?: string | null): void;
+  /** The match is over: frees every picture tinted for its players. The next match starts the preparation again. */
+  releaseSprites(): void;
   /** Draw one frame. `now` = performance.now(). */
   render(now: number, targets: RenderTarget[], hud: HudRenderState): void;
 

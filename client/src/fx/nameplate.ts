@@ -301,7 +301,8 @@ export class NameplateRenderer {
     }
     this.refreshSprites(st, label, s);
 
-    if (target.aimed && label.relation !== 'ally') this.drawBrackets(ctx, target, st, s, now, !label.alive);
+    // Not on drones: the corners would land on the rotors. Their eye turns to the lock accent instead.
+    if (target.aimed && !target.drone && label.relation !== 'ally') this.drawBrackets(ctx, target, st, s, now, !label.alive);
 
     // Hit reaction: brief, small horizontal nudge (no shake).
     const sinceHit = now - st.meter.hitAt;

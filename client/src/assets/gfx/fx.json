@@ -1,0 +1,25 @@
+{
+  "id": "fx",
+  "kind": "prop",
+  "refPx": 128,
+  "bytes": 150048,
+  "points": {},
+  "layers": [
+    {"name": "muzzle-blaster", "file": "fx.muzzle-blaster.webp", "x": -0.51562, "y": -0.65625, "w": 1.5, "h": 1.3125, "px": [192, 168], "frames": {"count": 6, "cols": 2}, "pivot": [0, 0], "rest": 1},
+    {"name": "muzzle-rifle", "file": "fx.muzzle-rifle.webp", "x": -0.46875, "y": -0.5625, "w": 1.125, "h": 1.125, "px": [144, 144], "frames": {"count": 6, "cols": 2}, "pivot": [0, 0], "rest": 1},
+    {"name": "muzzle-rail", "file": "fx.muzzle-rail.webp", "x": -0.29297, "y": -0.42969, "w": 1.71875, "h": 0.859375, "px": [220, 110], "frames": {"count": 6, "cols": 2}, "pivot": [0, 0], "rest": 1},
+    {"name": "muzzle-nova", "file": "fx.muzzle-nova.webp", "x": -0.44922, "y": -0.70312, "w": 1.5625, "h": 1.40625, "px": [200, 180], "frames": {"count": 6, "cols": 2}, "pivot": [0, 0], "rest": 1},
+    {"name": "bolt", "file": "fx.bolt.webp", "x": -1.4375, "y": -0.15625, "w": 1.5, "h": 0.3125, "px": [192, 40], "frames": {"count": 8, "cols": 2}, "pivot": [0, 0], "rest": 1},
+    {"name": "beam", "file": "fx.beam.webp", "x": -0.0, "y": -0.28125, "w": 4.0, "h": 0.5625, "px": [512, 72], "frames": {"count": 6, "cols": 2}, "pivot": [0, 0], "rest": 1},
+    {"name": "impact-blaster", "file": "fx.impact-blaster.webp", "x": -0.5, "y": -0.5, "w": 1.0, "h": 1.0, "px": [128, 128], "frames": {"count": 8, "cols": 2}, "pivot": [0, 0], "rest": 1},
+    {"name": "impact-rifle", "file": "fx.impact-rifle.webp", "x": -0.375, "y": -0.375, "w": 0.75, "h": 0.75, "px": [96, 96], "frames": {"count": 8, "cols": 2}, "pivot": [0, 0], "rest": 1},
+    {"name": "impact-rail", "file": "fx.impact-rail.webp", "x": -0.75, "y": -0.5, "w": 1.5, "h": 1.0, "px": [192, 128], "frames": {"count": 8, "cols": 2}, "pivot": [0, 0], "rest": 1},
+    {"name": "impact-nova", "file": "fx.impact-nova.webp", "x": -0.5625, "y": -0.5625, "w": 1.125, "h": 1.125, "px": [144, 144], "frames": {"count": 8, "cols": 2}, "pivot": [0, 0], "rest": 1},
+    {"name": "mark", "file": "fx.mark.webp", "x": -0.25, "y": -0.25, "w": 0.5, "h": 0.5, "px": [64, 64], "frames": {"count": 4, "cols": 4}, "pivot": [0, 0], "rest": 1},
+    {"name": "ring", "file": "fx.ring.webp", "x": -0.625, "y": -0.625, "w": 1.25, "h": 1.25, "px": [160, 160], "frames": {"count": 6, "cols": 2}, "pivot": [0, 0], "rest": 1},
+    {"name": "shield", "file": "fx.shield.webp", "x": -0.5, "y": -0.5, "w": 1.0, "h": 1.0, "px": [128, 128], "frames": {"count": 6, "cols": 2}, "pivot": [0, 0], "rest": 1},
+    {"name": "smoke", "file": "fx.smoke.webp", "x": -0.25, "y": -0.25, "w": 0.5, "h": 0.5, "px": [64, 64], "frames": {"count": 4, "cols": 4}, "pivot": [0, 0], "rest": 1},
+    {"name": "shard", "file": "fx.shard.webp", "x": -0.125, "y": -0.125, "w": 0.25, "h": 0.25, "px": [32, 32], "frames": {"count": 24, "cols": 4}, "pivot": [0, 0], "rest": 1},
+    {"name": "derez", "file": "fx.derez.webp", "x": -1.5, "y": -0.86719, "w": 3.0, "h": 1.03125, "px": [384, 132], "frames": {"count": 4, "cols": 2}, "pivot": [0, 0], "rest": 1}
+  ]
+}

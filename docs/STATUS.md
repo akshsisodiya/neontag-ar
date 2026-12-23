@@ -1,6 +1,6 @@
 # Project status
 
-_Last updated: 2026-12-22. Update this file at every milestone (see `CLAUDE.md` → Rules)._
+_Last updated: 2026-12-23. Update this file at every milestone (see `CLAUDE.md` → Rules)._
 
 ## Where we are
 **Phase 1 — core proof of concept (PWA)** is functionally complete (see ADR-0009 for how it was built).
@@ -54,6 +54,8 @@ handoff's docs.
   HUD, outfit scan, every canvas effect, the app icons and theme colour; Inter / Inter Tight are bundled and
   precached. Branch `claude/issue-57-ui-refresh`; E2E screenshots in `docs/screenshots/` are regenerated.
   Needs a real-phone look (#8 / #20) before merge.
+- **#66 game asset graphics: built (2026-12-23), awaiting review.** Guns, drones, bonus crystal, shields, shots, impacts and
+  the kill effect are rendered sprites (ADR-0037). Branch `claude/issue-66-game-assets`, on top of the #57 branch.
 - **Next, in the owner's order:**
   - #57 UI refresh;
   - #58 decision: native framework (the owner chose a full native rewrite; Flutter vs Swift + Kotlin vs React
@@ -70,9 +72,11 @@ handoff's docs.
   final check. The reusable review script is `docs/process/briefs/review.workflow.js`.
 
 ## Known issues and limitations
+- Game assets (#66, ADR-0037), not yet seen on a real phone: check frame rate in a busy fight (drawing costs up to about
+  1.6 times as much as before with everything on screen, measured on a software canvas) and memory on older iPhones.
+  On 568×320 the rifle, rail and Nova sit partly behind the RELOAD button. When sprites fail to load, no gun is drawn.
 - Graphite UI (#57, ADR-0035): mockup details that need new data are not built (distance to the target and the
-  shield amount by the crosshair / nameplate, the team-place line in the vitals panel, a weapon silhouette in the
-  weapon panel, the colour name on the scan result). HUD panels have no backdrop blur over the camera (cost). The
+  shield amount by the crosshair / nameplate, the team-place line in the vitals panel, the colour name on the scan result). HUD panels have no backdrop blur over the camera (cost). The
   HUD now stacks SCOPE and RELOAD beside FIRE and puts SWITCH next to the weapon panel; the outfit-scan panel on
   landscape phones sits bottom-left (was bottom-right, ADR-0033). A nameplate of a person whose head is at the very
   top of the picture can sit under the timer pill (as before the refresh).

@@ -1,0 +1,15 @@
+{
+  "id": "drone",
+  "kind": "prop",
+  "refPx": 360,
+  "bytes": 111360,
+  "points": {},
+  "layers": [
+    {"name": "hull", "file": "drone.hull.webp", "x": -0.91389, "y": -0.39444, "w": 1.82778, "h": 0.825, "px": [658, 297], "pivot": [0.0, -0.0], "rest": 1.0},
+    {"name": "tint", "file": "drone.tint.webp", "x": -0.92222, "y": -0.35, "w": 1.84444, "h": 0.76944, "px": [664, 277], "pivot": [0.0, -0.0], "rest": 1.0},
+    {"name": "eye", "file": "drone.eye.webp", "x": -0.17778, "y": -0.16667, "w": 0.35556, "h": 0.32222, "px": [128, 116], "frames": {"count": 9, "cols": 3}, "pivot": [0.0, -0.0], "rest": 1.0},
+    {"name": "iris", "file": "drone.iris.webp", "x": -0.13889, "y": -0.10833, "w": 0.27778, "h": 0.20278, "px": [100, 73], "frames": {"count": 9, "cols": 3}, "pivot": [0.0, -0.0], "rest": 1.0},
+    {"name": "rotor_top", "file": "drone.rotor_top.webp", "x": 0.61389, "y": -0.38333, "w": 0.27778, "h": 0.10833, "px": [100, 39], "frames": {"count": 4, "cols": 1}, "pivot": [0.0, -0.0], "rest": 1.0},
+    {"name": "rotor_low", "file": "drone.rotor_low.webp", "x": 0.61111, "y": 0.23056, "w": 0.28333, "h": 0.13611, "px": [102, 49], "frames": {"count": 4, "cols": 1}, "pivot": [0.0, -0.0], "rest": 1.0}
+  ]
+}

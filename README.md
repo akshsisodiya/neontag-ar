@@ -33,8 +33,8 @@ Progressive Web App (PWA). This is the first proof of concept.
 - **AR combat**: MediaPipe pose detection in a Web Worker (up to 4 people), smoothed tracking, nameplates
   with health bars, hit zones (head / torso / limbs), aim assist, three weapons (Volt Pistol, Pulse Rifle,
   Rail Lance) with ammo, reload, weapon switch and a scope that also improves long-range detection.
-- **Effects** (Graphite look, ADR-0035: matte, no glow): thin tracers, muzzle burst and recoil on a procedural
-  first-person gun, impact sparks, hit marks that stick to the body, damage numbers, kill "de-rez" bursts, damage vignette, screen
+- **Effects** (Graphite look, ADR-0035: matte, no glow): thin tracers, muzzle burst and recoil on a pre-rendered
+  first-person gun (ADR-0037), impact sparks, hit marks that stick to the body, damage numbers, kill "de-rez" bursts, damage vignette, screen
   shake, spawn shields; synthesized sound effects and vibration.
 - **Bonus targets** (ADR-0034, lobby setting, on by default): each player privately gets a small gold crystal
   for 10 s (the first 20–35 s into the match, then every 30–45 s). Shooting it scores 25 points and gives a timed
@@ -276,6 +276,7 @@ npm run e2e              # production build + Playwright
     results show the score, and the host turns bonus targets off.
   - `identity` — three players: two guests scan black and red outfits through the real scan screen; the
     host's landscape camera shows both people and must label left = black guest, right = red guest.
+  - `graphics` — a practice game with every sprite blocked: shooting, reloading and switching still work.
   - `practice` — dummy nameplate, hits reduce its health, elimination and respawn.
   - `practice-bonus` — practice bonus targets: claim → Nova Cannon panel (844×390 and 568×320), a second target
     claimed through its screen-mode sweep (no help from the test) → the shield preview, the weapon runs out.
@@ -284,7 +285,8 @@ npm run e2e              # production build + Playwright
     other landscape side), denied, a late grant from the in-game chip, and drones next to a real person.
   - `rotate` — the "Turn your phone sideways" screen on an upright Android phone and iPhone (not on desktop, not
     sideways), a lobby and a practice game that survive a moment upright, and the smallest landscape layout.
-  - `pwa` — manifest and icons, service worker, offline reload of the app.
+  - `pwa` — manifest and icons, service worker, sprites fetched only after the page has loaded, offline reload of the
+    app with every sprite.
   - `pwa-update` — AR data downloaded on the first load (practice then starts offline), the update prompt
     after a simulated deploy (hidden in a game, shown after it, Update reloads once, a second tab follows), and
     the iPhone install sheet (Safari, dismissed, installed, in-app browser).

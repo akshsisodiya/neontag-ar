@@ -553,7 +553,7 @@ export class GameController {
       video.classList.remove('nt-game__video');
       video.style.transform = '';
       video.remove();
-      this.fx.clear();
+      this.fx.releaseSprites();
       this.canvas.remove();
       this.hud.dispose();
       this.loading.dispose();
@@ -1617,6 +1617,7 @@ export class GameController {
     if (this.sizeDirty) {
       this.sizeDirty = false;
       this.fx.resize(this.width, this.height, this.dpr);
+      this.fx.prepare(this.myColor(), this.drones ? DRONE_COLOR : null);
       this.root.dataset.orient = this.width > this.height ? 'landscape' : 'portrait';
       this.hudDirty = true;
     }

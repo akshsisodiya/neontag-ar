@@ -1,10 +1,11 @@
 // Fixed-capacity particle system stored as a structure of typed arrays (no per-particle objects,
 // no allocation while running). Integration is pure and unit-tested; drawing is batched by
-// colour so hundreds of particles cost only a handful of canvas draw calls. Graphite (#57): every kind is drawn
-// matte with normal blending (thin streaks, small dots and squares; no additive glow).
+// colour so hundreds of particles cost only a handful of canvas draw calls. Graphite (#57, #66): every kind is drawn
+// matte with normal blending (tapered sparks with a hot head, small dots, shaded shards, vapour; no additive glow).
 
 import type { ColorTable } from './color';
 import type { SpriteCache } from './sprites';
+import { drawSheet } from './sprites';
 
 /** Hard cap on live particles (SPEC: keep effects cheap on phones). */
 export const MAX_PARTICLES = 600;
@@ -12,8 +13,8 @@ export const MAX_PARTICLES = 600;
 /** Particle kinds. */
 export const PK_SPARK = 0; // fast thin streak
 export const PK_EMBER = 1; // small slow dot
-export const PK_PIXEL = 2; // square "de-rez" voxel, solid colour
-export const PK_SMOKE = 3; // soft dark puff
+export const PK_PIXEL = 2; // tumbling "de-rez" shard
+export const PK_SMOKE = 3; // thin grey vapour wisp
 export const PARTICLE_KINDS = 4;
 
 export class ParticleSystem {
@@ -24,7 +25,7 @@ export class ParticleSystem {
   readonly y: Float32Array;
   readonly vx: Float32Array;
   readonly vy: Float32Array;
-  /** Seconds lived so far. */
+  /** Seconds lived so far (negative: waiting to appear). */
   readonly age: Float32Array;
   /** Total lifetime in seconds. */
   readonly life: Float32Array;
@@ -60,7 +61,7 @@ export class ParticleSystem {
 
   /**
    * Adds a particle and returns its index. When full, an existing particle is recycled so new
-   * (more relevant) effects always appear.
+   * (more relevant) effects always appear. `delay` (seconds): the particle waits, unseen and still.
    */
   spawn(
     kind: number,
@@ -74,6 +75,7 @@ export class ParticleSystem {
     drag: number,
     gravity: number,
     seed: number,
+    delay = 0,
   ): number {
     let i: number;
     if (this.count < this.capacity) {
@@ -88,7 +90,7 @@ export class ParticleSystem {
     this.y[i] = y;
     this.vx[i] = vx;
     this.vy[i] = vy;
-    this.age[i] = 0;
+    this.age[i] = delay > 0 ? -delay : 0;
     this.life[i] = life > 0 ? life : 0.001;
     this.size[i] = size;
     this.drag[i] = drag;
@@ -108,6 +110,10 @@ export class ParticleSystem {
         continue;
       }
       this.age[i] = age;
+      if (age < 0) {
+        i++;
+        continue;
+      }
       const k = Math.exp(-this.drag[i] * dt);
       const vx = this.vx[i] * k;
       const vy = this.vy[i] * k + this.gravity[i] * dt;
@@ -170,8 +176,9 @@ function collectColors(ps: ParticleSystem, kind: number): number {
   return n;
 }
 
-/** Opacity of a particle over its life: quick fade-in, ease-out at the end. */
+/** Opacity of a particle over its life: quick fade-in, ease-out at the end (0 while it waits, t < 0). */
 export function particleAlpha(t: number): number {
+  if (t < 0) return 0;
   const fadeIn = t < 0.06 ? t / 0.06 : 1;
   const u = 1 - t;
   return fadeIn * u * (0.5 + 0.5 * u);
@@ -187,8 +194,71 @@ function bucketAlpha(b: number): number {
   return (b + 1) / BUCKETS;
 }
 
-/** Batches particles of one kind into a single path per colour and alpha bucket and fills / strokes it. */
-function drawBatched(ctx: CanvasRenderingContext2D, ps: ParticleSystem, colors: ColorTable, kind: number, stroke: boolean): void {
+/** Adds a spark: a sliver along its velocity (motion blur, capped), widest just behind the head. */
+function sparkPath(ctx: CanvasRenderingContext2D, ps: ParticleSystem, i: number, t: number, length: number, width: number): void {
+  const vx = ps.vx[i];
+  const vy = ps.vy[i];
+  const sp = Math.hypot(vx, vy);
+  if (sp < 1e-3) return;
+  const ux = vx / sp;
+  const uy = vy / sp;
+  const len = (Math.min(sp * 0.032, 18) + 2) * length;
+  const hw = ps.size[i] * width * (1 - 0.45 * t);
+  const x = ps.x[i];
+  const y = ps.y[i];
+  const bx = x - ux * hw * 1.6;
+  const by = y - uy * hw * 1.6;
+  ctx.moveTo(x, y);
+  ctx.lineTo(bx - uy * hw, by + ux * hw);
+  ctx.lineTo(x - ux * len, y - uy * len);
+  ctx.lineTo(bx + uy * hw, by - ux * hw);
+  ctx.closePath();
+}
+
+/** Hot heads of young sparks: one batch for all colours. */
+function drawSparkCores(ctx: CanvasRenderingContext2D, ps: ParticleSystem): void {
+  let any = false;
+  ctx.beginPath();
+  for (let i = 0; i < ps.count; i++) {
+    if (ps.kind[i] !== PK_SPARK) continue;
+    const t = ps.t(i);
+    if (t < 0 || t > 0.55) continue;
+    sparkPath(ctx, ps, i, t, 0.55, 0.5);
+    any = true;
+  }
+  if (!any) return;
+  ctx.fillStyle = 'rgba(250,251,247,0.92)';
+  ctx.fill();
+}
+
+/** Turns of each shard shape in the sheet (chunk, plate, sliver). */
+const SHARD_TURNS = 4;
+
+/** De-rez shards: graphite splinters with a coloured cut edge that tumble and shrink. False when the sheet is not loaded. */
+function drawShards(ctx: CanvasRenderingContext2D, ps: ParticleSystem, colors: ColorTable, sprites: SpriteCache): boolean {
+  for (let i = 0; i < ps.count; i++) {
+    if (ps.kind[i] !== PK_PIXEL) continue;
+    const t = ps.t(i);
+    const a = t < 0 ? 0 : t < 0.55 ? 1 : 1 - (t - 0.55) / 0.45;
+    if (a < 0.02) continue;
+    const sheet = sprites.sheet('shard', colors.byId(ps.color[i]));
+    if (!sheet) return false;
+    ctx.globalAlpha = a;
+    const seed = ps.seed[i];
+    const age = ps.age[i];
+    // Shape and first turn from different digits of the seed; the picture turns in its plane all the time.
+    const shapes = sheet.count / SHARD_TURNS;
+    const shape = Math.floor(seed * shapes) % shapes;
+    const turn = Math.floor(seed * 97 + age * (5 + 6 * seed)) % SHARD_TURNS;
+    const spin = (Math.floor(seed * 31) % 2 ? 1 : -1) * (1.5 + 5 * seed);
+    drawSheet(ctx, sheet, shape * SHARD_TURNS + turn, ps.x[i], ps.y[i], ps.size[i] * 1.35 * (1 - 0.55 * t * t), seed * 50 + age * spin);
+  }
+  ctx.globalAlpha = 1;
+  return true;
+}
+
+/** Batches particles of one kind into a single path per colour and alpha bucket and fills it. */
+function drawBatched(ctx: CanvasRenderingContext2D, ps: ParticleSystem, colors: ColorTable, kind: number): void {
   const n = collectColors(ps, kind);
   for (let c = 0; c < n; c++) {
     const entry = colors.byId(usedList[c]);
@@ -201,14 +271,7 @@ function drawBatched(ctx: CanvasRenderingContext2D, ps: ParticleSystem, colors: 
         const a = particleAlpha(t);
         if (bucketOf(a) !== b || a < 0.02) continue;
         if (kind === PK_SPARK) {
-          // Short streak along the velocity (motion blur), capped.
-          const vx = ps.vx[i];
-          const vy = ps.vy[i];
-          const sp = Math.hypot(vx, vy);
-          const len = Math.min(sp * 0.02, 14) + 1;
-          const inv = sp > 1e-3 ? len / sp : 0;
-          ctx.moveTo(ps.x[i], ps.y[i]);
-          ctx.lineTo(ps.x[i] - vx * inv, ps.y[i] - vy * inv);
+          sparkPath(ctx, ps, i, t, 1, 1);
         } else {
           const sz = kind === PK_PIXEL ? ps.size[i] * (1 - 0.5 * t) : ps.size[i] * 0.6 * (1 - 0.4 * t);
           ctx.rect(ps.x[i] - sz * 0.5, ps.y[i] - sz * 0.5, sz, sz);
@@ -217,13 +280,8 @@ function drawBatched(ctx: CanvasRenderingContext2D, ps: ParticleSystem, colors: 
       }
       if (!any) continue;
       const a = bucketAlpha(b);
-      if (stroke) {
-        ctx.strokeStyle = entry.rgba(a * 0.9);
-        ctx.stroke();
-      } else {
-        ctx.fillStyle = entry.rgba(a * (kind === PK_PIXEL ? 0.9 : 0.75));
-        ctx.fill();
-      }
+      ctx.fillStyle = entry.rgba(a * (kind === PK_EMBER ? 0.75 : 0.95));
+      ctx.fill();
     }
   }
 }
@@ -237,21 +295,26 @@ export function drawParticles(ctx: CanvasRenderingContext2D, ps: ParticleSystem,
   ctx.globalCompositeOperation = 'source-over';
 
   // Smoke first (under the rest).
+  const wisps = sprites.sheet('smoke', null);
   for (let i = 0; i < ps.count; i++) {
     if (ps.kind[i] !== PK_SMOKE) continue;
     const t = ps.t(i);
-    const a = particleAlpha(t) * 0.5;
+    const a = particleAlpha(t);
     if (a <= 0.01) continue;
     const s = ps.size[i] * (0.6 + 1.1 * t);
-    ctx.globalAlpha = a;
-    ctx.drawImage(sprites.smoke(), ps.x[i] - s, ps.y[i] - s, s * 2, s * 2);
+    if (wisps) {
+      const seed = ps.seed[i];
+      ctx.globalAlpha = Math.min(1, t * 8) * (1 - t) * 0.95;
+      drawSheet(ctx, wisps, Math.floor(seed * wisps.count), ps.x[i], ps.y[i], s * 3, seed * 40 + (seed - 0.5) * t * 1.6, false);
+    } else {
+      ctx.globalAlpha = a * 0.5;
+      ctx.drawImage(sprites.smoke(), ps.x[i] - s, ps.y[i] - s, s * 2, s * 2);
+    }
   }
   ctx.globalAlpha = 1;
 
-  drawBatched(ctx, ps, colors, PK_PIXEL, false);
-  drawBatched(ctx, ps, colors, PK_EMBER, false);
-  ctx.lineCap = 'round';
-  ctx.lineWidth = 1.1;
-  drawBatched(ctx, ps, colors, PK_SPARK, true);
-  ctx.lineCap = 'butt';
+  if (!drawShards(ctx, ps, colors, sprites)) drawBatched(ctx, ps, colors, PK_PIXEL);
+  drawBatched(ctx, ps, colors, PK_EMBER);
+  drawBatched(ctx, ps, colors, PK_SPARK);
+  drawSparkCores(ctx, ps);
 }

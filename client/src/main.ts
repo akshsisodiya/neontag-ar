@@ -12,6 +12,7 @@ import { STAGE_RUNTIME } from './ar/visionProtocol';
 import { VisionPipeline } from './ar/VisionPipeline';
 import { Haptics } from './audio/Haptics';
 import { Sfx } from './audio/Sfx';
+import { gfx } from './fx/gfx';
 import { loadSavedSignature } from './game/signatureStore';
 import { Connection, defaultSocketUrl } from './net/Connection';
 import { RoomStore } from './state/RoomStore';
@@ -413,6 +414,13 @@ function boot(): void {
 
   navigate({ name: 'home' });
   conn.connect();
+  // Game sprites (#66): fetched and decoded once Home is up and the browser is idle, long before a match draws them.
+  const loadSprites = (): void => {
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(() => void gfx.load(), { timeout: 3000 });
+    else window.setTimeout(() => void gfx.load(), 600);
+  };
+  if (document.readyState === 'complete') loadSprites();
+  else window.addEventListener('load', loadSprites, { once: true });
   // The app is up: the boot-rescue script in index.html (ADR-0032) stands down.
   (window as Window & { __neontagBooted?: boolean }).__neontagBooted = true;
 }

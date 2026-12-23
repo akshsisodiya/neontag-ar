@@ -3,6 +3,24 @@
 Newest first. One entry per working session: what was done, why, and what is next. Keep it short and link
 to ADRs / designs for details.
 
+## 2026-12-23 (#66 rendered game assets)
+- The guns, practice drones, bonus crystal, shields and shot / impact / kill effects are now sprites rendered from scripted
+  Blender models (`assets/blender/`), drawn by the same Canvas 2D engine. ADR-0037; SPEC §6 and §7.5. The weapon panel got a
+  picture of each weapon. No gameplay, hit-box or protocol change.
+- Built by several artists in parallel (one asset each), then an integration pass: procedural guns removed, reload cues
+  moved into the manifests, "blocked" crosshair teal instead of team blue, no mark after a miss (it slid with the phone),
+  no aim brackets on drones, colours tinted ahead of the first shot.
+- Found on the way: the first version of the kill effect cost about 12 ms of JS per frame (it copied the canvas); it now clips
+  on the main canvas, 0.6 ms.
+- Tests: `e2e/graphics.spec.ts` plays with every image blocked; `pwa.spec.ts` checks that sprites load after the page and
+  offline. Typecheck clean, 67 files / 950 unit tests, build OK, E2E 24/24; screenshots regenerated.
+- Repair pass after an engineering and a play review: sprite memory is now bounded per match (36 MB for images and canvases,
+  was up to 60 MB over a session); rifle and rail drop out of the view while reloading, with the magazine changed beside the
+  gun; the rail sits slightly lower; the drone has smaller rotor guards and no belly pod, so what is drawn matches what can be
+  hit; drone pictures are made before the first drone appears; a gun that loads late is raised instead of popping in.
+- Size: 731 KB more to download. Drawing costs more than before (numbers in the ADR).
+- Next: owner looks at it on a real phone (frame rate, memory), then #58 / #59.
+
 ## 2026-12-22 (#57 Graphite UI refresh)
 - The owner chose direction **A · Graphite** for #57 and approved building it. Built by a workflow: four area
   agents in parallel (app shell + screens, in-match HUD + outfit scan, canvas effects, brand / icons), then an

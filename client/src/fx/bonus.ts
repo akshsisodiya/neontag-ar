@@ -1,29 +1,30 @@
-// Bonus target drawing (SPEC §6, ADR-0034): the local player's bonus target is a faceted octahedral crystal — Graphite
-// (#57): matte graphite facets with crisp sand edges, line-art, no glow — and a thin countdown ring; it is told apart
-// from the practice drones by shape (no rotors), not only by colour. A bonus shield is a hairline hex shell over the
-// body.
+// Bonus target drawing (SPEC §6, ADR-0034): the local player's bonus target is a cut sand-gold crystal in a slim
+// graphite cradle (assets/blender/models/crystal.py, #66) and a thin countdown ring; it is told apart from the
+// practice drones by shape (no rotors), not only by colour.
+// (The shields are in shield.ts.)
 //
 // Subtle by design: no strobing, a slow 1 Hz ring pulse only in the last 3 s (reduced motion: a static colour step
-// instead), no shadowBlur. Everything with gradients or paths is baked once, lazily, at the first spawn / shield, at
-// the resolution the screen needs (device px, canvas DPR <= 2) so the crystal and the shell are never stretched
-// much: 4 rotation frames + 1 grey fizzle frame cropped to the crystal (hull BONUS_HULL_CSS x DPR px wide), a hex
-// shell of HEX_SHELL_CSS x DPR px and a 64 px pointer: about 3.8 MB at DPR 2, 1 MB at DPR 1.
-// Per frame the crystal is 2 cross-faded drawImage calls and the ring one arc stroke (no allocation).
+// instead), no shadowBlur. The crystal repeats every 60 degrees: its rendered frames are one sixth of a turn, drawn as two
+// cross-faded pictures plus the still cradle, straight from the decoded images (half-size copies for small targets).
+// The pointer is baked once, lazily.
+//
+// Until the pictures are decoded (or when one is missing) the crystal is drawn as line art: BONUS_FRAMES rotation
+// frames + 1 grey one, baked at the first spawn. Per frame nothing is allocated.
 
 import type { BonusVisual, ScreenPointer } from '../types';
 import type { CanvasFactory } from './canvas';
-import { get2d } from './canvas';
+import { freeCanvas, get2d } from './canvas';
 import { clamp01, easeOutBack } from './easing';
+import type { GfxSheet, GfxStore } from './gfx';
+import { drawGfxSheet, gfxSheet } from './gfx';
 
-/** Rotation frames over a quarter turn (the octahedron repeats every 90°; cross-faded while it spins). */
+/** Line-art fallback: rotation frames over a quarter turn (the octahedron repeats every 90°; cross-faded while it spins). */
 export const BONUS_FRAMES = 4;
 /**
  * Hull width (CSS px) the crystal sprites are baked for: the screen-mode maximum, and above the usual world-mode size
  * (a 0.22 m crystal 3-4 m away is about 75-100 px). Larger (near / scoped) targets are upscaled at most 1.6x.
  */
 export const BONUS_HULL_CSS = 140;
-/** Hex shell width (CSS px) it is baked for: about a body's shell (1.2 x 2 x body scale) at mid range. */
-export const HEX_SHELL_CSS = 256;
 export const BONUS_CHEVRON = 64;
 /** Crystal sprite span in hull widths: 1 hull width wide and 1.44 tall plus the outline (cropped, not square). */
 export const BONUS_SPAN_X = 1.15;
@@ -40,20 +41,33 @@ export function crystalSpriteSize(dpr: number): { w: number; h: number; hull: nu
   return { w: Math.ceil(hull * BONUS_SPAN_X), h: Math.ceil(hull * BONUS_SPAN_Y), hull };
 }
 
-/** Hex shell sprite size (device px, square) for a canvas DPR. */
-export function hexShellSize(dpr: number): number {
-  return Math.ceil(HEX_SHELL_CSS * bakeScale(dpr));
-}
 /** The countdown ring pulses during the last part of the life (ms at the default 10 s life → 3 s). */
 export const RING_PULSE_FROM = 0.3;
 
 /** Bonus colour (sand, = the Nova Cannon accent) and its lighter late-countdown step (reduced motion). */
 export const BONUS_GOLD = '#E2C48F';
 const BONUS_LIGHT = '#EFDDBA';
+const RING_UNDER = 'rgba(12,14,16,0.7)';
 /** Bonus shield tone (historically "pearl"): the one accent, as on the nameplate's shield bar. */
 export const PEARL = '#8FD3CA';
 
 const QUARTER = Math.PI / 2;
+const SIXTH = Math.PI / 3;
+/** Target width (device px) above which the full-size pictures are used; below, copies at half size (no shimmer). */
+export const CRYSTAL_FULL_FROM = 130;
+
+/** The rendered crystal in one size. */
+interface CrystalSet {
+  cradle: GfxSheet;
+  spin: GfxSheet;
+}
+
+/** Fractional frame (0 .. count) of the rendered crystal, which repeats every 60 degrees. */
+export function crystalFrame(spin: number, count: number): number {
+  const q = Number.isFinite(spin) ? spin : 0;
+  const pos = ((((q % SIXTH) + SIXTH) % SIXTH) / SIXTH) * count;
+  return pos < count ? pos : 0;
+}
 
 /** Fractional frame position (0 .. BONUS_FRAMES) for a spin angle (radians): floor = frame, rest = cross-fade. */
 export function spinPosition(spin: number): number {
@@ -71,17 +85,24 @@ export function ringAlpha(life: number, t: number, reducedMotion: boolean): numb
 export class BonusRenderer {
   private frames: HTMLCanvasElement[] = [];
   private grey: HTMLCanvasElement | null = null;
-  private shell: HTMLCanvasElement | null = null;
   private chevron: HTMLCanvasElement | null = null;
-  /** DPR the crystal / shell sprites were baked for (a different DPR rebakes them). */
+  /** DPR the line-art crystal was baked for (a different DPR rebakes it). */
   private crystalDpr = 0;
-  private shellDpr = 0;
+  private full: CrystalSet | null = null;
+  private half: CrystalSet | null = null;
+  private seen = -1;
+  /** Grey picture of the frame a target expired on (one canvas, repainted per target). */
+  private ash: HTMLCanvasElement | null = null;
+  private ashFrame = -1;
   /** Sprites created so far (tests check the cache and the memory budget). */
   created = 0;
   /** Bytes of canvas memory held by the baked sprites (RGBA). */
   bytes = 0;
 
-  constructor(private readonly create: CanvasFactory) {}
+  constructor(
+    private readonly create: CanvasFactory,
+    private readonly gfx: GfxStore | null = null,
+  ) {}
 
   /** Bakes the crystal sprites for the canvas DPR (on the first spawn; draw() calls it too). */
   ensureCrystal(dpr: number): void {
@@ -91,7 +112,72 @@ export class BonusRenderer {
     this.crystalDpr = k;
     for (let i = 0; i < BONUS_FRAMES; i++) this.frames.push(this.bakeCrystal((i / BONUS_FRAMES) * QUARTER, false, k));
     this.grey = this.bakeCrystal(0, true, k);
-    this.chevron = this.bakeChevron();
+  }
+
+  /** Takes over the rendered pictures once all of them are decoded. */
+  private prepare(): void {
+    const store = this.gfx;
+    if (!store || this.full || store.version === this.seen) return;
+    this.seen = store.version;
+    const m = store.ready('crystal') ? store.manifest('crystal') : null;
+    const cradle = m?.layers.find((l) => l.name === 'cradle');
+    const spin = m?.layers.find((l) => l.name === 'spin');
+    const a = cradle && store.image(cradle);
+    const b = spin && store.image(spin);
+    if (!cradle || !spin || !a || !b) return;
+    const make = (w: number, h: number): HTMLCanvasElement => this.make(w, h);
+    this.full = { cradle: gfxSheet(make, a, cradle), spin: gfxSheet(make, b, spin) };
+    this.half = { cradle: gfxSheet(make, a, cradle, 0.5), spin: gfxSheet(make, b, spin, 0.5) };
+    if (this.frames.length > 0) this.dropCrystal();
+  }
+
+  private pointer(): HTMLCanvasElement {
+    return (this.chevron ??= this.bakeChevron());
+  }
+
+  /** The rendered crystal, `s` CSS px wide; the context is at the target's centre. */
+  private drawRendered(ctx: CanvasRenderingContext2D, set: CrystalSet, s: number, spin: number, fizz: boolean, alpha: number): void {
+    ctx.scale(s, s);
+    ctx.globalAlpha = alpha;
+    const pos = crystalFrame(spin, set.spin.count);
+    const frame = Math.floor(pos);
+    if (fizz) {
+      drawGfxSheet(ctx, set.cradle);
+      const f = this.full!.spin;
+      ctx.drawImage(this.ashOf(f, frame), f.x, f.y, f.w, f.h);
+      return;
+    }
+    this.ashFrame = -1;
+    drawGfxSheet(ctx, set.cradle);
+    drawGfxSheet(ctx, set.spin, frame);
+    const mix = pos - frame;
+    if (mix > 0.02) {
+      ctx.globalAlpha = alpha * mix;
+      drawGfxSheet(ctx, set.spin, (frame + 1) % set.spin.count);
+      ctx.globalAlpha = alpha;
+    }
+  }
+
+  /** Burnt-out crystal: the frame the target expired on without its colour, painted once per target. */
+  private ashOf(f: GfxSheet, frame: number): HTMLCanvasElement {
+    if (this.ash && this.ashFrame >= 0) return this.ash;
+    const c = (this.ash ??= this.make(f.cw, f.ch));
+    this.ashFrame = frame;
+    const g = get2d(c);
+    const col = frame % f.cols;
+    const put = (op: GlobalCompositeOperation): void => {
+      g.globalCompositeOperation = op;
+      g.drawImage(f.img, col * f.cw, ((frame - col) / f.cols) * f.ch, f.cw, f.ch, 0, 0, f.cw, f.ch);
+    };
+    put('copy');
+    g.globalCompositeOperation = 'color';
+    g.fillStyle = '#7F868B';
+    g.fillRect(0, 0, f.cw, f.ch);
+    g.globalCompositeOperation = 'multiply';
+    g.fillStyle = '#8B9196';
+    g.fillRect(0, 0, f.cw, f.ch);
+    put('destination-in'); // the fills also covered the empty part
+    return c;
   }
 
   /**
@@ -100,7 +186,8 @@ export class BonusRenderer {
    */
   draw(ctx: CanvasRenderingContext2D, b: BonusVisual, t: number, dpr: number, ox: number, oy: number, reducedMotion: boolean): void {
     if (!b.active || !(b.size > 0)) return;
-    this.ensureCrystal(dpr);
+    this.prepare();
+    if (!this.full) this.ensureCrystal(dpr);
     const warp = clamp01(b.warp);
     const fizz = b.state === 'fizzle' ? clamp01(b.fizzle) : 0;
     const grow = (warp >= 1 ? 1 : Math.max(0.02, easeOutBack(warp))) * (1 - 0.7 * fizz);
@@ -113,7 +200,11 @@ export class BonusRenderer {
     ctx.setTransform(k, 0, 0, k, k * b.x + ox, k * b.y + oy);
     ctx.globalCompositeOperation = 'source-over';
 
-    if (fizz > 0) {
+    const set = s * dpr > CRYSTAL_FULL_FROM ? this.full : this.half;
+    if (set) {
+      this.drawRendered(ctx, set, s, reducedMotion ? 0 : b.spin, b.state === 'fizzle', alpha);
+      ctx.setTransform(k, 0, 0, k, k * b.x + ox, k * b.y + oy);
+    } else if (fizz > 0) {
       ctx.globalAlpha = alpha;
       ctx.drawImage(this.grey!, -sx / 2, -sy / 2, sx, sy);
     } else {
@@ -128,6 +219,8 @@ export class BonusRenderer {
         ctx.globalAlpha = alpha * mix;
         ctx.drawImage(c, -sx / 2, -sy / 2, sx, sy);
       }
+    }
+    if (fizz <= 0) {
       // Countdown ring: one thin arc, clockwise from the top, shrinking as the life runs out.
       const life = clamp01(b.life);
       if (life > 0 && warp >= 1) {
@@ -135,12 +228,19 @@ export class BonusRenderer {
         const late = life <= RING_PULSE_FROM;
         // Aimed / claiming: the ring firms up (no halo).
         const firm = b.state === 'claiming' ? 0.3 : b.aimed ? 0.15 : 0;
-        ctx.globalAlpha = alpha * Math.min(1, ringAlpha(life, t, reducedMotion) + firm);
-        ctx.strokeStyle = late && reducedMotion ? BONUS_LIGHT : BONUS_GOLD;
-        ctx.lineWidth = b.aimed || b.state === 'claiming' ? 1.5 : 1;
+        const ring = Math.min(1, ringAlpha(life, t, reducedMotion) + firm);
+        ctx.globalAlpha = alpha * ring * 0.8;
+        const width = b.aimed || b.state === 'claiming' ? 2.5 : 2;
         ctx.lineCap = 'round';
         ctx.beginPath();
         ctx.arc(0, 0, r, -QUARTER, -QUARTER + life * Math.PI * 2);
+        // A dark line underneath keeps the pale ring visible on a bright wall.
+        ctx.strokeStyle = RING_UNDER;
+        ctx.lineWidth = width + 2;
+        ctx.stroke();
+        ctx.globalAlpha = alpha * Math.min(1, ring * 1.5);
+        ctx.strokeStyle = late && reducedMotion ? BONUS_LIGHT : BONUS_GOLD;
+        ctx.lineWidth = width;
         ctx.stroke();
         ctx.lineCap = 'butt';
       }
@@ -152,7 +252,6 @@ export class BonusRenderer {
   /** Sand chevron on a small dark panel at the screen edge pointing at an off-screen bonus target, with its life as a progress arc. */
   drawPointer(ctx: CanvasRenderingContext2D, p: ScreenPointer, t: number, dpr: number, ox: number, oy: number, reducedMotion: boolean): void {
     if (!p.active) return;
-    this.ensureCrystal(dpr);
     const size = 30;
     const breathe = reducedMotion ? 1 : 0.85 + 0.15 * Math.sin(t * 3);
     const cos = Math.cos(p.angle) * dpr;
@@ -160,7 +259,7 @@ export class BonusRenderer {
     ctx.setTransform(cos, sin, -sin, cos, dpr * p.x + ox, dpr * p.y + oy);
     ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = clamp01(p.alpha) * (0.8 + 0.2 * breathe);
-    ctx.drawImage(this.chevron!, -size / 2, -size / 2, size, size);
+    ctx.drawImage(this.pointer(), -size / 2, -size / 2, size, size);
     const prog = clamp01(p.progress ?? 1);
     if (prog > 0) {
       ctx.setTransform(dpr, 0, 0, dpr, dpr * p.x + ox, dpr * p.y + oy);
@@ -175,77 +274,32 @@ export class BonusRenderer {
     ctx.setTransform(dpr, 0, 0, dpr, ox, oy);
   }
 
-  /** Hairline hex-pattern shell in the shield tone, baked on the first shield for the canvas DPR (HEX_SHELL_CSS x DPR px). */
-  hexShell(dpr = 1): HTMLCanvasElement {
-    const k = bakeScale(dpr);
-    if (this.shell && this.shellDpr === k) return this.shell;
-    if (this.shell) this.bytes -= this.shell.width * this.shell.height * 4;
-    this.shellDpr = k;
-    const n = hexShellSize(k);
-    const lw = n / 256; // line widths are given for a 256 px shell
-    const c = this.make(n, n);
-    const g = get2d(c);
-    const cx = n / 2;
-    const cy = n / 2;
-    const rx = n * 0.46;
-    const ry = n * 0.47;
-    // A very faint flat fill (matte, no fresnel glow).
-    g.save();
-    g.beginPath();
-    g.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
-    g.fillStyle = 'rgba(143,211,202,0.06)';
-    g.fill();
-    g.clip();
-    // Hex grid hairlines.
-    g.strokeStyle = 'rgba(143,211,202,0.32)';
-    g.lineWidth = 1 * lw;
-    const R = n / 14;
-    const w = Math.sqrt(3) * R;
-    for (let row = -1; row * 1.5 * R < n + R; row++) {
-      for (let col = -1; col * w < n + w; col++) {
-        const x = col * w + (row % 2 === 0 ? 0 : w / 2);
-        const y = row * 1.5 * R;
-        g.beginPath();
-        for (let k = 0; k < 6; k++) {
-          const a = Math.PI / 6 + (k * Math.PI) / 3;
-          const px = x + Math.cos(a) * R;
-          const py = y + Math.sin(a) * R;
-          if (k === 0) g.moveTo(px, py);
-          else g.lineTo(px, py);
-        }
-        g.closePath();
-        g.stroke();
-      }
-    }
-    g.restore();
-    // Rim.
-    g.beginPath();
-    g.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
-    g.strokeStyle = 'rgba(143,211,202,0.9)';
-    g.lineWidth = 1.5 * lw;
-    g.stroke();
-    this.shell = c;
-    return c;
-  }
-
+  /** Forgets every picture and frees its memory. */
   clear(): void {
-    this.frames = [];
-    this.grey = null;
-    this.shell = null;
+    this.dropCrystal();
+    // The other pictures of a size may be the decoded images themselves: only the half-size ones are copies.
+    if (this.half) for (const s of [this.half.cradle, this.half.spin]) freeCanvas(s.img as HTMLCanvasElement);
+    freeCanvas(this.ash);
+    freeCanvas(this.chevron);
+    this.full = null;
+    this.half = null;
+    this.ash = null;
+    this.ashFrame = -1;
+    this.seen = -1;
     this.chevron = null;
     this.crystalDpr = 0;
-    this.shellDpr = 0;
     this.bytes = 0;
   }
 
-  /** Forgets the crystal sprites (rebaked for another DPR); the shell stays. */
+  /** Forgets the crystal sprites (rebaked for another DPR). */
   private dropCrystal(): void {
-    for (const f of this.frames) this.bytes -= f.width * f.height * 4;
-    if (this.grey) this.bytes -= this.grey.width * this.grey.height * 4;
-    if (this.chevron) this.bytes -= this.chevron.width * this.chevron.height * 4;
+    if (this.grey) this.frames.push(this.grey);
+    for (const f of this.frames) {
+      this.bytes -= f.width * f.height * 4;
+      freeCanvas(f);
+    }
     this.frames = [];
     this.grey = null;
-    this.chevron = null;
   }
 
   // ---------------------------------------------------------------------------------------------------------
