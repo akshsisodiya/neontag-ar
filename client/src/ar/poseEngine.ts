@@ -10,7 +10,7 @@ import { FilesetResolver, PoseLandmarker } from '@mediapipe/tasks-vision';
 import type { PoseLandmarkerResult } from '@mediapipe/tasks-vision';
 import type { CropRect, DetectedPose, Landmark } from '../types';
 import { LM, NUM_LANDMARKS } from '../types';
-import { computeDescriptor, descriptorSampleBounds, unionRect, type ImageDataLike, type PixelRect } from './descriptor';
+import { computeDescriptor, descriptorSampleBounds, isPartialView, unionRect, type ImageDataLike, type PixelRect } from './descriptor';
 import { mapToFullFrame, toLandmark } from './frameMath';
 import {
   AssetError,
@@ -363,8 +363,9 @@ export class PoseEngine {
       // Pass 2: descriptors from the same pixels, then landmarks mapped to full-frame coordinates.
       for (const lms of all) {
         const descriptor = pixels && descriptorPossible(lms) ? computeDescriptor(pixels, lms) : null;
+        const descriptorPartial = descriptor !== null && isPartialView(lms, input.width, input.height);
         mapToFullFrame(lms, input.crop);
-        poses.push({ landmarks: lms, descriptor });
+        poses.push({ landmarks: lms, descriptor, descriptorPartial });
       }
     } finally {
       result.close();

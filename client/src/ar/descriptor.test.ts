@@ -10,13 +10,14 @@ import {
   descriptorSampleBounds,
   descriptorSwatch,
   isDescriptor,
+  isPartialView,
   rgbToHsv,
   SHIRT_OFFSET,
   TROUSERS_OFFSET,
   unionRect,
   type PixelRect,
 } from './descriptor';
-import { addNoise, makeImage, paintPerson, type RGB, syntheticDescriptor, uprightPose } from './test-helpers';
+import { addNoise, fillRect, makeImage, paintPerson, type RGB, syntheticDescriptor, uprightPose } from './test-helpers';
 
 const WALL: RGB = [205, 203, 200];
 const BLACK: RGB = [18, 18, 20];
@@ -140,7 +141,7 @@ describe('computeDescriptor', () => {
     const b = person(BLACK, KHAKI);
     const d = dist(a, b);
     expect(d).toBeGreaterThan(0.25);
-    expect(d).toBeLessThan(0.4); // only the 0.35 trousers weight differs
+    expect(d).toBeLessThan(0.65); // only the trousers differ: at most sqrt(0.35)
   });
 
   it('returns null when the shoulders are unreliable', () => {
@@ -163,6 +164,43 @@ describe('computeDescriptor', () => {
     expect(computeDescriptor(img, pose)).toBeNull();
     const pose2 = uprightPose({ cx: -0.4, shoulderY: 0.3, shoulderW: 0.3, torsoH: 0.25, thighH: 0.18 });
     expect(computeDescriptor(img, pose2)).toBeNull();
+  });
+
+  it('still recognises the shirt when the camera frames the face, and calls that a partial view', () => {
+    const SKIN: RGB = [205, 150, 125];
+    const reference = person(BLUE, JEANS);
+    for (const shoulderY of [0.6, 0.75, 0.85]) {
+      const img = makeImage(640, 360, WALL);
+      const spec = { cx: 0.5, shoulderY, shoulderW: 0.35, torsoH: 0.9, thighH: 0.7 };
+      const pose = uprightPose({ ...spec, vis: { [LM.LEFT_HIP]: 0, [LM.RIGHT_HIP]: 0, [LM.LEFT_KNEE]: 0, [LM.RIGHT_KNEE]: 0 } });
+      paintPerson(img, pose, BLUE, null);
+      // Open collar: bare skin between the strips, down to the lower edge of the picture.
+      fillRect(img, 0.43 * 640, 0, 0.57 * 640, 360, SKIN);
+      const d = computeDescriptor(img, pose);
+      expect(d, `shoulders at ${shoulderY}`).not.toBeNull();
+      expect(dist(d!, reference)).toBeLessThan(0.5);
+      expect(isPartialView(pose, 640, 360)).toBe(true);
+    }
+    expect(isPartialView(uprightPose({ cx: 0.5, shoulderY: 0.3, shoulderW: 0.2, torsoH: 0.3, thighH: 0.2 }), 640, 360)).toBe(false);
+  });
+
+  it('takes no outfit from a body squeezed into a face', () => {
+    const img = makeImage(640, 360, WALL);
+    const pose = uprightPose({ cx: 0.5, shoulderY: 0.4, shoulderW: 0.1, torsoH: 0.05, thighH: 0.05 });
+    expect(computeDescriptor(img, pose)).toBeNull();
+    // Same shoulders, but the face is not visible (seen from behind): nothing speaks against it.
+    for (const i of [LM.NOSE, LM.LEFT_EAR, LM.RIGHT_EAR]) pose[i] = { ...pose[i], v: 0.1 };
+    expect(computeDescriptor(img, pose)).not.toBeNull();
+  });
+
+  it('reads the outfit of a person standing sideways with the face to the camera', () => {
+    const img = makeImage(640, 360, WALL);
+    const pose = uprightPose({ cx: 0.5, shoulderY: 0.3, shoulderW: 0.03, torsoH: 0.3, thighH: 0.25 });
+    // Turning the body narrows the shoulders, not the head.
+    pose[LM.LEFT_EAR].x = 0.525;
+    pose[LM.RIGHT_EAR].x = 0.475;
+    paintPerson(img, pose, BLUE, JEANS);
+    expect(dist(computeDescriptor(img, pose)!, person(BLUE, JEANS))).toBeLessThan(0.3);
   });
 
   it('leaves the trousers region empty when the knees are not visible', () => {
@@ -256,15 +294,15 @@ describe('descriptorDistance', () => {
     expect(descriptorDistance(a, b)).toBeCloseTo(1, 9);
   });
 
-  it('weights shirt 0.65 and trousers 0.35', () => {
+  it('is the root mean square of shirt (weight 0.65) and trousers (0.35)', () => {
     const a = syntheticDescriptor(24, 6, 0);
     const shirtDiff = syntheticDescriptor(3, 6, 0);
     const trousersDiff = syntheticDescriptor(24, 20, 0);
-    expect(descriptorDistance(a, shirtDiff)).toBeCloseTo(0.65, 9);
-    expect(descriptorDistance(a, trousersDiff)).toBeCloseTo(0.35, 9);
+    expect(descriptorDistance(a, shirtDiff)).toBeCloseTo(Math.sqrt(0.65), 9);
+    expect(descriptorDistance(a, trousersDiff)).toBeCloseTo(Math.sqrt(0.35), 9);
   });
 
-  it('skips regions empty in either descriptor and renormalises the weights', () => {
+  it('skips trousers missing in either descriptor, and needs both shirts', () => {
     const a = syntheticDescriptor(24, null, 0);
     const b = syntheticDescriptor(3, 20, 0);
     expect(descriptorDistance(a, b)).toBeCloseTo(1, 9);

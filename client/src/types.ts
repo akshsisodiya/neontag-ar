@@ -81,6 +81,8 @@ export interface DetectedPose {
   landmarks: Landmark[];
   /** Outfit colour descriptor for this pose (length DESCRIPTOR_LENGTH) or null if not computable. */
   descriptor: number[] | null;
+  /** The descriptor covers only part of the shirt (torso cut off by the picture edge, SPEC §5.3). Local only. */
+  descriptorPartial?: boolean;
 }
 
 export interface DetectionFrame {
@@ -214,8 +216,12 @@ export interface Track {
   id: number;
   /** Smoothed landmarks (full-frame normalized coords). */
   landmarks: Landmark[];
-  /** Running average of recent descriptors (or null). */
+  /** Running average of recent descriptors (or null): full views once there was one, else partial views. */
   descriptor: number[] | null;
+  /** `descriptor` comes from partial views only. */
+  descriptorPartial: boolean;
+  /** +1 whenever `descriptor` took in a new view. */
+  descriptorSeq: number;
   firstSeen: number;
   lastSeen: number;
   /** Number of detection frames this track was matched in. */
