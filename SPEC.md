@@ -103,6 +103,7 @@ assets/blender/**        art            scripted models and effects behind the s
 client/dev/**            each agent its own harness page: vision.html, fx.html (dev only, not shipped)
 scripts/make-test-video.py  fixtures: e2e/fixtures/{solo_landscape,solo_red_landscape,duo_landscape,empty_room,solo_portrait}.{png,y4m}, person.png
 e2e/**                   integration (Playwright)
+mobile/**                native Android / iOS app (React Native, §9); reuses shared/ and the modules listed in mobile/src/logic/index.ts
 ```
 
 Fixed module entry points (other modules import exactly these names):
@@ -965,3 +966,24 @@ title sized by min(10 % of the width, 12 % of the height)). Portrait rules remai
   again), results show SCORE and the claims, then the host turns bonuses off and none appears); the other practice specs switch bonus targets off. All flows run in landscape phone viewports
   (844×390) with landscape camera fixtures (1280×720: `solo_landscape`, `solo_red_landscape`, `duo_landscape`,
   `empty_room`).
+
+---
+
+## 9. Native app (`mobile/**`, ADR-0040, ADR-0041)
+
+React Native app for Android (9 or newer) and iOS (15.1 or newer), application id `com.neontag.ar`, landscape only. The full design and the
+vision contract are in `docs/design/native-app.md`; setup is in `mobile/README.md`.
+
+- **Same server, same protocol** (`shared/protocol.ts`, unchanged). `Connection`, `RoomStore` and the relaunch session (§7.1) are the
+  web app's own files. The app has one window, so the slot lock is always granted.
+- **Reused modules** are exactly those exported by `mobile/src/logic/index.ts`. They get storage, socket address and clock from the
+  outside and are type-checked without the DOM library.
+- **Vision:** `NativeVisionPipeline` implements `VisionPipelineApi` (§5.2) and `NativeCamera` implements `CameraController` without `video`.
+  Frames follow §5: un-mirrored full-frame landmarks, `v = min(visibility, presence)`, `captureTime` on the `performance.now()` clock.
+  MediaPipe runs natively in VIDEO mode on its own thread; JS reads only the newest result.
+- **Outfit descriptor:** `neontag_frame.cpp` computes the values of `descriptor.ts` (§5.3), so web and native players can compare outfits.
+- **Screens so far:** Home, Settings (detection model, server), Lobby (code, share, players, ready / start, match length, own team),
+  outfit scan (landscape only), AR check, and a placeholder for the match: clock and result, no shooting. While a match runs, a native
+  player is a target the others can tag.
+- **Look:** the colours of §7.6 in `mobile/src/theme/tokens.ts`; system fonts. User-provided strings go into React Native `Text` only.
+- **Not built yet:** match HUD, weapons, effects, sound, haptics, practice mode, store setup, APK releases (#75), update notice (#76).

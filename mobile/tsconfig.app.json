@@ -1,0 +1,6 @@
+{
+  // What ships in the app, checked without the Node.js and Jest globals, so nothing uses them by mistake.
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "types": [] },
+  "include": ["index.js", "App.tsx", "src", "modules/*/src", "types"]
+}

@@ -1,0 +1,13 @@
+{
+  "extends": "@react-native/typescript-config",
+  "compilerOptions": {
+    // The reused web modules (../shared, ../client/src) are checked with this configuration too. No "DOM" library:
+    // see types/web-only.d.ts.
+    "types": ["jest", "node"],
+    "noFallthroughCasesInSwitch": true,
+    "noImplicitOverride": true,
+    "forceConsistentCasingInFileNames": true
+  },
+  "include": ["index.js", "App.tsx", "src", "modules/*/src", "types", "__tests__"],
+  "exclude": ["**/node_modules", "**/Pods"]
+}

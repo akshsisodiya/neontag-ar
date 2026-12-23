@@ -1,0 +1,184 @@
+# Native app for Android and iOS (issue #67)
+
+Decisions: ADR-0040 (React Native) and ADR-0041 (own vision module, logic reuse). Setup and commands: `mobile/README.md`.
+
+The base of the native app in `mobile/`: one bare React Native 0.89.1 project (new architecture, Hermes, TypeScript
+strict) that **reuses the tested game logic of the web app by importing it**, with native camera, preview and pose
+detection. Application id on both platforms: `com.neontag.ar`. Android 9 (API 28, required by MediaPipe) or
+newer, iOS 15.1 or newer. React Native was the owner's decision (issue #58, 2026-12-22).
+
+Not part of this base: match HUD, weapons and effects, sound, store setup, APK releases (#75), update notice (#76).
+
+## Architecture
+
+```
+ screens (React, src/screens)            UI thread: native views only
+      | src/app/services.ts
+      | NativeCamera, NativeVisionPipeline      JS thread: game logic imported from ../shared and ../client/src
+      |        ^ onFrameReady (signal only)
+      v        | readFrame(buffer)  copies the newest result, 6 KB at most
+ modules/neontag-native  (TurboModules NeonTagVision, NeonTagStorage; Fabric view NeonTagCameraPreview)
+      |                                   detector thread: MediaPipe, then cpp/neontag_frame.cpp (outfit descriptor)
+      v
+ CameraX / AVFoundation ----------------> native preview view (never waits for detection or JS)
+```
+
+- `mobile/` has its own `package.json` and lock file. The web app's dependencies do not change.
+- **Metro** watches `../shared` and `../client/src`; packages come only from `mobile/node_modules`
+  (`nodeModulesPaths` + a `blockList` for the root's `node_modules`).
+- **TypeScript** checks the reused files again with the mobile configuration, *without* the DOM library:
+  `tsconfig.json` (everything) and `tsconfig.app.json` (shipped code, without Node.js and Jest globals).
+  `types/web-only.d.ts` declares the few browser names that appear in reused signatures.
+- **Native code** is one local library, `modules/neontag-native`, autolinked through `react-native.config.js`. New native
+  files are picked up by Gradle and CocoaPods; the Xcode project never has to be edited for them.
+- Landscape: `sensorLandscape` + `appCategory="game"` (Android ignores orientation locks on large screens except for
+  games), `UISupportedInterfaceOrientations` + `UIRequiresFullScreen` on iOS.
+
+## App shell
+
+- `App.tsx` creates the services (`src/app/services.ts`: storage, connection, room store, camera, vision) and the
+  `AppController` (`src/app/controller.ts`), the counterpart of `client/src/main.ts`: route, messages, create / join, following the
+  room's phase with the web app's `phaseNavigation`. Screens read both through `useApp()`.
+- `src/app/useArSession.ts` runs camera and detector while a screen is shown; `src/ui/ArStage.tsx` is the camera screen around it.
+  The HUD can use both, and replaces `src/screens/MatchScreen.tsx`.
+- Changing the server leaves the room first, so a session token never goes to another server.
+- The public server sleeps when nobody plays: create / join waits 75 s for a connection, says after 5 s that the server may be waking up, and can be
+  cancelled.
+- Texts that change by themselves use `LiveText` (`src/ui/components.tsx`): iOS ignores React Native's live regions, so it announces them.
+- The screen stays on while the app is in front (`MainActivity.kt`, `SceneDelegate.swift`): a sleeping phone loses its connection.
+- A native player in a running match is a target that cannot shoot; the lobby and the match screen say so.
+
+## Reuse map
+
+`mobile/src/logic/index.ts` is this map in code. App code imports game logic only from there.
+
+| Web module | Native app | Browser API it needs → what the app injects |
+|---|---|---|
+| `shared/*` | reused | none |
+| `client/src/types.ts` | reused | names `HTMLElement` / `HTMLVideoElement` in types only → `types/web-only.d.ts` |
+| `net/Connection.ts` | reused | `WebSocket` → `nativeSocket` (`src/platform/socket.ts`): on Android a socket cannot be closed while it connects; `location` → URL from `src/platform/server.ts` |
+| `state/RoomStore.ts`, `roomSession.ts` | reused | `sessionStorage` → `null`; `localStorage` → `createStorage(NeonTagStorage)`; Web Locks → `singleWindowSlotLock` (the app has one window) |
+| `state/settings.ts`, `game/signatureStore.ts` | reused | `localStorage` → pass the storage argument **always** (the default is nothing here) |
+| `ar/descriptor.ts` | distance, average, blend, swatch reused; the per-pose computation runs in C++ | pixels stay native |
+| `ar/Tracker`, `IdentityResolver`, `Calibration`, `BodyModel`, `Viewport`, `frameMath`, `devicePose`, `OneEuro`, `poseGeometry` | reused | none (`Viewport` works in dp instead of CSS px) |
+| `game/WeaponState`, `targeting`, `PracticeAuthority`, `bonus*`, `drone*`, `pointers`, `hudFormat` | reused | none (`cameraHelp` has browser texts: write native ones) |
+| `ui/errors`, `format`, `routing` | reused | none |
+| `ar/VisionPipeline`, `poseEngine`, `vision.worker` | rewritten: `src/vision/NativeVisionPipeline.ts` + native | WebAssembly, WebGL, workers |
+| `ar/Camera` | rewritten: `src/vision/NativeCamera.ts` + native | `getUserMedia`, `<video>` |
+| `ar/MotionSensor` | later (practice drones): class reusable with a native event source | `deviceorientation` |
+| `fx/*`, `audio/*`, `game/Hud`, `GameController` | later (HUD follow-ups); `fx/easing`, `rng`, `color`, `palette`, `anchor` are pure | canvas, WebAudio, DOM |
+| `ui/screens`, `main.ts`, PWA code | rewritten as React screens / not needed | DOM |
+
+The only web file changed: `net/Connection.ts` has defaults for the close code and reason, which are optional in React Native's type
+declarations.
+
+## Vision contract
+
+Contract files: `modules/neontag-native/src/specs/*.ts` and `cpp/neontag_frame.h`. Changing one means changing both platforms,
+`src/vision` and `__tests__/helpers/fakeVision.ts`.
+
+**Threads.** `readFrame`, `nowMs`, `getCameraPermission` run on the JS thread: short, thread-safe, never waiting for the
+camera or the detector. The other methods arrive in call order on the module's queue and must not block it. Events may be
+emitted from any thread.
+
+**Camera.** `startCamera(facing)` resolves when the first frame arrived. Rejection codes: `denied`, `not_found`, `in_use`,
+`unsupported`, `unknown`; `cancelled` when a later `startCamera` / `stopCamera` replaced it. Ask for 1280×720 (30 fps);
+preview and analysis must show the **same field of view** (same aspect ratio), or bodies and picture drift apart. In the
+background, or when the system takes the camera, the native side stops by itself, sends `onCameraState` `interrupted`, and
+`running` when frames are back; `failed` + code when it will not come back. Starting again is then up to JS. The first frame
+has to arrive within 10 s (Android) or 8 s (iOS) in the foreground; time in the background does not count. Android also
+notices a camera that silently stops and opens it again; iOS relies on the system's notifications.
+
+**Frames and coordinates** (as `client/src/types.ts`):
+- The frame is **upright as displayed** (rotated by the display rotation, also after turning between the two landscape
+  directions) and **never mirrored**, for the front camera too. `width` × `height` is its size.
+- `setCrop` is a region of that frame. The detector input is the region scaled so that its longest side is at most
+  `detectMaxSize`, never enlarged, rounded like `cropGeometry()` in `frameMath.ts`. iOS cuts at whole camera pixels: each frame carries
+  the region that was really analysed.
+- Landmarks are written **relative to the analysed crop**, `v = min(visibility, presence)` with a missing score counted as
+  1, clamped to 0..1. JS maps them to the full frame with the web app's `mapToFullFrame()`.
+- `captureMs`: when the picture was taken, on the clock of `nowMs()` (Android `System.nanoTime()`, iOS host clock). A sensor
+  timestamp in another clock (`SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME`) has to be converted. `ClockSync` turns it into
+  `performance.now()` time.
+
+**Detector.** `loadDetector` loads the bundled `pose_landmarker_{lite,full}.task`, options as in `poseEngine.ts` (`numPoses`,
+three confidences 0.5, no masks): GPU first, CPU fallback, one warm-up detection before resolving. A new model replaces the
+old one only when ready. `releaseDetector` must work while a detection hangs: abandon that thread and use a new one next
+time. A failing detection is rebuilt natively (GPU → CPU, at most 3 times), then `onDetectorError`. iOS refuses GPU work in
+the background: a delegate that failed there, also while loading, is tried again with the first picture in the foreground,
+outside that count. On Android the module's manifest names the phone's OpenCL library; without it Android 12 and newer hide
+it and MediaPipe falls back to OpenGL. A hang is noticed in JS: no frame for 10 s from a running camera restarts the
+detector, 3 times a minute at most (ADR-0023).
+
+**One frame at a time, the latest wins.** Nothing queues. While a detection runs, iOS drops camera frames; Android keeps the newest one
+waiting, so the next detection starts at once. Use running mode
+**VIDEO on an own thread** rather than LIVE_STREAM: the descriptor needs exactly the pixels that were analysed, and a
+tracking reset (below) must happen between two frames; the asynchronous mode may drop either.
+
+**Tracking reset.** MediaPipe's tracking state refers to the previous input picture. Feed one blank 64×64 grey frame (value
+128) before the next frame when the crop, the input size, the camera or the rotation changed, and after `startDetection`.
+Timestamps must rise strictly (`trackingResetNeeded`, `nextTimestamp` in `poseEngine.ts`).
+
+**Results.** Each result goes through `nt_write_frame()` (Kotlin: `FrameWriter.write`) into `ResultSlot`, with the pixels the
+detector saw, so the outfit descriptor is computed natively without copying pictures to JS. `ResultSlot` keeps the newest
+result and sends `onFrameReady` once until JS called `readFrame`: a busy JS thread skips frames and never builds a queue.
+`readFrame` copies into one buffer that JS owns. `generation` (from `startDetection`) lets JS drop results from before a stop.
+
+**Outfit descriptor.** A web player and a native player compare outfits, so the numbers must be equal. `cpp/neontag_frame.cpp`
+is one port of `descriptor.ts` for both platforms; `__tests__/nativeFrame.test.ts` compiles it on the development computer
+and compares it with `descriptor.ts` on several hundred random poses (tolerance 1e-6, transport is float32). It must be
+compiled with `-ffp-contract=off`. Change both files together.
+
+**Preview.** `NeonTagCameraPreview` shows the running camera like CSS `object-fit: cover`, scaled by `zoom` around its centre
+(what `Viewport` computes), front camera mirrored. It attaches to the camera session; it does
+not start it. It may be mounted before or after `startCamera`.
+
+**Permission.** `granted` / `denied` (asking again is possible) / `blocked` (only the system settings help). On Android only
+`requestCameraPermission` can tell `blocked`; `getCameraPermission` says `denied` there.
+
+## Native code layout (`mobile/modules/neontag-native`)
+
+| Path | Content |
+|---|---|
+| `src/specs/`, `cpp/neontag_frame.*` | The contract: module interfaces, result layout, outfit descriptor |
+| `android/` | Kotlin: `VisionModule` (JS face), `VisionController`, `CameraSession` + `CameraStatus` (CameraX), `PoseEngine` (detector thread), `FrameGeometry` + `resample.cpp` (rotate, crop, scale in one pass), `CameraPreviewView`, `storage/`; unit tests in `src/test` |
+| `ios/*.swift`, `ios/*.mm` | Swift / Objective-C++ that needs Apple's frameworks: `VisionController`, `CameraSession`, `PoseDetector`, `PixelBuffers`, `CameraPreviewView`, module faces |
+| `ios/Logic/`, `ios/Tests/` | Swift without Apple frameworks and its XCTest tests, run by `swift test` (`Package.swift`) on macOS or Linux |
+
+New source folders below `ios/` must be added to `NeonTagNative.podspec`.
+
+## Build notes
+
+Commands and tools are in `mobile/README.md`; CI is `.github/workflows/mobile.yml`: JavaScript checks, Android tests + lint + debug APK, iOS
+`swift test` + unsigned simulator build.
+
+**Network.** Gradle needs `dl.google.com`, Maven Central and `repo.reactnative.dev`: Maven Central only redirects to the last
+one for `react-android` 0.89.1, so turning React Native's mirror setting off does not help. CocoaPods needs
+`cdn.cocoapods.org` and the hosts it redirects to. Where one is blocked, the build stops when it resolves dependencies.
+
+Generated files (`build/`, `Pods/`, `ios/models/`, `.cxx/`) are git-ignored.
+
+## State of the checks (2026-12-23)
+
+Built and checked in a cloud session without a Mac, a phone or hardware emulation:
+
+- **Android, arm64-v8a:** debug and release APKs build, 29 Kotlin unit tests pass, lint reports no errors. The release APK is unsigned
+  without signing properties and is 67 MB; the debug APK is 94 MB with its JavaScript. All native libraries are 16 KB page aligned.
+- These builds compiled **React Native from source**, because `repo.reactnative.dev` was blocked. The normal build with prebuilt
+  libraries runs for the first time in CI.
+- **Android 9 emulator in software mode (x86_64):** Home and Lobby work against a local server (`docs/screenshots/native-home.png`,
+  `native-lobby.png`). The camera permission dialog appears and the emulated camera shows in AR check. MediaPipe loaded both models on the CPU, but was too
+  slow there to deliver a result before the 10 s watchdog stopped it. **No pose has been detected on a device yet.**
+- Two things seen on that very slow emulator are **not explained**: a white screen on AR check after tapping the developer warning bar,
+  and, after another start, a Home screen that did not react to two taps while the system reported pause and redraw timeouts.
+- **iOS:** the Swift logic passes 32 tests on Linux; the rest was only type-checked against hand-written stand-ins for Apple's frameworks. Xcode has not
+  compiled it yet.
+
+## Known gaps
+
+- The outfit scan works with the phone upright on the web (ADR-0038). The native app is locked to landscape; the scan screen needs a
+  way to allow portrait. The vision contract already covers it: frames follow the display rotation and each frame carries its size.
+- iOS uses MediaPipe 1.0.1 (newest on CocoaPods), Android and web 1.4.0; the model files are the same.
+- iOS does not notice a camera that reports "running" but sends no pictures and no error; JS then restarts the detector instead.
+- If a graphics driver crashes the whole process while the detector loads, the app would crash again each time a camera screen opens.
+- If a phone offers no common 16:9 size for both camera streams, picture and detection could show different parts of the scene (logged).

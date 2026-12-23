@@ -12,6 +12,8 @@ dist
 certs
 client/public/models/*.task
 client/public/mediapipe
+# The native app (mobile/) is built on its own.
+mobile
 # E2E fixtures (large videos) and test output are not needed to build or run the game.
 e2e
 test-results

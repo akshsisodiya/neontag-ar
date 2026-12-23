@@ -1,0 +1,97 @@
+# NeonTag AR for Android and iOS
+
+The native app: React Native 0.89.1, Hermes, new architecture, TypeScript strict. It imports the game logic of the web app
+(`../shared`, `../client/src`) and has its own native camera and pose detection in `modules/neontag-native`.
+
+- How it is built and why: [`docs/design/native-app.md`](../docs/design/native-app.md),
+  [ADR-0040](../docs/decisions/0040-react-native-for-the-native-apps.md),
+  [ADR-0041](../docs/decisions/0041-own-vision-module-and-logic-reuse.md).
+- What it can do today: name, create or join a room, lobby, outfit scan, AR check, settings. It cannot play a match yet.
+
+## What you need
+
+| For | Tools |
+|---|---|
+| Everything | Node.js 22.11 or newer, a C++ compiler (`c++`, for one test) |
+| Android | JDK 21 to run Gradle and JDK 17 beside it (React Native compiles with a Java 17 toolchain); Android SDK with `ANDROID_HOME` set; a phone with Android 9 or newer |
+| iOS | a Mac with Xcode, Ruby 3; an iPhone with iOS 15.1 or newer |
+
+```bash
+"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0" "ndk;28.2.13676358" "cmake;3.22.1"
+```
+
+## Set up and check
+
+```bash
+npm ci              # in the repository root: also downloads the pose models, which both apps copy
+cd mobile
+npm ci
+npm run typecheck
+npm test            # one test starts the real game server, so it needs the packages of the root too
+```
+
+## Run on an Android phone
+
+Switch on USB debugging, connect the phone, then in `mobile/`:
+
+```bash
+npm start           # Metro serves the JavaScript; leave it running
+# second terminal
+adb reverse tcp:8081 tcp:8081
+cd android && ./gradlew :app:installDebug -PreactNativeArchitectures=arm64-v8a
+```
+
+An APK that runs without a computer: `./gradlew :app:assembleDebug -PreactNativeArchitectures=arm64-v8a -PstandaloneDebug=true`.
+The *Mobile* workflow on GitHub attaches the same APK to every run (`neontag-debug-apk`). It is signed with the public debug key: for
+testing only.
+
+## Run on an iPhone or in the simulator (Mac)
+
+```bash
+cd mobile
+bundle install
+cd ios && bundle exec pod install
+open NeonTag.xcworkspace      # not the .xcodeproj
+```
+
+Start Metro with `npm start` in `mobile/`, then run the *NeonTag* scheme. For an iPhone, choose your own team under
+*Signing & Capabilities*, and do not commit that change. The simulator has no camera: use it for the screens only.
+
+After the first `pod install` on a Mac, commit `ios/Podfile.lock`, so that everybody builds with the same pods.
+
+## Play against your own server
+
+Settings → Game server. The default is the public server. Debug builds with Metro also accept `http://`, for example
+`http://192.168.1.20:8787` after `npm run build && npm start` in the repository root. Other builds need `https://`.
+
+## More checks
+
+| Command (in `mobile/`) | What it does |
+|---|---|
+| `npm run bundle:android`, `npm run bundle:ios` | Production JavaScript bundles in `build/` |
+| `cd android && ./gradlew :neontag-native:testDebugUnitTest` | Kotlin unit tests |
+| `cd android && ./gradlew :neontag-native:lintDebug :app:lintDebug` | Android lint |
+| `cd modules/neontag-native && swift test` | Swift logic tests (macOS or Linux, no Xcode project or pods) |
+
+## Release build
+
+`./gradlew :app:assembleRelease` makes an **unsigned** APK, which phones refuse to install. To sign it, give all four Gradle
+properties, for example through the environment. The key file and passwords never belong in the repository.
+
+```bash
+export ORG_GRADLE_PROJECT_NEONTAG_STORE_FILE=/path/outside/the/repository/release.keystore
+export ORG_GRADLE_PROJECT_NEONTAG_STORE_PASSWORD=...
+export ORG_GRADLE_PROJECT_NEONTAG_KEY_ALIAS=...
+export ORG_GRADLE_PROJECT_NEONTAG_KEY_PASSWORD=...
+```
+
+## When something fails
+
+- **`Could not resolve com.facebook.react:react-android`, `repo.reactnative.dev` refused:** the network blocks React Native's
+  repository of prebuilt libraries. Allow the host. If that is not possible, build React Native from the source in the npm package:
+  <https://reactnative.dev/contributing/how-to-build-from-source>. That takes much longer.
+- **`Received status code 429` from Maven Central:** too many requests. Wait a minute and run the command again; finished downloads are kept.
+- **`Pose model missing`:** run `npm ci` or `npm run assets` in the repository root.
+- **`Android Gradle plugin` or toolchain errors about Java 17:** install JDK 17 beside JDK 21.
+- **`pod install` stops with `NeonTagNative depends upon React-FabricImage, which does not define modules`:** CocoaPods is building React
+  Native from source, because its prebuilt files were not reachable. Fix the network first.

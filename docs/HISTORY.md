@@ -3,6 +3,20 @@
 Newest first. One entry per working session: what was done, why, and what is next. Keep it short and link
 to ADRs / designs for details.
 
+## 2026-12-23 (#67 base of the native app)
+- The owner chose React Native (#58). New app in `mobile/`: bare React Native 0.89.1, imports the game logic from `shared/` and `client/src/`
+  instead of copying it. ADR-0040, ADR-0041, SPEC §9, `docs/design/native-app.md`, `mobile/README.md`.
+- Own native module: CameraX / AVFoundation + MediaPipe behind the web app's `DetectionFrame`; the outfit descriptor is one C++ file for both
+  platforms, tested to equal `descriptor.ts`. Results cross to JS in one reused buffer; pictures stay native.
+- App shell: Home, Settings, Lobby, outfit scan, AR check, placeholder for the match, rejoin after a relaunch. The only web change is one line in
+  `net/Connection.ts` (close code and reason are optional in React Native's types).
+- Built by a contract author, three parallel agents (Android vision, iOS vision, app shell) and an integration pass: minSdk 28 for MediaPipe,
+  release builds no longer signed with the debug key, screen-on handled in one place, no backup of the session to other phones, CI (`.github/workflows/mobile.yml`).
+- Checks: root typecheck and 68 files / 991 unit tests; mobile typecheck, 43 Jest tests, both bundles; 29 Kotlin and 32 Swift tests; Android lint
+  without errors; debug and release APK for arm64 (React Native built from source, its Maven host is blocked in cloud sessions). Home and Lobby
+  ran on a software emulator against a local server. Not proven: any real phone, a detected pose, an Xcode build.
+- Next: first CI run (iOS!), try it on real phones, then the match HUD; #75 and #76 can start once this is on `main`.
+
 ## 2026-12-23 (#4 rejoin after a relaunch)
 - The resume session is also kept in `localStorage` with the time the server was last heard, so an installed app that was closed or
   killed takes its slot back within the 60 s grace period. A Web Lock per slot keeps a second window or duplicated tab from

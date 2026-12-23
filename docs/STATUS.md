@@ -54,7 +54,11 @@ handoff's docs.
   HUD, outfit scan, every canvas effect, the app icons and theme colour; Inter / Inter Tight are bundled and
   precached. Branch `claude/issue-57-ui-refresh`; E2E screenshots in `docs/screenshots/` are regenerated.
   The owner saw it on a phone and likes it; measurements on real phones stay with #8 / #20.
-- **#4 rejoin after a relaunch: built (2026-12-23), awaiting review.** An installed app that was closed or killed takes its slot
+- **#67 base of the native Android and iOS app: built (2026-12-23), awaiting review.** React Native app in `mobile/` (ADR-0040, ADR-0041,
+  `docs/design/native-app.md`, setup in `mobile/README.md`). It creates and joins rooms and has lobby, outfit scan, AR check and settings; it cannot
+  play a match yet. Android builds and was seen running on a slow emulator; pose detection has not run on any phone, and iOS has never been
+  compiled by Xcode (the new *Mobile* workflow does that). Branch `claude/issue-67-native-base`.
+- **#4 rejoin after a relaunch: merged (2026-12-23).** An installed app that was closed or killed takes its slot
   back within 60 s; a second window leaves a playing one alone (ADR-0039). Branch `claude/issue-4-resume-session`. To check on
   phones: swipe the installed app away during a match and open it again (Android and iPhone).
 - **New owner requests (2026-12-23):** #73 logo, #74 lobby redesign (both need the owner's pick of a direction first), #75 APK in a GitHub
@@ -68,9 +72,8 @@ handoff's docs.
   the kill effect are rendered sprites (ADR-0037). Branch `claude/issue-66-game-assets`, on top of the #57 branch.
 - **Next, in the owner's order:**
   - #57 UI refresh;
-  - #58 decision: native framework (the owner chose a full native rewrite; Flutter vs Swift + Kotlin vs React
-    Native is still open);
-  - #59 native iOS / Android apps.
+  - #58 decided (2026-12-22): React Native (ADR-0040);
+  - #59 native iOS / Android apps: the base is #67, the rest are follow-up issues.
 - **Waiting for the owner:**
   - #56's 13 balance questions (defaults are implemented);
   - real-phone checks #8 and #20: iPhone black borders (ADR-0030), drone field of view (ADR-0031), rotate prompt
@@ -82,6 +85,11 @@ handoff's docs.
   final check. The reusable review script is `docs/process/briefs/review.workflow.js`.
 
 ## Known issues and limitations
+- Native app (#67, ADR-0040, ADR-0041), not yet tried on a real phone:
+  - camera, detection speed, GPU use and the fit of picture and skeleton are unproven; iOS is uncompiled until CI runs;
+  - on a very slow emulator a white screen and a Home screen that ignored taps were seen and not explained (`docs/design/native-app.md`);
+  - no match HUD: a native player in a match is a target that cannot shoot; the outfit scan is landscape only; invite links open the web app;
+  - needs Android 9 or iOS 15.1. React Native's Android libraries come from `repo.reactnative.dev`, which cloud sessions block by default.
 - Game assets (#66, ADR-0037), not yet seen on a real phone: check frame rate in a busy fight (drawing costs up to about
   1.6 times as much as before with everything on screen, measured on a software canvas) and memory on older iPhones.
   On 568×320 the rifle, rail and Nova sit partly behind the RELOAD button. When sprites fail to load, no gun is drawn.

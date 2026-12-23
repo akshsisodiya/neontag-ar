@@ -1,0 +1,141 @@
+# Checks and builds of the native app (mobile/). Needs no secrets: nothing is signed for release or published (#75).
+name: Mobile
+
+on:
+  pull_request:
+    paths: &paths
+      - 'mobile/**'
+      - 'shared/**'
+      - 'client/src/**'
+      # mobile/__tests__/server.test.ts runs against the real server.
+      - 'server/**'
+      - 'scripts/fetch-assets.mjs'
+      - 'package-lock.json'
+      - '.github/workflows/mobile.yml'
+  push:
+    branches: [main]
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  javascript:
+    name: JavaScript
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6.0.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6.0.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            mobile/package-lock.json
+      - name: Install the web app's packages and the pose models
+        run: npm ci
+      - name: Install
+        working-directory: mobile
+        run: npm ci
+      - name: Type check
+        working-directory: mobile
+        run: npm run typecheck
+      - name: Test
+        working-directory: mobile
+        run: npm test
+      - name: Bundle for both platforms
+        working-directory: mobile
+        run: npm run bundle:android && npm run bundle:ios
+
+  android:
+    name: Android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6.0.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6.0.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            mobile/package-lock.json
+      # Gradle runs on 21 (the last one is the default); React Native compiles with a Java 17 toolchain.
+      - uses: actions/setup-java@v5.0.0
+        with:
+          distribution: temurin
+          java-version: |
+            17
+            21
+          cache: gradle
+          cache-dependency-path: |
+            mobile/android/**/*.gradle
+            mobile/android/gradle/wrapper/gradle-wrapper.properties
+            mobile/modules/neontag-native/android/build.gradle
+            mobile/package-lock.json
+      - name: Install the Android SDK packages
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0" "ndk;28.2.13676358" "cmake;3.22.1"'
+      - name: Install the pose models
+        run: npm ci
+      - name: Install
+        working-directory: mobile
+        run: npm ci
+      - name: Unit tests, lint and debug APK
+        working-directory: mobile/android
+        # standaloneDebug: the APK contains its JavaScript, so it runs on a phone without a computer.
+        run: >-
+          ./gradlew :neontag-native:testDebugUnitTest :neontag-native:lintDebug :app:lintDebug :app:assembleDebug
+          -PreactNativeArchitectures=arm64-v8a -PstandaloneDebug=true --console=plain
+      - uses: actions/upload-artifact@v6.0.0
+        with:
+          name: neontag-debug-apk
+          path: mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  ios:
+    name: iOS
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6.0.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6.0.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            mobile/package-lock.json
+      - name: Test the Swift logic (XCTest)
+        working-directory: mobile/modules/neontag-native
+        run: swift test
+      - name: Install the pose models
+        run: npm ci
+      - name: Install
+        working-directory: mobile
+        run: npm ci
+      - name: Install CocoaPods
+        working-directory: mobile
+        run: |
+          bundle config set --local path vendor/bundle
+          bundle install
+      - name: Install the pods
+        working-directory: mobile/ios
+        run: bundle exec pod install
+      - name: Build for the simulator, unsigned
+        working-directory: mobile/ios
+        run: >-
+          xcodebuild build -workspace NeonTag.xcworkspace -scheme NeonTag -configuration Debug
+          -sdk iphonesimulator -destination 'generic/platform=iOS Simulator'
+          ARCHS=arm64 CODE_SIGNING_ALLOWED=NO -quiet
