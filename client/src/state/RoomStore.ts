@@ -2,9 +2,9 @@
 //
 // Applies every ServerMessage: `welcome` / `room` replace the snapshot; `shot` / `respawn` patch it (the server
 // follows kills and respawns with a full snapshot anyway); `left` clears it. The session {code, playerId, token}
-// is persisted in sessionStorage so a reload (or a dropped socket) resumes the same slot automatically: whenever
-// the connection (re)opens and a session exists, `resume` is sent. The session is cleared on `left` and when a
-// resume is rejected with SESSION_EXPIRED.
+// is persisted (roomSession.ts, ADR-0039) so a reload, a dropped socket or a relaunched app resumes the same slot
+// automatically: whenever the connection (re)opens and a session exists, `resume` is sent, after checking that no other
+// window is using the slot. The session is cleared on `left` and when a resume is rejected with SESSION_EXPIRED.
 //
 // Snapshots are treated as immutable: every patch creates new room / player objects, so screens may compare
 // references to detect changes.
@@ -20,64 +20,26 @@ import type {
   ServerMessage,
   ShotEvent,
 } from '../../../shared/protocol';
-import { isBonusWeaponId, isValidRoomCode, normalizeRoomCode } from '../../../shared/rules';
+import { isBonusWeaponId, normalizeRoomCode } from '../../../shared/rules';
 import type { ActiveBonus, BonusMessage, ConnectionApi, ConnectionStatus, RoomStoreApi } from '../types';
+import {
+  defaultSessionStorage,
+  isFirstStart,
+  readRelaunch,
+  readSession,
+  removeRelaunch,
+  removeSession,
+  writeRelaunch,
+  writeSession,
+  type KeyValueStorage,
+  type SlotLock,
+  type StoredSession,
+} from './roomSession';
 
-export const SESSION_STORAGE_KEY = 'neontag.session';
-
-export interface StoredSession {
-  code: string;
-  playerId: string;
-  token: string;
-}
-
-export type KeyValueStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
-
-function defaultSessionStorage(): KeyValueStorage | null {
-  try {
-    return typeof sessionStorage !== 'undefined' ? sessionStorage : null;
-  } catch {
-    // Storage blocked (privacy mode, sandboxed iframe).
-    return null;
-  }
-}
-
-function isShortString(x: unknown, max: number): x is string {
-  return typeof x === 'string' && x.length > 0 && x.length <= max;
-}
-
-/** Reads and validates the stored session (null when missing or malformed). */
-export function readSession(storage: KeyValueStorage | null): StoredSession | null {
-  if (!storage) return null;
-  try {
-    const raw = storage.getItem(SESSION_STORAGE_KEY);
-    if (!raw) return null;
-    const v: unknown = JSON.parse(raw);
-    if (typeof v !== 'object' || v === null) return null;
-    const { code, playerId, token } = v as Record<string, unknown>;
-    if (typeof code !== 'string' || !isValidRoomCode(code)) return null;
-    if (!isShortString(playerId, 128) || !isShortString(token, 512)) return null;
-    return { code, playerId, token };
-  } catch {
-    return null;
-  }
-}
-
-export function writeSession(storage: KeyValueStorage | null, session: StoredSession): void {
-  try {
-    storage?.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
-  } catch {
-    // Quota / blocked storage: resume after a reload will not work, everything else does.
-  }
-}
-
-export function removeSession(storage: KeyValueStorage | null): void {
-  try {
-    storage?.removeItem(SESSION_STORAGE_KEY);
-  } catch {
-    // Storage unavailable: nothing stored either.
-  }
-}
+/** While in a room the relaunch copy's time is refreshed at most this often (server messages arrive every 2 s). */
+export const RELAUNCH_STAMP_MS = 5_000;
+/** How long to wait for a slot another window may be giving up (a reload, an app that is just closing). */
+export const SLOT_WAIT_MS = 1_500;
 
 /**
  * Shot event applied to a snapshot (returns a new snapshot; players not involved keep their identity).
@@ -188,6 +150,12 @@ export interface WelcomeInfo {
 export interface RoomStoreOptions {
   /** Where the session is persisted (default: window.sessionStorage; null disables persistence). */
   storage?: KeyValueStorage | null;
+  /** Where the copy for a relaunched app is kept (window.localStorage in the app; default: none). */
+  relaunchStorage?: KeyValueStorage | null;
+  /** Tells whether another window is using a slot (default: none, then a relaunch never resumes). */
+  slotLock?: SlotLock | null;
+  /** Room code of the invite link this window was opened with: a relaunch does not go back to another room. */
+  inviteCode?: string | null;
 }
 
 type RoomRequest = Extract<ClientMessage, { t: 'create' } | { t: 'join' }>;
@@ -195,6 +163,13 @@ type RoomRequest = Extract<ClientMessage, { t: 'create' } | { t: 'join' }>;
 export class RoomStore implements RoomStoreApi {
   private readonly conn: ConnectionApi;
   private readonly storage: KeyValueStorage | null;
+  private readonly relaunchStorage: KeyValueStorage | null;
+  private readonly slotLock: SlotLock | null;
+  /** This window's stored session is not used before it is clear that no other window has it. */
+  private claiming = false;
+  /** Date.now() of the last server message while in a room, and the one last written to the relaunch copy. */
+  private lastHeardAt = 0;
+  private lastStampAt = 0;
   private _room: RoomSnapshot | null = null;
   private _myId: string | null = null;
   private _session: StoredSession | null;
@@ -220,12 +195,24 @@ export class RoomStore implements RoomStoreApi {
   private _myBonus: ActiveBonus | null = null;
   private readonly welcomeListeners = new Set<(info: WelcomeInfo) => void>();
   private readonly leftListeners = new Set<(reason: LeftReason) => void>();
+  private readonly slotBusyListeners = new Set<(code: string) => void>();
   private readonly errorListeners = new Set<(code: ErrorCode, message: string) => void>();
 
   constructor(conn: ConnectionApi, opts: RoomStoreOptions = {}) {
     this.conn = conn;
     this.storage = opts.storage === undefined ? defaultSessionStorage() : opts.storage;
+    this.relaunchStorage = opts.relaunchStorage ?? null;
+    this.slotLock = opts.slotLock ?? null;
     this._session = readSession(this.storage);
+    // A window that only reloads never takes a slot it did not have: the window that has it may be reloading too.
+    const firstStart = isFirstStart(this.storage);
+    if (this._session) {
+      if (this.slotLock) void this.claimSlot(this._session, this.slotLock);
+    } else if (firstStart) {
+      const last = readRelaunch(this.relaunchStorage, Date.now());
+      // Without a lock it cannot be told whether the window that stored it is still playing.
+      if (last && this.slotLock && (!opts.inviteCode || opts.inviteCode === last.code)) void this.claimRelaunch(last, this.slotLock);
+    }
     conn.onMessage((msg) => this.apply(msg));
     conn.onStatus((s) => this.handleStatus(s));
     if (conn.status === 'open') this.handleStatus('open');
@@ -291,9 +278,9 @@ export class RoomStore implements RoomStoreApi {
     return this._session;
   }
 
-  /** True while an automatic resume is in flight. */
+  /** True while an automatic resume is in flight (or about to be sent). */
   get resuming(): boolean {
-    return this._resuming;
+    return this._resuming || this.claiming;
   }
 
   /** True while a create/join is queued or waiting for its answer. */
@@ -308,6 +295,18 @@ export class RoomStore implements RoomStoreApi {
   /** No longer in the room: server `left`, local leave(), or a resume rejected as expired. */
   onLeft(cb: (reason: LeftReason) => void): () => void {
     return addListener(this.leftListeners, cb);
+  }
+
+  /** The stored session was not resumed: another window of this browser is using it. */
+  onSlotBusy(cb: (code: string) => void): () => void {
+    return addListener(this.slotBusyListeners, cb);
+  }
+
+  /** The page is being hidden or closed: brings the relaunch copy up to date. */
+  stampSession(): void {
+    if (!this._myId || !this._session || this.lastHeardAt === 0) return;
+    this.lastStampAt = this.lastHeardAt;
+    writeRelaunch(this.relaunchStorage, this._session, this.lastHeardAt);
   }
 
   onError(cb: (code: ErrorCode, message: string) => void): () => void {
@@ -354,6 +353,40 @@ export class RoomStore implements RoomStoreApi {
   // Message handling
   // ---------------------------------------------------------------------------------------------------------
 
+  /** A new window: takes over the slot of a closed one. Until that is certain, Home works as if there were none. */
+  private async claimRelaunch(last: StoredSession, lock: SlotLock): Promise<void> {
+    const claim = await lock.claim(last, SLOT_WAIT_MS);
+    if (this._session) return;
+    if (this.busy) {
+      // The player created or joined a room meanwhile.
+      lock.release();
+      return;
+    }
+    if (claim === 'busy') emit(this.slotBusyListeners, last.code);
+    if (claim !== 'held') return;
+    this._session = last;
+    writeSession(this.storage, last);
+    if (this.conn.status === 'open') this.handleStatus('open');
+    else this.emitChange();
+  }
+
+  /** A reload (or a duplicated tab, which starts with a copy of sessionStorage). */
+  private async claimSlot(session: StoredSession, lock: SlotLock): Promise<void> {
+    this.claiming = true;
+    const claim = await lock.claim(session, SLOT_WAIT_MS);
+    // Left meanwhile.
+    if (this._session !== session) return;
+    this.claiming = false;
+    if (claim === 'busy') {
+      // The relaunch copy stays: it belongs to the window that is playing.
+      this._session = null;
+      removeSession(this.storage);
+      emit(this.slotBusyListeners, session.code);
+    }
+    if (this.conn.status === 'open') this.handleStatus('open');
+    else this.emitChange();
+  }
+
   private request(msg: RoomRequest): void {
     this.pending = msg;
     this.flush();
@@ -363,7 +396,7 @@ export class RoomStore implements RoomStoreApi {
   /** Sends the queued create/join when possible (socket open, no resume in flight). */
   private flush(): void {
     const msg = this.pending;
-    if (!msg || this.conn.status !== 'open' || this._resuming) return;
+    if (!msg || this.conn.status !== 'open' || this.resuming) return;
     if (this.conn.send(msg)) {
       this.pending = null;
       this.awaitingReply = true;
@@ -372,7 +405,7 @@ export class RoomStore implements RoomStoreApi {
 
   private handleStatus(s: ConnectionStatus): void {
     if (s === 'open') {
-      if (this._session) {
+      if (this._session && !this.claiming) {
         const { code, playerId, token } = this._session;
         this._resuming = this.conn.send({ t: 'resume', v: PROTOCOL_VERSION, code, playerId, token });
       }
@@ -389,6 +422,10 @@ export class RoomStore implements RoomStoreApi {
 
   /** Applies one server message. Public for tests and for replaying messages. */
   apply(msg: ServerMessage): void {
+    if (this._myId) {
+      this.lastHeardAt = Date.now();
+      if (Math.abs(this.lastHeardAt - this.lastStampAt) >= RELAUNCH_STAMP_MS) this.stampSession();
+    }
     switch (msg.t) {
       case 'welcome':
         this.applyWelcome(msg.playerId, msg.token, msg.room);
@@ -440,7 +477,8 @@ export class RoomStore implements RoomStoreApi {
       case 'left': {
         // Already left locally (leave() was called): the server's confirmation changes nothing.
         if (!this._myId && !this._session) return;
-        this.forget();
+        // 'replaced': the slot lives on in another window, and so does the relaunch copy.
+        this.forget(msg.reason === 'replaced');
         this.emitLeft(msg.reason);
         this.emitChange();
         return;
@@ -470,6 +508,9 @@ export class RoomStore implements RoomStoreApi {
     this._myBonus = null;
     this._session = { code: room.code, playerId, token };
     writeSession(this.storage, this._session);
+    this.lastHeardAt = Date.now();
+    this.stampSession();
+    void this.slotLock?.claim(this._session, SLOT_WAIT_MS);
     this.emitChange();
     emit(this.welcomeListeners, { resumed });
   }
@@ -504,7 +545,11 @@ export class RoomStore implements RoomStoreApi {
     this.flush();
   }
 
-  private forget(): void {
+  private forget(keepRelaunch = false): void {
+    if (this._session && !keepRelaunch) removeRelaunch(this.relaunchStorage, this._session);
+    this.slotLock?.release();
+    this.claiming = false;
+    this.lastHeardAt = 0;
     this._myBonus = null;
     this._room = null;
     this._myId = null;

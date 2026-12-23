@@ -2,7 +2,7 @@
 
 import { MAX_NAME_LENGTH } from '../../../shared/constants';
 import type { LocalSettings, ModelVariant } from '../types';
-import type { KeyValueStorage } from './RoomStore';
+import type { KeyValueStorage } from './roomSession';
 
 export const SETTINGS_STORAGE_KEY = 'neontag.settings';
 

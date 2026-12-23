@@ -1,5 +1,5 @@
 # ADR-0021: The system back button is handled in-app with one history guard entry
-- Status: Accepted
+- Status: Accepted; the relaunch fallback left open here is decided in ADR-0039
 - Date: 2026-12-18
 - Decided by: engineering (review + fix pass, finding GAME-1)
 
