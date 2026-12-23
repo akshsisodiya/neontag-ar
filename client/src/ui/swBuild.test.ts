@@ -28,7 +28,7 @@ describe('modelVersion', () => {
 });
 
 describe('precacheUrls', () => {
-  it('lists every built JS / CSS file, including the lazily loaded vision chunks, and the bundled fonts, and nothing else', () => {
+  it('lists every built JS / CSS file, including the lazily loaded vision chunks, and the bundled fonts and game sprites, and nothing else', () => {
     const urls = precacheUrls([
       'index.html',
       'assets/main-abc.js',
@@ -42,8 +42,9 @@ describe('precacheUrls', () => {
       'assets/font-1.woff2.br',
       'assets/old-font.woff',
       'assets/logo.png',
+      'assets/blaster.frame-9.webp',
     ]);
-    expect(urls).toEqual(['/assets/font-1.woff2', '/assets/main-abc.js', '/assets/main-def.css', '/assets/mainThreadBackend-456.js', '/assets/vision.worker-123.js']);
+    expect(urls).toEqual(['/assets/blaster.frame-9.webp', '/assets/font-1.woff2', '/assets/main-abc.js', '/assets/main-def.css', '/assets/mainThreadBackend-456.js', '/assets/vision.worker-123.js']);
   });
 });
 

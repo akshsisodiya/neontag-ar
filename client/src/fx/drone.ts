@@ -1,15 +1,19 @@
-// Practice drone drawing (SPEC §6, ADR-0031): a hovering drone in the Graphite look (#57) — matte graphite hull
-// with a crisp outline in the drone colour, line-art arms and rotor discs, a small sensor eye — and the
-// edge-of-screen chevrons that point at drones outside the view. No glow.
+// Practice drone drawing (SPEC §6, ADR-0031): a rendered graphite quad (assets/blender/models/drone.py, #66) with a
+// gimballed sensor eye and smeared rotor blades, and the edge-of-screen chevrons that point at drones outside the
+// view. No glow.
 //
-// Everything with paths is drawn ONCE per colour into small offscreen sprites; per frame a drone is 5 drawImage
-// calls positioned with setTransform numbers plus one small arc (no shadowBlur, no gradients, no allocation).
+// The drone's colour: the `tint` and `iris` layers are neutral grey and multiplied with the colour ONCE per colour and
+// size bucket; hull + tint and eye + iris then are one cached canvas each. Per frame a drone is 6-7 drawImage calls
+// positioned with setTransform numbers (no shadowBlur, no gradients, no allocation). Until the images are decoded (or
+// when one is missing) the drone is drawn with the line-art sprites below.
 
 import type { RenderTarget, ScreenPointer } from '../types';
 import type { CanvasFactory } from './canvas';
 import { get2d } from './canvas';
 import type { ColorEntry, ColorTable } from './color';
 import { clamp01, easeOutBack } from './easing';
+import type { GfxLayer, GfxSheet, GfxStore } from './gfx';
+import { drawGfxSheet, gfxSheet } from './gfx';
 import { ACCENT, PANEL_BG, PANEL_LINE } from './palette';
 
 /** Hull sprite size (px) and the span it covers in hull widths (arms + rotor discs included). */
@@ -28,6 +32,29 @@ const ROTOR_V = 0.32;
 /** Sensor eye colour while the crosshair is on the drone (the lock accent). */
 const LOCK_COLOR = ACCENT;
 
+/** Hull width (device px) above which the full-size pictures are used; below, copies at half size (no shimmer). */
+export const DRONE_FULL_FROM = 200;
+const HALF = 0.5;
+/** Bank (radians) at which the eye looks fully to the side; it turns towards the direction of motion. */
+const GAZE_BANK = 0.24;
+/** Blade phases per second. */
+const ROTOR_RATE = 24;
+const DRONE_LAYERS = ['hull', 'tint', 'eye', 'iris', 'rotor_top', 'rotor_low'] as const;
+
+/** The rendered drone in one size: the shared rotors plus the coloured pictures per colour id. */
+interface DroneSet {
+  scale: number;
+  rotors: readonly [GfxSheet, GfxSheet];
+  bodies: Array<GfxSheet | undefined>;
+  eyes: Array<GfxSheet | undefined>;
+}
+
+/** Sideways look of the eye for a bank angle, as a fractional frame number. */
+export function gazeFrame(bank: number, count: number): number {
+  const k = Number.isFinite(bank) ? Math.max(-1, Math.min(1, bank / GAZE_BANK)) : 0;
+  return ((k + 1) / 2) * (count - 1);
+}
+
 type Slot = Array<HTMLCanvasElement | undefined>;
 
 export class DroneRenderer {
@@ -36,12 +63,16 @@ export class DroneRenderer {
   private readonly chevrons: Slot = [];
   private rotor: HTMLCanvasElement | undefined;
   private readonly lock: ColorEntry;
+  private full: DroneSet | null = null;
+  private half: DroneSet | null = null;
+  private seen = -1;
   /** Sprites created so far (tests check the cache). */
   created = 0;
 
   constructor(
     private readonly create: CanvasFactory,
     private readonly colors: ColorTable,
+    private readonly gfx: GfxStore | null = null,
   ) {
     this.lock = colors.get(LOCK_COLOR);
   }
@@ -50,8 +81,9 @@ export class DroneRenderer {
    * Draws every target that is a drone. The context's current transform must be (dpr, 0, 0, dpr, ox, oy): it is
    * restored to that on return.
    */
-  draw(ctx: CanvasRenderingContext2D, targets: readonly RenderTarget[], now: number, dpr: number, ox: number, oy: number): void {
+  draw(ctx: CanvasRenderingContext2D, targets: readonly RenderTarget[], now: number, dpr: number, ox: number, oy: number, reducedMotion = false): void {
     const t = now / 1000;
+    this.prepare();
     ctx.globalCompositeOperation = 'source-over';
     for (let i = 0; i < targets.length; i++) {
       const tg = targets[i];
@@ -72,27 +104,9 @@ export class DroneRenderer {
       const ex = dpr * cx + ox;
       const ey = dpr * cy + oy;
 
-      // Hull.
-      ctx.globalAlpha = alpha;
-      ctx.setTransform(k * cos, k * sin, -k * sin, k * cos, ex, ey);
-      const half = DRONE_SPAN / 2;
-      ctx.drawImage(this.hull(col, k * DRONE_SPAN > DRONE_LARGE_FROM), -half, -half, DRONE_SPAN, DRONE_SPAN);
-
-      // Rotor discs at the arm tips (a faint shimmer with the spin).
-      const rotor = this.rotorSprite();
-      for (let r = 0; r < 4; r++) {
-        const su = r === 0 || r === 3 ? -1 : 1;
-        const sv = r < 2 ? -1 : 1;
-        ctx.globalAlpha = alpha * (0.75 + 0.1 * Math.sin(t * 47 + r * 1.9));
-        ctx.drawImage(rotor, su * ROTOR_U - 0.24, sv * ROTOR_V - 0.075, 0.48, 0.15);
-      }
-
-      // Sensor eye: a small dot in the drone colour (the lock accent while the crosshair is on it).
-      ctx.globalAlpha = alpha;
-      ctx.beginPath();
-      ctx.arc(0, 0, tg.aimed ? 0.085 : 0.065, 0, Math.PI * 2);
-      ctx.fillStyle = (tg.aimed ? this.lock : col).css;
-      ctx.fill();
+      const set = k > DRONE_FULL_FROM ? this.full : this.half;
+      if (set) this.drawRendered(ctx, set, col, tg.aimed ? this.lock : col, alpha, dv.bank, reducedMotion ? 0 : t, k * cos, k * sin, ex, ey);
+      else this.drawFallback(ctx, col, tg.aimed, alpha, t, k, cos, sin, ex, ey);
 
       // Warp-in ring: one thin outline opening out.
       if (warp < 1) {
@@ -108,6 +122,133 @@ export class DroneRenderer {
     }
     ctx.globalAlpha = 1;
     ctx.setTransform(dpr, 0, 0, dpr, ox, oy);
+  }
+
+  /** Pictures from the renderer. (a, b) = the hull's unit vector to the right in device px. */
+  private drawRendered(ctx: CanvasRenderingContext2D, set: DroneSet, col: ColorEntry, eyeCol: ColorEntry, alpha: number, bank: number, t: number, a: number, b: number, ex: number, ey: number): void {
+    ctx.globalAlpha = alpha;
+    ctx.setTransform(a, b, -b, a, ex, ey);
+    drawGfxSheet(ctx, set.bodies[col.id] ?? this.bakeBody(set, col));
+    // Sensor eye (in the lock accent while the crosshair is on the drone), turned towards the motion.
+    const eye = set.eyes[eyeCol.id] ?? this.bakeEye(set, eyeCol);
+    const pos = gazeFrame(bank, eye.count);
+    const frame = Math.min(eye.count - 1, Math.floor(pos));
+    const mix = pos - frame;
+    drawGfxSheet(ctx, eye, frame);
+    if (mix > 0.02) {
+      ctx.globalAlpha = alpha * mix;
+      drawGfxSheet(ctx, eye, frame + 1);
+      ctx.globalAlpha = alpha;
+    }
+    // Rotors: the right-hand ones and their mirror images, turning against each other.
+    const phase = Math.floor(t * ROTOR_RATE);
+    for (let r = 0; r < 2; r++) {
+      const s = set.rotors[r];
+      const f = (phase + r) % s.count;
+      drawGfxSheet(ctx, s, f);
+      ctx.setTransform(-a, -b, -b, a, ex, ey);
+      drawGfxSheet(ctx, s, (f + 1) % s.count);
+      ctx.setTransform(a, b, -b, a, ex, ey);
+    }
+  }
+
+  /** Line-art drone while the pictures are not there. */
+  private drawFallback(ctx: CanvasRenderingContext2D, col: ColorEntry, aimed: boolean, alpha: number, t: number, k: number, cos: number, sin: number, ex: number, ey: number): void {
+    // Hull.
+    ctx.globalAlpha = alpha;
+    ctx.setTransform(k * cos, k * sin, -k * sin, k * cos, ex, ey);
+    const half = DRONE_SPAN / 2;
+    ctx.drawImage(this.hull(col, k * DRONE_SPAN > DRONE_LARGE_FROM), -half, -half, DRONE_SPAN, DRONE_SPAN);
+
+    // Rotor discs at the arm tips (a faint shimmer with the spin).
+    const rotor = this.rotorSprite();
+    for (let r = 0; r < 4; r++) {
+      const su = r === 0 || r === 3 ? -1 : 1;
+      const sv = r < 2 ? -1 : 1;
+      ctx.globalAlpha = alpha * (0.75 + 0.1 * Math.sin(t * 47 + r * 1.9));
+      ctx.drawImage(rotor, su * ROTOR_U - 0.24, sv * ROTOR_V - 0.075, 0.48, 0.15);
+    }
+
+    // Sensor eye: a small dot in the drone colour (the lock accent while the crosshair is on it).
+    ctx.globalAlpha = alpha;
+    ctx.beginPath();
+    ctx.arc(0, 0, aimed ? 0.085 : 0.065, 0, Math.PI * 2);
+    ctx.fillStyle = (aimed ? this.lock : col).css;
+    ctx.fill();
+  }
+
+  /** Builds the two size buckets once all pictures of the drone are decoded. */
+  private prepare(): void {
+    const store = this.gfx;
+    if (!store || this.full || store.version === this.seen) return;
+    this.seen = store.version;
+    if (!store.ready('drone') || !DRONE_LAYERS.every((n) => this.layer(n))) return;
+    this.full = this.set(1);
+    this.half = this.set(HALF);
+    this.hulls.length = 0;
+    this.hullsLarge.length = 0;
+    this.rotor = undefined;
+  }
+
+  private layer(name: (typeof DRONE_LAYERS)[number]): GfxLayer | null {
+    return this.gfx?.manifest('drone')?.layers.find((l) => l.name === name) ?? null;
+  }
+
+  private sheet(name: (typeof DRONE_LAYERS)[number], scale: number): GfxSheet {
+    const l = this.layer(name)!;
+    return gfxSheet(this.create, this.gfx!.image(l)!, l, scale);
+  }
+
+  private set(scale: number): DroneSet {
+    return { scale, rotors: [this.sheet('rotor_top', scale), this.sheet('rotor_low', scale)], bodies: [], eyes: [] };
+  }
+
+  private bakeBody(set: DroneSet, c: ColorEntry): GfxSheet {
+    return (set.bodies[c.id] = this.tinted('hull', 'tint', set.scale, c));
+  }
+
+  private bakeEye(set: DroneSet, c: ColorEntry): GfxSheet {
+    return (set.eyes[c.id] = this.tinted('eye', 'iris', set.scale, c));
+  }
+
+  /** `base` with the neutral `grey` layer on top, multiplied with the colour: one canvas with every frame. */
+  private tinted(baseName: (typeof DRONE_LAYERS)[number], greyName: (typeof DRONE_LAYERS)[number], scale: number, c: ColorEntry): GfxSheet {
+    const base = this.sheet(baseName, 1);
+    const grey = this.sheet(greyName, 1);
+    // The result covers both rectangles.
+    const px = (base.cw / base.w) * scale;
+    const x = Math.min(base.x, grey.x);
+    const y = Math.min(base.y, grey.y);
+    const cw = Math.ceil((Math.max(base.x + base.w, grey.x + grey.w) - x) * px);
+    const ch = Math.ceil((Math.max(base.y + base.h, grey.y + grey.h) - y) * px);
+    const { count, cols } = base;
+    const w = cw * cols;
+    const h = ch * Math.ceil(count / cols);
+    const lay = (canvas: HTMLCanvasElement, s: GfxSheet): CanvasRenderingContext2D => {
+      const g = get2d(canvas);
+      g.imageSmoothingEnabled = true;
+      g.imageSmoothingQuality = 'high';
+      for (let i = 0; i < count; i++) {
+        const col = i % cols;
+        g.setTransform(px, 0, 0, px, col * cw - x * px, ((i - col) / cols) * ch - y * px);
+        drawGfxSheet(g, s, i);
+      }
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      return g;
+    };
+    const mask = this.create(w, h);
+    lay(mask, grey);
+    const paint = this.create(w, h);
+    const p = lay(paint, grey);
+    p.globalCompositeOperation = 'multiply';
+    p.fillStyle = c.css;
+    p.fillRect(0, 0, w, h);
+    p.globalCompositeOperation = 'destination-in'; // the fill also covered the empty part
+    p.drawImage(mask, 0, 0);
+    const out = this.create(w, h);
+    this.created++;
+    lay(out, base).drawImage(paint, 0, 0);
+    return { img: out, cw, ch, cols, count, x, y, w: cw / px, h: ch / px };
   }
 
   /** Edge chevrons for off-screen drones. Same transform contract as draw(). */
@@ -131,6 +272,9 @@ export class DroneRenderer {
   }
 
   clear(): void {
+    this.full = null;
+    this.half = null;
+    this.seen = -1;
     this.hulls.length = 0;
     this.hullsLarge.length = 0;
     this.chevrons.length = 0;

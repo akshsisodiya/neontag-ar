@@ -8,6 +8,7 @@ import { get2d } from './canvas';
 import type { ColorEntry, ColorTable } from './color';
 import { clamp, clamp01, easeOutCubic, easeOutQuad, heartbeatPulse, lerp, wobble } from './easing';
 import { ACCENT, DANGER, TEXT } from './palette';
+import { ShieldFrame } from './shield';
 import type { SpriteCache } from './sprites';
 import type { TextCache, TextSprite, TextStyle } from './text';
 import { makeStyle } from './text';
@@ -51,7 +52,7 @@ export class ScreenFx {
   private scopeR = 0;
   private readonly red: ColorEntry;
   private readonly cyan: ColorEntry;
-  private readonly pearl: ColorEntry;
+  private readonly shieldFrame: ShieldFrame;
   /** Bonus shield absorbed a hit (ADR-0034): soft edge flash in the shield tone instead of the coral one. */
   private shieldT0 = -Infinity;
   private readonly black: ColorEntry;
@@ -71,7 +72,7 @@ export class ScreenFx {
   ) {
     this.red = colors.get(DANGER);
     this.cyan = colors.get(ACCENT);
-    this.pearl = colors.get(ACCENT);
+    this.shieldFrame = new ShieldFrame(create);
     this.black = colors.get('#000000');
     this.attacker = this.red;
   }
@@ -273,18 +274,15 @@ export class ScreenFx {
       ctx.globalAlpha = clamp01(hud.lowHealth) * (0.1 + 0.32 * heartbeatPulse(t, period));
       ctx.drawImage(this.sprites.vignette(this.red), 0, 0, w, h);
     }
-    // Spawn protection: quiet teal edges.
-    if (hud.protected && !hud.dead) {
-      ctx.globalAlpha = 0.2 + 0.06 * Math.sin(t * 3);
-      ctx.drawImage(this.sprites.vignette(this.cyan), 0, 0, w, h);
-    }
-    // Bonus shield up: a faint edge in the shield tone (fades out with the shield's time); a soft flash on an absorbed hit.
+    // Spawn protection or bonus shield up: hex plates along the edges and corners, without tinting the picture. They
+    // fade a little with the bonus shield's time and flash on an absorbed hit.
     const shield = hud.shield ?? 0;
     const sAge = now - this.shieldT0;
-    if ((shield > 0 || (sAge >= 0 && sAge < SHIELD_FLASH_MS)) && !hud.dead) {
-      const flash = sAge >= 0 && sAge < SHIELD_FLASH_MS ? 0.35 * (1 - sAge / SHIELD_FLASH_MS) : 0;
-      ctx.globalAlpha = clamp01(0.08 + 0.08 * clamp01(shield) + flash);
-      ctx.drawImage(this.sprites.vignette(this.pearl), 0, 0, w, h);
+    if ((shield > 0 || hud.protected || (sAge >= 0 && sAge < SHIELD_FLASH_MS)) && !hud.dead) {
+      const flash = sAge >= 0 && sAge < SHIELD_FLASH_MS ? 0.4 * (1 - sAge / SHIELD_FLASH_MS) : 0;
+      const rest = hud.protected ? 0.6 : shield > 0 ? 0.42 + 0.18 * clamp01(shield) : 0;
+      const breathe = hud.reducedMotion === true || rest === 0 ? 0 : 0.04 * Math.sin(t * 2.5);
+      this.shieldFrame.draw(ctx, w, h, this.dpr, rest + breathe + flash);
     }
     // Damage: coral vignette, then a short edge tint in the attacker's (muted) colour.
     const dAge = now - this.damageT0;

@@ -225,22 +225,25 @@ export class CrosshairRenderer {
       const r2 = (this.hitKill ? 17 : 12) * pop;
       const color = this.hitKill ? this.danger : this.hitHead ? this.warn : this.entries.idle;
       const alpha = k < 0.6 ? 1 : 1 - (k - 0.6) / 0.4;
-      const d = Math.SQRT1_2;
+      // Four tapered ticks: a fine point towards the centre, wide outside.
+      const hw = (this.hitKill ? 1.15 : 0.9) * pop;
       ctx.beginPath();
-      ctx.moveTo(cx - r1 * d, cy - r1 * d);
-      ctx.lineTo(cx - r2 * d, cy - r2 * d);
-      ctx.moveTo(cx + r1 * d, cy - r1 * d);
-      ctx.lineTo(cx + r2 * d, cy - r2 * d);
-      ctx.moveTo(cx - r1 * d, cy + r1 * d);
-      ctx.lineTo(cx - r2 * d, cy + r2 * d);
-      ctx.moveTo(cx + r1 * d, cy + r1 * d);
-      ctx.lineTo(cx + r2 * d, cy + r2 * d);
+      for (let i = 0; i < 4; i++) {
+        const dx = i & 1 ? Math.SQRT1_2 : -Math.SQRT1_2;
+        const dy = i & 2 ? Math.SQRT1_2 : -Math.SQRT1_2;
+        ctx.moveTo(cx + dx * r1, cy + dy * r1);
+        ctx.lineTo(cx + dx * r2 - dy * hw, cy + dy * r2 + dx * hw);
+        ctx.lineTo(cx + dx * r2 + dy * hw, cy + dy * r2 - dx * hw);
+        ctx.closePath();
+      }
+      ctx.lineJoin = 'round';
       ctx.strokeStyle = UNDERLAY;
-      ctx.lineWidth = 3.5;
+      ctx.lineWidth = 1.8;
+      ctx.globalAlpha = a * alpha;
       ctx.stroke();
-      ctx.strokeStyle = color.rgba(alpha);
-      ctx.lineWidth = this.hitKill ? 2 : 1.6;
-      ctx.stroke();
+      ctx.globalAlpha = a;
+      ctx.fillStyle = color.rgba(alpha);
+      ctx.fill();
     }
 
     // Caption ("LOCKED · BOB") on a small panel under the cross.

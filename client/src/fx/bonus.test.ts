@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { buildDroneBody, createDroneBody } from '../game/droneBody';
 import type { BonusVisual, HudRenderState, RenderTarget, ScreenPointer, TargetLabel } from '../types';
-import { BONUS_FRAMES, BONUS_HULL_CSS, BonusRenderer, crystalSpriteSize, hexShellSize, ringAlpha, spinPosition } from './bonus';
+import { BONUS_FRAMES, BONUS_HULL_CSS, BonusRenderer, crystalFrame, crystalSpriteSize, ringAlpha, spinPosition } from './bonus';
+
+import { GFX_MANIFESTS, GfxStore, type GfxImage } from './gfx';
 
 const SPRITE2 = crystalSpriteSize(2);
 const SPRITE1 = crystalSpriteSize(1);
 import { FxEngine } from './FxEngine';
+import { shellSize } from './shield';
 import { NameplateRenderer, PlateState } from './nameplate';
 import { ColorTable } from './color';
 import { TextCache } from './text';
@@ -52,20 +55,16 @@ function label(patch: Partial<TargetLabel> = {}): TargetLabel {
 }
 
 describe('BonusRenderer (ADR-0034)', () => {
-  it('bakes 4 frames + grey + pointer once at the canvas DPR (no halo), under 4 MB at DPR 2 with the shell, and cross-fades two frames', () => {
+  it('without the rendered pictures: bakes 4 frames + grey once at the canvas DPR (no halo), under 3 MB at DPR 2, and cross-fades two frames', () => {
     const canvas = new MockCanvas(400, 800);
     const ctx = canvas.getContext('2d') as MockContext2D;
     const r = new BonusRenderer(mockCanvasFactory);
     expect(r.created).toBe(0); // lazy: nothing before the first spawn
     ctx.setTransform(2, 0, 0, 2, 0, 0);
     for (let i = 0; i < 20; i++) r.draw(ctx as unknown as CanvasRenderingContext2D, visual({ spin: i * 0.05 }), i / 60, 2, 0, 0, false);
-    expect(r.created).toBe(BONUS_FRAMES + 2);
-    r.hexShell(2);
-    r.hexShell(2);
-    expect(r.created).toBe(BONUS_FRAMES + 3);
-    const shell = hexShellSize(2);
-    expect(r.bytes).toBe((BONUS_FRAMES + 1) * SPRITE2.w * SPRITE2.h * 4 + shell * shell * 4 + 64 * 64 * 4);
-    expect(r.bytes).toBeLessThanOrEqual(4.2 * 1024 * 1024);
+    expect(r.created).toBe(BONUS_FRAMES + 1);
+    expect(r.bytes).toBe((BONUS_FRAMES + 1) * SPRITE2.w * SPRITE2.h * 4);
+    expect(r.bytes).toBeLessThanOrEqual(3 * 1024 * 1024);
     const frames = ctx.images.filter((c) => c.srcW === SPRITE2.w && c.srcH === SPRITE2.h);
     expect(frames.length).toBeGreaterThanOrEqual(20);
     expect(frames.length).toBeLessThanOrEqual(40); // at most two crystal frames per draw
@@ -93,10 +92,9 @@ describe('BonusRenderer (ADR-0034)', () => {
     r.draw(ctx as unknown as CanvasRenderingContext2D, visual({ size: 220, spin: 0 }), 0, 2, 0, 0, true);
     const big = ctx.images.filter((c) => c.srcW === SPRITE2.w).at(-1)!;
     expect(big.w / big.srcW).toBeLessThanOrEqual(1.6);
-    // The shell for a DPR-2 canvas is twice as large as for DPR 1; a DPR change rebakes, the budget stays exact.
-    expect(r.hexShell(2).width).toBe(2 * r.hexShell(1).width);
+    // A DPR change rebakes, the budget stays exact.
     r.draw(ctx as unknown as CanvasRenderingContext2D, visual(), 0, 1, 0, 0, true);
-    expect(r.bytes).toBe((BONUS_FRAMES + 1) * SPRITE1.w * SPRITE1.h * 4 + hexShellSize(1) ** 2 * 4 + 64 * 64 * 4);
+    expect(r.bytes).toBe((BONUS_FRAMES + 1) * SPRITE1.w * SPRITE1.h * 4);
   });
 
   it('draws nothing when inactive; the fizzle uses the grey frame and shrinks', () => {
@@ -134,6 +132,55 @@ describe('BonusRenderer (ADR-0034)', () => {
   });
 });
 
+describe('BonusRenderer with the rendered crystal (#66)', () => {
+  const manifest = GFX_MANIFESTS.get('crystal')!;
+  const spin = manifest.layers.find((l) => l.name === 'spin')!;
+  const [fw, fh] = spin.px;
+
+  it('has a seamless spin: enough frames for one sixth of a turn, wrapping both ways', () => {
+    const n = spin.frames!.count;
+    expect(n).toBeGreaterThanOrEqual(16);
+    expect(crystalFrame(0, n)).toBe(0);
+    expect(crystalFrame(Math.PI / 6, n)).toBeCloseTo(n / 2);
+    expect(crystalFrame(Math.PI / 3 + 0.01, n)).toBeCloseTo(crystalFrame(0.01, n));
+    for (const a of [-1e-18, -0.1, 7, NaN]) {
+      expect(crystalFrame(a, n)).toBeGreaterThanOrEqual(0);
+      expect(crystalFrame(a, n)).toBeLessThan(n);
+    }
+  });
+
+  it('switches over when the pictures are decoded; full size when large, half size when small; one grey picture per fizzle', async () => {
+    let online = false;
+    const store = new GfxStore(new Map([['crystal', manifest]]), undefined, async () => {
+      if (!online) throw new Error('offline');
+      return { width: fw, height: fh } as GfxImage;
+    }, async () => undefined);
+    const ctx = new MockCanvas(400, 800).getContext('2d') as MockContext2D;
+    const c = ctx as unknown as CanvasRenderingContext2D;
+    const r = new BonusRenderer(mockCanvasFactory, store);
+    ctx.setTransform(2, 0, 0, 2, 0, 0);
+    await store.load();
+    r.draw(c, visual({ spin: 0 }), 0, 2, 0, 0, false);
+    expect(ctx.images[0].srcW).toBe(SPRITE2.w); // line art meanwhile
+    online = true;
+    await store.load();
+    ctx.clearImages();
+    r.draw(c, visual({ spin: 0.03, size: 140 }), 0, 2, 0, 0, false);
+    expect(ctx.images).toHaveLength(3); // cradle + two cross-faded frames
+    expect(ctx.images[1].w).toBeCloseTo(spin.w * 280, 3);
+    expect(ctx.images[1].cx).toBeCloseTo(400 + (spin.x + spin.w / 2) * 280, 3);
+    const created = r.created;
+    r.draw(c, visual({ spin: 0.5, size: 40 }), 0, 2, 0, 0, false);
+    expect(ctx.images.at(-1)!.srcW).toBeLessThan(fw * spin.frames!.cols); // the half-size copy
+    expect(r.created).toBe(created);
+    for (let i = 0; i < 5; i++) r.draw(c, visual({ state: 'fizzle', fizzle: i / 10 }), 0, 2, 0, 0, false);
+    expect(r.created).toBe(created + 1);
+    expect(r.bytes).toBeLessThan(5 * 1024 * 1024);
+    expect(ctx.globalAlpha).toBe(1);
+    expect(ctx.shadowBlur).toBe(0);
+  });
+});
+
 describe('FxEngine with bonus targets and shields', () => {
   function setup() {
     const canvas = new MockCanvas();
@@ -157,7 +204,7 @@ describe('FxEngine with bonus targets and shields', () => {
     const bonusPointer: ScreenPointer = { active: true, x: 10, y: 400, angle: Math.PI, color: '#FFC94D', alpha: 1, kind: 'bonus', progress: 0.4 };
     run(100, [], hud({ bonus: v, pointers: [bonusPointer], weapon: 'nova', crosshair: 'bonus' }));
     expect(ctx.images.some((c) => c.srcW === SPRITE1.w)).toBe(true);
-    expect(engine.bonusSprites.created).toBeGreaterThanOrEqual(BONUS_FRAMES + 2);
+    expect(engine.bonusSprites.created).toBeGreaterThanOrEqual(BONUS_FRAMES + 1);
     engine.fire('nova', { x: 200, y: 400 }, null, '#00E5FF');
     engine.bonusClaimed(v.x, v.y, v.size);
     v.active = false;
@@ -168,7 +215,7 @@ describe('FxEngine with bonus targets and shields', () => {
     const person: RenderTarget = { trackId: 3, body, alpha: 1, label: label({ shield: { frac: 0.6, timeFrac: 0.5 }, special: 'nova' }), aimed: false };
     ctx.clearImages();
     run(100, [person], hud({ shield: 0.5 }));
-    expect(ctx.images.some((c) => c.srcW === hexShellSize(1))).toBe(true);
+    expect(ctx.images.some((c) => c.srcW === shellSize(1).w && c.srcH === shellSize(1).h)).toBe(true);
     engine.shieldHit(3, { u: 0, v: 0.6 }, 20, false);
     engine.confirmHit({ trackId: 3, anchor: { u: 0, v: 0.6 }, zone: 'torso' }, 0, false, 20);
     engine.shieldHit(3, null, 30, true);
@@ -183,7 +230,7 @@ describe('FxEngine with bonus targets and shields', () => {
     const body = buildDroneBody(200, 400, 80, 0, createDroneBody());
     const drone: RenderTarget = { trackId: 2 ** 30, body, alpha: 1, label: label({ shield: { frac: 1, timeFrac: 1 } }), aimed: false, drone: { bank: 0, warp: 1, damage: 0 } };
     run(50, [drone]);
-    expect(ctx.images.some((c) => c.srcW === hexShellSize(1))).toBe(false);
+    expect(ctx.images.some((c) => c.srcW === shellSize(1).w && c.srcH === shellSize(1).h)).toBe(false);
   });
 });
 

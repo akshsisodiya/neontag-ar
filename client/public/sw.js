@@ -5,7 +5,7 @@
 //   MODEL_VERSION (a hash of exactly those shipped bytes + the tasks-vision version, ADR-0022): it survives
 //   ordinary app updates, and is replaced when the runtime or a model changes, so new tasks-vision JS (bundled in
 //   the hashed /assets/) never runs against an old cached WASM.
-// - Install precaches the shell plus every built JS/CSS file (PRECACHE), including the lazily loaded vision
+// - Install precaches the shell plus every built JS/CSS file, font and game sprite (PRECACHE), including the lazily loaded vision
 //   worker / main-thread backend: a page that outlives a deploy can still start AR (old chunks 404 on the server).
 //   Install FAILS when the shell or any of those files cannot be stored (only the icons / manifest are optional):
 //   the browser then discards this worker and retries at its next update check, instead of installing a version
@@ -32,7 +32,7 @@
 
 // Stamped by vite.config.ts (serviceWorkerVersion → client/src/ui/swBuild.ts) on every production build:
 // VERSION = hash of the build output; MODEL_VERSION = hash of the shipped /mediapipe/ + /models/ files;
-// PRECACHE = every built /assets/ JS and CSS file.
+// PRECACHE = every built /assets/ JS, CSS, font (.woff2) and game sprite (.webp) file.
 const VERSION = 'dev';
 const MODEL_VERSION = 'dev';
 const PRECACHE = [];

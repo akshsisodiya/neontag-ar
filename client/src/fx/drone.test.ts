@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { buildDroneBody, createDroneBody } from '../game/droneBody';
 import type { DroneVisual, HudRenderState, RenderTarget, ScreenPointer, TargetLabel } from '../types';
 import { ColorTable } from './color';
-import { DRONE_LARGE_FROM, DRONE_SPRITE, DRONE_SPRITE_LARGE, DroneRenderer } from './drone';
+import { DRONE_LARGE_FROM, DRONE_SPRITE, DRONE_SPRITE_LARGE, DroneRenderer, gazeFrame } from './drone';
 import { FxEngine } from './FxEngine';
+import { ARM_R, ARM_TO, HULL_HALF_H, HULL_HALF_W } from '../game/droneBody';
+import { GFX_MANIFESTS, GfxStore, type GfxImage } from './gfx';
 import { MockCanvas, mockCanvasFactory } from './test-helpers';
 import type { MockContext2D } from './test-helpers';
 
@@ -100,6 +102,66 @@ describe('DroneRenderer', () => {
     expect(ctx.images.length).toBe(2); // one chevron sprite each (no glow)
     expect(ctx.images.every((c) => c.composite === 'source-over')).toBe(true);
     expect(r.created).toBe(1); // one chevron for the colour
+  });
+});
+
+describe('DroneRenderer with the rendered drone (#66)', () => {
+  const manifest = GFX_MANIFESTS.get('drone')!;
+  const layer = (n: string) => manifest.layers.find((l) => l.name === n)!;
+
+  it('the picture covers the hit shapes', () => {
+    const h = layer('hull');
+    expect(-h.x).toBeGreaterThanOrEqual(ARM_TO.u + ARM_R);
+    expect(h.x + h.w).toBeGreaterThanOrEqual(ARM_TO.u + ARM_R);
+    expect(-h.y).toBeGreaterThanOrEqual(HULL_HALF_H);
+    expect(h.y + h.h).toBeGreaterThanOrEqual(HULL_HALF_H);
+    expect(HULL_HALF_W).toBeLessThan(ARM_TO.u);
+    // The eye sits in the core circle, the rotors over the arm tips.
+    const e = layer('eye');
+    expect(e.x + e.w / 2).toBeCloseTo(0, 1);
+    expect(e.y + e.h / 2).toBeCloseTo(0, 1);
+    for (const [n, sv] of [['rotor_top', -1], ['rotor_low', 1]] as const) {
+      const r = layer(n);
+      expect(Math.abs(r.x + r.w / 2 - ARM_TO.u)).toBeLessThan(0.05);
+      expect(Math.abs(r.y + r.h / 2 - sv * ARM_TO.v)).toBeLessThan(0.08);
+    }
+  });
+
+  it('the eye looks towards the motion', () => {
+    expect(gazeFrame(0, 5)).toBe(2);
+    expect(gazeFrame(-1, 5)).toBe(0);
+    expect(gazeFrame(1, 5)).toBe(4);
+    expect(gazeFrame(NaN, 5)).toBe(2);
+  });
+
+  it('replaces the line art once decoded and caches one hull and eye per colour and size', async () => {
+    const store = new GfxStore(new Map([['drone', manifest]]), undefined, async () => ({ width: 8, height: 8 }) as GfxImage);
+    const ctx = new MockCanvas(400, 800).getContext('2d') as MockContext2D;
+    const c = ctx as unknown as CanvasRenderingContext2D;
+    const colors = new ColorTable();
+    let canvases = 0;
+    const r = new DroneRenderer((w, h) => (canvases++, mockCanvasFactory(w, h)), colors, store);
+    const targets = [droneTarget(1, 100, 200), { ...droneTarget(2, 300, 200), aimed: true }];
+    r.draw(c, targets, 0, 2, 0, 0);
+    expect(ctx.images[0].srcW).toBe(DRONE_SPRITE);
+    await store.load();
+    ctx.clearImages();
+    const before = r.created;
+    r.draw(c, targets, 0, 2, 0, 0);
+    expect(r.created - before).toBe(3); // one hull, the eye in the drone colour and in the lock accent
+    // Per drone: hull, eye (level: no cross-fade), 4 rotors.
+    expect(ctx.images).toHaveLength(12);
+    const h = layer('hull');
+    expect(Math.abs(ctx.images[0].cx - (200 + (h.x + h.w / 2) * 160))).toBeLessThan(2);
+    const made = canvases;
+    for (let i = 0; i < 20; i++) r.draw(c, targets, i * FRAME, 2, 0, 0);
+    expect(canvases).toBe(made);
+    // Scoped: the full-size pictures, again once per colour.
+    const big: RenderTarget = { ...droneTarget(3, 200, 400), body: buildDroneBody(200, 400, 200, 0.1, createDroneBody()) };
+    r.draw(c, [big], 0, 2, 0, 0);
+    expect(r.created - before).toBe(5);
+    expect(ctx.globalAlpha).toBe(1);
+    expect(ctx.shadowBlur).toBe(0);
   });
 });
 

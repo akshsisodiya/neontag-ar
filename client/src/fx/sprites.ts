@@ -1,11 +1,13 @@
-// Pre-rendered effect sprites (Graphite, #57). Everything with a gradient or several paths is drawn ONCE into a
-// small offscreen canvas per colour and then blitted with drawImage every frame — no shadowBlur or gradient
-// creation in the render loop. Graphite has no glow: the sprites are crisp marks (hit mark, muzzle burst), a matte
-// smoke puff and the screen-edge vignette; everything is drawn with normal ('source-over') compositing.
+// Effect sprites (Graphite, #57 / #66). The rendered sheets (assets/blender/effects.py, manifest "fx") are stored without
+// a colour: each frame is a tint mask plus a ready-coloured overlay (darker rim, hot core). They are put together ONCE per
+// colour in a small offscreen canvas and then blitted with drawImage: no shadowBlur, no gradients and no additive
+// blending in the render loop. While the sheets are loading, or when they failed, simple vector marks stand in.
 
+import type { AnyWeaponId } from '../../../shared/constants';
 import type { CanvasFactory } from './canvas';
 import { get2d } from './canvas';
 import type { ColorEntry } from './color';
+import type { GfxStore } from './gfx';
 
 type SpriteSlot = Array<HTMLCanvasElement | undefined>;
 
@@ -13,13 +15,111 @@ type SpriteSlot = Array<HTMLCanvasElement | undefined>;
 export const MARK_SIZE = 64;
 export const VIGNETTE_SIZE = 256;
 
+export type ImpactSheetName = `impact-${AnyWeaponId}`;
+export type FxSheetName = `muzzle-${AnyWeaponId}` | ImpactSheetName | 'bolt' | 'beam' | 'mark' | 'ring' | 'shield' | 'smoke' | 'shard';
+/** Sheets whose cells are ready to use (no tint / overlay pairs). */
+const PLAIN: ReadonlySet<FxSheetName> = new Set<FxSheetName>(['smoke']);
+
+/** A row of frames in one colour. */
+export interface FxSheet {
+  canvas: HTMLCanvasElement;
+  count: number;
+  /** Frame size in px. */
+  w: number;
+  h: number;
+  /** Effect origin inside a frame (px): the muzzle, or the middle. */
+  ox: number;
+  oy: number;
+}
+
+/**
+ * Draws one frame with its origin at (x, y); `width` = drawn width of the frame, `rot` in radians, `flip` mirrors it
+ * across its own axis (cheap variation). Uses the context's globalAlpha.
+ */
+export function drawSheet(ctx: CanvasRenderingContext2D, s: FxSheet, frame: number, x: number, y: number, width: number, rot = 0, flip = false): void {
+  const k = width / s.w;
+  const f = frame < 0 ? 0 : frame >= s.count ? s.count - 1 : frame | 0;
+  if (rot === 0 && !flip) {
+    ctx.drawImage(s.canvas, f * s.w, 0, s.w, s.h, x - s.ox * k, y - s.oy * k, s.w * k, s.h * k);
+    return;
+  }
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  if (flip) ctx.scale(1, -1);
+  ctx.drawImage(s.canvas, f * s.w, 0, s.w, s.h, -s.ox * k, -s.oy * k, s.w * k, s.h * k);
+  ctx.restore();
+}
+
+/**
+ * Draws one frame of a shot (bolt, beam) stretched from (x0, y0) to (x1, y1), `height` = drawn height of the frame. A
+ * frame reaches from its left edge to its origin (bolt: the head) or right edge (beam); `to` < 1 draws only the first
+ * part of both the picture and the line.
+ */
+export function drawStrip(ctx: CanvasRenderingContext2D, s: FxSheet, frame: number, x0: number, y0: number, x1: number, y1: number, height: number, to = 1): void {
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  const len = Math.hypot(dx, dy);
+  const end = s.ox > 0 ? s.ox : s.w;
+  if (len < 0.5 || !(to > 0)) return;
+  ctx.save();
+  ctx.transform(dx / len, dy / len, -dy / len, dx / len, x0, y0);
+  ctx.drawImage(s.canvas, frame * s.w, 0, end * to, s.h, 0, -height / 2, len * to, height);
+  ctx.restore();
+}
+
 export class SpriteCache {
   private readonly marks: SpriteSlot = [];
   private readonly bursts: SpriteSlot = [];
   private readonly vignettes: SpriteSlot = [];
   private smokeSprite: HTMLCanvasElement | undefined;
 
-  constructor(private readonly create: CanvasFactory) {}
+  private readonly sheets = new Map<FxSheetName, Array<FxSheet | undefined>>();
+
+  constructor(
+    private readonly create: CanvasFactory,
+    private readonly store: GfxStore | null = null,
+  ) {}
+
+  /** The frames of an effect in a colour, or null while they are not loaded (callers then draw the vector marks). */
+  sheet(name: FxSheetName, c: ColorEntry | null): FxSheet | null {
+    let list = this.sheets.get(name);
+    if (!list) {
+      list = [];
+      this.sheets.set(name, list);
+    }
+    const id = c ? c.id : 0;
+    const s = list[id];
+    if (s) return s;
+    const baked = this.bake(name, c);
+    if (baked) list[id] = baked;
+    return baked;
+  }
+
+  private bake(name: FxSheetName, c: ColorEntry | null): FxSheet | null {
+    const layer = this.store?.manifest('fx')?.layers.find((l) => l.name === name);
+    const img = layer && this.store?.image(layer);
+    if (!layer || !img) return null;
+    const [w, h] = layer.px;
+    const cells = layer.frames?.count ?? 1;
+    const cols = layer.frames?.cols ?? 1;
+    const step = PLAIN.has(name) ? 1 : 2;
+    const count = cells / step;
+    const canvas = this.create(w * count, h);
+    const g = get2d(canvas);
+    const put = (cell: number, frame: number): void => {
+      g.drawImage(img, (cell % cols) * w, Math.floor(cell / cols) * h, w, h, frame * w, 0, w, h);
+    };
+    for (let f = 0; f < count; f++) put(f * step, f);
+    if (step === 2) {
+      g.globalCompositeOperation = 'source-in';
+      g.fillStyle = c ? c.css : '#FFFFFF';
+      g.fillRect(0, 0, w * count, h);
+      g.globalCompositeOperation = 'source-over';
+      for (let f = 0; f < count; f++) put(f * 2 + 1, f);
+    }
+    return { canvas, count, w, h, ox: (-layer.x / layer.w) * w, oy: (-layer.y / layer.h) * h };
+  }
 
   /**
    * Crisp hit mark (64x64): a thin ring with a centre dot in the colour, over a faint dark underlay ring so it reads
@@ -131,5 +231,6 @@ export class SpriteCache {
     this.bursts.length = 0;
     this.vignettes.length = 0;
     this.smokeSprite = undefined;
+    this.sheets.clear();
   }
 }

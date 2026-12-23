@@ -332,10 +332,10 @@ describe('FxEngine', () => {
     run(400, [], hud({ showWeapon: true, weapon: bogus }));
   });
 
-  it('blocked shots ripple on the target shield', () => {
+  it('blocked shots show at the hit point when the target has no shell (with one, its plates light up: shield.test.ts)', () => {
     const { engine, run, frame } = setup();
     const body = makeBody({ x: 200, y: 300, scale: 100 });
-    const target: RenderTarget = { trackId: 2, body, alpha: 1, label: label({ protected: true }), aimed: true };
+    const target: RenderTarget = { trackId: 2, body, alpha: 1, label: label(), aimed: true };
     run(FRAME, [target]);
     engine.blocked(2, { u: 0.2, v: 0.3 });
     const calls = frame([target]);

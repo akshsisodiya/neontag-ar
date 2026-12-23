@@ -32,6 +32,7 @@ import {
   weaponShortName,
   weaponTitle,
 } from './hudFormat';
+import { WEAPON_PICTURES, weaponPictureUrl } from './weaponPictures';
 
 export type FireState = 'ready' | 'reloading' | 'switching' | 'locked' | 'dead';
 
@@ -209,6 +210,7 @@ export class Hud {
   private readonly weaponBox: HTMLElement;
   private readonly weaponNameEl: HTMLElement;
   private readonly weaponCapEl: HTMLElement;
+  private readonly weaponPic: HTMLImageElement;
   private readonly ammoBar: HTMLElement;
   private readonly ammoCount: HTMLElement;
   private readonly ammoMag: HTMLElement;
@@ -330,12 +332,18 @@ export class Hud {
     this.reloadBar = h('div', { class: 'nt-weapon__reload' });
     this.ammoBar = h('div', { class: 'nt-weapon__bar', attrs: { 'aria-hidden': 'true' } }, this.ammoFill, this.reloadBar);
     this.pips = h('span', { class: 'nt-weapon__pips', text: '', hidden: true, attrs: { 'data-testid': 'hud-pips', 'aria-hidden': 'true' } });
+    this.weaponPic = h('img', { class: 'nt-weapon__pic', attrs: { alt: '', 'aria-hidden': 'true', draggable: 'false', 'data-testid': 'hud-weapon-picture' } });
+    d.on(this.weaponPic, 'error', () => setHidden(this.weaponPic, true));
+    this.showWeaponPicture('blaster');
+    // Fetch the small pictures now, so a weapon switch never shows an empty spot.
+    for (const url of WEAPON_PICTURES.values()) new Image().src = url;
     this.weaponBox = h(
       'div',
       { class: 'nt-weapon nt-panel', attrs: { 'data-testid': 'hud-weapon' } },
-      h('div', { class: 'nt-weapon__head' }, this.weaponNameEl, this.pips),
+      this.weaponPic,
+      h('div', { class: 'nt-weapon__head' }, this.weaponNameEl),
       this.weaponCapEl,
-      h('div', { class: 'nt-weapon__row' }, h('div', { class: 'nt-weapon__ammo' }, this.ammoCount, this.ammoMag), this.ammoBar),
+      h('div', { class: 'nt-weapon__row' }, h('div', { class: 'nt-weapon__ammo' }, this.ammoCount, this.ammoMag), h('div', { class: 'nt-weapon__meter' }, this.pips, this.ammoBar)),
     );
 
     this.reloadBtn = this.actionButton('nt-act nt-act--reload', ICONS.reload, 'RELOAD', 'hud-reload', () => cb.reload());
@@ -489,6 +497,7 @@ export class Hud {
     if (this.changed('weapon', v.weapon)) {
       setText(this.weaponNameEl, weaponTitle(v.weapon));
       setText(this.weaponCapEl, weaponCaption(v.weapon));
+      this.showWeaponPicture(v.weapon);
     }
     if (this.changed('special', special)) {
       toggleClass(this.weaponBox, 'is-special', special);
@@ -540,6 +549,13 @@ export class Hud {
       toggleClass(this.switchBtn, 'is-disabled', v.fireState === 'dead');
       toggleClass(this.scopeBtn, 'is-disabled', v.fireState === 'dead');
     }
+  }
+
+  /** Side view of the held weapon; hidden while a weapon has none or the file fails to load. */
+  private showWeaponPicture(id: AnyWeaponId): void {
+    const url = weaponPictureUrl(id);
+    setHidden(this.weaponPic, !url);
+    if (url) this.weaponPic.src = url;
   }
 
   private updateReload(r: HudView['reload']): void {
