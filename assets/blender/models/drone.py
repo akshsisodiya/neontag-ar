@@ -1,6 +1,6 @@
 """Practice drone, seen from the front: a graphite quad with a gimballed glass sensor eye, armoured cheeks, four slim
-arms with finned motor pods and closed rotor guards, each held by three struts and a bracket on its arm. The upper
-edges of arms, pods and guards carry pale strakes: a cool rim that keeps them apart when the drone is drawn small.
+arms with finned motor pods in closed collars, and blades that are only a see-through blur in a thin clear rim. The upper edges of
+arms, pods and collars carry pale strakes: a cool rim that keeps them apart when the drone is drawn small.
 
 1 reference unit = 1 hull width = 2 model units. The hit shapes (client/src/game/droneBody.ts) are given in hull widths
 from the centre, so everything that can be hit is placed with at(u, v, z): core circle 0.24, hull +-0.5 x +-0.28, arms
@@ -44,7 +44,9 @@ ASSET = Prop(
 ROTOR_TILT = math.radians(15)
 AXIS = (0, math.cos(ROTOR_TILT), -math.sin(ROTOR_TILT))
 FRONT = (0, 0, -1)
-# Small guards: solid parts must stay close to the arm capsules (radius 0.07 hull widths), or a shot through one misses.
+# The arm capsules have a radius of 0.07 hull widths (0.14 model units): everything solid at an arm tip stays about
+# there, or a shot through it would miss. Only the see-through blur of the blades reaches further out.
+SHROUD_R = 0.152
 ROTOR_R = 0.270
 
 
@@ -61,9 +63,9 @@ def at(u, v, z):
 
 # name: motor centre (arm tip), arm root. Motor and rotor hub together are centred on ARM_TO of droneBody.ts.
 ARMS = {
-    "top": (at(0.75, -0.278, 0.35), at(0.27, -0.10, 0.25)),
+    "top": (at(0.75, -0.284, 0.35), at(0.27, -0.10, 0.25)),
     # Flatter than the upper arm, so it passes below its rotor.
-    "low": (at(0.75, 0.350, -0.25), at(0.25, 0.215, -0.05)),
+    "low": (at(0.75, 0.336, -0.25), at(0.25, 0.180, -0.05)),
 }
 EYE = at(0, 0, -0.62)
 
@@ -104,7 +106,7 @@ def chassis(k):
         k.move(o, x=0.40)
     both(k, fin, tip)
     # Belly pack: battery ledge with ribs left and right of the turret, inside the hull's hit shape.
-    pack = k.loft([(-0.46, chamfer_rect(-0.44, 0.44, -0.485, -0.30, (0.07, 0.02))), (0.30, chamfer_rect(-0.36, 0.36, -0.485, -0.30, (0.07, 0.02)))], "gunmetal", bevel=0.016)
+    pack = k.loft([(-0.46, chamfer_rect(-0.44, 0.44, -0.476, -0.30, (0.07, 0.02))), (0.30, chamfer_rect(-0.36, 0.36, -0.476, -0.30, (0.07, 0.02)))], "gunmetal", bevel=0.016)
     for s in (-1, 1):
         k.slots(pack, (s * 0.33, -0.420, -0.46), FRONT, 4, (s * 0.034, 0, 0), (0.016, 0.070), 0.05)
 
@@ -117,7 +119,7 @@ def cheeks(k):
     car = k.loft([(-0.40, [(0.42, -0.36), (0.80, -0.30), (0.95, -0.06), (0.95, 0.10), (0.80, 0.34), (0.42, 0.42)]), (0.30, [(0.42, -0.32), (0.72, -0.24), (0.82, -0.06), (0.82, 0.10), (0.72, 0.26), (0.42, 0.36)])], "polymer_dark", bevel=0.018)
     k.slots(car, (0.93, 0.02, -0.16), (1, 0, 0.13), 4, (0, 0, 0.09), (0.035, 0.18), 0.05)
     # Plates: profile in the plate's own plane (u: viewer's right = +x when seen from the front).
-    o = np.array([0.70, 0.02, -0.425])
+    o = np.array([0.690, 0.02, -0.425])
     flip = lambda pts: pts
     upper = [(-0.215, 0.10), (-0.03, 0.055), (0.285, 0.055), (0.285, 0.11), (0.13, 0.335), (-0.20, 0.405)]
     lower = [(-0.215, -0.10), (-0.20, -0.375), (0.12, -0.315), (0.285, -0.10), (0.285, -0.030), (-0.03, -0.030)]
@@ -135,7 +137,7 @@ def cheeks(k):
     both(k, car, a, b, s1, s2, s3, dash)
     k.layer("tint")
     # Colour: the long bar between the plates and a slim upper blade.
-    bar = k.on(p(0.0, 0.0125, 0.0), n, [(-0.035, -0.030), (0.292, -0.030), (0.292, 0.030), (-0.035, 0.030)], 0.066, "enamel", bevel=0.008, up=(0, 1, 0))
+    bar = k.on(p(0.0, 0.0125, 0.0), n, [(-0.035, -0.030), (0.281, -0.030), (0.281, 0.030), (-0.035, 0.030)], 0.066, "enamel", bevel=0.008, up=(0, 1, 0))
     blade = k.on(p(0.0, 0.0, 0.085), n, [(-0.075, 0.205), (0.035, 0.150), (0.185, 0.150), (0.105, 0.225), (-0.075, 0.245)], 0.012, "enamel", bevel=0.005, up=(0, 1, 0))
     both(k, bar, blade)
 
@@ -205,48 +207,44 @@ def arm(k, name):
     parts = []
     # Two-stage beam: shoulder block, slim blade, clamp.
     beam = lambda a0, a1, w, h, mat, b, c: k.on(root + d * L * a0, d, chamfer_rect(-w, w, -h, h, c), L * (a1 - a0), mat, bevel=b, up=(0, 1, 0))
-    parts.append(beam(-0.05, 0.40, 0.085, 0.105, "polymer", 0.016, 0.035))
+    parts.append(beam(-0.05, 0.40, 0.080, 0.092, "polymer", 0.016, 0.032))
     parts.append(beam(0.36, 0.90, 0.055, 0.062, "gunmetal_dark", 0.012, 0.022))
-    parts.append(beam(0.385, 0.45, 0.100, 0.115, "steel_dark", 0.012, 0.035))
+    parts.append(beam(0.385, 0.45, 0.094, 0.101, "steel_dark", 0.012, 0.032))
     parts.append(beam(0.70, 0.735, 0.068, 0.078, "steel_dark", 0.008, 0.025))
     # Power cable along the lower front edge.
     side = np.cross(d, (0, 0, 1))
     low = -unit(side) if side[1] > 0 else unit(side)
-    off = low * 0.075 + np.array([0, 0, -0.045])
-    parts.append(k.wire([root + d * L * 0.30 + off, root + d * L * 0.45 + off * 1.5, root + d * L * 0.62 + off * 1.25, root + d * L * 0.84 + off * 1.2, tip + off * 1.1], 0.015, "rubber"))
+    off = low * 0.050 + np.array([0, 0, -0.045])
+    parts.append(k.wire([root + d * L * 0.30 + off, root + d * L * 0.45 + off * 1.35, root + d * L * 0.62 + off * 1.25, root + d * L * 0.84 + off * 1.2, tip + off * 1.1], 0.015, "rubber"))
     # Pale strakes along the upper edge of both stages.
     rim = k.mats.custom("rim", color="#98A3AB", rough=0.42, vary=0.05, wear=0.0, grain=0.05, specular=0.6)
     f = frame(d)
     strake = lambda a0, a1, h: k.on(root + d * L * a0 + f[:, 1] * h, d, chamfer_rect(-0.030, 0.030, -0.010, 0.012, 0.005), L * (a1 - a0), rim, bevel=0.004, up=(0, 1, 0))
-    parts.append(strake(0.00, 0.375, 0.109))
+    parts.append(strake(0.00, 0.375, 0.096))
     parts.append(strake(0.46, 0.695, 0.066))
     # Motor pod: base cup, finned bell, top cap.
-    base = tip - up * 0.115
-    parts.append(k.cyl(base, up, 0.115, 0.075, "polymer", bevel=0.02, r1=0.148))
-    parts.append(k.cyl(base - up * 0.018, up, 0.070, 0.04, "steel_dark", bevel=0.012))
-    parts.append(k.knurl(base + up * 0.075, up, 0.145, 0.095, 26, 0.016, "steel", bevel=0.012))
-    parts.append(k.cyl(base + up * 0.165, up, 0.130, 0.035, rim, bevel=0.012))
-    parts.append(k.cyl(base + up * 0.195, up, 0.045, 0.080, "steel", bevel=0.010))
-    # Rotor guard: a closed ring around the blades with a pale top edge.
-    hub = base + up * 0.21
-    parts.append(k.tube(hub - up * 0.030, up, ROTOR_R + 0.036, ROTOR_R + 0.014, 0.050, "polymer", bevel=0.008, sides=128))
-    parts.append(k.tube(hub + up * 0.020, up, ROTOR_R + 0.034, ROTOR_R + 0.017, 0.012, rim, bevel=0.004, sides=128))
-    for a in (-52, 0, 52):
+    base = tip - up * 0.085
+    parts.append(k.cyl(base, up, 0.092, 0.065, "polymer", bevel=0.018, r1=0.118))
+    parts.append(k.knurl(base + up * 0.062, up, 0.120, 0.085, 24, 0.014, "steel", bevel=0.010))
+    parts.append(k.cyl(base + up * 0.142, up, 0.108, 0.030, rim, bevel=0.012))
+    parts.append(k.cyl(base + up * 0.168, up, 0.042, 0.075, "steel", bevel=0.010))
+    # Shroud: a closed collar around the motor with a pale top edge; the blades turn just above it.
+    hub = base + up * 0.185
+    seat = base + up * 0.092
+    parts.append(k.tube(seat, up, SHROUD_R + 0.014, SHROUD_R - 0.008, 0.048, "polymer", bevel=0.008, sides=128))
+    parts.append(k.tube(seat + up * 0.048, up, SHROUD_R + 0.012, SHROUD_R - 0.005, 0.012, rim, bevel=0.004, sides=128))
+    for a in (-90, -30, 30, 90, 150, 210):
         t = math.radians(a)
-        r = unit(np.array([math.cos(t), 0, math.sin(t)]) - up * np.dot((math.cos(t), 0, math.sin(t)), up))
-        parts.append(k.on(base + up * 0.050 + r * 0.12, unit(r * (ROTOR_R - 0.09) + up * 0.135), chamfer_rect(-0.012, 0.012, -0.018, 0.018, 0.005), math.hypot(ROTOR_R - 0.09, 0.135), "polymer", bevel=0.005, up=up))
-    # Bracket: where the ring crosses the arm, a post and a clamp tie the two together.
-    r = -d - up * np.dot(-d, up)
-    r = unit(r)
-    seat = hub + r * (ROTOR_R + 0.024)
-    foot = root + d * np.dot(seat - root, d)
-    post = seat - foot
-    parts.append(k.on(foot, unit(post), chamfer_rect(-0.030, 0.030, -0.022, 0.022, 0.008), np.linalg.norm(post), "steel_dark", bevel=0.006, up=(0, 0, 1)))
-    parts.append(k.on(seat - up * 0.040, up, chamfer_rect(-0.055, 0.055, -0.024, 0.024, 0.010), 0.068, "gunmetal", bevel=0.010, up=r))
+        r = np.array([math.cos(t), 0, math.sin(t)])
+        r = unit(r - up * np.dot(r, up))
+        parts.append(k.on(seat + up * 0.022 + r * 0.105, r, chamfer_rect(-0.012, 0.012, -0.014, 0.014, 0.004), 0.042, "steel_dark", bevel=0.004, up=up))
+    # Bracket: a clamp ties the collar to its arm.
+    r = unit(-d - up * np.dot(-d, up))
+    parts.append(k.on(seat + r * SHROUD_R - up * 0.030, up, chamfer_rect(-0.045, 0.045, -0.022, 0.022, 0.010), 0.082, "gunmetal", bevel=0.010, up=r))
     both(k, *parts)
     k.layer("tint")
-    band = k.tube(base + up * 0.056, up, 0.158, 0.13, 0.034, "enamel", bevel=0.004, sides=80)
-    cap = k.on(hub + unit([1, 0, 0]) * (ROTOR_R + 0.034), (1, 0, 0), chamfer_rect(-0.09, 0.09, -0.036, 0.024, 0.02), 0.012, "enamel", bevel=0.005, up=up)
+    band = k.tube(base + up * 0.044, up, 0.124, 0.100, 0.026, "enamel", bevel=0.004, sides=80)
+    cap = k.on(seat + up * 0.026 + unit([0.62, 0, -0.78]) * (SHROUD_R + 0.006), (0.62, 0, -0.78), chamfer_rect(-0.060, 0.060, -0.017, 0.017, 0.010), 0.014, "enamel", bevel=0.005, up=up)
     both(k, band, cap)
     return hub
 
@@ -262,7 +260,7 @@ def smear_material(k):
     att.attribute_name = "smear"
     clear = n.new("ShaderNodeBsdfTransparent")
     d = n.new("ShaderNodeBsdfPrincipled")
-    d.inputs["Base Color"].default_value = (0.075, 0.082, 0.09, 1)
+    d.inputs["Base Color"].default_value = (0.045, 0.050, 0.055, 1)
     d.inputs["Roughness"].default_value = 0.9
     d.inputs["Specular IOR Level"].default_value = 0.1
     link(att.outputs["Fac"], mix.inputs[0])
@@ -297,7 +295,7 @@ def rotor(k, name, hub):
     o.data.attributes.new("smear", "FLOAT", "POINT")
     k.objects(k.current)
     # Spinner nut.
-    k.cyl(hub + up * 0.005, up, 0.050, 0.05, "steel_dark", bevel=0.014, sides=32)
+    k.cyl(hub + up * 0.005, up, 0.044, 0.05, "steel_dark", bevel=0.014, sides=32)
     return o
 
 
@@ -318,8 +316,8 @@ def pose(k, layer, frame_no):
                 sweep = 1 - a / 85 if a < 85 else 0  # sharp leading edge, fading tail
                 lead = min(1, (180 - a) / 6) if a > 174 else 0
                 blade = max(sweep, 1 - lead if lead else 0)
-                edge = 0.16 if i >= rings - 1 else 0
-                vals.append(0.13 + 0.62 * body * blade + edge)
+                edge = 0.40 if i >= rings - 2 else 0
+                vals.append(min(0.46, 0.18 + 0.36 * body * blade + edge))  # below half: see-through everywhere
         for o in k.objects(layer):
             if "smear" in o.data.attributes:
                 o.data.attributes["smear"].data.foreach_set("value", vals)

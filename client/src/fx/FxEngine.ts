@@ -90,6 +90,9 @@ const TRACER: Record<AnyWeaponId, { life: number; width: number; streak: number;
   nova: { life: 170, width: 8, streak: 0.42, height: 14, frame: 2 },
 };
 const HOT = '#FAFBF7';
+/** Most a muzzle burst leans away from the line of the shot (its tangent). The Rail Lance arcs follow their beam; the
+ *  Pulse Rifle repeats fastest, so it swings widest. */
+const BURST_LEAN: Record<AnyWeaponId, number> = { blaster: 0.2, rifle: 0.6, rail: 0, nova: 0.2 };
 /** Vapour off the muzzle after a shot: puffs (below 1: the chance of one). */
 const WISPS: Record<AnyWeaponId, number> = { blaster: 1, rifle: 0.3, rail: 3, nova: 3 };
 /** The lit part of a hit mark cools down in this share of its life; the scorch stays. */
@@ -338,6 +341,8 @@ export class FxEngine implements FxEngineApi {
   private readonly particles = new ParticleSystem(MAX_PARTICLES);
   /** Reload vapour and sparks: drawn over the gun, whose rear they come from. */
   private readonly near = new ParticleSystem(48);
+  /** Where the last muzzle burst leaned (0..1 of its range). */
+  private burstTurn = 0.5;
   /** Muzzle vapour, positions relative to the muzzle: it stays on the gun through the recoil. */
   private readonly vapour = new ParticleSystem(24);
   private vapourWeapon: AnyWeaponId = 'blaster';
@@ -580,6 +585,7 @@ export class FxEngine implements FxEngineApi {
     const scoped = hud.zoom > 1.001;
     if (scoped) this.screen.drawScope(ctx, hud.zoom, accent, now);
     else this.screen.drawScope(ctx, 1, accent, now);
+    if (hud.bonus) this.bonus.drawTag(ctx, hud.bonus, dpr, this.shake.x * dpr, this.shake.y * dpr, scoped);
     const reloadP = hud.reloading;
     this.crosshair.draw(ctx, this.w / 2, this.h / 2, hud.crosshair, aimedLabel, now, reloadP, accent, hud.dead ? 0.25 : 1);
     if (!scoped && hud.showWeapon) {
@@ -877,7 +883,10 @@ export class FxEngine implements FxEngineApi {
       ix = this.p1.x;
       iy = this.p1.y;
     }
-    this.gun.fire(weapon, now, ix, iy);
+    // The burst leans to either side of the shot, each time at least a quarter of the range away from the last one.
+    this.burstTurn = (this.burstTurn + this.rng.range(0.25, 0.75)) % 1;
+    const lean = (this.burstTurn * 2 - 1) * BURST_LEAN[weapon];
+    this.gun.fire(weapon, now, ix - (iy - my) * lean, iy + (ix - mx) * lean);
     this.tracers.push({ t0: now, life: tr.life, x0: mx, y0: my, x1: ix, y1: iy, color: col, width: tr.width, streak: tr.streak, height: tr.height, frame: tr.frame, weapon });
     this.muzzleWisp(weapon);
     if (hit && ts) {

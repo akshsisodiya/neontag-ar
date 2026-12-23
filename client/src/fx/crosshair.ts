@@ -42,7 +42,8 @@ export function crosshairCaption(state: CrosshairState, label: TargetLabel | nul
     case 'unknown':
       return 'UNIDENTIFIED';
     case 'bonus':
-      return '◆ BONUS';
+      // BonusRenderer draws the tag beside its ring, clear of the crystal.
+      return '';
     case 'blocked':
       if (label && !label.alive) return 'DOWN';
       return label && label.protected ? 'SHIELDED' : 'BLOCKED';

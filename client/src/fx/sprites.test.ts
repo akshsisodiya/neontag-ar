@@ -1,13 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ANY_IDS, loadedStore, hudState } from './sprites.fixture';
+import { WEAPONS } from '../../../shared/constants';
 import { ColorTable } from './color';
 import { FxEngine } from './FxEngine';
 import { GunView } from './gun';
 import { ParticleSystem, PK_PIXEL } from './particles';
 import { Rng } from './rng';
-import { SpriteCache, drawSheet, drawStrip } from './sprites';
-import { MockCanvas, makeBody, mockCanvasFactory } from './test-helpers';
-import type { MockContext2D } from './test-helpers';
+import { BEAM_BLEND, SpriteCache, drawSheet, drawStrip } from './sprites';
+import { MockCanvas, MockContext2D, makeBody, mockCanvasFactory } from './test-helpers';
 
 const W = 844;
 const H = 390;
@@ -171,6 +171,72 @@ describe('shots', () => {
     expect(ctx.images[1]).toMatchObject({ cx: 50, cy: 0, w: 100, h: 20 });
     drawStrip(g, cache.sheet('beam', col)!, 1, 5, 5, 5, 5, 20);
     expect(ctx.images).toHaveLength(2);
+  });
+});
+
+describe('shot colours and variation', () => {
+  it('blends the beam once from the weapon colour to the player colour, and no other sheet', async () => {
+    const stops: Array<[number, string]> = [];
+    const spy = vi.spyOn(MockContext2D.prototype, 'createLinearGradient').mockImplementation(() => ({ addColorStop: (...stop: [number, string]) => void stops.push(stop) }) as never);
+    try {
+      const cache = new SpriteCache(mockCanvasFactory, await loadedStore());
+      const col = new ColorTable().get('#E2A9C8');
+      for (let i = 0; i < 3; i++) cache.sheet('beam', col);
+      const frame = [
+        [BEAM_BLEND[0], WEAPONS.rail.accent],
+        [BEAM_BLEND[1], col.css],
+      ];
+      expect(stops).toEqual([...frame, ...frame, ...frame]); // three frames, baked once
+      // At least the far half, against the target, tells who fired.
+      expect(BEAM_BLEND[1]).toBeLessThanOrEqual(0.5);
+      cache.sheet('bolt', col);
+      cache.sheet('muzzle-rail', col);
+      expect(stops).toHaveLength(6);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('leans each burst a little off the shot, but keeps the Rail Lance arcs on their beam', async () => {
+    const fired = vi.spyOn(GunView.prototype, 'fire');
+    try {
+      const engine = new FxEngine(new MockCanvas() as unknown as HTMLCanvasElement, { createCanvas: mockCanvasFactory, seed: 3, gfx: await loadedStore() });
+      engine.resize(W, H, 2);
+      let t = 0;
+      const aim = (weapon: (typeof ANY_IDS)[number]): number[] => {
+        engine.fire(weapon, { x: 300, y: 120 }, null, '#8FD3CA');
+        engine.render((t += 16), [], hudState({ weapon }));
+        return fired.mock.calls.at(-1)!.slice(2) as number[];
+      };
+      const shots = [aim('blaster'), aim('blaster'), aim('blaster')];
+      expect(new Set(shots.map(String)).size).toBe(3);
+      for (const [x, y] of shots) expect(Math.hypot(x - 300, y - 120)).toBeLessThan(0.21 * Math.hypot(W, H));
+      const rail = aim('rail');
+      expect(rail[0]).toBeCloseTo(300);
+      expect(rail[1]).toBeCloseTo(120);
+    } finally {
+      fired.mockRestore();
+    }
+  });
+});
+
+describe('Pulse Rifle bursts', () => {
+  it('never lean the same way twice in a row', async () => {
+    const fired = vi.spyOn(GunView.prototype, 'fire');
+    try {
+      const engine = new FxEngine(new MockCanvas() as unknown as HTMLCanvasElement, { createCanvas: mockCanvasFactory, seed: 9, gfx: await loadedStore() });
+      engine.resize(W, H, 2);
+      // A target far away along x from the muzzle: the offset in y is the lean.
+      const at = Array.from({ length: 30 }, (_, i) => {
+        engine.fire('rifle', { x: -1e6, y: 120 }, null, '#8FD3CA');
+        engine.render((i + 1) * 100, [], hudState({ weapon: 'rifle' }));
+        return ((fired.mock.calls.at(-1)![3] as number) - 120) / 1e6;
+      });
+      for (let i = 1; i < at.length; i++) expect(Math.abs(at[i] - at[i - 1])).toBeGreaterThan(0.29);
+      expect(Math.max(...at.map(Math.abs))).toBeLessThan(0.61);
+    } finally {
+      fired.mockRestore();
+    }
   });
 });
 

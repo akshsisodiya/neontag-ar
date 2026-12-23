@@ -589,19 +589,30 @@
 
 .nt-game .nt-notices {
   position: absolute;
-  top: calc(50% + 62px);
-  left: 50%;
-  transform: translateX(-50%);
+  /* On top of the weapon panel, at the screen edge (on a phone the gun and the crosshair need the middle); the newest
+     is the lowest. Never wider than the free part beside the crosshair and its caption. */
+  bottom: calc(100% + 8px);
+  left: 0;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   gap: 4px;
+  width: max-content;
+  max-width: calc(50vw - var(--safe-l) - 78px);
+  pointer-events: none;
+}
+.nt-game[data-hand='left'] .nt-notices {
+  left: auto;
+  right: 0;
+  align-items: flex-end;
+  max-width: calc(50vw - var(--safe-r) - 78px);
 }
 .nt-game .nt-notice {
   display: flex;
   align-items: center;
   gap: 4px;
   min-height: 28px;
+  max-width: 100%;
   padding: 0 12px;
   border-radius: var(--g-r-sm);
   background: var(--g-panel);
@@ -616,7 +627,10 @@
   animation: nt-bump 0.2s ease-out;
 }
 .nt-game .nt-notice .nt-name {
+  min-width: 0;
   margin: 0 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .nt-game .nt-notice__amount {
   color: var(--g-bad);
@@ -736,6 +750,7 @@
   gap: 10px;
 }
 .nt-game .nt-bottom__left {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -1030,21 +1045,35 @@
   .nt-game .nt-banner {
     top: calc(var(--safe-t) + 70px);
   }
-  .nt-game .nt-notices {
-    top: calc(50% + 40px);
+  /* Left-handed, feed and notices share the right edge: under the reconnect banner only the newest row fits. */
+  .nt-game[data-hand='left'] .has-banner .nt-feed__row:nth-child(n + 2) {
+    display: none;
   }
   .nt-game .nt-death {
     top: calc(36% + 40px);
   }
   /* No room under the death overlay on a phone held sideways: its "BY NAME" already says who hit last. */
-  .nt-game :has(> .nt-death:not([hidden])) > .nt-notices {
+  .nt-game :has(> .nt-death:not([hidden])) .nt-notices {
     visibility: hidden;
+  }
+}
+
+/* Left-handed on a short screen: room for the two newest kill-feed rows (newest first) above the notices. */
+@media (max-height: 380px) {
+  .nt-game[data-hand='left'] .nt-feed__row:nth-child(n + 3) {
+    display: none;
   }
 }
 
 /* The shortest landscape phones (568×320): the canvas "ELIMINATED" title sits at least 130 px down (screenFx), under
    the reconnect banner, so the death overlay below it moves down a step too; the bottom row tightens. */
 @media (max-height: 360px) {
+  .nt-game[data-hand='left'] .nt-feed {
+    top: calc(var(--safe-t) + 58px);
+  }
+  .nt-game[data-hand='left'] .has-banner .nt-notice:nth-last-child(n + 2) {
+    display: none;
+  }
   .nt-game .nt-death {
     top: calc(36% + 50px);
     padding: 8px 12px 10px;
@@ -1785,11 +1814,20 @@
   color: var(--g-text-3);
   font-weight: 500;
 }
+/* A long reward message wraps instead of reaching the crosshair. */
+.nt-game :is(.nt-notice--reward, .nt-notice--shield, .nt-notice--end) {
+  padding-block: 5px;
+  line-height: 1.3;
+  white-space: normal;
+  text-wrap: balance;
+}
 @media (orientation: landscape) and (max-height: 500px) and (max-width: 720px) {
   .nt-game .nt-notice--reward,
   .nt-game .nt-notice--shield,
   .nt-game .nt-notice--end {
     font-size: 11px;
+    padding-inline: 10px;
+    letter-spacing: 0.04em;
   }
   .nt-game .nt-bshield-tag {
     font-size: 10.5px;

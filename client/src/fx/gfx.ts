@@ -82,10 +82,13 @@ export const GFX_MANIFESTS: ReadonlyMap<string, GfxManifest> = manifests;
 /** Hashed URL per image file name. */
 export const GFX_URLS: ReadonlyMap<string, string> = urls;
 
+const FETCH_TIMEOUT_MS = 30_000;
+
 /** Fetches and decodes off the main thread; falls back to an <img> where createImageBitmap is missing. */
 export const loadGfxImage: GfxLoader = async (url) => {
   if (typeof createImageBitmap === 'function') {
-    const res = await fetch(url);
+    // A request that never ends would count as loading for ever; as a failure it is tried again.
+    const res = await fetch(url, { signal: AbortSignal.timeout?.(FETCH_TIMEOUT_MS) });
     if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
     return createImageBitmap(await res.blob());
   }
@@ -110,6 +113,8 @@ export class GfxStore {
   private readonly released = new Set<string>();
   /** Assets counted in `loads`. */
   private readonly complete = new Set<string>();
+  /** Assets that still miss an image after all attempts. */
+  private readonly broken = new Set<string>();
   private pending: Promise<void> | null = null;
   private loads = 0;
 
@@ -140,6 +145,11 @@ export class GfxStore {
     return !!m && m.layers.every((l) => this.images.has(l.file));
   }
 
+  /** The last run gave up on an image of this asset: only load() or request() try again. */
+  failed(id: string): boolean {
+    return this.broken.has(id);
+  }
+
   /**
    * Loads every image that is still missing. Idempotent: callers share one run, and a call after a failed run tries the
    * missing files again. Never rejects.
@@ -163,22 +173,28 @@ export class GfxStore {
     if (!m) return;
     this.released.add(id);
     this.complete.delete(id);
+    this.broken.delete(id);
     for (const l of m.layers) {
       closeImage(this.images.get(l.file));
       this.images.delete(l.file);
     }
   }
 
-  /** Loads a released asset again (from the HTTP or service worker cache); anything else is left to load(). */
+  /** Loads a released or failed asset again (from the HTTP or service worker cache); anything else is left to load(). */
   request(id: string): void {
     const m = this.manifests.get(id);
-    if (m && this.released.delete(id)) void this.loadAsset(m);
+    if (m && (this.released.delete(id) || this.broken.has(id))) void this.loadAsset(m);
   }
 
   private async loadAsset(m: GfxManifest): Promise<void> {
     if (this.complete.has(m.id)) return;
+    this.broken.delete(m.id);
     await Promise.all(m.layers.map((l) => this.loadFile(m.id, l.file)));
-    if (!this.ready(m.id) || this.complete.has(m.id)) return;
+    if (!this.ready(m.id)) {
+      if (!this.released.has(m.id)) this.broken.add(m.id);
+      return;
+    }
+    if (this.complete.has(m.id)) return;
     this.complete.add(m.id);
     this.loads++;
   }

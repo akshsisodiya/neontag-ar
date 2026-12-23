@@ -5,7 +5,8 @@
 // it (muzzle position, recoil, burst, tracer origin) works from the manifest, which is part of the bundle.
 //
 // The decoded images are given back once a gun is copied into its canvases (about 9 MB for all guns). A change of the
-// screen size decodes them again; until then the old copies are drawn stretched.
+// screen size decodes them again; until then the old copies are drawn at the new size. When decoding fails, they are kept
+// (no larger than this screen needs) and the images are asked for again a few times (recover()).
 //
 // The sprite is placed so that its projection centre lies on the screen centre: the barrel then
 // converges on the crosshair by perspective alone, exactly like a gun held in front of the camera.
@@ -56,7 +57,7 @@ interface GunSprite {
   cell: { x: number; y: number; out: number; in: number } | null;
   /** Movement of the whole gun at the bottom of a reload. */
   pose: { dipX: number; dipY: number; rot: number };
-  /** Copied from the images at this size; false: `layers` is empty, or a stretched copy of another size. */
+  /** Copied from the images at this size; false: `layers` is empty, or shows the copies of another size. */
   ready: boolean;
 }
 
@@ -95,6 +96,15 @@ const LIT_MS = 55;
 /** Reduced motion: how long a gun that was loaded late takes to fade in (ms). */
 const FADE_IN_MS = 150;
 const LIT_RADIUS = 0.34;
+/** Pauses before the images of a gun are asked for again, each after the store itself has given up (ms). */
+const RECOVER_MS: readonly number[] = [5000, 15000, 45000];
+
+/** Attempts to get the images of a gun that failed. */
+interface Recovery {
+  tries: number;
+  /** Time of the next attempt (NaN: none planned). */
+  at: number;
+}
 
 /**
  * Gun reference size for a screen (CSS px). Landscape screens get a smaller gun (down to 0.5 x the height from a
@@ -127,10 +137,15 @@ export function switchShowsNew(p: number): boolean {
   return p >= 0.5;
 }
 
-/** A layer drawn `k` times as large from the same picture. */
+/** A layer drawn `k` times as large (same proportions) from the same picture. */
 function stretch(l: GunLayer, k: number): GunLayer {
   const lit = l.lit && { image: l.lit.image, x: l.lit.x * k, y: l.lit.y * k, w: l.lit.w * k, h: l.lit.h * k };
   return { ...l, x: l.x * k, y: l.y * k, w: l.w * k, h: l.h * k, pivotX: l.pivotX * k, pivotY: l.pivotY * k, lit };
+}
+
+function freeLayer(l: GunLayer): void {
+  freeCanvas(l.image);
+  freeCanvas(l.lit?.image);
 }
 
 export class GunView {
@@ -162,6 +177,14 @@ export class GunView {
   private cueP = 0;
   private reducedMotion = false;
   private gfxVersion = -1;
+  /** Some gun is not `ready`: recover() has to look after it. */
+  private incomplete = false;
+  private readonly recovery: Record<AnyWeaponId, Recovery> = {
+    blaster: { tries: 0, at: NaN },
+    rifle: { tries: 0, at: NaN },
+    rail: { tries: 0, at: NaN },
+    nova: { tries: 0, at: NaN },
+  };
   private readonly pose: GfxPose = createGfxPose();
   private switchT0 = -Infinity;
   private switchFrom: AnyWeaponId = 'blaster';
@@ -201,7 +224,13 @@ export class GunView {
     this.dpr = dpr;
     this.ref = ref;
     // All of them up front, so a switch or a bonus weapon never costs a frame. The copies are smaller than the images.
-    for (const id of ALL_WEAPONS) this.rebake(id);
+    this.incomplete = false;
+    for (const id of ALL_WEAPONS) {
+      this.rebake(id);
+      // Another chance for a gun that was given up.
+      this.recovery[id].tries = 0;
+      this.recovery[id].at = NaN;
+    }
     this.gfxVersion = this.store.version;
   }
 
@@ -209,12 +238,58 @@ export class GunView {
     const old = this.sprites.get(id);
     const sp = this.bake(id, old?.layers);
     this.sprites.set(id, sp);
-    if (sp.ready && old) {
-      for (const l of old.layers) {
-        freeCanvas(l.image);
-        freeCanvas(l.lit?.image);
+    if (!sp.ready) this.incomplete = true;
+    else if (old) for (const l of old.layers) freeLayer(l);
+  }
+
+  /**
+   * Looks after guns whose images could not be loaded: keeps what there is in good shape, frees the images that did
+   * arrive and asks for all of them again, a limited number of times. A gun without copies stays invisible until then.
+   */
+  private recover(now: number): void {
+    if (!this.incomplete) return;
+    let missing = false;
+    for (let i = 0; i < ALL_WEAPONS.length; i++) {
+      const id = ALL_WEAPONS[i];
+      const sp = this.sprites.get(id);
+      if (!sp || sp.ready) continue;
+      missing = true;
+      const r = this.recovery[id];
+      if (this.store.failed(id)) {
+        this.fit(sp, id);
+        this.store.release(id);
+        r.at = r.tries < RECOVER_MS.length ? now + RECOVER_MS[r.tries] : NaN;
+      } else if (now >= r.at) {
+        r.tries++;
+        r.at = NaN;
+        this.store.request(id);
       }
     }
+    this.incomplete = missing;
+  }
+
+  /** Copies of a larger screen are scaled down once to this one: sharp, cheap to draw and no larger than needed. */
+  private fit(sp: GunSprite, id: AnyWeaponId): void {
+    const copies = new Map<HTMLCanvasElement, HTMLCanvasElement>();
+    for (let i = 0; i < sp.layers.length; i++) {
+      const l = sp.layers[i];
+      const w = Math.max(1, Math.round(l.w * this.dpr));
+      const h = Math.max(1, Math.round(l.h * this.dpr));
+      if (l.image.width <= w || l.image.height <= h) continue;
+      let image = copies.get(l.image);
+      if (!image) {
+        image = this.create(w, h);
+        const g = get2d(image);
+        g.imageSmoothingEnabled = true;
+        g.imageSmoothingQuality = 'high';
+        g.drawImage(l.image, 0, 0, w, h);
+        copies.set(l.image, image);
+      }
+      freeCanvas(l.lit?.image);
+      const lit = l.lit && this.bakeLit(image, l.x, l.y, l.w, l.h, sp.muzzleX, sp.muzzleY, this.accents[id]);
+      sp.layers[i] = { ...l, image, lit };
+    }
+    for (const old of copies.keys()) freeCanvas(old);
   }
 
   /** Swaps in rendered sprites that finished loading after resize(): one weapon per frame. */
@@ -295,17 +370,15 @@ export class GunView {
         fire: l.fire ?? null,
         reload: l.reload ?? null,
         idle: l.idle ?? null,
-        lit: l.rest > 0 ? this.bakeLit(image, l.x * G, l.y * G, w, h, muzzle, this.accents[id]) : null,
+        lit: l.rest > 0 ? this.bakeLit(image, l.x * G, l.y * G, w, h, muzzle[0] * G, muzzle[1] * G, this.accents[id]) : null,
       });
     }
     return layers;
   }
 
   /** The part of a layer near the muzzle, brightened by the discharge: its own shading, dodged with the accent colour. */
-  private bakeLit(image: HTMLCanvasElement, x: number, y: number, w: number, h: number, muzzle: readonly [number, number], accent: ColorEntry): GunLayer['lit'] {
+  private bakeLit(image: HTMLCanvasElement, x: number, y: number, w: number, h: number, mx: number, my: number, accent: ColorEntry): GunLayer['lit'] {
     const r = LIT_RADIUS * this.ref;
-    const mx = muzzle[0] * this.ref;
-    const my = muzzle[1] * this.ref;
     const x0 = Math.max(x, mx - r);
     const y0 = Math.max(y, my - r);
     const cw = Math.min(x + w, mx + r) - x0;
@@ -345,7 +418,8 @@ export class GunView {
     this.recoilWeapon = weapon;
     this.flashT0 = now;
     this.flashWeapon = weapon;
-    this.flashRot = this.rng.range(0, Math.PI * 2);
+    // Mostly the other half turn, which mirrors the burst: consecutive shots differ.
+    this.flashRot = (this.flashRot + this.rng.range(0.6, 1.4) * Math.PI) % (Math.PI * 2);
     this.lastFireT = now;
   }
 
@@ -375,6 +449,7 @@ export class GunView {
     this.mirrored = hud.leftHanded === true;
     this.reducedMotion = hud.reducedMotion === true;
     this.refreshSprites(now);
+    this.recover(now);
     this.fade = this.reducedMotion ? clamp01((now - this.fadeT0) / FADE_IN_MS) : 1;
     const prof = RECOIL[this.recoilWeapon];
     springStep(this.kick, dt, prof.stiffness, prof.damping);
@@ -572,7 +647,7 @@ export class GunView {
     if (!sheet) return false;
     this.muzzle(at);
     const k = age / prof.flashMs;
-    // Along the shot, like the tracer; each shot varies a little in size and is mirrored at random.
+    // Along the shot, like the tracer; each shot varies a little in size and is mostly mirrored against the last one.
     const tx = Number.isFinite(this.aimX) ? this.aimX : this.w / 2;
     const ty = Number.isFinite(this.aimY) ? this.aimY : this.h / 2;
     const rot = Math.atan2(ty - at.y, tx - at.x);

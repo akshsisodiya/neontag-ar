@@ -3,7 +3,7 @@ import type { AnyWeaponId } from '../../../shared/constants';
 import type { HudRenderState } from '../types';
 import { ColorTable } from './color';
 import type { GfxImage, GfxKey, GfxLayer, GfxManifest } from './gfx';
-import { GFX_MANIFESTS, GfxStore } from './gfx';
+import { GFX_MANIFESTS, GfxStore, createGfxPose, sampleTrack } from './gfx';
 import { GunView, gunReferenceSize, reloadDip, switchDrop, switchShowsNew } from './gun';
 import { Rng } from './rng';
 import { SpriteCache } from './sprites';
@@ -155,7 +155,7 @@ describe('GunView with rendered layers', () => {
     expect(alpha[2]).toBe(1);
   });
 
-  it('gives the decoded images back and stretches the old copies while it needs them again', async () => {
+  it('gives the decoded images back and draws the old copies while it needs them again', async () => {
     const store = makeStore();
     await store.load();
     const v = makeView(store);
@@ -178,6 +178,141 @@ describe('GunView with rendered layers', () => {
     expect(fresh[0].cy).toBeCloseTo(old[0].cy, 0);
     expect(old[0].srcW).not.toBe(0);
     expect(store.ready('blaster')).toBe(false);
+  });
+
+  describe('when the images cannot be decoded again after a resize', () => {
+    const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
+    const setup = async (from: [number, number]) => {
+      const net = { broken: false, calls: 0 };
+      const store = new GfxStore(
+        new Map([['blaster', manifest]]),
+        new Map(manifest.layers.map((l) => [l.file, l.file])),
+        async (url) => {
+          net.calls++;
+          // One of the images arrives even then.
+          if (net.broken && url !== 'frame.webp') throw new Error('offline');
+          return new MockCanvas(40, 50) as unknown as GfxImage;
+        },
+        async () => undefined,
+      );
+      await store.load();
+      const canvases: MockCanvas[] = [];
+      const create = (w: number, h: number): HTMLCanvasElement => {
+        const c = mockCanvasFactory(w, h);
+        canvases.push(c as unknown as MockCanvas);
+        return c;
+      };
+      const v = new GunView(create, new ColorTable(), new SpriteCache(mockCanvasFactory), new Rng(1), store);
+      v.resize(...from, 2);
+      const held = (): number => canvases.reduce((s, c) => s + c.width * c.height, 0);
+      return { net, store, v, held };
+    };
+    const small: [number, number] = [600, 300];
+    const G2 = gunReferenceSize(...small);
+
+    it('scales the old copies down once, retries a few times, then stops', async () => {
+      const { net, store, v, held } = await setup([W, H]);
+      const full = held();
+      net.broken = true;
+      v.resize(...small, 2);
+      await settle();
+      net.calls = 0;
+      for (let t = 1000; t < 200_000; t += 500) {
+        v.update(t, 0, hud());
+        await settle();
+        const calls = drawn(v, t);
+        // Always a whole gun with the right proportions, at the exact size, and none of the partial images is kept.
+        expect(calls.map((c) => Math.round((c.w / G2) * 100) / 100)).toEqual([0.4, 0.3, 0.1]);
+        if (t > 1000) expect(calls[0].srcW).toBe(Math.round(0.4 * G2 * 2));
+      }
+      // Three rounds of three attempts per image; the frame arrives at the first one.
+      expect(net.calls).toBe(3 * (1 + 3 * 3));
+      expect(store.image(manifest.layers[0])).toBeNull();
+      expect(held()).toBeLessThan(full);
+      // The next change of the size is a new chance.
+      net.broken = false;
+      v.resize(W, H, 2);
+      await settle();
+      v.update(300_000, 0, hud());
+      expect(drawn(v, 300_000)[0].srcW).toBe(Math.round(0.4 * G * 2));
+      expect(held()).toBe(full);
+    });
+
+    it('is sharp again as soon as a retry works', async () => {
+      const { net, v } = await setup(small);
+      net.broken = true;
+      v.resize(W, H, 2);
+      await settle();
+      v.update(1000, 0, hud());
+      // Copies of a smaller screen are not blown up into larger canvases.
+      expect(drawn(v, 1000)[0].srcW).toBe(Math.round(0.4 * G2 * 2));
+      net.broken = false;
+      v.update(6100, 0, hud());
+      await settle();
+      v.update(6200, 0, hud());
+      expect(drawn(v, 6200)[0].srcW).toBe(Math.round(0.4 * G * 2));
+    });
+
+    it('brings up a gun whose first loading failed', async () => {
+      const net = { broken: true };
+      const store = new GfxStore(
+        new Map([['blaster', manifest]]),
+        new Map(manifest.layers.map((l) => [l.file, l.file])),
+        async () => {
+          if (net.broken) throw new Error('offline');
+          return new MockCanvas(40, 50) as unknown as GfxImage;
+        },
+        async () => undefined,
+      );
+      await store.load();
+      const v = makeView(store);
+      v.update(1000, 0, hud());
+      await settle();
+      v.update(1016, 0, hud());
+      expect(drawn(v, 1016)).toHaveLength(0);
+      net.broken = false;
+      v.update(8000, 0, hud());
+      await settle();
+      v.update(8016, 0, hud());
+      expect(drawn(v, 8016).map(width)).toEqual([0.4, 0.3, 0.1]);
+    });
+  });
+
+  it('shows the loose magazine of a shipped gun whole, beside the gun, on its way out and in', () => {
+    for (const [id, m] of GFX_MANIFESTS) {
+      if (id !== 'rifle' && id !== 'rail') continue;
+      const l = m.layers.find((x) => x.name === 'loose')!;
+      const pose = m.pose!;
+      const [gx, gy] = m.points.grip;
+      const p = createGfxPose();
+      // The box of the picture on the screen (reference units from the crosshair) while the gun is down.
+      const box = (at: number) => {
+        sampleTrack(l.reload!, at, p);
+        const out = { x0: 9, x1: -9, y0: 9, y1: -9, near: 9 };
+        for (const [cx, cy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+          const dx = (l.x + cx * l.w - l.pivot[0]) * p.scale;
+          const dy = (l.y + cy * l.h - l.pivot[1]) * p.scale;
+          const x = l.pivot[0] + p.dx + dx * Math.cos(p.rot) - dy * Math.sin(p.rot) - gx;
+          const y = l.pivot[1] + p.dy + dx * Math.sin(p.rot) + dy * Math.cos(p.rot) - gy;
+          const sx = gx + pose.dipX + x * Math.cos(pose.rot) - y * Math.sin(pose.rot);
+          const sy = gy + pose.dipY + x * Math.sin(pose.rot) + y * Math.cos(pose.rot);
+          out.x0 = Math.min(out.x0, sx);
+          out.x1 = Math.max(out.x1, sx);
+          out.y0 = Math.min(out.y0, sy);
+          out.y1 = Math.max(out.y1, sy);
+          out.near = Math.min(out.near, Math.hypot(sx, sy));
+        }
+        return out;
+      };
+      for (const at of [0.26, 0.3, 0.49]) {
+        const b = box(at);
+        expect(p.alpha, `${id} at ${at}`).toBe(1);
+        // The bottom edge of 568 x 320 and 844 x 390 screens is 0.94 and 1.0 below the crosshair.
+        expect(b.y1, `${id} at ${at}`).toBeLessThan(0.94);
+        expect(b.near, `${id} at ${at}`).toBeGreaterThan(0.5);
+        expect(b.x0, `${id} at ${at}`).toBeGreaterThan(-0.4);
+      }
+    }
   });
 
   it('every shipped gun drops out of the view around the crosshair while it is reloaded', () => {

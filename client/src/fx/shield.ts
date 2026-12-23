@@ -342,8 +342,20 @@ export class ShieldShell {
 
 // --- Screen frame -----------------------------------------------------------------------------------------------
 
-/** Plate size (centre to corner) as a share of the shorter screen side, and its limits (CSS px). */
-const FRAME_CELL = 0.046;
+/** Plate size (centre to corner), CSS px. The outermost plates are cut in half by the edge: they end before the panels. */
+const FRAME_CELL = 12;
+/** Room of the HUD in every corner and of the timer in the middle of a side (CSS px, with a little air). */
+const HUD_CORNER_W = 292;
+const HUD_CORNER_H = 116;
+const HUD_MIDDLE_W = 62;
+const HUD_MIDDLE_H = 50;
+
+/** 0 behind the HUD panels, 1 clear of them; (dx, dy) = distance to the side and to the upper / lower edge, x from the middle. */
+export function frameRoom(x: number, dx: number, dy: number): number {
+  const corner = Math.max((dx - HUD_CORNER_W) / 40, (dy - HUD_CORNER_H) / 26);
+  const middle = Math.max((x - HUD_MIDDLE_W) / 40, (dy - HUD_MIDDLE_H) / 20);
+  return clamp01(Math.min(corner, middle));
+}
 
 export class ShieldFrame {
   /**
@@ -384,30 +396,40 @@ export class ShieldFrame {
     this.w = w;
     this.h = h;
     this.dpr = dpr;
-    const R = clamp(Math.min(w, h) * FRAME_CELL, 14, 24);
-    const step = Math.sqrt(3) * R;
-    const band = clamp(Math.min(w, h) * 0.15, 42, 80);
-    // Every visible plate: centre, strength, darkness.
-    const plates: number[] = [];
+    const R = FRAME_CELL;
+    const rise = 1.5 * R;
+    const band = clamp(Math.min(w, h) * 0.13, 36, 64);
     const reach = R + 2;
-    const stripH = Math.min(h / 2, Math.ceil((band + reach) * dpr) / dpr);
-    let sideW = 0;
-    for (let row = 0; row * 1.5 * R < h / 2 + R; row++) {
-      for (let col = 0; (col - 1) * step < w / 2; col++) {
-        const x = (col + (row & 1 ? 0.5 : 0)) * step;
-        const y = row * 1.5 * R;
-        const dx = Math.max(0, w / 2 - x);
-        const dy = Math.max(0, h / 2 - y);
-        // Strongest in the corners, thinning out towards the middle of each side.
-        const side = 1 - Math.min(dx, dy) / band;
-        const corner = 1 - Math.hypot(dx, dy) / (band * 2.2);
-        const n = hash(row + 3, col);
-        const e = Math.pow(clamp01(Math.max(side * 0.8, side * 0.4 + corner, corner * 0.95)), 1.25) * (0.7 + 0.3 * n);
-        if (e < 0.05 || (e < 0.35 && n < 0.3 && side < 0.55)) continue;
-        plates.push(x, y, e, hash(col + 9, row));
-        if (y - reach < h / 2 - stripH) sideW = Math.max(sideW, w / 2 - x + reach);
+    // Every visible plate: centre, strength, darkness, 1 = one of the side. Both edges have their own grid, laid along
+    // the edge with the outermost plates centred on it, and stretched a little so that it is even in the middle.
+    const plates: number[] = [];
+    let stripH = reach;
+    let sideW = reach;
+    for (let side = 0; side < 2; side++) {
+      const length = (side ? h : w) / 2;
+      const cols = Math.max(2, Math.round(length / (Math.sqrt(3) * R)));
+      const step = length / cols;
+      for (let row = 0; row * rise < band; row++) {
+        for (let col = 0; col <= cols; col++) {
+          const d = row * rise; // distance to this edge
+          const along = (col + (row & 1 ? 0.5 : 0)) * step;
+          const x = side ? w / 2 - d : along;
+          const y = side ? along : h / 2 - d;
+          const other = length - along; // ... to the other one
+          if (other < 0 || (side ? other <= d : other < d)) continue;
+          const n = hash(row + 3 + side * 7, col);
+          // A quiet rim all around; further in only where no panel is, thinning out, with a few plates missing.
+          const rim = row === 0 ? 0.74 * (0.75 + 0.25 * n) : 0;
+          const inner = Math.pow(1 - d / band, 1.3) * frameRoom(x, w / 2 - x, h / 2 - y) * (0.55 + 0.3 * n);
+          const e = Math.max(rim, inner);
+          if (e < 0.06 || (e < 0.25 && n < 0.35)) continue;
+          plates.push(x, y, e, hash(col + 9, row), side);
+          if (side) sideW = Math.max(sideW, d + reach);
+          else stripH = Math.max(stripH, d + reach);
+        }
       }
     }
+    stripH = Math.min(h / 2, Math.ceil(stripH * dpr) / dpr);
     sideW = Math.min(w / 2, Math.ceil(sideW * dpr) / dpr);
     this.stripH = stripH;
     this.sideW = sideW;
@@ -424,12 +446,12 @@ export class ShieldFrame {
     g.translate(-x0, -y0);
     g.lineJoin = 'round';
     const p = new Float32Array(12);
-    for (let i = 0; i < plates.length; i += 4) {
+    for (let i = 0; i < plates.length; i += 5) {
       const x = plates[i];
       const y = plates[i + 1];
       if (y + R + 2 < y0 || y - R - 2 > y0 + h || x + R + 2 < x0) continue;
       for (let j = 0; j < 6; j++) {
-        const a = Math.PI / 6 + (j * Math.PI) / 3;
+        const a = (plates[i + 4] ? 0 : Math.PI / 6) + (j * Math.PI) / 3;
         p[j * 2] = x + Math.cos(a) * R;
         p[j * 2 + 1] = y + Math.sin(a) * R;
       }

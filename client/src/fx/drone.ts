@@ -54,9 +54,9 @@ interface DroneSet {
  * several on screen are not copies of one picture. Drawing only, on top of the bank that moves the hit shapes; small
  * enough that an arm tip stays within its hit capsule (ARM_R, droneBody.ts).
  */
-export const LEAN_MAX = 0.08;
-const NOD_MAX = 0.08;
-const SWAY = 0.012;
+export const LEAN_MAX = 0.05;
+const NOD_MAX = 0.05;
+const SWAY = 0.01;
 /** Resting look of the eye to one side, as a bank angle. */
 const LOOK = 0.16;
 

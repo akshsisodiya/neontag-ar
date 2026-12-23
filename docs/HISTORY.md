@@ -3,6 +3,19 @@
 Newest first. One entry per working session: what was done, why, and what is next. Keep it short and link
 to ADRs / designs for details.
 
+## 2026-12-23 (#68 asset polish)
+- Polish of the rendered assets from #66; gameplay, hit shapes, balance and protocol unchanged. Note in ADR-0037, SPEC §6 / §7.3.
+- Guns: the Rail Lance has one solid stock (also in its HUD picture); the Nova Cannon's turbine is smaller, darker and deeper;
+  rifle and rail show the magazine whole beside the gun while reloading; a gun whose images fail after a rotation asks again.
+- Effects: new muzzle bursts for all four weapons, different from shot to shot; the Rail Lance beam starts in the weapon's
+  violet and ends in the player's colour.
+- Scene: reward notices moved onto the weapon panel; the "BONUS" tag stands beside the ring instead of on the crystal, off the reticle while scoped; the own
+  shield is quieter and keeps clear of the panels; drone arms and rotors stay closer to the hit shapes.
+- Built by three artists with a critic between rounds, then an integration pass.
+- Checks: typecheck clean, 67 files / 964 unit tests, build OK, E2E 25/25; also looked at left-handed, weapon switch, scope,
+  death, rotation, reduced motion and blocked images. Frame cost and memory as before (ADR-0037).
+- Next: owner looks at it on a phone; then #58 / #59.
+
 ## 2026-12-23 (#70 upright outfit scan)
 - Owner feedback from a phone: likes the new UI (#57), but the outfit scan refused an upright phone. It now works upright and
   sideways; the rest of the app stays landscape-only. ADR-0038; SPEC §7.4 and §7.7.
