@@ -210,7 +210,7 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
         h(
           'div',
           null,
-          h('p', { text: 'Wear different coloured tops. With 3+ players everyone should scan their outfit so the game can tell you apart.' }),
+          h('p', { text: 'Wear different coloured tops. Everyone should scan their outfit so the game can tell you apart, and from other people in the room.' }),
           h('p', { class: 'lobby-tip__sub', text: 'The host starts the match once at least 2 players are connected. Play in an open, well-lit space and point your phone at the others.' }),
         ),
       );
@@ -458,7 +458,6 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
         row.team.hidden = p.team === null;
         if (p.team !== null) setText(row.team, TEAM_NAMES[p.team]);
         row.swatch.style.setProperty('--swatch', p.swatch ?? 'transparent');
-        // Unscanned outfits are only a problem from 3 players on (see outfitScanMatters).
         const scanMatters = outfitScanMatters(room.players.length);
         setClass(row.outfit, 'is-missing', !p.signature && scanMatters);
         setClass(row.outfit, 'is-unscanned', !p.signature && !scanMatters);

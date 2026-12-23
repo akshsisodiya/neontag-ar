@@ -69,6 +69,12 @@ describe('evaluateCalibrationFrame', () => {
     expect(ev.mid).toBeNull();
   });
 
+  it('does not scan an outfit that is cut off by the picture edge', () => {
+    const ev = evaluateCalibrationFrame(frame([makeDetected(PERSON, RED, true)]), null);
+    expect(ev.status).toBe('too_close');
+    expect(ev.descriptor).toBeNull();
+  });
+
   it('captures a single, well placed, still person', () => {
     const pose = makeDetected(PERSON, RED);
     const ev = evaluateCalibrationFrame(frame([pose]), null);
