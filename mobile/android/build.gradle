@@ -1,0 +1,37 @@
+buildscript {
+    ext {
+        buildToolsVersion = "37.0.0"
+        // Android 9: the oldest version MediaPipe 1.4.0 (modules/neontag-native) runs on.
+        minSdkVersion = 28
+        compileSdkVersion = 37
+        targetSdkVersion = 37
+        ndkVersion = "28.2.13676358"
+        kotlinVersion = "2.3.21"
+    }
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        classpath("com.android.tools.build:gradle")
+        classpath("com.facebook.react:react-native-gradle-plugin")
+        classpath("org.jetbrains.kotlin:kotlin-gradle-plugin")
+    }
+}
+
+// Google's own packages are looked up only in Google's repository: faster, no useless requests to Maven Central (which
+// answers "429 Too Many Requests" when a clean build sends too many), and nobody else can publish them.
+allprojects {
+    repositories {
+        exclusiveContent {
+            forRepository { google() }
+            filter {
+                includeGroupByRegex "androidx(\\..*)?"
+                includeGroupByRegex "com\\.android(\\..*)?"
+                includeGroupByRegex "com\\.google\\.(android|mediapipe|ai\\.edge)(\\..*)?"
+            }
+        }
+    }
+}
+
+apply plugin: "com.facebook.react.rootproject"

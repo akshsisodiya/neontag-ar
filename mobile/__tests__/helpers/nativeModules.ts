@@ -1,0 +1,17 @@
+// Stand-ins for modules/neontag-native: jest.mock('../modules/neontag-native/src', () => require('./helpers/nativeModules')).
+
+import { FakeVision } from './fakeVision';
+
+const map = new Map<string, string>();
+
+export const NeonTagVision = new FakeVision();
+export const NeonTagStorage = {
+  getItem: (k: string): string | null => map.get(k) ?? null,
+  setItem: (k: string, v: string): boolean => {
+    map.set(k, v);
+    return true;
+  },
+  removeItem: (k: string): boolean => map.delete(k),
+  clear: (): void => map.clear(),
+};
+export const NeonTagCameraPreview = 'NeonTagCameraPreview';

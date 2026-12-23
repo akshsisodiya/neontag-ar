@@ -1,0 +1,55 @@
+apply plugin: "com.android.library"
+apply plugin: "org.jetbrains.kotlin.android"
+apply plugin: "com.facebook.react"
+
+def rootExt = { name -> rootProject.ext.get(name) }
+def architectures = (project.findProperty("reactNativeArchitectures") ?: "armeabi-v7a,arm64-v8a,x86,x86_64").split(",")
+
+// The pose models are downloaded by the web app's `npm run assets` (scripts/fetch-assets.mjs) and are git-ignored.
+def modelsDir = file("../../../../client/public/models")
+def modelAssets = layout.buildDirectory.dir("generated/poseModels")
+def copyPoseModels = tasks.register("copyPoseModels", Sync) {
+    def required = new File(modelsDir, "pose_landmarker_lite.task")
+    from(modelsDir) { include "pose_landmarker_lite.task", "pose_landmarker_full.task" }
+    into modelAssets.map { it.dir("models") }
+    doFirst {
+        if (!required.exists()) {
+            throw new GradleException("Pose model missing: run `npm install` (or `npm run assets`) in the repository root first.")
+        }
+    }
+}
+
+android {
+    namespace "com.neontag.nativemodules"
+    compileSdk rootExt("compileSdkVersion")
+    buildToolsVersion rootExt("buildToolsVersion")
+    ndkVersion rootExt("ndkVersion")
+
+    defaultConfig {
+        minSdkVersion rootExt("minSdkVersion")
+        ndk { abiFilters(*architectures) }
+        externalNativeBuild { cmake { arguments "-DANDROID_STL=c++_shared" } }
+    }
+    externalNativeBuild { cmake { path "src/main/cpp/CMakeLists.txt" } }
+    sourceSets.main.assets.directories.add(modelAssets.get().asFile.path)
+    packagingOptions { jniLibs { excludes += ["**/libc++_shared.so"] } }
+}
+
+tasks.named("preBuild") { dependsOn(copyPoseModels) }
+
+dependencies {
+    def camerax = "1.7.0"
+    implementation "com.facebook.react:react-android"
+    implementation "androidx.camera:camera-core:$camerax"
+    implementation "androidx.camera:camera-camera2:$camerax"
+    implementation "androidx.camera:camera-lifecycle:$camerax"
+    implementation "androidx.camera:camera-view:$camerax"
+    // Same MediaPipe release as the web app (package.json: @mediapipe/tasks-vision).
+    implementation("com.google.mediapipe:tasks-vision:1.4.0") {
+        // Language model runtime (21 MB), only used by MediaPipe's image embedder.
+        exclude group: "com.google.ai.edge.litertlm"
+    }
+    // Whether the app is in the foreground.
+    implementation "androidx.lifecycle:lifecycle-process:2.10.0"
+    testImplementation "junit:junit:4.13.2"
+}

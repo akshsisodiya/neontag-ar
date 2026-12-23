@@ -23,6 +23,7 @@ Progressive Web App (PWA). This is the first proof of concept.
 - [Testing](#testing)
 - [Troubleshooting](#troubleshooting)
 - [Browser support](#browser-support)
+- [Native app](#native-app)
 - [Project documentation](#project-documentation)
 
 ## Features
@@ -320,6 +321,10 @@ npm run e2e              # production build + Playwright
 The pose models and the WASM runtime are self-hosted; the game needs no third-party services at runtime.
 Tested so far in headless Chromium with fake cameras only; real-device testing is pending (see
 [`docs/STATUS.md`](docs/STATUS.md)).
+
+## Native app
+
+An Android and iOS app is being built in [`mobile/`](mobile/README.md) with React Native. It joins the same rooms, but cannot play a match yet.
 
 ## Project documentation
 - [`docs/STATUS.md`](docs/STATUS.md) — current state, next steps, open decisions, known issues.

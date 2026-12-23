@@ -1,0 +1,42 @@
+{
+  "name": "neontag-mobile",
+  "version": "0.0.1",
+  "private": true,
+  "scripts": {
+    "start": "react-native start",
+    "android": "react-native run-android",
+    "ios": "react-native run-ios",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.app.json",
+    "test": "jest",
+    "bundle:android": "mkdir -p build && react-native bundle --platform android --dev false --minify true --entry-file index.js --bundle-output build/index.android.bundle --assets-dest build/android-assets",
+    "bundle:ios": "mkdir -p build && react-native bundle --platform ios --dev false --minify true --entry-file index.js --bundle-output build/main.ios.jsbundle --assets-dest build/ios-assets",
+    "apk:debug": "cd android && ./gradlew :app:assembleDebug"
+  },
+  "dependencies": {
+    "react": "19.3.0",
+    "react-native": "0.89.1",
+    "react-native-safe-area-context": "^5.5.2"
+  },
+  "devDependencies": {
+    "@babel/core": "^7.25.2",
+    "@babel/preset-env": "^7.25.3",
+    "@babel/runtime": "^7.25.0",
+    "@react-native-community/cli": "21.1.2",
+    "@react-native/babel-preset": "0.89.1",
+    "@react-native/community-cli-plugin": "0.89.1",
+    "@react-native/jest-preset": "0.89.1",
+    "@react-native/metro-config": "0.89.1",
+    "@react-native/typescript-config": "0.89.1",
+    "@types/jest": "^29.5.13",
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.2.0",
+    "@types/react-test-renderer": "^19.1.0",
+    "jest": "^29.6.3",
+    "react-test-renderer": "19.3.0",
+    "typescript": "^6.0.3"
+  },
+  "engines": {
+    "node": ">= 22.11.0"
+  },
+  "description": "NeonTag AR for Android and iOS (React Native). See docs/design/native-app.md."
+}

@@ -1,0 +1,66 @@
+// The reuse map in code: every module of the web app that the native app runs unchanged. Import game logic from here,
+// never by a path into ../client or ../shared, and never copy it. A module may only be added when it needs no browser API,
+// or gets it by injection (docs/design/native-app.md, "Reuse map").
+
+// Rules, constants and protocol shared with the server.
+export * from '../../../shared/constants';
+export * from '../../../shared/protocol';
+export * from '../../../shared/rules';
+export * from '../../../shared/bonus';
+export * from '../../../client/src/types';
+
+// Connection, room state and settings.
+export * from '../../../client/src/net/Connection';
+export * from '../../../client/src/state/RoomStore';
+export {
+  readRelaunch,
+  type KeyValueStorage,
+  type SlotClaim,
+  type SlotLock,
+  type StoredSession,
+} from '../../../client/src/state/roomSession';
+export * from '../../../client/src/state/settings';
+
+// Vision after detection: descriptors, tracking, identity, outfit scan, body shapes, screen mapping.
+export * from '../../../client/src/ar/descriptor';
+export * from '../../../client/src/ar/frameMath';
+export * from '../../../client/src/ar/Tracker';
+export * from '../../../client/src/ar/IdentityResolver';
+export * from '../../../client/src/ar/Calibration';
+export * from '../../../client/src/ar/BodyModel';
+export * from '../../../client/src/ar/Viewport';
+export * from '../../../client/src/ar/devicePose';
+
+// Game.
+export * from '../../../client/src/game/WeaponState';
+export {
+  aimTolerancePx,
+  buildShotClaim,
+  crosshairState,
+  dummyLabel,
+  identityCandidates,
+  isLegacyClient,
+  isShootable,
+  pickAimedTarget,
+  playerColor,
+  playerForIdentity,
+  playerLabel,
+  relationTo,
+  shieldLabel,
+  specialLabel,
+  type AimResult,
+  type DummyInfo,
+} from '../../../client/src/game/targeting';
+export { clearSavedSignature, loadSavedSignature, saveSignature, type SavedSignature } from '../../../client/src/game/signatureStore';
+export * from '../../../client/src/game/PracticeAuthority';
+export * from '../../../client/src/game/bonusClaim';
+export * from '../../../client/src/game/bonusTarget';
+export * from '../../../client/src/game/drones';
+export * from '../../../client/src/game/droneBody';
+export * from '../../../client/src/game/pointers';
+export * from '../../../client/src/game/hudFormat';
+
+// Texts and routing.
+export * from '../../../client/src/ui/errors';
+export * from '../../../client/src/ui/format';
+export * from '../../../client/src/ui/routing';

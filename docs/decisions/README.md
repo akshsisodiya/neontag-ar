@@ -44,6 +44,9 @@ product owner's decision (see the open-decisions table in `docs/STATUS.md` and t
 | [0036](0036-identity-needs-outfit-evidence.md) | A name is a lock between one player and one person, made on outfit evidence and kept while only the face shows (refines 0004) | Accepted |
 | [0037](0037-rendered-game-assets.md) | Guns, drones, crystal and effects are sprites rendered offline from scripted Blender models, drawn by the Canvas 2D engine and never required for play | Accepted |
 | [0038](0038-outfit-scan-works-upright.md) | The outfit scan works with the phone upright or sideways; every other screen stays landscape-only (refines 0033) | Accepted |
+| [0039](0039-resume-after-relaunch.md) | A relaunched app takes its slot back; one window per slot | Accepted |
+| [0040](0040-react-native-for-the-native-apps.md) | React Native for the Android and iOS apps, one project in `mobile/` | Accepted |
+| [0041](0041-own-vision-module-and-logic-reuse.md) | Own native vision module (CameraX / AVFoundation + MediaPipe) behind the web app's contract; game logic imported, not copied | Accepted |
 
 ## Template
 ```markdown

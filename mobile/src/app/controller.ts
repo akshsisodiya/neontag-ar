@@ -1,0 +1,362 @@
+// What client/src/main.ts does on the web: which screen is shown, following the room's phase, messages to the player,
+// create / join. Plain TypeScript, so it is tested without React.
+
+import {
+  friendlyError,
+  isValidRoomCode,
+  leftMessage,
+  loadSavedSignature,
+  normalizeRoomCode,
+  phaseNavigation,
+  sanitizeName,
+  saveSignature,
+  type ClientMessage,
+  type ErrorCode,
+  type LeftReason,
+  type ModelVariant,
+  type Phase,
+  type Route,
+  type SignatureResult,
+} from '../logic';
+import type { Services } from './services';
+
+export type AppRoute =
+  | { name: 'home' }
+  | { name: 'settings' }
+  | { name: 'archeck' }
+  | { name: 'scan'; returnTo: 'home' | 'lobby' }
+  | { name: 'lobby' }
+  | { name: 'match' };
+
+export type ToastKind = 'info' | 'error' | 'success';
+export interface Toast {
+  id: number;
+  text: string;
+  kind: ToastKind;
+}
+
+export interface Dialog {
+  title: string;
+  text: string;
+  okLabel: string;
+  cancelLabel: string;
+  onOk(): void;
+}
+
+/** A create / join that could not be sent for this long (no connection) is given up. The public server sleeps when nobody
+ *  plays and needs up to a minute to wake up (docs/deployment.md). */
+export const REQUEST_TIMEOUT_MS = 75_000;
+/** After this long without a connection the player is told why it can take a while. */
+const SLOW_REQUEST_MS = 5_000;
+const TOAST_MS = 4000;
+const NOT_CONNECTED = 'Not connected — try again in a moment';
+
+/** The web app's routes, so its tested phase rules (ui/routing.ts) decide here too. */
+function toWebRoute(r: AppRoute, phase: Phase | null): Route {
+  switch (r.name) {
+    case 'lobby':
+      return { name: 'lobby' };
+    case 'scan':
+      return { name: 'calibrate', returnTo: r.returnTo };
+    case 'match':
+      // One screen shows the running match and its result.
+      return phase === 'ended' ? { name: 'results' } : { name: 'game', mode: 'online' };
+    default:
+      return { name: 'home' };
+  }
+}
+
+function fromWebRoute(r: Route): AppRoute {
+  switch (r.name) {
+    case 'lobby':
+      return { name: 'lobby' };
+    case 'game':
+    case 'results':
+      return { name: 'match' };
+    default:
+      return { name: 'home' };
+  }
+}
+
+/** The web texts speak of pages and tabs. */
+function errorText(code: ErrorCode): string {
+  return code === 'VERSION_MISMATCH' ? 'This version of NeonTag is too old — install the newest one' : friendlyError(code);
+}
+
+function leftText(reason: LeftReason, code: string | null): { text: string; kind: ToastKind } {
+  if (reason === 'replaced') return { text: 'You continued this game on another device', kind: 'info' };
+  return leftMessage(reason, code);
+}
+
+export class AppController {
+  route: AppRoute = { name: 'home' };
+  toast: Toast | null = null;
+  dialog: Dialog | null = null;
+  /** Code in Home's join field: after leaving a room, the way back in. */
+  joinCode = '';
+  /** Which request is on the way (label of the busy button). */
+  requestKind: 'create' | 'join' | null = null;
+  /** The request has been waiting for a connection for a while: the server may be waking up. */
+  requestSlow = false;
+
+  private version = 0;
+  private readonly listeners = new Set<() => void>();
+  private readonly cleanup: Array<() => void> = [];
+  private toastId = 0;
+  private toastTimer: ReturnType<typeof setTimeout> | null = null;
+  private slowTimer: ReturnType<typeof setTimeout> | null = null;
+  private requestTimer: ReturnType<typeof setTimeout> | null = null;
+  private lastPhase: Phase | null = null;
+  private lastCode: string | null;
+
+  /** @param restart replaces all services, after the server address changed. */
+  constructor(
+    readonly services: Services,
+    private readonly restart: (server: string) => void = () => undefined,
+  ) {
+    const { store, conn } = services;
+    this.lastCode = store.session?.code ?? null;
+    this.cleanup.push(
+      store.subscribe(() => this.onStoreChange()),
+      conn.onStatus(() => this.changed()),
+      store.onWelcome(({ resumed }) => this.onWelcome(resumed)),
+      store.onLeft((reason) => this.onLeft(reason)),
+      store.onError((code) => {
+        // An expired session is reported by onLeft; NOT_IN_ROOM outside a room is a late echo.
+        if (code === 'SESSION_EXPIRED' || (code === 'NOT_IN_ROOM' && !store.room)) return;
+        this.showToast(errorText(code), 'error');
+      }),
+    );
+  }
+
+  dispose(): void {
+    for (const off of this.cleanup) off();
+    if (this.toastTimer) clearTimeout(this.toastTimer);
+    this.clearRequestTimers();
+    this.listeners.clear();
+  }
+
+  // For useSyncExternalStore: any change of the room, the connection or this object is a new version.
+  readonly subscribe = (cb: () => void): (() => void) => {
+    this.listeners.add(cb);
+    return () => {
+      this.listeners.delete(cb);
+    };
+  };
+  readonly getVersion = (): number => this.version;
+
+  // --- navigation ------------------------------------------------------------------------------------------
+
+  navigate(route: AppRoute): void {
+    const needsRoom = route.name === 'lobby' || route.name === 'match';
+    this.route = needsRoom && !this.services.store.room ? { name: 'home' } : route;
+    this.dialog = null;
+    this.changed();
+  }
+
+  /** Android back button or gesture. False: nothing to go back to, the system may close the app. */
+  back(): boolean {
+    if (this.dialog) {
+      this.closeDialog();
+      return true;
+    }
+    switch (this.route.name) {
+      case 'home':
+        return false;
+      case 'scan':
+        this.navigate({ name: this.route.returnTo });
+        return true;
+      case 'lobby':
+      case 'match':
+        this.askLeave();
+        return true;
+      default:
+        this.navigate({ name: 'home' });
+        return true;
+    }
+  }
+
+  askLeave(): void {
+    const running = this.route.name === 'match' && this.lastPhase !== 'ended';
+    this.dialog = {
+      title: running ? 'Leave the match?' : 'Leave the room?',
+      text: running
+        ? 'The match goes on for the others while at least two players are left.'
+        : 'You can join again with the room code.',
+      okLabel: 'Leave',
+      cancelLabel: 'Stay',
+      onOk: () => {
+        this.services.store.leave();
+      },
+    };
+    this.changed();
+  }
+
+  confirmDialog(): void {
+    const d = this.dialog;
+    this.closeDialog();
+    d?.onOk();
+  }
+
+  closeDialog(): void {
+    this.dialog = null;
+    this.changed();
+  }
+
+  showToast(text: string, kind: ToastKind = 'info'): void {
+    if (this.toastTimer) clearTimeout(this.toastTimer);
+    this.toast = { id: ++this.toastId, text, kind };
+    this.toastTimer = setTimeout(() => {
+      this.toastTimer = null;
+      this.toast = null;
+      this.changed();
+    }, TOAST_MS);
+    this.changed();
+  }
+
+  // --- room ------------------------------------------------------------------------------------------------
+
+  /** Create and join wait for: a request on the way, a room being rejoined, or being in a room. */
+  get canRequest(): boolean {
+    const { store } = this.services;
+    return !store.busy && !store.resuming && !store.session && !store.room;
+  }
+
+  setJoinCode(raw: string): void {
+    this.joinCode = normalizeRoomCode(raw);
+    this.changed();
+  }
+
+  create(): void {
+    if (!this.canRequest) return;
+    this.requestKind = 'create';
+    this.services.store.create(this.playerName());
+    this.watchRequest();
+  }
+
+  join(): void {
+    if (!this.canRequest || !isValidRoomCode(this.joinCode)) return;
+    this.requestKind = 'join';
+    this.services.store.join(this.joinCode, this.playerName());
+    this.watchRequest();
+  }
+
+  /** Gives up a create / join that is still waiting for a connection. */
+  cancelRequest(): void {
+    this.services.store.cancelRequest();
+  }
+
+  /** Sends a message; says so when there is no connection. */
+  send(msg: ClientMessage): boolean {
+    const sent = this.services.conn.send(msg);
+    if (!sent) this.showToast(NOT_CONNECTED, 'error');
+    return sent;
+  }
+
+  /** Keeps the scan on this phone and gives it to the room. False: not uploaded, the player can try again. */
+  saveOutfit(res: SignatureResult): boolean {
+    const { storage, store, conn } = this.services;
+    saveSignature(res, storage);
+    if (store.room && !conn.send({ t: 'signature', signature: res.signature, swatch: res.swatch })) {
+      this.showToast('Not connected: the scan is saved on this phone. Tap Save again once reconnected.', 'error');
+      return false;
+    }
+    this.showToast('Outfit saved', 'success');
+    return true;
+  }
+
+  // --- settings --------------------------------------------------------------------------------------------
+
+  saveName(name: string): void {
+    this.services.saveSettings({ name });
+    this.changed();
+  }
+
+  setModel(model: ModelVariant): void {
+    const { settings, vision } = this.services;
+    if (settings.model === model) return;
+    this.services.saveSettings({ model });
+    vision.setModel(model).catch(() => this.showToast('Could not load that detection model', 'error'));
+    this.changed();
+  }
+
+  changeServer(server: string): void {
+    if (server === this.services.server) return;
+    // The session token belongs to the old server.
+    this.services.store.leave();
+    this.restart(server);
+  }
+
+  // ---------------------------------------------------------------------------------------------------------
+
+  private playerName(): string {
+    return sanitizeName(this.services.settings.name, '');
+  }
+
+  private watchRequest(): void {
+    const { store, conn } = this.services;
+    conn.connect();
+    this.clearRequestTimers();
+    this.slowTimer = setTimeout(() => {
+      this.requestSlow = store.busy && conn.status !== 'open';
+      this.changed();
+    }, SLOW_REQUEST_MS);
+    this.requestTimer = setTimeout(() => {
+      if (!store.busy || conn.status === 'open') return;
+      store.cancelRequest();
+      this.showToast('Cannot reach the game server — check your connection', 'error');
+    }, REQUEST_TIMEOUT_MS);
+  }
+
+  private clearRequestTimers(): void {
+    if (this.slowTimer) clearTimeout(this.slowTimer);
+    if (this.requestTimer) clearTimeout(this.requestTimer);
+    this.slowTimer = this.requestTimer = null;
+    this.requestSlow = false;
+  }
+
+  private onStoreChange(): void {
+    const { store } = this.services;
+    this.lastCode = store.room?.code ?? store.session?.code ?? this.lastCode;
+    if (!store.busy) this.clearRequestTimers();
+    const prev = this.lastPhase;
+    const phase = store.room?.phase ?? null;
+    this.lastPhase = phase;
+    this.follow(phaseNavigation(prev, phase, toWebRoute(this.route, prev), false));
+    this.changed();
+  }
+
+  private onWelcome(resumed: boolean): void {
+    const { store, storage, conn } = this.services;
+    const room = store.room;
+    if (!room) return;
+    this.follow(phaseNavigation(null, room.phase, toWebRoute(this.route, room.phase), true));
+    if (resumed) this.showToast(`Back in room ${room.code}`, 'success');
+    // Use the scan saved on this phone when the server has none for this player.
+    const saved = loadSavedSignature(storage);
+    const me = store.me();
+    if (saved && me && !me.signature) conn.send({ t: 'signature', signature: saved.signature, swatch: saved.swatch });
+  }
+
+  private onLeft(reason: LeftReason): void {
+    const msg = leftText(reason, this.lastCode);
+    // Not after being removed: the server refuses to let the player in again.
+    this.joinCode = this.lastCode && reason !== 'kicked' ? this.lastCode : '';
+    this.lastPhase = null;
+    // Settings, AR check and a scan started from Home do not need the room.
+    const r = this.route;
+    if (r.name === 'lobby' || r.name === 'match' || (r.name === 'scan' && r.returnTo === 'lobby')) this.navigate({ name: 'home' });
+    this.showToast(msg.text, msg.kind);
+  }
+
+  private follow(target: Route | null): void {
+    if (!target) return;
+    const next = fromWebRoute(target);
+    if (next.name !== this.route.name) this.navigate(next);
+  }
+
+  private changed(): void {
+    this.version++;
+    for (const cb of [...this.listeners]) cb();
+  }
+}

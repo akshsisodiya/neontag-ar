@@ -4,6 +4,7 @@ Multiplayer augmented-reality laser tag for phones, delivered as an installable 
 Phones run pose detection on the camera feed; every opponent gets a name + health bar above the head;
 shots are animated on their bodies; players join a match with a 4-character room code (or link / QR).
 One authoritative Node.js WebSocket server keeps rooms in memory.
+Native Android and iOS apps are being built in `mobile/` (React Native, ADR-0040); they reuse the web app's game logic.
 Code: https://github.com/akshsisodiya/neontag-ar (default branch `main`; new work goes on a branch).
 
 ## Start here (every new session or account)
@@ -86,6 +87,16 @@ to the session; reading works without it because the repository is public.
 | `npm run typecheck` / `npm test` | `tsc` (strict) / vitest unit tests (node, colocated `*.test.ts`) |
 | `npm run e2e` | Build + Playwright end-to-end tests with Chromium fake cameras (`e2e/*.spec.ts`) |
 
+Native app, in `mobile/` (after `npm ci` in the root **and** in `mobile/`; tools and phones: `mobile/README.md`):
+
+| Command | What it does |
+|---|---|
+| `npm run typecheck` / `npm test` | `tsc` without the DOM library / Jest: app shell, reused logic, C++ descriptor against `descriptor.ts`, app against the real server |
+| `npm run bundle:android` / `npm run bundle:ios` | Production JavaScript bundles |
+| `cd android && ./gradlew :app:assembleDebug -PreactNativeArchitectures=arm64-v8a` | Debug APK; add `-PstandaloneDebug=true` to include the JavaScript |
+| `cd android && ./gradlew :neontag-native:testDebugUnitTest :neontag-native:lintDebug :app:lintDebug` | Kotlin unit tests and Android lint |
+| `cd modules/neontag-native && swift test` | Swift logic tests (macOS or Linux) |
+
 ## Repository map
 | Path | Responsibility |
 |---|---|
@@ -97,6 +108,8 @@ to the session; reading works without it because the repository is public.
 | `client/src/main.ts`, `net/`, `state/`, `ui/` | App shell: connection, room store, routing, Home / Lobby / Results, PWA install |
 | `client/public/` | Manifest, service worker, icons; pose models + WASM (generated, git-ignored) |
 | `client/dev/` | Dev-only harness pages for vision, effects and gameplay (not shipped) |
+| `mobile/` | Native Android / iOS app (React Native): `src/` screens and app shell, `src/logic/index.ts` the reused web modules, `modules/neontag-native/` camera + pose detection in Kotlin, Swift and C++ |
+| `.github/workflows/mobile.yml` | CI of the native app: JS checks, Android build + tests, iOS simulator build |
 | `e2e/` | Playwright specs and fixtures (the `.y4m` videos are generated and git-ignored) |
 | `scripts/` | Asset download, precompression, dev runner, test-video generator |
 | `docs/` | Status, history, requirements, decisions (ADRs), designs, deployment, process records, screenshots |
@@ -112,11 +125,16 @@ to the session; reading works without it because the repository is public.
   Decisions made in chat are invisible to the next session: write them down.
 - Contracts: `shared/constants.ts`, `shared/protocol.ts`, `client/src/types.ts` and `SPEC.md` define module
   boundaries. Change them deliberately: update every user, the SPEC, and add an ADR.
-- TypeScript strict, no UI framework, avoid `any`. Render user-provided strings with `textContent` only.
+- `shared/` and the modules listed in `mobile/src/logic/index.ts` also run in the native app: no browser API at import time or without
+  a way to pass it in. After changing one of them, run the checks in `mobile/` too. Never copy logic into `mobile/`.
+- `client/src/ar/descriptor.ts` and `mobile/modules/neontag-native/cpp/neontag_frame.cpp` compute the same outfit descriptor: change
+  both together (golden test in `mobile/__tests__/nativeFrame.test.ts`). The Kotlin and Swift vision code follow one contract
+  (`docs/design/native-app.md`): change both platforms together.
+- TypeScript strict, no UI framework in the web app, avoid `any`. Render user-provided strings with `textContent` only.
   The server validates every incoming message.
 - Mobile performance: never block the render loop on detection; no `shadowBlur` in per-frame drawing;
   canvas DPR ≤ 2; avoid per-frame allocations in hot paths.
-- Tests: colocated `*.test.ts` (vitest in node, no DOM) for logic; browser behaviour via Playwright with fake
+- Tests: colocated `*.test.ts` (vitest in node, no DOM) for logic; `mobile/__tests__` (Jest) for the native app; browser behaviour via Playwright with fake
   cameras. Run typecheck + tests before declaring work done.
 - Large/generated files are git-ignored and reproducible: pose models + WASM (`npm install`), E2E videos
   (`npm run e2e:fixtures`), `certs/`, `dist/`.
@@ -141,3 +159,8 @@ to the session; reading works without it because the repository is public.
 - Phones only allow the camera (and service workers / install) on **trusted** HTTPS.
 - Claude Code cloud sessions reach GitHub through REST only: GraphQL (and with it `gh issue`, `gh pr`,
   `gh label`) is refused; `gh api repos/akshsisodiya/neontag-ar/...` works once the repository is attached.
+- MediaPipe `tasks-vision` 1.4.0 for Android requires minSdk 28. On CocoaPods the newest `MediaPipeTasksVision` is 1.0.1.
+- React Native's Android libraries come from `repo.reactnative.dev`; Maven Central only redirects there. Cloud sessions refuse that host
+  unless the environment allows it. React Native then has to be built from the source in its npm package.
+- React Native's Gradle plugin needs JDK 17 as a toolchain, also when Gradle itself runs on JDK 21.
+- Maven Central answers 429 to clean Gradle builds from cloud sessions: wait, then run the same command again.

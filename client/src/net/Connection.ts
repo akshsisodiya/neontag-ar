@@ -93,7 +93,8 @@ function browserSocket(url: string): SocketLike {
     onerror: null,
   };
   ws.onopen = () => sock.onopen?.();
-  ws.onclose = (ev) => sock.onclose?.({ code: ev.code, reason: ev.reason });
+  // React Native's type declarations (mobile/ checks this file too) mark both as optional.
+  ws.onclose = (ev) => sock.onclose?.({ code: ev.code ?? 1006, reason: ev.reason ?? '' });
   ws.onmessage = (ev) => sock.onmessage?.({ data: ev.data });
   ws.onerror = () => sock.onerror?.();
   return sock;

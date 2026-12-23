@@ -1,0 +1,500 @@
+import { AccessibilityInfo, AppState, BackHandler, Linking, Platform, Share, StyleSheet } from 'react-native';
+import renderer, { act, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
+
+jest.mock('react-native-safe-area-context', () => jest.requireActual('react-native-safe-area-context/jest/mock').default);
+jest.mock('../modules/neontag-native/src', () => jest.requireActual('./helpers/nativeModules'));
+
+import { uprightPose } from '../../client/src/ar/test-helpers';
+import App from '../App';
+import { DESCRIPTOR_LENGTH, RELAUNCH_STAMP_MS, loadSavedSignature, saveSignature, type RoomSnapshot } from '../src/logic';
+import type { FakePose } from './helpers/fakeVision';
+import { Skeleton } from '../src/ui/Skeleton';
+import type { Bone } from '../src/ui/poseOverlay';
+import { FakeSocket, player, room } from './helpers/fakeServer';
+import { NeonTagStorage, NeonTagVision } from './helpers/nativeModules';
+
+const vision = NeonTagVision;
+let tree: ReactTestRenderer;
+let hardwareBack: () => boolean | null | undefined;
+let appState: Array<(s: string) => void>;
+
+const flush = async (): Promise<void> => {
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+};
+const find = (id: string): ReactTestInstance[] => tree.root.findAll((n) => n.props.testID === id && typeof n.type !== 'string');
+const has = (id: string): boolean => find(id).length > 0;
+const get = (id: string): ReactTestInstance => {
+  const all = find(id);
+  if (all.length === 0) throw new Error(`nothing with testID ${id} on screen: ${words()}`);
+  return all[0];
+};
+/** Everything readable on screen. */
+function words(node: unknown = tree.toJSON()): string {
+  if (typeof node === 'string') return `${node} `;
+  if (Array.isArray(node)) return node.map(words).join('');
+  if (typeof node === 'object' && node !== null) return words((node as { children?: unknown }).children);
+  return '';
+}
+const press = async (id: string): Promise<void> => {
+  const target = get(id);
+  if (target.props.disabled) throw new Error(`${id} is disabled`);
+  await act(async () => {
+    (target.props.onPress as () => void)();
+    await flush();
+  });
+};
+const type = async (id: string, value: string): Promise<void> => {
+  await act(async () => (get(id).props.onChangeText as (v: string) => void)(value));
+};
+const run = async (fn: () => void): Promise<void> => {
+  await act(async () => {
+    fn();
+    await flush();
+  });
+};
+const start = async (): Promise<void> => {
+  await act(async () => {
+    tree = renderer.create(<App />);
+    await flush();
+  });
+};
+/** The app is closed and started again. */
+const relaunch = async (): Promise<void> => {
+  await act(async () => tree.unmount());
+  await start();
+};
+const online = async (): Promise<void> => {
+  // Between two attempts there is no socket to open.
+  while (FakeSocket.last.readyState !== 0) await run(() => jest.advanceTimersByTime(500));
+  await run(() => FakeSocket.last.open());
+};
+const enter = async (r: RoomSnapshot, id = 'me'): Promise<void> =>
+  run(() => FakeSocket.last.deliver({ t: 'welcome', playerId: id, token: 'tok', room: r }));
+const update = async (r: RoomSnapshot): Promise<void> => run(() => FakeSocket.last.deliver({ t: 'room', room: r }));
+
+const landmarks = uprightPose({ cx: 0.5, shoulderY: 0.35, shoulderW: 0.12, torsoH: 0.25, thighH: 0.2 });
+const descriptor = Array.from({ length: DESCRIPTOR_LENGTH }, (_, i) => (i === 3 || i === 30 ? 1 : 0));
+const person: FakePose = { landmarks, kind: 1, descriptor };
+
+const realSocket = globalThis.WebSocket;
+beforeEach(() => {
+  jest.useFakeTimers();
+  NeonTagStorage.clear();
+  FakeSocket.all = [];
+  Object.assign(globalThis, { WebSocket: FakeSocket });
+  vision.permission = 'granted';
+  vision.answer = 'granted';
+  vision.calls.length = 0;
+  appState = [];
+  jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_, cb) => {
+    hardwareBack = () => cb({ timeStamp: 0 } as never);
+    return { remove: () => undefined };
+  });
+  jest.spyOn(AppState, 'addEventListener').mockImplementation((_, cb) => {
+    const listener = cb as (s: string) => void;
+    appState.push(listener);
+    return { remove: () => void (appState = appState.filter((l) => l !== listener)) } as never;
+  });
+});
+afterEach(async () => {
+  await act(async () => tree.unmount());
+  jest.restoreAllMocks();
+  jest.useRealTimers();
+  Object.assign(globalThis, { WebSocket: realSocket });
+});
+
+it('connects to the public server, shows the connection and cleans up', async () => {
+  await start();
+  expect(FakeSocket.all.map((s) => s.url)).toEqual(['wss://neontag-ar.onrender.com/ws']);
+  expect(words()).toContain('Connecting…');
+  await online();
+  expect(words()).toContain('Online');
+  await run(() => FakeSocket.last.drop());
+  expect(words()).toContain('Reconnecting…');
+});
+
+it('creates a room with the stored callsign, shares it and starts the match', async () => {
+  await start();
+  await type('home-name', 'Asha the very long name');
+  expect(get('home-name').props.value).toBe('Asha the very lo');
+  await press('home-create');
+  expect(words()).toContain('Connecting…');
+  await online();
+  expect(FakeSocket.last.requests).toEqual([expect.objectContaining({ t: 'create', name: 'Asha the very lo' })]);
+  await enter(room());
+  expect(has('screen-lobby')).toBe(true);
+  expect(words()).toContain('K7QX');
+  expect(get('lobby-start').props.disabled).toBe(true);
+  expect(words()).toContain('Waiting for 1 more player');
+
+  const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction', activityType: undefined });
+  await press('lobby-share');
+  expect(share.mock.calls[0][0]).toMatchObject({ message: expect.stringContaining('https://neontag-ar.onrender.com/?room=K7QX') });
+
+  await press('lobby-length-120');
+  expect(FakeSocket.last.requests).toContainEqual({ t: 'settings', settings: { durationSec: 120 } });
+  expect(get('lobby-length').props.value).toBe(120);
+
+  const players = [player('me'), player('bob', { name: '<b>Bob</b>', ready: true })];
+  await update(room({ players }));
+  // Names are plain text, whatever is in them.
+  expect(words()).toContain('<b>Bob</b>');
+  expect(words()).toContain('2 / 8 · 1 ready');
+  await press('lobby-start');
+  expect(FakeSocket.last.requests).toContainEqual({ t: 'start' });
+  expect(get('lobby-start').props.disabled).toBe(true);
+});
+
+it('joins with a code, gets ready, and explains a wrong code', async () => {
+  await start();
+  await online();
+  expect(get('home-join').props.disabled).toBe(true);
+  await type('home-code', 'k7 qx9');
+  expect(get('home-code').props.value).toBe('K7QX');
+  await press('home-join');
+  await run(() => FakeSocket.last.deliver({ t: 'error', code: 'ROOM_NOT_FOUND', message: '' }));
+  expect(words()).toContain('No room with that code');
+  await press('home-join');
+  await enter(room({ hostId: 'bob', players: [player('bob'), player('me')] }));
+  expect(has('lobby-start')).toBe(false);
+  expect(has('lobby-length')).toBe(false);
+  expect(words()).toContain('5 min');
+  await press('lobby-ready');
+  expect(FakeSocket.last.requests).toContainEqual({ t: 'ready', ready: true });
+});
+
+it('waits for a server that is waking up, and creates the room once it answers', async () => {
+  await start();
+  await press('home-create');
+  expect(has('home-waking')).toBe(false);
+  await run(() => jest.advanceTimersByTime(60_000));
+  expect(words()).toContain('may be waking up');
+  await online();
+  expect(has('home-waking')).toBe(false);
+  expect(FakeSocket.last.requests).toEqual([expect.objectContaining({ t: 'create' })]);
+});
+
+it('gives up a request without a connection, or when the player cancels it', async () => {
+  await start();
+  await press('home-create');
+  await run(() => jest.advanceTimersByTime(6_000));
+  await press('home-cancel');
+  expect(has('home-waking')).toBe(false);
+  await press('home-create');
+  await run(() => jest.advanceTimersByTime(74_000));
+  expect(get('home-create').props.disabled).toBe(true);
+  await run(() => jest.advanceTimersByTime(1_500));
+  expect(words()).toContain('Cannot reach the game server');
+  expect(get('home-create').props.disabled).toBe(false);
+  await online();
+  expect(FakeSocket.last.requests).toEqual([]);
+});
+
+it('closes a socket that opens after it was given up', async () => {
+  await start();
+  const late = FakeSocket.last;
+  await run(() => jest.advanceTimersByTime(12_000));
+  expect(FakeSocket.all.length).toBeGreaterThan(1);
+  await online();
+  await run(() => late.open());
+  expect(late.closed).toBe(true);
+  expect(late.sent).toEqual([]);
+  expect(FakeSocket.last.closed).toBe(false);
+  expect(words()).toContain('Online');
+});
+
+it('keeps the callsign and the detection model for the next start', async () => {
+  await start();
+  await type('home-name', 'Asha');
+  await press('home-settings');
+  await press('settings-model-full');
+  await press('back');
+  await press('home-archeck');
+  expect(vision.calls).toContain('init full');
+  await relaunch();
+  expect(get('home-name').props.value).toBe('Asha');
+  vision.calls.length = 0;
+  await press('home-archeck');
+  expect(vision.calls).toContain('init full');
+});
+
+it('gives a scan saved earlier to the room', async () => {
+  saveSignature({ signature: descriptor, swatch: '#aabbcc' }, NeonTagStorage as never);
+  await start();
+  await online();
+  await press('home-create');
+  await enter(room());
+  expect(FakeSocket.last.requests).toContainEqual({ t: 'signature', signature: descriptor, swatch: '#aabbcc' });
+});
+
+it('notes the time when the app goes to the background, for the way back into the room', async () => {
+  const stored = (): number => (JSON.parse(NeonTagStorage.getItem('neontag.session.last') ?? '{}') as { lastConnectedAt: number }).lastConnectedAt;
+  await start();
+  await online();
+  await enter(room());
+  // Less than the time between two regular stamps.
+  await run(() => jest.advanceTimersByTime(RELAUNCH_STAMP_MS - 1000));
+  await update(room());
+  expect(stored()).toBeLessThan(Date.now());
+  await run(() => appState.forEach((cb) => cb('background')));
+  expect(stored()).toBe(Date.now());
+});
+
+it('stays in a match without sending anything, and the host brings everybody back', async () => {
+  await start();
+  await online();
+  const players = [player('me'), player('bob')];
+  await enter(room({ players }));
+  const before = FakeSocket.last.requests.length;
+  await update(room({ players, phase: 'countdown', phaseEndsAt: Date.now() + 3000 }));
+  await update(room({ players, phase: 'playing', phaseEndsAt: Date.now() + 90_000 }));
+  expect(has('screen-match')).toBe(true);
+  expect(words()).toContain('1:30');
+  expect(words()).toContain('Playing in the app comes next');
+  for (let i = 0; i < 10; i++) await run(() => jest.advanceTimersByTime(1000));
+  expect(words()).toContain('1:20');
+  expect(FakeSocket.last.requests).toHaveLength(before);
+
+  const results = {
+    endedAt: 0, reason: 'time' as const, winnerIds: ['bob'], winnerTeam: null, teamScores: null, bonuses: true, teamPoints: null,
+    standings: [{ playerId: 'bob', name: 'Bob', color: '#fff', team: null, kills: 1, deaths: 0, shots: 1, hits: 1, headshots: 0, bonusPoints: 0, bonusClaims: 0, score: 100, rank: 1 }],
+  };
+  await update(room({ players, phase: 'ended', results }));
+  expect(words()).toContain('Bob wins');
+  await press('match-lobby');
+  expect(FakeSocket.last.requests).toContainEqual({ t: 'lobby' });
+  await update(room({ players, results }));
+  expect(has('screen-lobby')).toBe(true);
+});
+
+it('asks before the back button leaves a room, and closes the app only from Home', async () => {
+  await start();
+  await online();
+  expect(hardwareBack()).toBe(false);
+  await press('home-settings');
+  await run(() => expect(hardwareBack()).toBe(true));
+  expect(has('screen-home')).toBe(true);
+  await enter(room());
+  await run(() => expect(hardwareBack()).toBe(true));
+  expect(words()).toContain('Leave the room?');
+  await run(() => expect(hardwareBack()).toBe(true));
+  expect(has('dialog')).toBe(false);
+  expect(FakeSocket.last.requests).not.toContainEqual({ t: 'leave' });
+  await run(() => expect(hardwareBack()).toBe(true));
+  await press('dialog-ok');
+  expect(FakeSocket.last.requests).toContainEqual({ t: 'leave' });
+  expect(has('screen-home')).toBe(true);
+  // The way back in.
+  expect(get('home-code').props.value).toBe('K7QX');
+});
+
+it('pings at once when the app comes to the front', async () => {
+  await start();
+  await online();
+  const pings = FakeSocket.last.sent.length;
+  await run(() => appState.forEach((cb) => cb('active')));
+  expect(FakeSocket.last.sent.length).toBe(pings + 1);
+});
+
+it('changes the server and stores it', async () => {
+  await start();
+  await press('home-settings');
+  await type('settings-server', 'http://');
+  expect(get('settings-server-save').props.disabled).toBe(true);
+  await type('settings-server', 'http://192.168.1.20:8787');
+  const old = FakeSocket.last;
+  await press('settings-server-save');
+  expect(old.closed).toBe(true);
+  expect(FakeSocket.last.url).toBe('ws://192.168.1.20:8787/ws');
+  expect(NeonTagStorage.getItem('neontag.server')).toBe('http://192.168.1.20:8787');
+  await press('home-settings');
+  await press('settings-server-default');
+  expect(FakeSocket.last.url).toBe('wss://neontag-ar.onrender.com/ws');
+  expect(NeonTagStorage.getItem('neontag.server')).toBeNull();
+});
+
+it('forgets the room before it goes to another server', async () => {
+  await start();
+  await online();
+  await enter(room());
+  await relaunch();
+  expect(has('home-rejoin')).toBe(true);
+  await press('home-settings');
+  await press('back');
+  await press('home-settings');
+  await type('settings-server', 'https://other.example.com');
+  await press('settings-server-save');
+  expect(FakeSocket.last.url).toBe('wss://other.example.com/ws');
+  await online();
+  expect(FakeSocket.last.requests).toEqual([]);
+  expect(NeonTagStorage.getItem('neontag.session.last')).toBeNull();
+  expect(has('home-rejoin')).toBe(false);
+});
+
+it('reads changing messages out on iOS, where live regions do nothing', async () => {
+  const say = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockClear();
+  const os = Platform.OS;
+  Platform.OS = 'ios';
+  try {
+    await start();
+    await press('home-settings');
+    expect(say).not.toHaveBeenCalled();
+    await type('settings-server', 'x y');
+    await type('settings-server', 'x y z');
+    expect(say.mock.calls).toEqual([[expect.stringContaining('Enter an address like')]]);
+    await press('back');
+    await press('home-scan');
+    expect(say).toHaveBeenLastCalledWith('Step into view: head to hips visible');
+    jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await run(() => vision.detectorError.emit({ code: 'detector_failed', message: 'x' }));
+    expect(say).toHaveBeenLastCalledWith(expect.stringMatching(/^Person detection stopped\. Try again/));
+    await press('back');
+    await online();
+    await enter(room());
+    await relaunch();
+    expect(say).toHaveBeenLastCalledWith('Rejoining room K7QX…');
+  } finally {
+    Platform.OS = os;
+  }
+});
+
+const layout = async (): Promise<void> => {
+  await run(() => (get('ar-picture').props.onLayout as (e: unknown) => void)({ nativeEvent: { layout: { x: 0, y: 0, width: 844, height: 390 } } }));
+};
+
+it('AR check draws every tracked person and the speed, and stops the camera when left', async () => {
+  await start();
+  await press('home-archeck');
+  await layout();
+  expect(vision.calls).toContain('startCamera environment');
+  for (let i = 0; i < 4; i++) {
+    await run(() => {
+      jest.advanceTimersByTime(50);
+      vision.clock += 50;
+      vision.publish({ poses: [person] });
+    });
+  }
+  expect(has('ar-person')).toBe(true);
+  expect(words()).toContain('1 person in view');
+  await run(() => jest.advanceTimersByTime(600));
+  expect(words()).toMatch(/fps · .* ms behind · detection 20 ms · Lite model/);
+  await press('flip');
+  expect(vision.calls).toContain('startCamera user');
+  expect(has('ar-person')).toBe(false);
+  vision.calls.length = 0;
+  await press('back');
+  expect(vision.calls).toEqual(expect.arrayContaining(['stop', 'stopCamera']));
+});
+
+it('draws a person where the picture shows them, mirrored with the selfie camera', async () => {
+  // Left of the middle of a 1280×720 frame, which covers the 844×390 screen: 844 wide, 474.75 high, cut at top and bottom.
+  const left: FakePose = { ...person, landmarks: uprightPose({ cx: 0.3, shoulderY: 0.35, shoulderW: 0.12, torsoH: 0.25, thighH: 0.2 }) };
+  const shoulderY = 0.35 * 474.75 - (474.75 - 390) / 2;
+  const show = async (): Promise<void> => {
+    for (let i = 0; i < 4; i++) {
+      await run(() => {
+        jest.advanceTimersByTime(50);
+        vision.clock += 50;
+        vision.publish({ poses: [left] });
+      });
+    }
+  };
+  type Box = { left: number; top: number; width: number; height: number };
+  const middle = (): number => {
+    const box = StyleSheet.flatten(get('ar-person').props.style as Box) as Box;
+    expect(box.top).toBeLessThan(shoulderY);
+    expect(box.top + box.height).toBeGreaterThan(shoulderY);
+    return box.left + box.width / 2;
+  };
+  await start();
+  await press('home-archeck');
+  await layout();
+  await show();
+  expect(Math.abs(middle() - 0.3 * 844)).toBeLessThan(5);
+  await press('flip');
+  await show();
+  expect(Math.abs(middle() - 0.7 * 844)).toBeLessThan(5);
+  await press('back');
+
+  await press('home-scan');
+  await layout();
+  await show();
+  const shoulders = tree.root.findByType(Skeleton).props.bones[0] as Bone;
+  expect(shoulders.x).toBeCloseTo(0.7 * 844, 0);
+  expect(shoulders.y).toBeCloseTo(shoulderY, 0);
+});
+
+it('explains a refused camera, opens the settings and continues once it is allowed', async () => {
+  vision.permission = 'denied';
+  vision.answer = 'blocked';
+  const open = jest.spyOn(Linking, 'openSettings').mockResolvedValue(undefined as never);
+  await start();
+  await press('home-archeck');
+  expect(words()).toContain('Camera access is off');
+  await press('open-settings');
+  expect(open).toHaveBeenCalled();
+  await run(() => appState.forEach((cb) => cb('active')));
+  expect(words()).toContain('Camera access is off');
+  vision.permission = 'granted';
+  await run(() => appState.forEach((cb) => cb('active')));
+  expect(words()).toContain('Nobody in view');
+});
+
+it('offers another try when the detector stops', async () => {
+  await start();
+  await press('home-archeck');
+  jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+  await run(() => vision.detectorError.emit({ code: 'detector_failed', message: 'x' }));
+  expect(words()).toContain('Person detection stopped');
+  await press('retry');
+  expect(words()).toContain('Nobody in view');
+});
+
+it('scans the outfit, saves it on the phone and gives it to the room', async () => {
+  await start();
+  await online();
+  await enter(room());
+  await press('lobby-scan');
+  await layout();
+  expect(vision.calls).toContain('startCamera user');
+  expect(words()).toContain('Step into view');
+  const frames = async (): Promise<void> => {
+    for (let i = 0; i < 12; i++) {
+      await run(() => {
+        jest.advanceTimersByTime(50);
+        vision.clock += 50;
+        vision.publish({ poses: [person] });
+      });
+    }
+  };
+  await frames();
+  expect(has('scan-result')).toBe(true);
+  await press('scan-again');
+  expect(has('scan-result')).toBe(false);
+  await frames();
+  await press('scan-save');
+  expect(FakeSocket.last.requests).toContainEqual(expect.objectContaining({ t: 'signature', signature: descriptor }));
+  expect(loadSavedSignature(NeonTagStorage as never)?.signature).toEqual(descriptor);
+  expect(has('screen-lobby')).toBe(true);
+});
+
+it('names every button for screen readers and keeps touch targets at 44 pt', async () => {
+  await start();
+  await online();
+  const check = (): void => {
+    const buttons = tree.root.findAll((n) => typeof n.type === 'string' && ['button', 'radio'].includes(n.props.accessibilityRole as string));
+    expect(buttons.length).toBeGreaterThan(0);
+    for (const b of buttons) {
+      expect(b.props.accessibilityLabel).toBeTruthy();
+      const flat = (Array.isArray(b.props.style) ? b.props.style.flat(Infinity) : [b.props.style]) as Array<{ minHeight?: number } | undefined>;
+      expect(Math.max(...flat.map((s) => s?.minHeight ?? 0))).toBeGreaterThanOrEqual(44);
+    }
+  };
+  check();
+  await press('home-settings');
+  check();
+  await enter(room({ players: [player('me'), player('bob')] }));
+  check();
+  await press('lobby-scan');
+  check();
+});

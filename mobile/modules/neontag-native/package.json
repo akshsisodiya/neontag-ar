@@ -1,0 +1,26 @@
+{
+  "name": "neontag-native",
+  "version": "0.0.1",
+  "private": true,
+  "description": "NeonTag AR native code: camera preview, pose detection and synchronous key-value storage. Not published.",
+  "license": "UNLICENSED",
+  "author": "NeonTag AR",
+  "homepage": "https://github.com/akshsisodiya/neontag-ar",
+  "codegenConfig": {
+    "name": "NeonTagNativeSpec",
+    "type": "all",
+    "jsSrcsDir": "src/specs",
+    "android": {
+      "javaPackageName": "com.neontag.nativemodules.spec"
+    },
+    "ios": {
+      "modulesProvider": {
+        "NeonTagVision": "RCTNeonTagVision",
+        "NeonTagStorage": "RCTNeonTagStorage"
+      },
+      "componentProvider": {
+        "NeonTagCameraPreview": "RCTNeonTagCameraPreview"
+      }
+    }
+  }
+}

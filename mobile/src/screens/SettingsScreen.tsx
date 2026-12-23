@@ -1,0 +1,83 @@
+import { useState } from 'react';
+import { StyleSheet, TextInput, View } from 'react-native';
+import { useApp } from '../app/AppContext';
+import type { ModelVariant } from '../logic';
+import { DEFAULT_SERVER, parseServer } from '../platform/server';
+import { color, radius } from '../theme/tokens';
+import { Button, Card, Columns, LiveText, Page, Segmented, T, TARGET } from '../ui/components';
+
+const MODELS: ReadonlyArray<{ value: ModelVariant; label: string }> = [
+  { value: 'lite', label: 'Lite' },
+  { value: 'full', label: 'Full' },
+];
+
+const ADDRESS_HINT = __DEV__
+  ? 'Enter an address like https://game.example.com or http://192.168.1.20:8787'
+  : 'Enter a secure address like https://game.example.com';
+
+export function SettingsScreen() {
+  const app = useApp();
+  const { settings, server } = app.services;
+  const [address, setAddress] = useState(server);
+  const parsed = parseServer(address, __DEV__);
+  const invalid = address.trim() !== '' && !parsed;
+
+  return (
+    <Page title="Settings" back={{ label: 'Back', onPress: () => app.back() }} testID="screen-settings">
+      <Columns
+        left={
+          <Card>
+            <T variant="kicker">Detection quality</T>
+            <Segmented label="Detection quality" options={MODELS} value={settings.model} onChange={(m) => app.setModel(m)} testID="settings-model" />
+            <T variant="note">Lite is fast. Full finds people further away and needs a fast phone. AR check on the start screen shows the difference.</T>
+          </Card>
+        }
+        right={
+          <Card>
+            <T variant="kicker">Game server</T>
+            <TextInput
+              style={[styles.input, invalid && styles.invalid]}
+              value={address}
+              onChangeText={setAddress}
+              placeholder={DEFAULT_SERVER}
+              placeholderTextColor={color.text4}
+              accessibilityLabel="Game server address"
+              autoCapitalize="none"
+              autoComplete="off"
+              autoCorrect={false}
+              spellCheck={false}
+              keyboardType="url"
+              returnKeyType="done"
+              maxFontSizeMultiplier={1.4}
+              testID="settings-server"
+            />
+            <LiveText variant="note" style={invalid && styles.error} spoken={invalid ? ADDRESS_HINT : null} testID="settings-server-note">
+              {invalid ? ADDRESS_HINT : 'Everybody in a room must use the same server. Change this only for your own server.'}
+            </LiveText>
+            <View style={styles.row}>
+              <Button
+                label="Use this server"
+                variant="accent"
+                disabled={!parsed || parsed === server}
+                onPress={() => {
+                  if (parsed) app.changeServer(parsed);
+                }}
+                testID="settings-server-save"
+                style={styles.fill}
+              />
+              <Button label="Default" disabled={server === DEFAULT_SERVER} onPress={() => app.changeServer(DEFAULT_SERVER)} testID="settings-server-default" />
+            </View>
+          </Card>
+        }
+      />
+    </Page>
+  );
+}
+
+const styles = StyleSheet.create({
+  fill: { flexGrow: 1 },
+  row: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  input: { minHeight: TARGET, paddingHorizontal: 12, paddingVertical: 8, borderRadius: radius.md, borderWidth: 1, borderColor: color.line2, backgroundColor: color.field, color: color.text, fontSize: 14 },
+  invalid: { borderColor: color.danger },
+  error: { color: color.danger },
+});

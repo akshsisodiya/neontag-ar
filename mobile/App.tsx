@@ -1,0 +1,90 @@
+import { useCallback, useEffect, useState } from 'react';
+import { BackHandler, StatusBar, StyleSheet, View } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { AppContext, useApp } from './src/app/AppContext';
+import { AppController } from './src/app/controller';
+import { createServices, storeServer } from './src/app/services';
+import { ArCheckScreen } from './src/screens/ArCheckScreen';
+import { HomeScreen } from './src/screens/HomeScreen';
+import { LobbyScreen } from './src/screens/LobbyScreen';
+import { MatchScreen } from './src/screens/MatchScreen';
+import { ScanScreen } from './src/screens/ScanScreen';
+import { SettingsScreen } from './src/screens/SettingsScreen';
+import { color } from './src/theme/tokens';
+import { DialogView, ToastView } from './src/ui/components';
+
+function CurrentScreen() {
+  const { route } = useApp();
+  switch (route.name) {
+    case 'home':
+      return <HomeScreen />;
+    case 'settings':
+      return <SettingsScreen />;
+    case 'archeck':
+      return <ArCheckScreen />;
+    case 'scan':
+      return <ScanScreen />;
+    case 'lobby':
+      return <LobbyScreen />;
+    case 'match':
+      return <MatchScreen />;
+  }
+}
+
+function Shell() {
+  const app = useApp();
+  const { dialog, toast } = app;
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => app.back());
+    return () => sub.remove();
+  }, [app]);
+  return (
+    <>
+      <View
+        style={styles.root}
+        accessibilityElementsHidden={dialog !== null}
+        importantForAccessibility={dialog ? 'no-hide-descendants' : 'auto'}>
+        <CurrentScreen />
+      </View>
+      {dialog ? <DialogView dialog={dialog} onOk={() => app.confirmDialog()} onCancel={() => app.closeDialog()} /> : null}
+      {toast ? <ToastView toast={toast} /> : null}
+    </>
+  );
+}
+
+export default function App() {
+  // A new number replaces every service: the server address changed.
+  const [run, setRun] = useState(0);
+  const [app, setApp] = useState<AppController | null>(null);
+  const restart = useCallback(() => setRun((n) => n + 1), []);
+  useEffect(() => {
+    const services = createServices();
+    const controller = new AppController(services, (server) => {
+      storeServer(services.storage, server);
+      restart();
+    });
+    setApp(controller);
+    services.conn.connect();
+    return () => {
+      setApp(null);
+      controller.dispose();
+      services.dispose();
+    };
+  }, [run, restart]);
+  return (
+    <SafeAreaProvider style={styles.root}>
+      <StatusBar barStyle="light-content" hidden />
+      {app ? (
+        <AppContext.Provider value={app}>
+          <Shell />
+        </AppContext.Provider>
+      ) : (
+        <View style={styles.root} />
+      )}
+    </SafeAreaProvider>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: color.bg },
+});
