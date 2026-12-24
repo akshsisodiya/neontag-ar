@@ -1,7 +1,8 @@
 # Movement test ("Test A"): how to run it
 
 This page helps to answer one question from `docs/design/player-identity.md`: **do the hands that the camera sees really follow the phone in
-them?** Nothing in the game changes before the answer is known. The page is hidden, not linked, and is removed after the decision (ADR-0043).
+them?** The owner decided on 2026-12-24 not to wait for the answer: the game uses the movement in a beta (ADR-0044). **This page stays during the beta**, to measure
+when the limits have to be tuned. It is hidden, not linked, and is removed afterwards (ADR-0043).
 
 Address: `https://<the game's address>/motion-test/index.html`. Type it once on the filming phone; the others scan its QR code.
 
@@ -113,7 +114,7 @@ The file has no names, but how somebody moves can say who it is. So:
 ## For developers
 
 - Page: `client/motion-test/`, built by `vite.motion-test.config.ts` into `dist/client/motion-test/`. Relay: `server/motionTest.ts`, messages and file format in
-  `shared/motionTest.ts`. Comparison: `shared/motionMatch.ts`. Evaluation and made-up recordings: `scripts/motion-test/`.
+  `shared/motionTest.ts`. Shared with the game: `shared/motionMatch.ts` (comparison), `shared/motionWire.ts`, `client/src/ar/{movement,phoneMotion,clockSync}.ts`. Evaluation and made-up recordings: `scripts/motion-test/`.
 - Locally: `npm run dev`, then `https://localhost:5173/motion-test/index.html`. In Vite's dev server the address needs the file name.
 - Links use `/motion-test/index.html`, not `/motion-test/`: a phone with an older version of the game installed would answer the short address
   with the game.
@@ -121,7 +122,7 @@ The file has no names, but how somebody moves can say who it is. So:
 
 ### Removing the page
 
-After the decision in issue #91, in one pull request: delete `client/motion-test/`, `vite.motion-test.config.ts`, `server/motionTest.ts` and its test,
+After the beta (issue #91), in one pull request: delete `client/motion-test/`, `vite.motion-test.config.ts`, `server/motionTest.ts` and its test,
 `shared/motionTest.ts`, `scripts/motion-test/`, `e2e/motion-test.spec.ts`, this file; undo the lines that mention `motion-test` or `motion:` in `package.json`, `tsconfig.json`,
 `vitest.config.ts`, `vite.config.ts`, `client/public/sw.js`, `server/app.ts`, `scripts/make-test-video.py`, `e2e/helpers.ts`, `SPEC.md` and `CLAUDE.md`; mark ADR-0043 as
-superseded. `shared/motionMatch.ts` stays only if the decision is "go".
+superseded. The game uses `shared/motionMatch.ts`, `shared/motionWire.ts` and `client/src/ar/{movement,phoneMotion,clockSync}.ts`: they stay.

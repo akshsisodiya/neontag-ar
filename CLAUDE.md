@@ -110,7 +110,7 @@ Native app, in `mobile/` (after `npm ci` in the root **and** in `mobile/`; tools
 | `client/public/` | Manifest, service worker, icons; pose models + WASM (generated, git-ignored) |
 | `client/dev/` | Dev-only harness pages for vision, effects and gameplay (not shipped) |
 | `client/motion-test/`, `server/motionTest.ts`, `shared/motionTest.ts`, `scripts/motion-test/` | Hidden movement test page, its relay and evaluation (`docs/motion-test.md`, ADR-0043). Temporary. Recordings of people never go into the repository |
-| `shared/motionMatch.ts` | Compares a person's body points with a phone's movement (used by the test page only) |
+| `shared/motionMatch.ts`, `shared/motionWire.ts`, `client/src/ar/movement.ts` | Compare a person's body points with a phone's movement: names in a public place (ADR-0044) and the test page |
 | `mobile/` | Native Android / iOS app (React Native): `src/` screens and app shell, `src/logic/index.ts` the reused web modules, `modules/neontag-native/` camera + pose detection in Kotlin, Swift and C++ |
 | `.github/workflows/mobile.yml` | CI of the native app: JS checks, Android build + tests, iOS simulator build |
 | `.github/workflows/release.yml`, `scripts/release/` | Android release after each merge that reaches players (below) |

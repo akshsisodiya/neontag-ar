@@ -211,6 +211,11 @@ export class Connection implements ConnectionApi {
     else if (!this.ws) this.connect();
   }
 
+  /** One more RTT / clock sample while the socket is open. Unlike nudge() it never connects, so it cannot defeat the backoff. */
+  ping(): void {
+    this.sendPing();
+  }
+
   onMessage(cb: (msg: ServerMessage) => void): () => void {
     this.messageListeners.add(cb);
     return () => {

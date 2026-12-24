@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { MotionSensorApi, MotionState } from '../src/types';
-import { quatFromEuler, type Quat } from '../src/ar/devicePose';
-import { wrapDegrees } from '../../shared/motionMatch';
-import { fromWire } from '../../shared/motionTest';
+import type { MotionSensorApi, MotionState } from '../types';
+import { quatFromEuler, type Quat } from './devicePose';
+import { wrapDegrees } from '../../../shared/motionMatch';
+import { fromWire } from '../../../shared/motionWire';
 import { ClockSync } from './clockSync';
 import { Batcher, HealthCheck, PhoneMotion, toWire, type MotionReading, type OrientationReading } from './phoneMotion';
 

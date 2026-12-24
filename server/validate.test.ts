@@ -31,13 +31,13 @@ describe('parseClientMessage', () => {
 describe('validateClientMessage', () => {
   it('accepts every protocol version in [MIN_PROTOCOL_VERSION, PROTOCOL_VERSION] and returns it (ADR-0034)', () => {
     expect(MIN_PROTOCOL_VERSION).toBe(1);
-    expect(PROTOCOL_VERSION).toBe(2);
+    expect(PROTOCOL_VERSION).toBe(3);
     for (let v = MIN_PROTOCOL_VERSION; v <= PROTOCOL_VERSION; v++) {
       expect(ok({ t: 'create', v, name: 'A' })).toEqual({ t: 'create', v, name: 'A' });
       expect(ok({ t: 'join', v, code: 'ABCD', name: 'A' })).toMatchObject({ v });
       expect(ok({ t: 'resume', v, code: 'ABCD', playerId: 'p', token: 't' })).toMatchObject({ v });
     }
-    for (const v of [0, 3, 1.5, -1, '2', null, Number.NaN, Infinity]) {
+    for (const v of [0, 4, 1.5, -1, '2', null, Number.NaN, Infinity]) {
       expect(fail({ t: 'join', v, code: 'ABCD', name: 'A' })).toMatchObject({
         code: 'VERSION_MISMATCH',
         message: `Protocol version mismatch (server speaks v${PROTOCOL_VERSION}). Please reload the page.`,

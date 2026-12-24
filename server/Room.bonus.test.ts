@@ -86,7 +86,7 @@ function makeRoom(names: string[] = ['Host', 'Bob'], opts: Opts = {}) {
     clock: () => clock.now,
     sink,
     ids: { playerId: () => `p${++n}`, token: () => `token-${++tk}` },
-    settings: { mode: 'ffa', durationSec: 300, killLimit: 10, maxHealth: 100, respawnSec: 5, bonuses: true, ...opts.settings },
+    settings: { mode: 'ffa', durationSec: 300, killLimit: 10, maxHealth: 100, respawnSec: 5, bonuses: true, place: 'public', ...opts.settings },
     random: opts.random ?? seeded(opts.seed ?? 1),
     bonusConfig: opts.bonus,
   });

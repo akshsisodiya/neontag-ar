@@ -1,7 +1,9 @@
 // Contract of the hidden test page /motion-test/ (issue #94, ADR-0043): messages of its relay and the format of its recordings.
 // Not part of the game protocol. Goes away together with the page (docs/motion-test.md → "Removing the page").
 
-import type { PhoneSample } from './motionMatch';
+import { MOTION_BATCH_MS, MOTION_MAX_SAMPLES, MOTION_SAMPLE_MS, fromWire, type CompassSource, type MotionBatch, type WireSample } from './motionWire';
+
+export { fromWire, type CompassSource, type WireSample };
 
 // ---------------------------------------------------------------------------------------------------------------
 // Relay (server/motionTest.ts), WebSocket at MOTION_TEST_WS_PATH. JSON text messages.
@@ -19,7 +21,7 @@ export const MT_MAX_MESSAGE_BYTES = 1024;
 /** Messages per second and connection (4 batches + pings), with this many at once after a hiccup. */
 export const MT_MSG_RATE = 10;
 export const MT_MSG_BURST = 40;
-export const MT_MAX_SAMPLES = 12;
+export const MT_MAX_SAMPLES = MOTION_MAX_SAMPLES;
 /** A test ends after this long in any case ... */
 export const MT_SESSION_MAX_MS = 3 * 60 * 60_000;
 /** ... and this long after the filming phone has gone. */
@@ -27,23 +29,14 @@ export const MT_HOST_GRACE_MS = 5 * 60_000;
 /** A connection that neither starts nor joins a test is closed. */
 export const MT_IDLE_MS = 20_000;
 
-export const MT_SAMPLE_MS = 60;
-export const MT_BATCH_MS = 250;
+export const MT_SAMPLE_MS = MOTION_SAMPLE_MS;
+export const MT_BATCH_MS = MOTION_BATCH_MS;
 
 export type MtErrorCode = 'BAD_MESSAGE' | 'NOT_FOUND' | 'FULL' | 'BUSY' | 'RATE_LIMITED' | 'ENDED';
 /** Close codes after which a phone must not reconnect by itself. */
 export const MT_CLOSE_ENDED = 4100;
 export const MT_CLOSE_REPLACED = 4101;
 export const MT_CLOSE_REFUSED = 4102;
-
-/** Where a phone's compass direction comes from. 'none': it has none. */
-export type CompassSource = 'none' | 'ios' | 'absolute';
-
-/**
- * One reading as whole numbers: [ms after the batch start, turn, tilt, roll, compass or null], angles in tenths of a degree.
- * Turn and compass 0..3599 clockwise, tilt -900..900 (up), roll -1800..1800 (right side of the screen higher).
- */
-export type WireSample = [number, number, number, number, number | null];
 
 export type MtClientMessage =
   /** Same shape as the game's ping, so the client's Connection class works for both. */
@@ -52,7 +45,7 @@ export type MtClientMessage =
   | { t: 'host'; code?: string; key?: string }
   /** `key`: comes back to the same place. */
   | { t: 'join'; code: string; name?: string; key?: string; device?: string }
-  | { t: 'motion'; t0: number; s: WireSample[]; compass: CompassSource; clockErr: number; screen: number }
+  | ({ t: 'motion' } & MotionBatch)
   /** Filming phone only: tells the others that it records. */
   | { t: 'rec'; on: boolean }
   /** Leaves; the filming phone ends the test for everybody. */
@@ -72,7 +65,7 @@ export type MtServerMessage =
   | { t: 'joined'; code: string; slot: number; name: string; key: string }
   /** To the filming phone, whenever a phone joins, goes or comes back. */
   | { t: 'phones'; phones: MtPhone[] }
-  | { t: 'motion'; slot: number; t0: number; s: WireSample[]; compass: CompassSource; clockErr: number; screen: number }
+  | ({ t: 'motion'; slot: number } & MotionBatch)
   /** To the player phones. */
   | { t: 'state'; host: boolean; recording: boolean }
   | { t: 'error'; code: MtErrorCode; message: string };
@@ -80,10 +73,6 @@ export type MtServerMessage =
 /** Player A, Player B, ... */
 export const slotLetter = (slot: number): string => String.fromCharCode(65 + slot);
 export const defaultName = (slot: number): string => `Player ${slotLetter(slot)}`;
-
-export function fromWire(t0: number, s: WireSample): PhoneSample & { roll: number } {
-  return { t: t0 + s[0], yaw: s[1] / 10, pitch: s[2] / 10, roll: s[3] / 10, heading: s[4] === null ? null : s[4] / 10 };
-}
 
 // ---------------------------------------------------------------------------------------------------------------
 // Recording: one JSON file. Body points and movement as whole numbers; no pictures, no colours, no typed names.

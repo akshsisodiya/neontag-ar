@@ -5,7 +5,7 @@ import type { ClientMessage } from '../../shared/protocol';
 import { MOTION_TEST_WS_PATH, MT_CLOSE_ENDED, MT_CLOSE_REFUSED, MT_CLOSE_REPLACED, type MtClientMessage, type MtErrorCode, type MtServerMessage } from '../../shared/motionTest';
 import { Connection, type ConnectionOptions } from '../src/net/Connection';
 import type { ConnectionStatus } from '../src/types';
-import { ClockSync } from './clockSync';
+import { ClockSync } from '../src/ar/clockSync';
 
 const FINAL: ReadonlySet<number> = new Set([MT_CLOSE_ENDED, MT_CLOSE_REFUSED, MT_CLOSE_REPLACED]);
 /** Pings right after connecting, so the clock is good within the first second. */

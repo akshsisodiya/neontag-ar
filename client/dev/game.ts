@@ -8,6 +8,7 @@
 //   screen=game|calibrate      (default game)        returnTo=lobby|home (calibrate)   room=0 (calibrate, no room)
 //   mode=practice|online       (default practice)    players=1|2 other players (default 2)
 //   phase=playing|countdown|lobby (online start phase, default playing)   teams=1   host=0
+//   place=public|private (default private)
 //   latency=<ms> (default 60)  skeleton=1  left=1  muted=1  model=lite|full  delegate=auto|gpu|cpu
 //   thread=auto|worker|main    bobsig=1 (BOB gets the outfit signature saved by the scan screen)
 
@@ -245,6 +246,7 @@ class FakeServer {
       swatch: null,
       joinedAt: now - 60_000 + i,
       protocol: 2,
+      motion: 'none',
       bonusPoints: 0,
       bonusClaims: 0,
       shield: null,
@@ -439,6 +441,7 @@ const settings: LocalSettings = {
   haptics: true,
   showSkeleton: flag('skeleton'),
   leftHanded: flag('left'),
+  motionRefused: false,
 };
 
 const delegateParam = param('delegate', 'auto').toUpperCase();
@@ -470,7 +473,7 @@ const startPhase: Phase = phaseParam === 'countdown' || phaseParam === 'lobby' |
 const server: FakeServer | null = wantRoom
   ? new FakeServer(
       conn,
-      { ...DEFAULT_SETTINGS, mode: flag('teams') ? 'teams' : 'ffa' },
+      { ...DEFAULT_SETTINGS, mode: flag('teams') ? 'teams' : 'ffa', place: param('place', 'private') === 'public' ? 'public' : 'private' },
       param('players', '2') === '1' ? 1 : 2,
       startPhase,
       param('host', '1') !== '0',
@@ -508,6 +511,8 @@ const ctx: AppContext = {
   store,
   camera,
   motion: createBrowserMotionSensor(),
+  // The fake server runs on this computer's clock.
+  clock: { ready: true, errorMs: 1, toServer: (at) => at + Date.now() - performance.now() },
   // The dev harness has no rotate prompt (ADR-0033): never blocked, no lock.
   orientation: { blocked: false, onChange: () => () => undefined, requestLandscape: () => Promise.resolve(false) },
   ensureVision,

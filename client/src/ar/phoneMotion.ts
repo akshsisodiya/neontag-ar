@@ -8,10 +8,10 @@
 //   direction in our own rotation can be compared with it. With the top edge pointing up or down it means nothing: skipped.
 // - Android: `deviceorientationabsolute` is a second complete rotation with north as its zero.
 
-import type { MotionSensorApi } from '../src/types';
-import { azimuthOf, cameraBasis, createBasis, elevationOf, quat, quatFromEuler, rotateVec, vec3, type Quat, type Vec3 } from '../src/ar/devicePose';
-import { wrapDegrees } from '../../shared/motionMatch';
-import type { CompassSource, WireSample } from '../../shared/motionTest';
+import type { MotionSensorApi } from '../types';
+import { azimuthOf, cameraBasis, createBasis, elevationOf, quat, quatFromEuler, rotateVec, vec3, type Quat, type Vec3 } from './devicePose';
+import { wrapDegrees } from '../../../shared/motionMatch';
+import { MOTION_MAX_SAMPLES, MOTION_MAX_SPAN_MS, type CompassSource, type WireSample } from '../../../shared/motionWire';
 
 export interface OrientationReading {
   alpha: number | null;
@@ -54,10 +54,22 @@ export class PhoneMotion {
 
   constructor(private readonly sensor: MotionSensorApi, private readonly now: () => number = () => performance.now()) {}
 
-  /** Starts listening for the compass; the sensor itself is started by sensor.request(). */
-  listen(target: Pick<Window, 'addEventListener'> = window): void {
-    target.addEventListener('deviceorientation', (e) => this.handle(e as unknown as OrientationReading, false));
-    target.addEventListener('deviceorientationabsolute' as 'deviceorientation', (e) => this.handle(e as unknown as OrientationReading, true));
+  /** Starts listening for the compass; the sensor itself is started by sensor.request() or start(). Returns how to stop. */
+  listen(target: Pick<Window, 'addEventListener' | 'removeEventListener'> = window): () => void {
+    const relative = (e: Event): void => this.handle(e as unknown as OrientationReading, false);
+    const absolute = (e: Event): void => this.handle(e as unknown as OrientationReading, true);
+    target.addEventListener('deviceorientation', relative);
+    target.addEventListener('deviceorientationabsolute', absolute);
+    return () => {
+      target.removeEventListener('deviceorientation', relative);
+      target.removeEventListener('deviceorientationabsolute', absolute);
+    };
+  }
+
+  /** The turn may have a new zero (the page was hidden): the compass correction no longer fits. */
+  forgetCompass(): void {
+    this.source = 'none';
+    this.compassAt = -Infinity;
   }
 
   /** One browser event (public for tests). */
@@ -121,7 +133,7 @@ export class Batcher {
     }
     const sample = toWire(serverTime - this.t0, r);
     // The clock estimate may step back a little when it improves.
-    if (sample[0] <= this.lastDt || sample[0] > 2000 || this.s.length >= 12) return;
+    if (sample[0] <= this.lastDt || sample[0] > MOTION_MAX_SPAN_MS || this.s.length >= MOTION_MAX_SAMPLES) return;
     this.lastDt = sample[0];
     this.s.push(sample);
   }

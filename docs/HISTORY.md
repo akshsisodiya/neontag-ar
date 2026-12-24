@@ -3,6 +3,26 @@
 Newest first. One entry per working session: what was done, why, and what is next. Keep it short and link
 to ADRs / designs for details.
 
+## 2026-12-24 (#91 names in a public place, beta)
+- The owner tried the test page with an iPhone and an Android phone (good by eye, nothing measured) and decided to skip Test A: build it into the game, deploy, learn from beta
+  players. ADR-0044.
+- Room setting *Place*, public by default. There, colours only suggest a name; the movement of the player's phone or a press on FIRE at "Anna?" confirms it. Nothing is drawn on people
+  without a name. Private = as before.
+- Protocol 3: `motion`, `motions`, `ready.motion`, `PlayerState.motion`, `GameSettings.place` (SPEC §4.7). The server passes movement on and keeps nothing.
+- New: `client/src/ar/movement.ts` (evidence), `game/movementLink.ts`, `game/confirmPrompt.ts`, `ui/motionConsent.ts`; `phoneMotion.ts` and `clockSync.ts` moved from the test page to
+  `client/src/ar/`, now shared.
+- Home said that nothing leaves the phone "but the game"; it now says that the camera picture never leaves it, which stays true.
+- `e2e/public-place.spec.ts`; specs that need names at once choose "Only players here".
+- Reviews of the change found and fixed: a wrong YES locked the real player out (now ✕ takes a name back, a tap on somebody who fits better moves it, learned clothes are forgotten);
+  no candidate with several players without a scan (now one name after the other); fast tapping said YES; one missed picture beside somebody cost the name; a person seen from
+  behind counted as a contradiction; names always survived a mix-up at a crossing; clock pings defeated the reconnect backoff; movement was sent after a refusal if the browser
+  still delivered it.
+- Simulated: tracks swapped at a crossing in equal clothes put the name on the wrong person in 12.2 % of the pictures before and 0.8 % now. Everybody in equal clothes, 1 player and
+  3 strangers: player named in 48 to 51 % of the pictures, a stranger in 1.0 to 2.9 %; with movement that has nothing to do with the hands 6 % and 3.9 %.
+- Checks: typecheck, 90 files / 1257 unit tests, build, 32 E2E tests, mobile typecheck and 44 Jest tests.
+- Not proven: any real phone. In simulations few names come from movement alone, so many questions are expected.
+- Next: reports of beta players, then tune the limits (the test page can measure); movement in the native app.
+
 ## 2026-12-24 (#94 movement test page, first step of #91)
 - #75 was merged (pull request #92); its releases wait for the owner's key (#93). The proposal for #91 (`docs/design/player-identity.md`) recommends to
   confirm players by the movement of their phones and asks for proof first. This session built that proof's tool.

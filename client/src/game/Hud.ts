@@ -73,6 +73,10 @@ export interface HudView {
   bonusTimer?: number | null;
   /** Team points (score limit with bonuses on) shown instead of team kills. */
   teamPoints?: [number, number] | null;
+  /** Public place: the next FIRE press confirms that the person under the crosshair is this player ("Anna?"), else null. */
+  confirmName?: string | null;
+  /** Public place: the aimed person has this name, and ✕ would take it back. */
+  undoName?: string | null;
 }
 
 export interface HudCallbacks {
@@ -87,6 +91,8 @@ export interface HudCallbacks {
   motion?(): void;
   /** Practice: the recenter button was tapped (bring the drones back in front of the camera). */
   recenter?(): void;
+  /** "That is not Anna". */
+  dismiss?(): void;
 }
 
 /** Practice motion-sensor chip and recenter button (ADR-0031). chip = null hides the chip. */
@@ -232,6 +238,10 @@ export class Hud {
   private readonly countdownNum: HTMLElement;
   private readonly countdownSub: HTMLElement;
   private readonly centerMsg: HTMLElement;
+  private readonly ask: HTMLElement;
+  private readonly askName: HTMLElement;
+  private readonly askMark: HTMLElement;
+  private readonly askNo: HTMLButtonElement;
   private readonly death: HTMLElement;
   private readonly deathKiller: HTMLElement;
   private readonly deathBy: HTMLElement;
@@ -377,6 +387,17 @@ export class Hud {
     this.countdownSub = h('div', { class: 'nt-countdown__sub', text: 'GET READY' });
     this.countdown = h('div', { class: 'nt-countdown', hidden: true, attrs: { 'data-testid': 'hud-countdown' } }, this.countdownNum, this.countdownSub);
     this.centerMsg = h('div', { class: 'nt-center-msg', hidden: true, attrs: { 'data-testid': 'hud-center-msg' } });
+    // "Anna?" under the crosshair, or "Anna" when only ✕ is offered (public place, ADR-0044). Not read out: it comes and goes with the aim.
+    this.askName = h('span', { class: 'nt-ask__name', attrs: { 'data-testid': 'hud-ask-name' } });
+    this.askMark = h('span', { text: '?' });
+    this.askNo = this.iconButton('nt-ask__no', ICONS.close, 'Not this player', 'hud-ask-no');
+    // On pointerdown like the other controls; it must work while another finger is on the screen.
+    d.on(this.askNo, 'pointerdown', (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      e.preventDefault();
+      cb.dismiss?.();
+    });
+    this.ask = h('div', { class: 'nt-ask', hidden: true, attrs: { 'data-testid': 'hud-ask' } }, h('span', { class: 'nt-ask__text' }, this.askName, this.askMark), this.askNo);
     this.deathKiller = h('span', { class: 'nt-death__killer' });
     this.deathBy = h('div', { class: 'nt-death__by' }, 'BY ', this.deathKiller);
     this.deathTimer = h('div', { class: 'nt-death__timer', text: '' });
@@ -397,6 +418,7 @@ export class Hud {
       this.feed,
       this.countdown,
       this.centerMsg,
+      this.ask,
       this.death,
       bottom,
     );
@@ -539,11 +561,25 @@ export class Hud {
       this.scopeBtn.setAttribute('aria-pressed', String(scoped));
     }
 
+    // "Anna?": FIRE says YES while a press confirms instead of shooting.
+    const ask = v.confirmName ?? '';
+    const asked = ask || (v.undoName ?? '');
+    if (this.changed('ask', `${ask !== ''}/${asked}`)) {
+      setHidden(this.ask, asked === '');
+      setText(this.askMark, ask === '' ? '' : '?');
+      toggleClass(this.ask, 'is-named', ask === '');
+      if (asked !== '') {
+        setText(this.askName, asked);
+        this.askNo.setAttribute('aria-label', `Not ${asked}`);
+      }
+    }
+
     // FIRE button.
-    if (this.changed('fire', v.fireState)) {
+    if (this.changed('fire', `${v.fireState}/${ask !== ''}`)) {
+      toggleClass(this.fireBtn, 'is-ask', ask !== '');
       this.fireBtn.dataset.state = v.fireState;
       const label =
-        v.fireState === 'reloading' ? 'RELOAD' : v.fireState === 'switching' ? 'SWITCH' : v.fireState === 'dead' ? '—' : 'FIRE';
+        ask !== '' ? 'YES' : v.fireState === 'reloading' ? 'RELOAD' : v.fireState === 'switching' ? 'SWITCH' : v.fireState === 'dead' ? '—' : 'FIRE';
       setText(this.fireLabel, label);
       toggleClass(this.reloadBtn, 'is-disabled', v.fireState === 'dead');
       toggleClass(this.switchBtn, 'is-disabled', v.fireState === 'dead');
@@ -653,14 +689,16 @@ export class Hud {
     this.noticeRows = [];
   }
 
-  /** Countdown text ('3', '2', '1', 'GO') or null to hide. */
-  setCountdown(text: string | null): void {
+  /** Countdown text ('3', '2', '1', 'GO') or null to hide. `tilt`: ask for the movement by which the others recognise this phone. */
+  setCountdown(text: string | null, tilt = false): void {
+    const hint = tilt && text !== 'GO';
+    if (this.changed('tilt', hint)) toggleClass(this.countdown, 'has-hint', hint);
+    setText(this.countdownSub, text === 'GO' ? 'FIGHT' : hint ? 'Hold your phone up and tilt it for 2 seconds' : 'GET READY');
     if (text === this.countdownText) return;
     this.countdownText = text;
     setHidden(this.countdown, text === null);
     if (text === null) return;
     setText(this.countdownNum, text === 'GO' ? 'GO!' : text);
-    setText(this.countdownSub, text === 'GO' ? 'FIGHT' : 'GET READY');
     toggleClass(this.countdown, 'is-go', text === 'GO');
     // Restart the pop animation for every new number.
     this.countdownNum.classList.remove('is-pop');

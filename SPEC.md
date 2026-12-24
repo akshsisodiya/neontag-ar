@@ -17,11 +17,11 @@ This document is the contract between modules. Type-level contracts live in
    **Practice** (solo, offline: every detected person becomes a training dummy). `/?room=ABCD` deep links
    pre-fill the join code.
 2. **Lobby** — shows the big room code (tap to copy), Share button (Web Share API / copy link), a QR code of
-   the join link, the player list (colour, name, host crown, ready tick, outfit swatch, team, connection),
+   the join link, the player list (colour, name, host crown, ready tick, outfit swatch, team, connection, "Confirm by tap"),
    **Scan my outfit** (calibration), **Ready** toggle, the **match length** up front (issue #53: the host picks
    2 / 3 / 5 / 10 min — `SETTINGS_OPTIONS.durationSec`, default 5 — in one tap on a segmented picker, no Edit
    needed, sent as the existing `settings` message; guests see the chosen length in large type, read-only), the
-   other host-only match settings behind **Edit** (mode FFA/Teams, kill limit, max health, respawn time; a
+   other host-only match settings behind **Edit** (place: Public place / Only players here (ADR-0044), mode FFA/Teams, kill limit, max health, respawn time; a
    read-only chip summary otherwise), host-only **Start** (needs ≥ 2 connected players) and kick buttons. The
    in-game HUD clock starts at the chosen length.
    Tip text: *"Wear different coloured tops. Everyone should scan their outfit so the game can tell you
@@ -31,9 +31,11 @@ This document is the contract between modules. Type-level contracts live in
    only one person please); progress ring; result swatch; **Save** uploads the signature (`signature` msg).
 4. **Countdown** 3-2-1-GO (server phase `countdown`, 3 s), then **Game**:
    - Full-screen back camera. Overlay canvas draws for every detected person: name + health bar above the
-     head (player/team colour; grey "?" when unidentified), shield bubble while spawn-protected,
+     head (player/team colour; grey "?" when unidentified in a private place, nothing at all in a public one), shield bubble while spawn-protected,
      "ELIMINATED · 3s" when dead.
    - Centre crosshair; turns red with the target's name when on an enemy ("LOCKED · BOB"), green on allies.
+   - Public place (default, ADR-0044): a person gets a name when they move like that player's phone or when the user answers "Anna?"
+     with a press on FIRE (which then does not shoot). A hollow ring instead of the cross = no name, shots do not count.
    - Big **FIRE** button (hold for automatic weapons), **Reload**, **Weapon switch** (3 weapons), **Scope**
      (zoom; also improves long-range detection because only the zoomed region is analysed).
    - HUD: own health bar, ammo / magazine, weapon name, kills & deaths, match timer, team scores, kill feed,
@@ -103,7 +105,8 @@ assets/blender/**        art            scripted models and effects behind the s
 client/dev/**            each agent its own harness page: vision.html, fx.html (dev only, not shipped)
 client/motion-test/**    hidden movement test page, own build (vite.motion-test.config.ts), temporary (§4.6, ADR-0043); with it server/motionTest.ts,
                          shared/motionTest.ts (messages, recording format), scripts/motion-test/** (evaluation)
-shared/motionMatch.ts    pure comparison of a person's body points with a phone's movement; used by the test page only so far
+shared/motionMatch.ts    pure comparison of a person's body points with a phone's movement; used by the game (`client/src/ar/movement.ts`) and the test page
+shared/motionWire.ts     movement batches as they go over the wire (types, checks, packing), game and test page
 scripts/make-test-video.py  fixtures: e2e/fixtures/{solo_landscape,solo_red_landscape,duo_landscape,empty_room,solo_portrait}.{png,y4m}, crowd_landscape.y4m, person.png
 e2e/**                   integration (Playwright)
 scripts/release/**       Android releases: version, signing, verification, publishing (docs/release.md, ADR-0042)
@@ -165,9 +168,9 @@ and the outfit-scan screen provides `calibration()` (`{ status, fraction, done, 
   crypto RNG), creator = host. `join` → code is normalized (uppercase, trimmed); errors `ROOM_NOT_FOUND`,
   `ROOM_FULL` (`MAX_PLAYERS`). Joining is allowed in any phase; a player joining during `playing` spawns alive
   with full health and spawn protection. Protocol version (`v`, ADR-0034): any integer in
-  [`MIN_PROTOCOL_VERSION`, `PROTOCOL_VERSION`] (today 1–2) is accepted and stored per player
+  [`MIN_PROTOCOL_VERSION`, `PROTOCOL_VERSION`] (today 1–3) is accepted and stored per player
   (`PlayerState.protocol`; `addPlayer(name, protocol)`, `reconnect(id, protocol)` — a resume may change it);
-  anything else → `VERSION_MISMATCH` (message unchanged). Protocol-1 clients play without bonus targets.
+  anything else → `VERSION_MISMATCH` (message unchanged). Protocol-1 clients play without bonus targets; clients below 3 send and get no movement (§4.7).
   Too many failed joins per connection → `RATE_LIMITED`. `create` also takes a token from one server-wide
   bucket (`ROOM_CREATE_RATE_PER_SEC`, `ROOM_CREATE_BURST`): empty → `RATE_LIMITED` (ADR-0017). A connection
   whose player was kicked from a room cannot `join` that room again → `INVALID_STATE` ("The host removed you
@@ -348,6 +351,17 @@ only; `rec` tells the phones that they are recorded; `ping` / `pong` as in the g
 elsewhere, 4102 refused: the page does not reconnect. Nothing is stored or logged. The page is `/motion-test/index.html` (build: ADR-0043); its live
 comparison and the evaluation use `shared/motionMatch.ts`.
 
+### 4.7 Phone movement in a public place (ADR-0044)
+- `GameSettings.place`: `'public'` (default) | `'private'`, a host setting like the others.
+- Client → server `motion {t0, s, compass, clockErr, screen}` (`MotionBatch`, `shared/motionWire.ts`): readings every `MOTION_SAMPLE_MS` = 60 ms, a batch every
+  `MOTION_BATCH_MS` = 250 ms, times on the server clock. Accepted only in a public place during `countdown` / `playing`; too many (`MOTION_MSG_RATE`), too old or
+  from the future: dropped without an error.
+- Server → clients with protocol ≥ 3 `motions {from: {id, ...batch}[]}` every 250 ms, everybody else's batches (teammates too), oldest first; the same id can occur
+  twice. Skipped, not queued, for a client that does not keep up. Batches exist only until the next `motions`: never stored or logged.
+- `ready {ready, motion?}`: in the lobby `motion` tells whether the phone's sensors deliver; may be repeated with the same `ready`, also by the host. Outside the lobby a
+  `ready` with `motion` is ignored without an error (it can cross the Start).
+- `PlayerState.motion`: `'ok' | 'none'`, kept between matches. During a public match the batches decide: `'ok'` after 3, `'none'` after 5 s of silence.
+
 ---
 
 ## 5. Vision (`client/src/ar/**`)
@@ -462,6 +476,22 @@ once per new detection; a *reading* is a new outfit view (`descriptorSeq` change
 - **Learned outfit**: after 10 full views under a lock, an unscanned player's outfit is kept locally and used like a scan;
   forgotten after 10 s without that person, on a scan, or on `reset()`.
 - **Confidence**: outfit 1 − d (min 0.3), carried 0.5, assumed 0.4. A re-scan or leaving clears the player's lock.
+
+All of this holds in a **private** place (`setPlace('private')`, the resolver's default). In a **public** place (ADR-0044) a lock is only a **candidate**; `update` publishes
+a name after a confirmation:
+- **Movement** (`setMovement(MovementEvidence)`, `movement.ts`): evidence = log likelihood ratio that this person holds that player's phone, over the last 8 s plus a
+  part of what came before. Confirmed at 5, adjusted by the outfit distance (6.5 without outfit evidence), with a lead of 1 over other people and other players.
+- **Tap**: `candidate(trackId)` = whom a tap would confirm; `confirmByTap(trackId, playerId)` (false when that is no longer the candidate); `dismiss(trackId, playerId)`
+  = neither name nor suggestion until this person is lost or meets somebody; also takes a name back.
+- **Assume** gives no name. The only opponent can be suggested for a tap while no outfit is seen, or be confirmed by clearer movement. Opponents without a scan are suggested for people
+  who are clearly none of the others: by movement (lead 2), else in their order; a dismissed one makes room for the next.
+- **Moving a tap**: while a player is named by tap, somebody else is suggested as them after 3 readings that fit the scan at least as well, or with movement ≥ 5 and 2 better.
+- **Learn** only from a name that lasted 5 s (by movement: with evidence still ≥ 5). Forgotten when the name is dismissed or contradicted, and 2 s after it is gone.
+- **Losing it**: the rules above; movement evidence falls to −0.5 or fits somebody else in view better by 2 (names by movement only); two people meet so closely that
+  they may have been mixed up: one of them not detected in ≥ 2 pictures and > 150 ms (nobody detected: 400 ms), or practically at the same place. Evidence is halved, and at most 3.5
+  is left when their outfits do not tell them apart; the name stays only with ≥ 5. A tap is lost only with the track, by such a meeting, by ✕ or by another tap.
+- Hidden hands are no contradiction: `compareMotion` takes no penalty below 0 for a block without a visible wrist.
+- A change of place forgets everybody. No movement data = everything works by tap.
 
 ### 5.6 Viewport (`object-fit: cover` mapping)
 `s0 = max(screenW/videoW, screenH/videoH)`, `ox = (screenW − videoW·s0)/2`, `oy = (screenH − videoH·s0)/2`,
@@ -711,6 +741,13 @@ best after T", and discloses the catch-up ("… trailing players find them sligh
 speaks protocol 1 get the tag "Update app · no bonuses" while bonuses are on (`isLegacyClient`). Ready, Start and
 Home's Join call `ctx.motion.request()` first thing in the tap when the browser needs a gesture (iOS), so the
 targets can be world-locked; denied / never asked → screen mode.
+Place (ADR-0044): `lobby-setting-place` in the Edit panel, first chip of the summary, one line on what it means (`placeRule`). In a public place the outfit card says what the
+phone shares and why (`MOTION_WHY`, `ui/motionConsent.ts`) with an "Allow" button where the phone would ask. The sensors are asked for at Join, Ready, Start and "Allow"
+(first thing in the tap). `LocalSettings.motionRefused` remembers a refusal; then only "Allow" and Practice ask. Where no tap is needed the lobby starts the sensors,
+keeps looking whether they deliver (a phone at rest may send nothing) and reports it (`ready` with `motion`).
+`motionRefused(ctx)` rules: after a refusal nothing is shared, also when events flow (`MovementLink`). Rows of players without movement say "Confirm by tap" (`confirmedByTapOnly`: after Ready, for the host after 4 s, after a match or for
+older apps).
+`AppContext.clock` (`ar/clockSync.ts`, fed with every `pong`) turns `performance.now()` times into server time; extra pings (`Connection.ping()`, never connects) after connecting and after the page was hidden.
 Results with bonuses (`results.bonuses`): a SCORE column after the name (score, "◆n" claims in small sand under it);
 teams show "N pts" under their kills; the HS column is hidden when the table is narrower than 360 px (container
 query); the subtitle says "Score limit reached" for `kill_limit`. Bonuses off: unchanged.
@@ -732,6 +769,17 @@ query); the subtitle says "Score limit reached" for `kill_limit`. Bonuses off: u
   Kill feed (last 4, 5 s). Respawn of me → `fx.respawn()`.
 - Scope: toggles zoom 1 ↔ `WEAPONS[w].zoom` (also resets on weapon switch / death), sets CSS transform,
   viewport zoom and `pipeline.setCrop(viewport.visibleCrop())` (full frame when zoom = 1).
+- Public place (ADR-0044; `place` follows the room, practice has none):
+  - `MovementLink` (`game/movementLink.ts`): reads the phone every 60 ms, sends batches every 250 ms only during countdown / playing with an open connection, takes in
+    `motions`, gives each detection picture's people to `MovementEvidence`, does part of the comparison per drawn picture. Starts anew with the tracker (new camera
+    stream, page hidden). The first taps ask for motion access again where a reload lost it and it was not refused.
+  - `ConfirmPrompt` (`game/confirmPrompt.ts`): the aimed person has no name but a candidate → `hud-ask` shows "Anna?" with ✕, FIRE says YES. The next press (button, mouse,
+    Space / Enter) confirms: no shot, no ammo, and the trigger counts as up. Presses in the first 400 ms, or within 500 ms of the last press or release of FIRE, are shots. The question stays 300 ms when the aim slips onto nobody;
+    it goes at once on another person, on the bonus target, when dead, with a menu open or the phone upright. Works during the countdown too. X = ✕.
+    The same box without "?" offers ✕ on an aimed person with a name: 5 s after a YES, and when FIRE has rested for 3 s.
+  - Only targets with a name go to `fx.render`: nothing is drawn on strangers. Aiming still sees everybody: crosshair `unnamed` (hollow ring), the shot is a miss.
+    Somebody without name and candidate does not keep the crosshair from the bonus target.
+  - Countdown: "Hold your phone up and tilt it for 2 seconds" on phones whose sensors deliver.
 - Practice mode (`PracticeAuthority`): local simulation with the same damage rules and the same shot rate
   token bucket (`takeShotToken`, ADR-0019; `reset()` refills it); each visible track is a
   dummy (`playerId = 'dummy-<trackId>'`, name `DUMMY <n>`, 100 HP, respawn 3 s, no protection); emits the same
@@ -979,6 +1027,9 @@ title sized by min(10 % of the width, 12 % of the height)). Portrait rules remai
   again), results show SCORE and the claims, then the host turns bonuses off and none appears); the other practice specs switch bonus targets off. All flows run in landscape phone viewports
   (844×390) with landscape camera fixtures (1280×720: `solo_landscape`, `solo_red_landscape`, `duo_landscape`,
   `empty_room`).
+- Public place (`public-place.spec.ts`, ADR-0044): nothing on an unnamed person, "Bob?" confirmed by a held FIRE without a shot, then a hit; movement sent and received; a change to private
+  between matches; motion refused: remembered, marked in the lobby, still playable; ✕ and a shot at a stranger. Specs that need names at once choose "Only players here" (`setPlace`).
+  No E2E test gets a name by movement: the filmed people do not move with the simulated phones (unit tests: `IdentityResolver.public.test.ts`, `movement.test.ts`).
 - Movement test page (`motion-test.spec.ts`, §4.6): a filming page and two player pages with synthetic sensor events, table, marks, saved file through
   the evaluation script; more than 4 people in one picture with the limit at 8 (`crowd_landscape`); a lost camera comes back; not in the game's downloads or caches, not answered by the game.
   `scripts/motion-test/*.test.ts` run the evaluation on made-up recordings with known truth, the null case included (must be STOP).

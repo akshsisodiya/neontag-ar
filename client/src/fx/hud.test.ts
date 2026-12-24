@@ -26,6 +26,8 @@ describe('crosshair captions', () => {
   it('labels allies, unknown people and blocked targets', () => {
     expect(crosshairCaption('ally', label({ name: 'Ann', relation: 'ally' }))).toBe('ALLY · ANN');
     expect(crosshairCaption('unknown', null)).toBe('UNIDENTIFIED');
+    // Public place: nothing is said about a stranger (ADR-0044).
+    expect(crosshairCaption('unnamed', null)).toBe('');
     expect(crosshairCaption('blocked', label({ protected: true }))).toBe('SHIELDED');
     expect(crosshairCaption('blocked', label({ alive: false }))).toBe('DOWN');
     expect(crosshairCaption('blocked', null)).toBe('BLOCKED');

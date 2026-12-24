@@ -157,7 +157,7 @@ do not**, so use (a) or (b) to test installation.
   somewhere else after 3 seconds, a little faster each time. Bonus targets come faster in practice (the first
   after 6 s); they give the Nova Cannon, and once a preview of the match shield.
 - Menu ☰: sound, vibration, left-handed layout (mirrors the controls and the gun), skeleton overlay, leave.
-- Desktop keys (for testing): Space / Enter fire, R reload, Q switch weapon, E or Z scope, Esc menu.
+- Desktop keys (for testing): Space / Enter fire, R reload, Q switch weapon, E or Z scope, X "not this player", Esc menu.
 
 <p>
   <img src="docs/screenshots/game-guest-dead.png" width="400" alt="Eliminated: respawn countdown">
@@ -179,6 +179,30 @@ The camera sees *people*, not *players*: the game has to decide which detected p
   clearly matches that player best for three readings in a row. The name then stays until the clothes say
   otherwise. Unsure people get a grey **?** and
   cannot be shot for points.
+- That is all in a room for **Only players here**. In a **Public place** (the default) the colours only suggest a name, see below.
+
+### Beta: playing in a public place
+What beta players should know:
+- The host chooses **Place** in the lobby. *Public place*: other people are around. *Only players here*: names appear by clothes alone, as before.
+- Hold the phone up and tilt it a little when the countdown asks for it. The game compares how people move with how the phones move. When it is sure, the name appears.
+- Often it is not sure and asks **"Anna?"**. Tap **FIRE** for yes. That tap does not shoot. Tap **✕** if it is somebody else. While you are shooting, FIRE goes on shooting.
+- Said yes to the wrong person? **✕** stays beside the name for 5 seconds. Later: aim at them without shooting for 3 seconds, and it comes back.
+- A **ring** instead of the cross means: no name. Shots do not count, and nothing is drawn on that person.
+- After two people walk past each other very closely, the game may ask again.
+- Your phone's movement (turn, tilt and compass direction, no pictures) goes through the server to the players in your room, only during a match in a public place. It is never stored. You can refuse on an
+  iPhone; the others then confirm you with a tap. Android phones do not ask: choose *Only players here* if you do not want it.
+- This is new and was not measured on real phones. Everyone should scan their outfit; without it the game can only guess, and ✕ goes on to the next name.
+
+<p>
+  <img src="docs/screenshots/public-ask.png" width="400" alt="Public place: a ring on a person without a name, and the question Bob? with YES on the fire button">
+</p>
+
+Please report, with the phone model and how many people were in view:
+- a name on somebody who does not play (did it come by itself, or after you tapped yes?);
+- a player who never gets a name, or loses it again and again;
+- how often you were asked, and whether you shot by mistake or confirmed by mistake;
+- *Confirm by tap* next to a player who allowed motion access;
+- a slow or jerky picture, a hot phone, or a battery that empties fast.
 
 **Tips**
 - Wear clearly **different coloured tops** (red, blue, green, yellow, black, white...). Two dark-blue
@@ -248,14 +272,15 @@ Server options: `node dist/server/index.mjs [--https] [--http] [--port n] [--hos
 | Client → server | Server → client |
 |---|---|
 | `create {v, name}` · `join {v, code, name}` · `resume {v, code, playerId, token}` · `leave` | `welcome {playerId, token, room}` (keep the token to resume) |
-| `name` · `ready` · `team` · `signature {signature, swatch}` | `room {room}`: full snapshot after every structural change |
+| `name` · `ready {ready, motion?}` · `team` · `signature {signature, swatch}` | `room {room}`: full snapshot after every structural change |
 | host: `settings` · `start` · `end` · `lobby` · `kick` | `shot {shooterId, weapon, seq, at, hit, blocked}` for every accepted shot |
 | `shot {seq, weapon, hit: {targetId, zone, anchor} \| null, bonus?}` (`bonus: id` claims a bonus target) | `respawn {playerId, health, protectedUntil, at}` |
 | `ping {id, clientTime}` | `pong {id, clientTime, serverTime}` · `error {code, message}` · `left {reason}` |
+| `motion {t0, s, compass, clockErr, screen}`: the phone's movement, public place only | v3 only: `motions {from: {id, ...batch}[]}`: the others' movement |
 | | v2 only: `bonus_spawn {id, at, expiresAt}` (owner) · `bonus_end {id, reason}` (owner) · `bonus_claimed {playerId, id, reward, points, bonusPoints, at}` · `reward_end {playerId, kind, reason, at}` |
 
-Protocol version 2 (`v` in `create` / `join` / `resume`); the server still accepts version 1 clients (installed
-apps that have not updated): they get no bonus targets or bonus messages, see a Nova shot as a Rail Lance shot, and
+Protocol version 3 (`v` in `create` / `join` / `resume`); the server still accepts older clients (installed
+apps that have not updated). Version 2 has no movement (ADR-0044); version 1 clients get no bonus targets or bonus messages, see a Nova shot as a Rail Lance shot, and
 a room they create starts with bonus targets off (ADR-0034).
 
 ## Testing
@@ -275,6 +300,8 @@ npm run e2e              # production build + Playwright
     the match; both see the right results. Bonus targets (server test hooks, never in production): the host
     claims the Nova Cannon and keeps it across a page reload, claims a shield that absorbs the guest's hit, the
     results show the score, and the host turns bonus targets off.
+  - `public-place` — a public place: nothing is drawn on a person without a name, "Bob?" is confirmed with FIRE without a shot, then shots hit; the place changes
+    between matches; motion access refused.
   - `identity` — three players: two guests scan black and red outfits through the real scan screen; the
     host's landscape camera shows both people and must label left = black guest, right = red guest.
   - `graphics` — a practice game with every sprite blocked: shooting, reloading and switching still work.

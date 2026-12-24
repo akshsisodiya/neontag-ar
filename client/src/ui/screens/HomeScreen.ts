@@ -10,6 +10,7 @@ import { Disposer, h, icon, logoMark, setClass } from '../dom';
 import { routeForPhase } from '../routing';
 import { connectionChip, type ShellContext } from '../shell';
 import { openIosInstallSheet } from '../installSheet';
+import { MOTION_WHY, askMotion, willAskMotion } from '../motionConsent';
 import { button, iconButton, openSheet, openSheetCount, segmented, setButtonLabel, toggleRow, type SheetHandle } from '../widgets';
 
 /** A create/join that could not be sent for this long (no connection) is abandoned with an error toast. */
@@ -124,7 +125,9 @@ export function createHomeScreen(ctx: ShellContext): Screen {
       const codeBox = h('div', { class: 'codebox' }, h('div', { class: 'codebox__cells' }, ...cells), codeInput);
       const joinBtn = button('Join', { variant: 'accent', testid: 'home-join', lockLandscape: true, onClick: () => submit('join') });
       joinBtn.append(icon('arrow', 'ui-btn__trail'));
-      const joinSection = h('div', { class: 'home-join' }, h('div', { class: 'ui-divider' }, h('span', { text: 'or join with a code' })), codeBox, joinBtn);
+      // Only where Join makes the phone ask (iPhone, not refused before).
+      const motionNote = h('p', { class: 'ui-note', text: `Your phone may ask for motion access. ${MOTION_WHY}`, hidden: !willAskMotion(ctx), testid: 'home-motion-note' });
+      const joinSection = h('div', { class: 'home-join' }, h('div', { class: 'ui-divider' }, h('span', { text: 'or join with a code' })), codeBox, joinBtn, motionNote);
 
       const renderCode = (): void => {
         const v = codeInput.value;
@@ -191,7 +194,7 @@ export function createHomeScreen(ctx: ShellContext): Screen {
         testid: 'home-practice', lockLandscape: true,
         onClick: () => {
           // FIRST statement: iOS grants motion sensors (world-locked practice drones, ADR-0031) only inside a tap.
-          void ctx.motion.request().catch(() => undefined);
+          void askMotion(ctx, true);
           ctx.navigate({ name: 'game', mode: 'practice' });
         },
       });
@@ -308,6 +311,7 @@ export function createHomeScreen(ctx: ShellContext): Screen {
           step('Dress apart.', 'Wear clearly different coloured tops, then tap Scan my outfit in the lobby so the game can recognise you.'),
           step('Hunt.', 'When the match starts, point your phone at other players: their name and health float above their heads.'),
           step('Fire.', 'Put the crosshair on a player and tap FIRE. Headshots hit hardest; the scope helps at long range.'),
+          step('Say who it is.', 'In a public place names appear only for players the game is sure about. A ring instead of the cross means: no name, shots do not count. If it asks “Anna?”, tap FIRE for yes or ✕ for no.'),
           step('Play safe.', 'Pick an open space, keep an eye on your surroundings and never run while looking at the screen.'),
         ),
       );
@@ -324,7 +328,7 @@ export function createHomeScreen(ctx: ShellContext): Screen {
         mainCard,
         installSection,
         howTo,
-        h('footer', { class: 'home-foot', text: 'NeonTag AR · on-device pose detection, nothing leaves your phone but the game.' }),
+        h('footer', { class: 'home-foot', text: 'NeonTag AR · the camera picture never leaves your phone.' }),
       );
       root.append(view);
 
@@ -334,9 +338,9 @@ export function createHomeScreen(ctx: ShellContext): Screen {
       const pendingKind = (): 'create' | 'join' | null => (store.busy ? lastKind : null);
 
       function submit(kind: 'create' | 'join'): void {
-        // Joining (often from an invite link): iOS grants the motion sensors for world-locked bonus targets only
-        // inside a tap (ADR-0034); the lobby's Ready / Start ask too. Denied: the targets float on screen.
-        if (kind === 'join' && ctx.motion.needsGesture) void ctx.motion.request().catch(() => undefined);
+        // Joining (perhaps a running match): iOS grants the motion sensors only inside a tap. They let others recognise this
+        // player in a public place (ADR-0044) and hold the bonus targets in the room (ADR-0034). The lobby asks too.
+        if (kind === 'join') void askMotion(ctx);
         if (store.busy || store.resuming || store.room) return;
         lastKind = kind;
         const name = sanitizeName(nameInput.value, '');

@@ -179,6 +179,9 @@ export function createGameServer(opts: GameServerOptions = {}): GameServer {
       close(code, reason) {
         if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) ws.close(code, reason);
       },
+      get backlog() {
+        return ws.bufferedAmount;
+      },
     });
     alive.add(ws);
     ws.on('pong', () => alive.add(ws));

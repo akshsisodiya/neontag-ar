@@ -2,14 +2,17 @@
 // CONTRACT FILE: changes here affect every module. See SPEC.md.
 
 /**
- * Protocol this build speaks. v2 (ADR-0034) adds bonus targets; every v2 addition is optional or additive, so
- * the server still accepts v1 clients (installed PWAs / store apps that have not updated yet).
+ * Protocol this build speaks. v2 (ADR-0034) adds bonus targets, v3 the phone movement and the room setting `place`.
+ * Every addition is optional or additive, so the server still accepts older clients (installed PWAs / store apps
+ * that have not updated yet).
  */
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 /** Oldest client protocol the server accepts (ADR-0034). Raised by hand, with an ADR. */
 export const MIN_PROTOCOL_VERSION = 1;
 /** First protocol version that understands bonus targets (bonus_* / reward_end messages, bonus weapons). */
 export const BONUS_PROTOCOL_VERSION = 2;
+/** First protocol version that is sent other players' movement (`motions`). */
+export const MOTION_PROTOCOL_VERSION = 3;
 
 // ---------------------------------------------------------------------------
 // Rooms & players
@@ -63,6 +66,21 @@ export const MSG_BURST = 80;
  * See shared/rules.ts `takeShotToken`.
  */
 export const SHOT_BURST = 3;
+/** Movement batches per player (token bucket): 4 per second, plus a few that arrive together after a hiccup. */
+export const MOTION_MSG_RATE = 4;
+export const MOTION_MSG_BURST = 8;
+/** Batches of one player waiting for the next `motions` message; the oldest goes first when there are more. */
+export const MOTION_MAX_PENDING = 4;
+/** A batch older than this, or this far in the future (wrong clock), is not passed on. */
+export const MOTION_MAX_AGE_MS = 10_000;
+export const MOTION_MAX_AHEAD_MS = 2_000;
+/** `motions` messages are dropped, not queued, for a client with this much unsent data. */
+export const MOTION_MAX_BACKLOG_BYTES = 32 * 1024;
+/** PlayerState.motion during a public match: 'none' after this long without a batch, 'ok' after this many in a row. */
+export const MOTION_SILENT_MS = 5_000;
+export const MOTION_OK_BATCHES = 3;
+/** PlayerState.motion changes at most this often per player. */
+export const MOTION_STATE_INTERVAL_MS = 3_000;
 /** Failed join attempts (bad room code) allowed per connection per minute. */
 export const MAX_JOIN_FAILURES_PER_MIN = 12;
 
@@ -243,6 +261,11 @@ export const TEAM_NAMES: readonly [string, string] = ['Red', 'Blue'];
 // ---------------------------------------------------------------------------
 export type GameMode = 'ffa' | 'teams';
 export type TeamId = 0 | 1;
+/**
+ * Who is around. 'public': strangers may be in view, so a name needs a confirmation (phone movement or a tap).
+ * 'private': only players are here, the outfit colours alone decide.
+ */
+export type Place = 'public' | 'private';
 
 export interface GameSettings {
   mode: GameMode;
@@ -260,6 +283,7 @@ export interface GameSettings {
    * kill limit becomes a score limit of killLimit * KILL_POINTS.
    */
   bonuses: boolean;
+  place: Place;
 }
 
 export const DEFAULT_SETTINGS: GameSettings = {
@@ -269,6 +293,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   maxHealth: 100,
   respawnSec: 5,
   bonuses: true,
+  place: 'public',
 };
 
 /** The only values the server accepts for each setting. */
@@ -279,6 +304,7 @@ export const SETTINGS_OPTIONS = {
   maxHealth: [100, 150, 200] as readonly number[],
   respawnSec: [3, 5, 8, 12] as readonly number[],
   bonuses: [true, false] as readonly boolean[],
+  place: ['public', 'private'] as readonly Place[],
 };
 
 // ---------------------------------------------------------------------------

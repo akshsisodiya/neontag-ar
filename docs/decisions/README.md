@@ -49,6 +49,7 @@ product owner's decision (see the open-decisions table in `docs/STATUS.md` and t
 | [0041](0041-own-vision-module-and-logic-reuse.md) | Own native vision module (CameraX / AVFoundation + MediaPipe) behind the web app's contract; game logic imported, not copied | Accepted |
 | [0042](0042-apk-releases-from-main.md) | Every feature on `main` becomes a signed APK in a GitHub release: version from the tags, key only in the signing job, published after the web deploy | Accepted |
 | [0043](0043-hidden-movement-test-page.md) | Hidden movement test page on the live server: separate build, own relay without storage, removed after the decision in #91 | Accepted (temporary) |
+| [0044](0044-names-in-a-public-place.md) | In a public place a name needs the phone's movement or a tap | Accepted (beta) |
 
 ## Template
 ```markdown

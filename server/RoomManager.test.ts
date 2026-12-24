@@ -466,7 +466,7 @@ describe('RoomManager: protocol versions and bonus relay (ADR-0034)', () => {
     expect(back.t.errors()).toEqual([]);
     expect(room.player(w.playerId)?.protocol).toBe(2);
     const future = env.client();
-    future.send({ t: 'join', v: 3, code: 'ABCD', name: 'Future' });
+    future.send({ t: 'join', v: PROTOCOL_VERSION + 1, code: 'ABCD', name: 'Future' });
     expect(future.t.errors()).toEqual(['VERSION_MISMATCH']);
   });
 

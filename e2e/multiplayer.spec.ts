@@ -17,6 +17,7 @@ import {
   myPlayerId,
   pressFire,
   screenshot,
+  setPlace,
   waitForDebug,
   waitRoute,
   type GameDebugState,
@@ -129,6 +130,10 @@ test('host shoots the guest: hit, kill, respawn, kill feed and results', async (
       await screenshot(h, `lobby-host${size.suffix}.png`);
       await screenshot(g, `lobby-guest${size.suffix}.png`);
     }
+
+    // Names by outfit colour alone, as before; the public place has its own spec (public-place.spec.ts).
+    await setPlace(h, 'private');
+    await expect(g.getByTestId('lobby-settings-summary')).toContainText('Only players here');
 
     // ---- Start + countdown ---------------------------------------------------------------------------------
     await h.getByTestId('lobby-start').click();
@@ -251,6 +256,7 @@ test('bonus targets: the nova survives a reload; a claimed shield blocks damage,
     const hostId = await myPlayerId(h);
     await expect(h.getByTestId('lobby-settings')).toContainText('First to 1000 points (100 per kill, 25 per bonus)');
     await expect(h.getByTestId('lobby-settings-summary')).toContainText('Bonus targets');
+    await setPlace(h, 'private');
     await h.getByTestId('lobby-start').click();
     await Promise.all([waitRoute(h, 'game'), waitRoute(g, 'game')]);
     await waitForDebug(h, (s) => s.phase === 'playing' && s.firingAllowed && s.bonuses, 'host plays with bonus targets', 30_000);

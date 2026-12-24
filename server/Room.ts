@@ -32,6 +32,15 @@ import {
   LONELY_ROOM_TTL_MS,
   MAX_PLAYERS,
   MIN_PLAYERS_TO_START,
+  MOTION_MAX_AGE_MS,
+  MOTION_MAX_AHEAD_MS,
+  MOTION_MAX_PENDING,
+  MOTION_MSG_BURST,
+  MOTION_MSG_RATE,
+  MOTION_OK_BATCHES,
+  MOTION_PROTOCOL_VERSION,
+  MOTION_SILENT_MS,
+  MOTION_STATE_INTERVAL_MS,
   PLAYER_UPDATE_INTERVAL_MS,
   PROTOCOL_VERSION,
   RECONNECT_GRACE_MS,
@@ -43,6 +52,7 @@ import {
   type RewardKind,
   type TeamId,
 } from '../shared/constants';
+import { MOTION_BATCH_MS, type MotionBatch } from '../shared/motionWire';
 import type {
   BlockReason,
   BodyAnchor,
@@ -51,7 +61,9 @@ import type {
   ErrorCode,
   LeftReason,
   MatchResults,
+  MotionReport,
   Phase,
+  PlayerMotion,
   PlayerState,
   Reward,
   RewardEndReason,
@@ -91,8 +103,11 @@ export interface RoomError {
 
 /** Where a room's outbound traffic goes (implemented by the RoomManager on top of the sockets). */
 export interface RoomSink {
-  /** Deliver `msg` to these players' connections; players without a connection are skipped. */
-  send(playerIds: readonly string[], msg: ServerMessage): void;
+  /**
+   * Deliver `msg` to these players' connections; players without a connection are skipped. `droppable`: skip those
+   * who are behind with reading as well.
+   */
+  send(playerIds: readonly string[], msg: ServerMessage, droppable?: boolean): void;
   /**
    * A player was removed from the room (left / kicked / expired). The sink detaches their
    * connection (if any) and tells it `left{reason}`. Called before the room broadcasts the new snapshot.
@@ -148,6 +163,21 @@ interface PlayerRecord {
   bonusEarliestAt: number;
   /** Delay used when the schedule is (re)started: 'next' for mid-match joiners and protocol changes. */
   scheduleKind: BonusDelayKind;
+  motion: MotionRecord;
+}
+
+/** Movement of one player's phone. Batches stay here only until the next `motions` message. */
+interface MotionRecord {
+  pending: MotionBatch[];
+  tokens: number;
+  refilledAt: number;
+  /** Accepted batches in a row (without a gap of MOTION_SILENT_MS). */
+  streak: number;
+  /** Last accepted batch, or when batches began to be expected (match start, reconnect). */
+  heardAt: number;
+  /** What PlayerState.motion should become; applied at most once per MOTION_STATE_INTERVAL_MS. */
+  wanted: MotionReport;
+  changedAt: number;
 }
 
 /** A queued reward_end, broadcast after the shot event. */
@@ -192,6 +222,8 @@ export class Room {
   private broadcastPending = false;
   /** Server time of the last `room` snapshot broadcast. */
   private lastBroadcastAt = Number.NEGATIVE_INFINITY;
+  /** When the next `motions` message is due. */
+  private nextMotionsAt = 0;
 
   constructor(opts: RoomOptions) {
     this.code = opts.code;
@@ -241,6 +273,10 @@ export class Room {
   /** Countdown or playing: the room needs the fast game-loop tick. */
   get running(): boolean {
     return this._phase === 'countdown' || this._phase === 'playing';
+  }
+  /** Phone movement is passed on: match running, strangers may be around. */
+  private get relaysMotion(): boolean {
+    return this.running && this._settings.place === 'public';
   }
   /** A throttled player update waits for tick(): the room wants the fast tick until it is sent. */
   get hasPendingBroadcast(): boolean {
@@ -348,6 +384,7 @@ export class Room {
       bonusClaims: 0,
       shield: null,
       special: null,
+      motion: 'none',
     };
     this.records.set(id, {
       state,
@@ -359,6 +396,15 @@ export class Room {
       nextBonusAt: null,
       bonusEarliestAt: 0,
       scheduleKind: this._phase === 'playing' ? 'next' : 'first',
+      motion: {
+        pending: [],
+        tokens: MOTION_MSG_BURST,
+        refilledAt: now,
+        streak: 0,
+        heardAt: now,
+        wanted: 'none',
+        changedAt: Number.NEGATIVE_INFINITY,
+      },
     });
     this.emptySince = null;
     if (this.records.size >= 2) this.everHadCompany = true;
@@ -412,6 +458,8 @@ export class Room {
       rec.bonus = null;
       if (this._phase === 'playing') rec.nextBonusAt = now + this.delayFor(rec, 'next');
     }
+    if (protocol < MOTION_PROTOCOL_VERSION) rec.motion.wanted = rec.state.motion = 'none';
+    this.expectMotion(rec, now);
     rec.bonusEarliestAt = now + BONUS_AFTER_RESUME_MS;
     rec.state.connected = true;
     rec.disconnectedAt = null;
@@ -428,6 +476,7 @@ export class Room {
     rec.state.connected = false;
     rec.state.ready = false;
     rec.disconnectedAt = now;
+    rec.motion.pending = [];
     if (rec.bonus) {
       // Withdrawn without a message (the owner is gone); rewards keep their clocks running.
       rec.bonus = null;
@@ -457,7 +506,7 @@ export class Room {
       case 'name':
         return this.setName(rec, msg.name);
       case 'ready':
-        return this.setReady(rec, msg.ready);
+        return this.setReady(rec, msg.ready, msg.motion);
       case 'team':
         return this.setTeam(rec, msg.team);
       case 'signature':
@@ -474,6 +523,9 @@ export class Room {
         return this.kick(rec, msg.playerId);
       case 'shot':
         this.shot(rec, msg.seq, msg.weapon, msg.hit, msg.bonus);
+        return null;
+      case 'motion':
+        this.addMotion(rec, msg);
         return null;
       default: {
         const unknownMsg: never = msg;
@@ -492,10 +544,13 @@ export class Room {
     return null;
   }
 
-  private setReady(rec: PlayerRecord, ready: unknown): RoomError | null {
+  private setReady(rec: PlayerRecord, ready: unknown, motion?: boolean): RoomError | null {
     if (typeof ready !== 'boolean') return err('BAD_REQUEST', '"ready" must be a boolean');
-    if (this._phase !== 'lobby') return err('INVALID_STATE', 'Ready can only be changed in the lobby');
-    if (rec.state.ready !== ready) {
+    // A phone's report about its sensors can cross the host's Start. Nobody asked for anything, so there is nothing to complain about.
+    if (this._phase !== 'lobby') return motion !== undefined ? null : err('INVALID_STATE', 'Ready can only be changed in the lobby');
+    if (motion !== undefined) rec.motion.wanted = motion ? 'ok' : 'none';
+    const motionChanged = this.applyMotionState(rec, this.clock());
+    if (rec.state.ready !== ready || motionChanged) {
       rec.state.ready = ready;
       this.broadcastPlayerUpdate(rec);
     }
@@ -588,7 +643,9 @@ export class Room {
       p.special = null;
       resetShotBucket(r.shotBucket);
       this.resetBonusSchedule(r);
+      this.expectMotion(r, now);
     }
+    this.nextMotionsAt = now + MOTION_BATCH_MS;
     this._results = null;
     this._teamScores = teams ? [0, 0] : null;
     this._teamPoints = teams && this._settings.bonuses ? [0, 0] : null;
@@ -904,6 +961,70 @@ export class Room {
   }
 
   // -------------------------------------------------------------------------
+  // Phone movement (public place): passed on, never kept or logged
+  // -------------------------------------------------------------------------
+
+  /** Old batches are forgotten and the silence is counted from now. */
+  private expectMotion(rec: PlayerRecord, now: number): void {
+    rec.motion.pending = [];
+    rec.motion.streak = 0;
+    rec.motion.heardAt = now;
+  }
+
+  /** Batches outside a public match, too many, or with a wrong clock are dropped silently. */
+  private addMotion(rec: PlayerRecord, msg: MotionBatch): void {
+    if (!this.relaysMotion) return;
+    const m = rec.motion;
+    const now = this.clock();
+    m.tokens = Math.min(MOTION_MSG_BURST, m.tokens + (Math.max(0, now - m.refilledAt) / 1000) * MOTION_MSG_RATE);
+    m.refilledAt = now;
+    if (m.tokens < 1) return;
+    m.tokens--;
+    if (now - msg.t0 > MOTION_MAX_AGE_MS || msg.t0 - now > MOTION_MAX_AHEAD_MS) return;
+    m.streak = now - m.heardAt < MOTION_SILENT_MS ? m.streak + 1 : 1;
+    m.heardAt = now;
+    m.pending.push({ t0: msg.t0, s: msg.s, compass: msg.compass, clockErr: msg.clockErr, screen: msg.screen });
+    if (m.pending.length > MOTION_MAX_PENDING) m.pending.shift();
+  }
+
+  /** The waiting batches to everybody but their senders, then forgotten. */
+  private sendMotions(now: number): void {
+    if (now < this.nextMotionsAt) return;
+    // Ticks are coarser than the interval: count from the due time so that the average stays right.
+    this.nextMotionsAt = Math.max(this.nextMotionsAt + MOTION_BATCH_MS, now);
+    const all: PlayerMotion[] = [];
+    for (const r of this.records.values()) {
+      for (const batch of r.motion.pending) all.push({ id: r.state.id, ...batch });
+      r.motion.pending = [];
+    }
+    if (all.length === 0) return;
+    for (const { state } of this.records.values()) {
+      if (!state.connected || state.protocol < MOTION_PROTOCOL_VERSION) continue;
+      const from = all.filter((b) => b.id !== state.id);
+      if (from.length > 0) this.sink.send([state.id], { t: 'motions', from }, true);
+    }
+  }
+
+  /** During a public match the batches decide; otherwise what the phone said in the lobby stands. */
+  private tickMotionState(rec: PlayerRecord, now: number): void {
+    const m = rec.motion;
+    if (this.relaysMotion && rec.state.connected) {
+      if (now - m.heardAt >= MOTION_SILENT_MS) m.wanted = 'none';
+      else if (m.streak >= MOTION_OK_BATCHES) m.wanted = 'ok';
+    }
+    if (this.applyMotionState(rec, now)) this.broadcastPending = true;
+  }
+
+  /** True when PlayerState.motion changed: the caller broadcasts it. */
+  private applyMotionState(rec: PlayerRecord, now: number): boolean {
+    const m = rec.motion;
+    if (m.wanted === rec.state.motion || now - m.changedAt < MOTION_STATE_INTERVAL_MS) return false;
+    rec.state.motion = m.wanted;
+    m.changedAt = now;
+    return true;
+  }
+
+  // -------------------------------------------------------------------------
   // Game loop
   // -------------------------------------------------------------------------
 
@@ -957,6 +1078,9 @@ export class Room {
       dirty = false;
     }
 
+    if (this.relaysMotion) this.sendMotions(now);
+    for (const r of this.records.values()) this.tickMotionState(r, now);
+
     // A throttled player update (see broadcastPlayerUpdate) goes out once the interval has passed.
     if (dirty || (this.broadcastPending && now - this.lastBroadcastAt >= PLAYER_UPDATE_INTERVAL_MS)) {
       this.broadcastRoom();
@@ -978,6 +1102,7 @@ export class Room {
     for (const r of this.records.values()) {
       const b = r.bonus;
       this.clearBonusState(r);
+      r.motion.pending = [];
       if (b) this.sendIfBonusCapable(r, { t: 'bonus_end', id: b.id, reason: 'match_end' });
     }
     this.broadcastRoom();

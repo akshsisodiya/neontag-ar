@@ -6,9 +6,10 @@
 // All timestamps sent by the server (`at`, `serverNow`, `phaseEndsAt`, ...) are server epoch ms
 // (Date.now() on the server). Clients convert with the clock offset estimated from ping/pong.
 
-import type { AnyWeaponId, BonusWeaponId, GameMode, GameSettings, HitZone, RewardKind, TeamId, WeaponId } from './constants';
+import type { AnyWeaponId, BonusWeaponId, GameMode, GameSettings, HitZone, Place, RewardKind, TeamId, WeaponId } from './constants';
+import type { MotionBatch } from './motionWire';
 
-export type { AnyWeaponId, BonusWeaponId, GameMode, GameSettings, HitZone, RewardKind, TeamId, WeaponId };
+export type { AnyWeaponId, BonusWeaponId, GameMode, GameSettings, HitZone, MotionBatch, Place, RewardKind, TeamId, WeaponId };
 
 export type Phase = 'lobby' | 'countdown' | 'playing' | 'ended';
 
@@ -41,6 +42,12 @@ export interface SpecialWeaponState {
   until: number;
   charges: number;
 }
+
+/**
+ * 'ok': this player's phone reports its movement (or said in the lobby that it can), so others can recognise the player by it.
+ * 'none': it does not (refused, no sensor, older client): others confirm the player by tap.
+ */
+export type MotionReport = 'ok' | 'none';
 
 export interface PlayerState {
   id: string;
@@ -77,6 +84,8 @@ export interface PlayerState {
   shield: ShieldState | null;
   /** Bonus weapon currently held, else null. */
   special: SpecialWeaponState | null;
+  /** v3: changes at most once per MOTION_STATE_INTERVAL_MS. Kept between matches. */
+  motion: MotionReport;
 }
 
 export interface Standing {
@@ -163,7 +172,11 @@ export type ClientMessage =
   /** Leave the room for good. Reply: left. */
   | { t: 'leave' }
   | { t: 'name'; name: string }
-  | { t: 'ready'; ready: boolean }
+  /**
+   * v3: the optional `motion` tells the lobby whether this phone can report its movement (permission given, sensor
+   * works), because `motion` batches are only sent during a match. May be repeated with an unchanged `ready`.
+   */
+  | { t: 'ready'; ready: boolean; motion?: boolean }
   /** Lobby only, teams mode only. */
   | { t: 'team'; team: TeamId }
   /** Upload (or clear) the outfit signature. Allowed in any phase. */
@@ -184,6 +197,11 @@ export type ClientMessage =
    * weapon may only be fired while held (ADR-0034).
    */
   | { t: 'shot'; seq: number; weapon: AnyWeaponId; hit: ShotClaim | null; bonus?: number }
+  /**
+   * v3: movement of the sender's phone, one batch per MOTION_BATCH_MS, only in a public place during countdown and
+   * playing. Silently ignored at any other time, when it comes too fast, or when `t0` is far from the server clock.
+   */
+  | ({ t: 'motion' } & MotionBatch)
   | { t: 'ping'; id: number; clientTime: number };
 
 // ---------------------------------------------------------------------------
@@ -252,6 +270,9 @@ export type ErrorCode =
 
 export type LeftReason = 'left' | 'kicked' | 'replaced' | 'expired';
 
+/** A batch and the player whose phone sent it. */
+export type PlayerMotion = { id: string } & MotionBatch;
+
 export type ServerMessage =
   /** Sent after a successful create / join / resume. Store `token` to resume later. */
   | { t: 'welcome'; playerId: string; token: string; room: RoomSnapshot }
@@ -272,7 +293,12 @@ export type ServerMessage =
   /** v2, everyone: a player claimed a bonus target. `bonusPoints` = their new total. */
   | { t: 'bonus_claimed'; playerId: string; id: number; reward: Reward; points: number; bonusPoints: number; at: number }
   /** v2, everyone: a player's bonus weapon or shield ended (expired / used up). */
-  | { t: 'reward_end'; playerId: string; kind: Exclude<RewardKind, 'heal'>; reason: RewardEndReason; at: number };
+  | { t: 'reward_end'; playerId: string; kind: Exclude<RewardKind, 'heal'>; reason: RewardEndReason; at: number }
+  /**
+   * v3, public place, countdown and playing: movement of the OTHER players' phones, about every MOTION_BATCH_MS. The same
+   * id can occur more than once (late batches), oldest first. Batches can be missing: never repeated, dropped for slow readers.
+   */
+  | { t: 'motions'; from: PlayerMotion[] };
 
 export type ServerMessageType = ServerMessage['t'];
 export type ClientMessageType = ClientMessage['t'];

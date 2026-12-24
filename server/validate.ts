@@ -2,6 +2,7 @@
 // fully typed ClientMessage built from scratch (unknown extra fields are dropped).
 
 import { MIN_PROTOCOL_VERSION, PROTOCOL_VERSION, type TeamId } from '../shared/constants';
+import { parseMotionBatch } from '../shared/motionWire';
 import type { ClientMessage, ErrorCode, ShotClaim } from '../shared/protocol';
 import {
   clampAnchor,
@@ -109,7 +110,8 @@ function build(o: Obj, t: string): ClientMessage {
     case 'name':
       return { t, name: str(o, 'name', MAX_RAW_NAME_LENGTH) };
     case 'ready':
-      return { t, ready: bool(o, 'ready') };
+      // `motion` is a hint for the lobby: absent (older clients) = nothing said.
+      return o.motion === undefined ? { t, ready: bool(o, 'ready') } : { t, ready: bool(o, 'ready'), motion: bool(o, 'motion') };
     case 'team': {
       const team = o.team;
       if (team !== 0 && team !== 1) return bad('"team" must be 0 or 1');
@@ -144,6 +146,10 @@ function build(o: Obj, t: string): ClientMessage {
       }
       if (hit !== null) return bad('"bonus" requires "hit": null');
       return { t, seq, weapon, hit, bonus };
+    }
+    case 'motion': {
+      const batch = parseMotionBatch(o);
+      return batch ? { t, ...batch } : bad('"motion" is not a valid batch');
     }
     case 'ping':
       return { t, id: finiteNumber(o, 'id'), clientTime: finiteNumber(o, 'clientTime') };

@@ -10,6 +10,7 @@ import {
   didIWin,
   durationLabel,
   inviteUrl,
+  confirmedByTapOnly,
   killLimitLabel,
   outfitScanMatters,
   settingsSummary,
@@ -44,6 +45,7 @@ function player(id: string, extra: Partial<PlayerState> = {}): PlayerState {
     swatch: null,
     joinedAt: 0,
     protocol: 2,
+    motion: 'none',
     bonusPoints: 0,
     bonusClaims: 0,
     shield: null,
@@ -78,9 +80,24 @@ describe('labels', () => {
     expect(durationLabel(90)).toBe('1:30');
     expect(killLimitLabel(0)).toBe('No limit');
     expect(killLimitLabel(10)).toBe('10 kills');
-    expect(settingsSummary(DEFAULT_SETTINGS)).toEqual(['Free for all', '1000 points', '100 HP', '5s respawn', 'Bonus targets']);
-    expect(settingsSummary({ ...DEFAULT_SETTINGS, bonuses: false })).toEqual(['Free for all', '10 kills', '100 HP', '5s respawn', 'No bonuses']);
-    expect(settingsSummary({ ...DEFAULT_SETTINGS, killLimit: 0 })[1]).toBe('No limit');
+    expect(settingsSummary(DEFAULT_SETTINGS)).toEqual(['Public place', 'Free for all', '1000 points', '100 HP', '5s respawn', 'Bonus targets']);
+    expect(settingsSummary({ ...DEFAULT_SETTINGS, bonuses: false })).toEqual(['Public place', 'Free for all', '10 kills', '100 HP', '5s respawn', 'No bonuses']);
+    expect(settingsSummary({ ...DEFAULT_SETTINGS, killLimit: 0, place: 'private' }).slice(0, 3)).toEqual(['Only players here', 'Free for all', 'No limit']);
+  });
+
+  it('says who is confirmed by tap only: never before it is known, never in a private place (ADR-0044)', () => {
+    const room = (place: 'public' | 'private', results: unknown = null) => ({ settings: { ...DEFAULT_SETTINGS, place }, results, hostId: 'host' }) as unknown as RoomSnapshot;
+    const current = { protocol: 3, motion: 'none' as const };
+    expect(confirmedByTapOnly(player('a', { ...current, ready: false }), room('public'))).toBe(false);
+    expect(confirmedByTapOnly(player('a', { ...current, ready: true }), room('public'))).toBe(true);
+    expect(confirmedByTapOnly(player('a', { ...current, ready: true, motion: 'ok' }), room('public'))).toBe(false);
+    expect(confirmedByTapOnly(player('a', { ...current, ready: true }), room('private'))).toBe(false);
+    expect(confirmedByTapOnly(player('a', { ...current, ready: false }), room('public', {}))).toBe(true);
+    expect(confirmedByTapOnly(player('a', { ...current, ready: false, protocol: 2 }), room('public'))).toBe(true);
+    // The host has no Ready button: known after a moment in the lobby.
+    expect(confirmedByTapOnly(player('host', { ...current, ready: false }), room('public'), false)).toBe(false);
+    expect(confirmedByTapOnly(player('host', { ...current, ready: false }), room('public'), true)).toBe(true);
+    expect(confirmedByTapOnly(player('host', { ...current, ready: false, motion: 'ok' }), room('public'), true)).toBe(false);
   });
 
   it('names the end reason (score limit with bonus targets, ADR-0034)', () => {
@@ -151,6 +168,7 @@ describe('lobby rules', () => {
     const sig = new Array<number>(56).fill(0);
     expect(unscannedWarning([player('a', { signature: sig }), player('b', { signature: sig }), player('c', { signature: sig })])).toBeNull();
     expect(unscannedWarning([player('a'), player('b', { signature: sig }), player('c')])).toMatch(/^2 of 3 players/);
+    expect(unscannedWarning([player('a'), player('b')], 'public')).toContain('guess and ask');
   });
 
   it('outfit scans matter from 2 players on', () => {

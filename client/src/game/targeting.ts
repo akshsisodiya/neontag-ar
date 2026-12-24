@@ -3,7 +3,7 @@
 // candidates, and what a shot claims.
 
 import { BONUS_PROTOCOL_VERSION, BONUS_WEAPONS, SHIELD_MS, TEAM_COLORS, WEAPONS } from '../../../shared/constants';
-import type { AnyWeaponId, BonusWeaponId, GameMode } from '../../../shared/constants';
+import type { AnyWeaponId, BonusWeaponId, GameMode, Place } from '../../../shared/constants';
 import { isBonusWeaponId, weaponDef } from '../../../shared/rules';
 import type { BodyAnchor, PlayerState, RoomSnapshot, ShotClaim } from '../../../shared/protocol';
 import { hitTestBody } from '../ar/BodyModel';
@@ -190,9 +190,9 @@ export function isShootable(label: TargetLabel | null): label is TargetLabel {
 }
 
 /** Crosshair colour state for the aimed person (null label = unidentified person). */
-export function crosshairState(aimed: boolean, label: TargetLabel | null): CrosshairState {
+export function crosshairState(aimed: boolean, label: TargetLabel | null, place: Place = 'private'): CrosshairState {
   if (!aimed) return 'idle';
-  if (!label) return 'unknown';
+  if (!label) return place === 'public' ? 'unnamed' : 'unknown';
   if (label.relation === 'ally') return 'ally';
   return label.alive && !label.protected ? 'enemy' : 'blocked';
 }
