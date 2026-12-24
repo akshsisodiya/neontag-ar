@@ -1,7 +1,8 @@
 // Client-side module contracts. Every module implements / consumes these interfaces.
 // CONTRACT FILE: see SPEC.md for behaviour. Do not change signatures without updating every user.
 
-import type { AnyWeaponId, BonusWeaponId, GameSettings, HitZone, TeamId, WeaponId } from '../../shared/constants';
+import type { AnyWeaponId, BonusWeaponId, GameSettings, HitZone, Place, TeamId, WeaponId } from '../../shared/constants';
+import type { ClockSync } from './ar/clockSync';
 import type {
   BodyAnchor,
   BonusEndReason,
@@ -249,6 +250,14 @@ export interface IdentityResolverApi {
   /** Assigns track.identity for each track (mutates). Call once per detection frame or render frame. */
   update(tracks: Track[], candidates: IdentityCandidate[], now: number): void;
   reset(): void;
+  /** Default 'private'. 'public': a name needs a confirmation by movement or tap. A change forgets everybody. */
+  setPlace(place: Place): void;
+  /** Public: the player this unnamed person might be ("Anna?"), or null. */
+  candidate(trackId: number): string | null;
+  /** Public: the user confirms the candidate. False (and nothing changes) when it is no longer that player. */
+  confirmByTap(trackId: number, playerId: string): boolean;
+  /** Public: the user says that this person is not `playerId`. */
+  dismiss(trackId: number, playerId: string): void;
 }
 
 /** Outfit scan result (calibration). */
@@ -436,7 +445,8 @@ export interface ScreenPointer {
   alpha: number;
 }
 
-export type CrosshairState = 'idle' | 'enemy' | 'ally' | 'unknown' | 'blocked' | 'bonus';
+/** 'unknown': a person without a name in a private place; 'unnamed': in a public place (hollow ring, shots do not count, ADR-0044). */
+export type CrosshairState = 'idle' | 'enemy' | 'ally' | 'unknown' | 'unnamed' | 'blocked' | 'bonus';
 
 /**
  * Per-frame drawing state of the local player's bonus target (ADR-0034): a faceted gold crystal with a countdown
@@ -680,6 +690,8 @@ export interface LocalSettings {
   showSkeleton: boolean;
   /** Mirror HUD buttons for left-handed play. */
   leftHanded: boolean;
+  /** The player refused motion access: not asked again except by a tap on "Allow" (ADR-0044). */
+  motionRefused: boolean;
 }
 
 export type Route =
@@ -725,6 +737,8 @@ export interface AppContext {
    * `motion.request()` as the first statement of its click handler (iOS asks for permission only in a user gesture).
    */
   motion: MotionSensorApi;
+  /** Server time of performance.now() readings, for comparing movement (ADR-0044). */
+  clock: Pick<ClockSync, 'toServer' | 'errorMs' | 'ready'>;
   /** Rotate prompt / landscape lock (ADR-0033). */
   orientation: OrientationApi;
   /** Lazily initialises the vision pipeline (shows progress via the callback). */

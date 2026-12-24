@@ -1,6 +1,7 @@
 # Who is a player: a second signal besides clothing colours
 
-Status: **proposal, waiting for the owner's decision.** Would refine ADR-0004 and ADR-0036. Nothing here is built.
+Status: **accepted and built for the beta on 2026-12-24 (ADR-0044)**, without Test A by the owner's decision: a two-phone try looked good by eye, nothing was measured.
+The text below is the proposal as it was written. Refines ADR-0004 and ADR-0036.
 Fixed by the owner: it must work with **nothing worn**. Printed tags, bands and stickers are ruled out and not compared.
 
 Every number is marked: **[S]** measured in a simulation, **[R]** measured on rendered people, **[Q]** from a source (link),

@@ -54,10 +54,12 @@ handoff's docs.
   HUD, outfit scan, every canvas effect, the app icons and theme colour; Inter / Inter Tight are bundled and
   precached. Branch `claude/issue-57-ui-refresh`; E2E screenshots in `docs/screenshots/` are regenerated.
   The owner saw it on a phone and likes it; measurements on real phones stay with #8 / #20.
-- **#91 who is a player: proposal, waits for the owner's decision** (`docs/design/player-identity.md`): a name only when the person also moves like that
-  player's phone. **#94, its first step, is built (2026-12-24):** a hidden test page at `/motion-test/index.html` with a relay and an evaluation script
-  (ADR-0043). The game, its protocol and its first load are unchanged. **Owner:** run Test A with real phones and people, `docs/motion-test.md`. Nothing
-  about real phones is known yet. The page is removed after the decision.
+- **#91 who is a player: built for a beta (2026-12-24), ADR-0044.** The owner decided not to wait for Test A. New room setting *Place*: in a public place (default) a name needs the
+  movement of that player's phone or a tap on "Anna?"; "Only players here" is the old behaviour. Web app and server; players of the native app are confirmed by tap, and rooms it hosts are always public.
+  **Nothing is proven on real phones**: the limits come from simulations, a two-phone try of the test page looked good by eye only. What beta players should know and report:
+  README → "Beta: playing in a public place". To switch the default back: ADR-0044 → "Switching back".
+  **Owner:** collect the reports. Open: may a name confirmed by tap survive a close crossing when the two wear clearly different outfits?
+  The test page (#94, `docs/motion-test.md`, ADR-0043) stays during the beta for tuning.
 - **#75 APK in GitHub releases: merged (2026-12-23, pull request #92); releases wait for the owner's signing key (#93).** Every feature on `main` publishes a signed
   APK (ADR-0042, `docs/release.md`). **Owner, once:** create the key and save it on GitHub
   (`docs/release.md` → "Create the signing key"). Until then the *Release* workflow fails in its first job and names what is missing. Never

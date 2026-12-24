@@ -75,6 +75,7 @@ function player(id: string, extra: Partial<PlayerState> = {}): PlayerState {
     swatch: null,
     joinedAt: 1,
     protocol: 2,
+    motion: 'none',
     bonusPoints: 0,
     bonusClaims: 0,
     shield: null,

@@ -5,6 +5,7 @@
 import {
   MAX_JOIN_FAILURES_PER_MIN,
   MAX_ROOMS,
+  MOTION_MAX_BACKLOG_BYTES,
   MSG_BURST,
   MSG_RATE_PER_SEC,
   ROOM_CREATE_BURST,
@@ -22,6 +23,8 @@ export interface ClientTransport {
   /** Send one serialized message (dropped if the socket is not open). */
   send(data: string): void;
   close(code: number, reason: string): void;
+  /** Bytes not sent yet (absent = unknown, treated as none). */
+  readonly backlog?: number;
 }
 
 export interface Logger {
@@ -96,12 +99,13 @@ class RoomEntry implements RoomSink {
   readonly kicked = new WeakSet<ClientSession>();
   room!: Room;
 
-  send(playerIds: readonly string[], msg: ServerMessage): void {
+  send(playerIds: readonly string[], msg: ServerMessage, droppable = false): void {
     // Serialize once for all recipients.
     let data: string | null = null;
     for (const id of playerIds) {
       const s = this.sessions.get(id);
       if (!s || s.closed) continue;
+      if (droppable && (s.transport.backlog ?? 0) > MOTION_MAX_BACKLOG_BYTES) continue;
       data ??= JSON.stringify(msg);
       s.transport.send(data);
     }
@@ -295,7 +299,8 @@ export class RoomManager {
     const entry = session.entry;
     const playerId = session.playerId;
     if (!entry || playerId === null) {
-      session.sendError('NOT_IN_ROOM', 'You are not in a room');
+      // The last batches of a player who was just removed are nobody's mistake.
+      if (msg.t !== 'motion') session.sendError('NOT_IN_ROOM', 'You are not in a room');
       return;
     }
     const error = entry.room.handle(playerId, msg);

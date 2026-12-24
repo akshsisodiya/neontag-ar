@@ -17,6 +17,7 @@ import {
   openHome,
   pressFire,
   screenshot,
+  setPlace,
   waitForDebug,
   waitRoute,
   type Player,
@@ -248,6 +249,7 @@ test('rotate prompt: an online match goes on while the guest holds the phone upr
     await turn(g, ANDROID_LANDSCAPE);
     for (const p of [h, g]) await expect.poll(() => lobbyNames(p)).toEqual(['Hosty', 'Guesty']);
     const guestId = await myPlayerId(g);
+    await setPlace(h, 'private');
 
     await h.getByTestId('lobby-start').click();
     await turn(h, ANDROID_LANDSCAPE);

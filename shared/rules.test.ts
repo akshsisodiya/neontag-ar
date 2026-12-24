@@ -65,6 +65,7 @@ function player(over: Partial<PlayerState> & { id: string }): PlayerState {
     swatch: null,
     joinedAt: 0,
     protocol: 2,
+    motion: 'none',
     bonusPoints: 0,
     bonusClaims: 0,
     shield: null,

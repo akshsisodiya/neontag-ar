@@ -159,7 +159,7 @@ describe('game server: WebSocket protocol', () => {
       hostId,
       phase: 'lobby',
       phaseEndsAt: null,
-      settings: { mode: 'ffa', durationSec: 300, killLimit: 10, maxHealth: 100, respawnSec: 5, bonuses: true },
+      settings: { mode: 'ffa', durationSec: 300, killLimit: 10, maxHealth: 100, respawnSec: 5, bonuses: true, place: 'public' },
       teamScores: null,
       teamPoints: null,
       results: null,
@@ -167,7 +167,7 @@ describe('game server: WebSocket protocol', () => {
     });
     expect(room.players[1]).toMatchObject({ id: guestId, name: 'Gus', color: '#E2A9C8', team: null, connected: true, health: 100, alive: true });
     expect(Object.keys(room.players[0]!).sort()).toEqual(
-      ['id', 'name', 'color', 'team', 'connected', 'ready', 'health', 'alive', 'respawnAt', 'protectedUntil', 'kills', 'deaths', 'shots', 'hits', 'headshots', 'signature', 'swatch', 'joinedAt', 'protocol', 'bonusPoints', 'bonusClaims', 'shield', 'special'].sort(),
+      ['id', 'name', 'color', 'team', 'connected', 'ready', 'health', 'alive', 'respawnAt', 'protectedUntil', 'kills', 'motion', 'deaths', 'shots', 'hits', 'headshots', 'signature', 'swatch', 'joinedAt', 'protocol', 'bonusPoints', 'bonusClaims', 'shield', 'special'].sort(),
     );
     // Tokens are never broadcast.
     expect(JSON.stringify(room)).not.toContain('token');

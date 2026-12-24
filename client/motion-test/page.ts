@@ -2,8 +2,8 @@
 
 import { createBrowserMotionSensor } from '../src/ar/MotionSensor';
 import { h } from '../src/ui/dom';
-import { Batcher, HealthCheck, PhoneMotion, type MotionReading, type SensorHealth } from './phoneMotion';
-import type { ClockSync } from './clockSync';
+import { Batcher, HealthCheck, PhoneMotion, type MotionReading, type SensorHealth } from '../src/ar/phoneMotion';
+import type { ClockSync } from '../src/ar/clockSync';
 import { MT_BATCH_MS, MT_SAMPLE_MS, type WireSample } from '../../shared/motionTest';
 
 /** Operating system and browser with main versions, for example "iOS 18, Safari 18". Nothing that points to a person. */

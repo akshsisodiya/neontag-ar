@@ -50,7 +50,7 @@ export class FakeSocket {
 export function player(id: string, patch: Partial<PlayerState> = {}): PlayerState {
   return {
     id, name: id, color: '#8FD3CA', team: null, connected: true, ready: false, health: 100, alive: true, respawnAt: null, protectedUntil: null,
-    kills: 0, deaths: 0, shots: 0, hits: 0, headshots: 0, signature: null, swatch: null, joinedAt: 0, protocol: 2, bonusPoints: 0, bonusClaims: 0,
+    kills: 0, deaths: 0, shots: 0, hits: 0, headshots: 0, signature: null, swatch: null, joinedAt: 0, protocol: 2, motion: 'none', bonusPoints: 0, bonusClaims: 0,
     shield: null, special: null, ...patch,
   };
 }

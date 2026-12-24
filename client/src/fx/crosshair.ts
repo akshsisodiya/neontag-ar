@@ -18,6 +18,8 @@ export const CROSSHAIR_COLORS: Record<CrosshairState, string> = {
   enemy: ACCENT,
   ally: OK,
   unknown: TEXT_3,
+  /** Public place, a person without a name: a hollow ring instead of the cross. */
+  unnamed: TEXT_2,
   /** Shields have one colour (ShieldShell); blue would read as team colour B. The arms turn teal too, unlike the lock. */
   blocked: ACCENT,
   /** The local player's bonus target (ADR-0034): sand. */
@@ -41,6 +43,9 @@ export function crosshairCaption(state: CrosshairState, label: TargetLabel | nul
       return label ? `ALLY · ${label.name.toUpperCase()}` : 'ALLY';
     case 'unknown':
       return 'UNIDENTIFIED';
+    case 'unnamed':
+      // Nothing is said about strangers; "Anna?" is a button of the HUD.
+      return '';
     case 'bonus':
       // BonusRenderer draws the tag beside its ring, clear of the crystal.
       return '';
@@ -82,6 +87,7 @@ export class CrosshairRenderer {
       enemy: colors.get(CROSSHAIR_COLORS.enemy),
       ally: colors.get(CROSSHAIR_COLORS.ally),
       unknown: colors.get(CROSSHAIR_COLORS.unknown),
+      unnamed: colors.get(CROSSHAIR_COLORS.unnamed),
       blocked: colors.get(CROSSHAIR_COLORS.blocked),
       bonus: colors.get(CROSSHAIR_COLORS.bonus),
     };
@@ -143,50 +149,8 @@ export class CrosshairRenderer {
     if (a <= 0.01) return;
     ctx.globalAlpha = a;
 
-    // Cross: four thin white arms around a gap (state colour only for the non-enemy states, so the lock reads by
-    // the ring, as in the mockup).
-    const spread = Math.max(0, this.spread.x);
-    const gap = 9 + spread;
-    const len = effState === 'idle' ? 11 : 15;
-    const armCol = effState === 'idle' || effState === 'enemy' ? this.entries.idle : col;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(cx - gap - len, cy);
-    ctx.lineTo(cx - gap, cy);
-    ctx.moveTo(cx + gap, cy);
-    ctx.lineTo(cx + gap + len, cy);
-    ctx.moveTo(cx, cy - gap - len);
-    ctx.lineTo(cx, cy - gap);
-    ctx.moveTo(cx, cy + gap);
-    ctx.lineTo(cx, cy + gap + len);
-    // A soft, thin underlay keeps it readable over bright walls without a heavy outline.
-    ctx.strokeStyle = UNDERLAY;
-    ctx.lineWidth = 3;
-    ctx.stroke();
-    ctx.strokeStyle = armCol.rgba(1);
-    ctx.lineWidth = 1.4;
-    ctx.stroke();
-
-    // Centre dot (accent).
-    ctx.beginPath();
-    ctx.arc(cx, cy, 1.6, 0, Math.PI * 2);
-    ctx.fillStyle = effState === 'idle' ? this.entries.enemy.rgba(1) : col.rgba(1);
-    ctx.fill();
-
-    // Dashed lock ring in the state colour: closes in from further out, then holds still.
-    if (effState !== 'idle') {
-      const k = easeOutCubic(clamp01((now - this.lockT0) / 160));
-      const r = 15 + 7 * (1 - k) + spread * 0.5;
-      ctx.beginPath();
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
-      ctx.setLineDash(RING_DASH);
-      ctx.strokeStyle = col.rgba(0.55 + 0.3 * (1 - k));
-      ctx.lineWidth = 1;
-      ctx.lineCap = 'butt';
-      ctx.stroke();
-      ctx.setLineDash(NO_DASH);
-      ctx.lineCap = 'round';
-    }
+    if (effState === 'unnamed') this.drawHollowRing(ctx, cx, cy, col);
+    else this.drawCross(ctx, cx, cy, effState, col, now);
 
     // Reload progress ring: hairline track + accent arc.
     if (reload !== null) {
@@ -252,6 +216,65 @@ export class CrosshairRenderer {
     this.drawCaption(ctx, cx, cy + 42, effState, label);
     ctx.lineCap = 'butt';
     ctx.globalAlpha = 1;
+  }
+
+  /** No cross, no dot: a shot at this person does not count. */
+  private drawHollowRing(ctx: CanvasRenderingContext2D, cx: number, cy: number, col: ColorEntry): void {
+    ctx.beginPath();
+    ctx.arc(cx, cy, 13 + Math.max(0, this.spread.x) * 0.5, 0, Math.PI * 2);
+    ctx.strokeStyle = UNDERLAY;
+    ctx.lineWidth = 3.5;
+    ctx.stroke();
+    ctx.strokeStyle = col.rgba(1);
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
+
+  private drawCross(ctx: CanvasRenderingContext2D, cx: number, cy: number, effState: CrosshairState, col: ColorEntry, now: number): void {
+    // Cross: four thin white arms around a gap (state colour only for the non-enemy states, so the lock reads by
+    // the ring, as in the mockup).
+    const spread = Math.max(0, this.spread.x);
+    const gap = 9 + spread;
+    const len = effState === 'idle' ? 11 : 15;
+    const armCol = effState === 'idle' || effState === 'enemy' ? this.entries.idle : col;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(cx - gap - len, cy);
+    ctx.lineTo(cx - gap, cy);
+    ctx.moveTo(cx + gap, cy);
+    ctx.lineTo(cx + gap + len, cy);
+    ctx.moveTo(cx, cy - gap - len);
+    ctx.lineTo(cx, cy - gap);
+    ctx.moveTo(cx, cy + gap);
+    ctx.lineTo(cx, cy + gap + len);
+    // A soft, thin underlay keeps it readable over bright walls without a heavy outline.
+    ctx.strokeStyle = UNDERLAY;
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.strokeStyle = armCol.rgba(1);
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    // Centre dot (accent).
+    ctx.beginPath();
+    ctx.arc(cx, cy, 1.6, 0, Math.PI * 2);
+    ctx.fillStyle = effState === 'idle' ? this.entries.enemy.rgba(1) : col.rgba(1);
+    ctx.fill();
+
+    // Dashed lock ring in the state colour: closes in from further out, then holds still.
+    if (effState !== 'idle') {
+      const k = easeOutCubic(clamp01((now - this.lockT0) / 160));
+      const r = 15 + 7 * (1 - k) + spread * 0.5;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.setLineDash(RING_DASH);
+      ctx.strokeStyle = col.rgba(0.55 + 0.3 * (1 - k));
+      ctx.lineWidth = 1;
+      ctx.lineCap = 'butt';
+      ctx.stroke();
+      ctx.setLineDash(NO_DASH);
+      ctx.lineCap = 'round';
+    }
   }
 
   private drawCaption(ctx: CanvasRenderingContext2D, cx: number, y: number, state: CrosshairState, label: TargetLabel | null): void {

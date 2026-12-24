@@ -14,6 +14,7 @@ import {
   lobbyNames,
   myPlayerId,
   screenshot,
+  setPlace,
   waitForDebug,
   waitRoute,
   type GameDebugState,
@@ -85,6 +86,7 @@ test('outfit scans tell two players apart on the host camera', async () => {
     }
 
     // ---- Start: the host's view labels each person ------------------------------------------------------------
+    await setPlace(h, 'private');
     await h.getByTestId('lobby-start').click();
     await waitRoute(h, 'game');
     const labelled = (s: GameDebugState): boolean => {

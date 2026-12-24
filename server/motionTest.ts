@@ -1,5 +1,6 @@
 // Relay of the hidden test page /motion-test/ (issue #94, ADR-0043). Passes the movement of a few phones on to one filming
-// phone. Shares nothing with the game: own path, own sockets, own limits, own messages (shared/motionTest.ts).
+// phone. Shares only the format of a batch with the game (shared/motionWire.ts): own path,
+// own sockets, own limits, own messages (shared/motionTest.ts).
 //
 // - Nothing is stored or logged: a batch is checked, written again from the checked numbers, sent on and forgotten.
 // - Transport-agnostic like RoomManager; createMotionTest() plugs in the WebSocket server.
@@ -20,7 +21,6 @@ import {
   MT_MAX_CONNECTIONS,
   MT_MAX_MESSAGE_BYTES,
   MT_MAX_PHONES,
-  MT_MAX_SAMPLES,
   MT_MAX_SESSIONS,
   MT_MSG_BURST,
   MT_MSG_RATE,
@@ -30,8 +30,8 @@ import {
   type MtErrorCode,
   type MtPhone,
   type MtServerMessage,
-  type WireSample,
 } from '../shared/motionTest';
+import { parseMotionBatch } from '../shared/motionWire';
 import { sanitizeName } from '../shared/rules';
 import { safeEqual } from './ids';
 
@@ -124,14 +124,6 @@ const newKey = (): string => randomBytes(18).toString('base64url');
 const isInt = (v: unknown, lo: number, hi: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= hi;
 const isShort = (v: unknown, max: number): v is string => typeof v === 'string' && v.length <= max;
 
-function sampleOf(raw: unknown): WireSample | null {
-  if (!Array.isArray(raw) || raw.length !== 5) return null;
-  const [dt, turn, tilt, roll, compass] = raw as unknown[];
-  if (!isInt(dt, 0, 2000) || !isInt(turn, 0, 3599) || !isInt(tilt, -900, 900) || !isInt(roll, -1800, 1800)) return null;
-  if (compass !== null && !isInt(compass, 0, 3599)) return null;
-  return [dt, turn, tilt, roll, compass];
-}
-
 /** Checks one message and returns a clean copy, or null. Unknown fields are not carried over. */
 export function parseRelayMessage(data: string): MtClientMessage | null {
   let raw: unknown;
@@ -158,16 +150,8 @@ export function parseRelayMessage(data: string): MtClientMessage | null {
       return { t: 'join', code: m.code, name: m.name as string | undefined, key: m.key as string | undefined, device: m.device as string | undefined };
     }
     case 'motion': {
-      if (!isInt(m.t0, 0, Number.MAX_SAFE_INTEGER) || !isInt(m.clockErr, 0, 60_000) || !isInt(m.screen, 0, 359)) return null;
-      if (m.compass !== 'none' && m.compass !== 'ios' && m.compass !== 'absolute') return null;
-      if (!Array.isArray(m.s) || m.s.length < 1 || m.s.length > MT_MAX_SAMPLES) return null;
-      const s: WireSample[] = [];
-      for (const item of m.s) {
-        const v = sampleOf(item);
-        if (!v || (s.length > 0 && v[0] <= s[s.length - 1][0])) return null;
-        s.push(v);
-      }
-      return { t: 'motion', t0: m.t0, s, compass: m.compass, clockErr: m.clockErr, screen: m.screen };
+      const batch = parseMotionBatch(m);
+      return batch && { t: 'motion', ...batch };
     }
     case 'rec':
       return typeof m.on === 'boolean' ? { t: 'rec', on: m.on } : null;

@@ -75,7 +75,7 @@ function makeRoom(playerNames: string[] = ['Host', 'Bob'], settings?: Partial<Ga
     clock: () => clock.now,
     sink,
     ids: { playerId: () => `p${++n}`, token: () => `token-${++tk}` },
-    settings: settings ? { mode: 'ffa', durationSec: 300, killLimit: 10, maxHealth: 100, respawnSec: 5, bonuses: true, ...settings } : undefined,
+    settings: settings ? { mode: 'ffa', durationSec: 300, killLimit: 10, maxHealth: 100, respawnSec: 5, bonuses: true, place: 'public', ...settings } : undefined,
   });
   const h: Harness = {
     room,
@@ -167,7 +167,8 @@ describe('Room: membership and lobby', () => {
       signature: null,
       swatch: null,
       joinedAt: h.clock.now,
-      protocol: 2,
+      protocol: 3,
+      motion: 'none',
       bonusPoints: 0,
       bonusClaims: 0,
       shield: null,
@@ -248,6 +249,8 @@ describe('Room: membership and lobby', () => {
     expect(h.sink.lastRoom().players[0]?.ready).toBe(true);
     startMatch(h);
     expect(h.cmd(a, { t: 'ready', ready: false })?.code).toBe('INVALID_STATE');
+    // The report about the motion sensors can cross the Start: no error, and nothing changes.
+    expect(h.cmd(a, { t: 'ready', ready: false, motion: true })).toBeNull();
   });
 
   it('signature: stored (rounded to 4 decimals) and broadcast; null clears; invalid -> BAD_REQUEST', () => {
@@ -301,7 +304,7 @@ describe('Room: settings and teams', () => {
     expect(h.room.settings.durationSec).toBe(300);
     h.sink.clear();
     expect(h.cmd(host, { t: 'settings', settings: { durationSec: 600, killLimit: 20, respawnSec: 3 } })).toBeNull();
-    expect(h.room.settings).toEqual({ mode: 'ffa', durationSec: 600, killLimit: 20, maxHealth: 100, respawnSec: 3, bonuses: true });
+    expect(h.room.settings).toEqual({ mode: 'ffa', durationSec: 600, killLimit: 20, maxHealth: 100, respawnSec: 3, bonuses: true, place: 'public' });
     expect(h.sink.lastRoom().settings.durationSec).toBe(600);
     startMatch(h);
     expect(h.cmd(host, { t: 'settings', settings: { killLimit: 5 } })?.code).toBe('INVALID_STATE');

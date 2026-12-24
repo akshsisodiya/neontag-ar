@@ -6,6 +6,7 @@ import type { Phase } from '../../shared/protocol';
 import { normalizeRoomCode } from '../../shared/rules';
 import { AssetPrefetcher } from './ar/assetPrefetch';
 import { Camera } from './ar/Camera';
+import { ClockSync } from './ar/clockSync';
 import { createBrowserMotionSensor } from './ar/MotionSensor';
 import { VISION_RUNTIME_KEY, chooseVisionRuntime, prefetchAssets, type VisionRuntime } from './ar/visionAssets';
 import { STAGE_RUNTIME } from './ar/visionProtocol';
@@ -39,6 +40,10 @@ import { closeTopSheet, onSheetsChange, openSheetCount } from './ui/widgets';
 
 /** While the AR data download is in state 'error' and the app is visible, try again this often. */
 const ASSET_SLOW_RETRY_MS = 90_000;
+
+/** Pings in quick succession after connecting or waking up, so that the clock is good before a match starts. */
+const CLOCK_PINGS = 4;
+const CLOCK_PING_GAP_MS = 200;
 
 /** Elements whose taps get the UI click sound + a light haptic (the game screen has its own feedback). */
 const TAP_FEEDBACK_SELECTOR = '.ui-btn, .ui-iconbtn, .ui-seg__opt, .ui-switch__input, .lobby-code, .lobby-player__kick';
@@ -199,11 +204,26 @@ function boot(): void {
   // Motion sensors for practice drones (ADR-0031): listening starts with practice, never before.
   const motion = createBrowserMotionSensor();
 
+  // Server time of performance.now() readings, for comparing movement in a public place (ADR-0044).
+  const clock = new ClockSync();
+  const syncClock = (): void => {
+    for (let i = 1; i <= CLOCK_PINGS; i++) window.setTimeout(() => conn.ping(), i * CLOCK_PING_GAP_MS);
+  };
+  conn.onMessage((msg) => {
+    if (msg.t !== 'pong') return;
+    const at = performance.now();
+    clock.add(at - (Date.now() - msg.clientTime), msg.serverTime, at);
+  });
+  conn.onStatus((s) => {
+    if (s === 'open') syncClock();
+  });
+
   const ctx: ShellContext = {
     conn: appConn,
     store,
     camera,
     motion,
+    clock,
     orientation,
     ensureVision,
     sfx,
@@ -328,7 +348,10 @@ function boot(): void {
     // An app in the background can be killed without another event: remember now when the server was last heard.
     if (document.visibilityState === 'hidden') store.stampSession();
     if (document.visibilityState === 'visible') {
+      // While the phone slept its clocks may have stopped.
+      clock.reset();
       conn.nudge();
+      syncClock();
       if (assets.snapshot.state === 'error') retryAssets();
       // A home-screen app is mostly resumed, not reloaded: look for a new version now (ADR-0028).
       updates?.check();

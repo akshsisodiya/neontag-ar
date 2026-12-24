@@ -334,6 +334,40 @@ describe('Connection', () => {
     expect(conn.status).toBe('open');
   });
 
+  it('ping() keeps the backoff when sockets open and close at once', () => {
+    const attempts = (pings: boolean): number => {
+      const { conn, sockets } = setup();
+      // The extra clock pings of main.ts.
+      if (pings) conn.onStatus((s) => {
+        if (s === 'open') for (let i = 1; i <= 4; i++) setTimeout(() => conn.ping(), i * 200);
+      });
+      conn.connect();
+      let seen = 0;
+      for (let t = 0; t < 60_000; t += 50) {
+        vi.advanceTimersByTime(50);
+        if (sockets.length > seen) {
+          const s = sockets[seen++];
+          s.open();
+          setTimeout(() => s.serverClose(), 50);
+        }
+      }
+      conn.close();
+      return sockets.length;
+    };
+    expect(attempts(true)).toBe(attempts(false));
+    expect(attempts(true)).toBeLessThan(15);
+  });
+
+  it('ping() asks an open socket for the time, and does nothing without one', () => {
+    const { conn, sockets, last } = setup();
+    conn.ping();
+    expect(sockets).toHaveLength(0);
+    conn.connect();
+    last().open();
+    conn.ping();
+    expect(last().sentMessages().map((m) => m.t)).toEqual(['ping', 'ping']);
+  });
+
   it('nudge() pings an open socket immediately', () => {
     const { conn, last } = setup();
     conn.connect();

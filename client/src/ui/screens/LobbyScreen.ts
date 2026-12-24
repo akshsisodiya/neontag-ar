@@ -6,7 +6,8 @@ import { isLegacyClient } from '../../game/targeting';
 import type { PlayerState, RoomSnapshot } from '../../../../shared/protocol';
 import type { Screen } from '../../types';
 import { Disposer, copyText, h, icon, setClass, setText } from '../dom';
-import { durationLabel, inviteUrl, killLimitLabel, outfitScanMatters, settingsSummary, startBlockReason, unscannedWarning, withPendingSettings, type PendingSettings } from '../format';
+import { confirmedByTapOnly, durationLabel, inviteUrl, killLimitLabel, outfitScanMatters, placeLabel, placeRule, settingsSummary, startBlockReason, unscannedWarning, withPendingSettings, type PendingSettings } from '../format';
+import { MOTION_WHY, askMotion, motionRefused } from '../motionConsent';
 import { qrSvg } from '../qr';
 import { connectionChip, type ShellContext } from '../shell';
 import { button, confirmSheet, iconButton, segmented, setButtonLabel, type Segmented, type SheetHandle } from '../widgets';
@@ -17,6 +18,13 @@ const KICK_ARM_MS = 3000;
 const START_LOCK_MS = 2000;
 /** A host's settings tap is shown this long while its snapshot is on the way (then the room's value wins again). */
 const SETTING_PENDING_MS = 2500;
+/** How often the lobby looks whether the motion sensors deliver: until the first answer, and afterwards (a phone at rest sends nothing). */
+const MOTION_PROBE_MS = 200;
+const MOTION_WATCH_MS = 1000;
+/** After this long the host's phone has reported its sensors, if it has any. */
+const HOST_SETTLED_MS = 4000;
+/** The room's word on this phone's movement is corrected at most this often; own Ready taps count as true for as long. */
+const MOTION_REPORT_MS = 2500;
 
 interface Row {
   el: HTMLLIElement;
@@ -31,6 +39,8 @@ interface Row {
   offline: HTMLElement;
   /** An old app version in a room with bonus targets (ADR-0034). */
   legacy: HTMLElement;
+  /** Public place: no movement from this phone, the others confirm the player by tap (ADR-0044). */
+  tap: HTMLElement;
   ready: HTMLElement;
   kick: HTMLButtonElement;
   kickArmed: ReturnType<typeof setTimeout> | null;
@@ -114,11 +124,24 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
         },
       });
       teamSeg.el.classList.add('lobby-teamseg');
+      // Public place (ADR-0044): what this phone sends and why, before it asks. "Allow" also helps the host, who has no Ready.
+      const motionText = h('p', { class: 'ui-note', testid: 'lobby-motion-text' });
+      const motionBtn = button('Allow', { variant: 'ghost', small: true, testid: 'lobby-motion-allow' });
+      motionBtn.addEventListener('click', () => {
+        // FIRST statement: iOS asks only inside a tap.
+        void askMotion(ctx, true).then(() => {
+          if (gone) return;
+          if (ctx.motion.permission === 'denied') ctx.toast('Motion access stays off. To be asked again, close the game and open it once more.');
+          probeMotion();
+        });
+      });
+      const motionBox = h('div', { class: 'lobby-me__motion', hidden: true, testid: 'lobby-motion' }, motionText, motionBtn);
       const meCard = h(
         'section',
         { class: 'ui-card lobby-me' },
         h('div', { class: 'lobby-me__outfit' }, mySwatch, h('div', { class: 'lobby-me__text' }, h('div', { class: 'ui-kicker', text: 'Your outfit' }), myOutfitText), scanBtn),
         teamSeg.el,
+        motionBox,
       );
 
       // --- settings -----------------------------------------------------------------------------------------
@@ -149,6 +172,7 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
       };
       // The match length is not in the Edit panel: it has its own card up front (issue #53).
       const segs = {
+        place: seg('place', 'Place', SETTINGS_OPTIONS.place, placeLabel),
         mode: seg('mode', 'Mode', SETTINGS_OPTIONS.mode, (v) => (v === 'teams' ? 'Teams' : 'Free for all')),
         killLimit: seg('killLimit', 'Kill limit', SETTINGS_OPTIONS.killLimit, (v) => (v === 0 ? 'None' : String(v))),
         maxHealth: seg('maxHealth', 'Health', SETTINGS_OPTIONS.maxHealth, (v) => `${v}`),
@@ -168,6 +192,7 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
       const hostControls = h('div', { class: 'lobby-settings__grid', attrs: { id: 'lobby-settings-controls' } }, ...Object.values(segs).map((s) => s.el), bonusSeg.el);
       const summary = h('ul', { class: 'lobby-settings__chips', testid: 'lobby-settings-summary' });
       const settingsNote = h('p', { class: 'ui-note' });
+      const placeNote = h('p', { class: 'ui-note', testid: 'lobby-place-note' });
       // The host edits in a collapsible panel so the lobby stays short on phones.
       let editing = false;
       const editBtn = button('Edit', { variant: 'ghost', small: true, icon: 'settings', testid: 'lobby-settings-edit' });
@@ -182,6 +207,7 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
         h('div', { class: 'lobby-section' }, h('h2', { class: 'lobby-section__title', text: 'Match settings' }), editBtn),
         summary,
         hostControls,
+        placeNote,
         settingsNote,
       );
 
@@ -216,21 +242,26 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
       );
 
       // --- footer -------------------------------------------------------------------------------------------
-      // Bonus targets are world-locked with the motion sensors: iOS asks only inside a tap, so Ready / Start ask
-      // first thing (ADR-0034, A8). Denied or never asked: the targets float on screen instead.
-      const askMotion = (): void => {
-        if (store.room?.settings.bonuses && ctx.motion.needsGesture) void ctx.motion.request().catch(() => undefined);
+      // The motion sensors hold bonus targets in the room (ADR-0034, A8) and let the others recognise this player in a public
+      // place (ADR-0044). iOS asks only inside a tap, so Ready / Start ask first thing. Denied or never asked: the targets float
+      // on screen and the others confirm by tap.
+      const askOnTap = (): void => {
+        const s = store.room?.settings;
+        if (s && (s.bonuses || s.place === 'public')) void askMotion(ctx).then(probeMotion);
       };
       const readyBtn = button('Ready', { variant: 'good', icon: 'check', testid: 'lobby-ready', lockLandscape: true });
       readyBtn.addEventListener('click', () => {
-        askMotion();
+        askOnTap();
         const me = store.me();
-        if (me && !conn.send({ t: 'ready', ready: !me.ready })) ctx.toast('Not connected — try again in a moment', 'error');
+        if (!me) return;
+        const ready = !me.ready;
+        if (conn.send({ t: 'ready', ready })) readyTap = { ready, until: Date.now() + MOTION_REPORT_MS };
+        else ctx.toast('Not connected — try again in a moment', 'error');
       });
       const startBtn = button('Start match', { variant: 'primary', icon: 'play', testid: 'lobby-start', lockLandscape: true });
       let startLockedUntil = 0;
       startBtn.addEventListener('click', () => {
-        askMotion();
+        askOnTap();
         if (Date.now() < startLockedUntil) return;
         if (!conn.send({ t: 'start' })) {
           ctx.toast('Not connected — try again in a moment', 'error');
@@ -257,6 +288,68 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
         h('div', { class: 'lobby-grid' }, h('div', { class: 'lobby-col' }, invite, footer, settingsCard, tip), h('div', { class: 'lobby-col' }, lengthCard, players, meCard, resultsBtn)),
       );
       root.append(view);
+
+      // --- movement of this phone (public place) ------------------------------------------------------------
+      /** Whether the sensors deliver and may be used; null = not known yet. */
+      let motionWorks: boolean | null = null;
+      let probing = false;
+      let gone = false;
+      d.add(() => (gone = true));
+      let reportedAt = -Infinity;
+      const openedAt = Date.now();
+      /** A Ready tap whose snapshot may still be on the way: a report must not undo it. */
+      let readyTap: { ready: boolean; until: number } | null = null;
+
+      /**
+       * Starts the sensors where no tap is needed and keeps looking whether they deliver: a phone that lies on a table may send
+       * nothing until somebody picks it up. Once seen, they count as working.
+       */
+      function probeMotion(): void {
+        if (gone || probing || store.room?.settings.place !== 'public' || (ctx.motion.needsGesture && !motionRefused(ctx))) return;
+        probing = true;
+        const refused = motionRefused(ctx);
+        if (!refused) ctx.motion.start();
+        const { state } = ctx.motion;
+        const works = refused ? false : state === 'active' || (state === 'pending' ? motionWorks : motionWorks === true);
+        if (works !== true || refused) {
+          d.timeout(() => {
+            probing = false;
+            probeMotion();
+          }, works === null ? MOTION_PROBE_MS : MOTION_WATCH_MS);
+        } else probing = false;
+        if (works === motionWorks) return;
+        motionWorks = works;
+        render();
+      }
+
+      /** Tells the room when it has the wrong idea about this phone. */
+      function reportMotion(me: PlayerState): void {
+        // Behind a Start the match has begun: there the data itself tells.
+        if (store.room?.phase !== 'lobby' || Date.now() < startLockedUntil) return;
+        if (motionWorks === null || (me.motion === 'ok') === motionWorks || Date.now() - reportedAt < MOTION_REPORT_MS) return;
+        const ready = readyTap && Date.now() < readyTap.until ? readyTap.ready : me.ready;
+        if (!conn.send({ t: 'ready', ready, motion: motionWorks })) return;
+        reportedAt = Date.now();
+        d.timeout(render, MOTION_REPORT_MS + 50);
+      }
+
+      function renderMotion(room: RoomSnapshot, me: PlayerState | null): void {
+        const open = room.settings.place === 'public';
+        motionBox.hidden = !open;
+        if (!open || !me) return;
+        const refused = motionRefused(ctx);
+        setText(
+          motionText,
+          refused
+            ? 'This phone shares no movement: the others confirm you with a tap. You can play as usual.'
+            : motionWorks === false
+              ? `No movement seen from this phone yet. Without it the others confirm you with a tap. ${MOTION_WHY}`
+              : MOTION_WHY,
+        );
+        motionBtn.hidden = !(ctx.motion.needsGesture || refused);
+        probeMotion();
+        reportMotion(me);
+      }
 
       // --- helpers ------------------------------------------------------------------------------------------
       let qrFor = '';
@@ -310,7 +403,7 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
         setText(count, `${room.players.length}/${MAX_PLAYERS}`);
         const nReady = room.players.filter((p) => p.ready).length;
         setText(readyCount, `${nReady} ready`);
-        const w = unscannedWarning(room.players);
+        const w = unscannedWarning(room.players, room.settings.place);
         warn.hidden = !w;
         if (w) setText(warn, w);
 
@@ -328,6 +421,7 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
         teamSeg.el.hidden = !teams;
         if (teams && me && me.team !== null) teamSeg.set(me.team);
         teamSeg.setDisabled(!online);
+        renderMotion(room, me ?? null);
 
         // Settings
         if (!host) editing = false;
@@ -356,6 +450,7 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
           summary.dataset.value = chips;
           summary.replaceChildren(...settingsSummary(settings).map((t) => h('li', { class: 'ui-chip', text: t })));
         }
+        setText(placeNote, placeRule(settings.place));
         const rule = matchRule(settings, teams);
         setText(settingsNote, host ? rule : `${rule} Only the host (${store.player(room.hostId)?.name ?? '—'}) can change the settings.`);
 
@@ -414,6 +509,7 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
           outfitText,
           offline: h('span', { class: 'ui-tag ui-tag--off', text: 'Offline' }),
           legacy: h('span', { class: 'ui-tag ui-tag--warn', text: 'Update app · no bonuses', testid: 'lobby-player-legacy', attrs: { title: 'This player runs an older app version: no bonus targets for them' } }),
+          tap: h('span', { class: 'ui-tag ui-tag--off', text: 'Confirm by tap', testid: 'lobby-player-tap', attrs: { title: 'This phone shares no movement: tap FIRE at “name?” to confirm the player' } }),
           ready: h('span', { class: 'lobby-player__ready', testid: 'lobby-player-ready' }),
           kick,
           kickArmed: null,
@@ -421,7 +517,7 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
         row.el.dataset.playerId = id;
         row.el.append(
           row.avatar,
-          h('div', { class: 'lobby-player__main' }, h('div', { class: 'lobby-player__line' }, row.name, row.crown, row.you), h('div', { class: 'lobby-player__meta' }, row.team, row.outfit, row.offline, row.legacy)),
+          h('div', { class: 'lobby-player__main' }, h('div', { class: 'lobby-player__line' }, row.name, row.crown, row.you), h('div', { class: 'lobby-player__meta' }, row.team, row.outfit, row.offline, row.legacy, row.tap)),
           row.ready,
           kick,
         );
@@ -465,6 +561,7 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
         row.offline.hidden = p.connected;
         const isHostRow = room.hostId === p.id;
         row.legacy.hidden = !(room.settings.bonuses && isLegacyClient(p));
+        row.tap.hidden = !confirmedByTapOnly(p, room, Date.now() - openedAt >= HOST_SETTLED_MS);
         setText(row.ready, isHostRow ? 'Host' : p.ready ? 'Ready' : 'Not ready');
         setClass(row.ready, 'is-host', isHostRow);
         row.kick.hidden = !host || isMe;
@@ -473,11 +570,14 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
       }
 
       render();
+      d.timeout(render, HOST_SETTLED_MS + 50);
       d.add(store.subscribe(render));
       d.add(conn.onStatus(render));
       d.add(() => {
         for (const row of rows.values()) if (row.kickArmed) clearTimeout(row.kickArmed);
         rows.clear();
+        // The game screen starts them again.
+        if (motionWorks !== null || probing) ctx.motion.stop();
       });
     },
 

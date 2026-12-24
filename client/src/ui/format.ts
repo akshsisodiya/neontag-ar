@@ -1,6 +1,6 @@
 // Pure formatting / derivation helpers for the lobby and results screens (unit-tested).
 
-import { KILL_POINTS, MIN_PLAYERS_TO_START, TEAM_NAMES, type GameSettings, type TeamId } from '../../../shared/constants';
+import { KILL_POINTS, MIN_PLAYERS_TO_START, MOTION_PROTOCOL_VERSION, TEAM_NAMES, type GameSettings, type Place, type TeamId } from '../../../shared/constants';
 import type { EndReason, MatchResults, PlayerState, RoomSnapshot } from '../../../shared/protocol';
 import { accuracy } from '../../../shared/rules';
 
@@ -17,13 +17,34 @@ export function modeLabel(mode: GameSettings['mode']): string {
   return mode === 'teams' ? 'Teams' : 'Free for all';
 }
 
+export function placeLabel(place: Place): string {
+  return place === 'private' ? 'Only players here' : 'Public place';
+}
+
+/** What the place means for the match, in one line (lobby). */
+export function placeRule(place: Place): string {
+  return place === 'private'
+    ? 'Only players here: names appear by outfit colour alone.'
+    : 'Public place: a name appears when the person moves like that player’s phone, or when you confirm “Anna?” with FIRE. Shots at anybody else do not count.';
+}
+
+/**
+ * Public place: this player's phone gives no movement, so the others confirm them by tap. Only said once it is known: after
+ * Ready, after a match, or for an app that cannot send it. The host has no Ready: `hostSettled` = in the lobby long enough for the
+ * phone to have found out.
+ */
+export function confirmedByTapOnly(p: PlayerState, room: RoomSnapshot, hostSettled = true): boolean {
+  if (room.settings.place !== 'public' || p.motion === 'ok') return false;
+  return p.ready || (p.id === room.hostId && hostSettled) || room.results !== null || (p.protocol ?? 1) < MOTION_PROTOCOL_VERSION;
+}
+
 /**
  * Short read-only summary of the lobby's "Match settings" card. The match length is not in it: the lobby shows it
  * up front in its own card (issue #53).
  */
 export function settingsSummary(s: GameSettings): string[] {
   const limit = s.bonuses && s.killLimit > 0 ? `${s.killLimit * KILL_POINTS} points` : killLimitLabel(s.killLimit);
-  return [modeLabel(s.mode), limit, `${s.maxHealth} HP`, `${s.respawnSec}s respawn`, s.bonuses ? 'Bonus targets' : 'No bonuses'];
+  return [placeLabel(s.place), modeLabel(s.mode), limit, `${s.maxHealth} HP`, `${s.respawnSec}s respawn`, s.bonuses ? 'Bonus targets' : 'No bonuses'];
 }
 
 /** Host taps the lobby shows before the server's snapshot confirms them: the value and until when (ms) to trust it. */
@@ -85,11 +106,13 @@ export function outfitScanMatters(playerCount: number): boolean {
 }
 
 /** Players who have not scanned their outfit, when that matters. */
-export function unscannedWarning(players: readonly PlayerState[]): string | null {
+export function unscannedWarning(players: readonly PlayerState[], place: Place = 'private'): string | null {
   if (!outfitScanMatters(players.length)) return null;
   const missing = players.filter((p) => !p.signature).length;
   if (missing === 0) return null;
-  return `${missing} of ${players.length} players still need to scan their outfit — the game tells players from other people by their clothes.`;
+  const who = `${missing} of ${players.length} players still need to scan their outfit`;
+  if (place === 'public') return `${who} — without it the game can only guess and ask who somebody is: FIRE for yes, ✕ for the next name.`;
+  return `${who} — the game tells players from other people by their clothes.`;
 }
 
 /** Why the match ended. With bonus targets the kill limit is a score limit (the wire keeps 'kill_limit', ADR-0034). */

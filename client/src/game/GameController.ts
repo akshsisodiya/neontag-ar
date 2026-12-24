@@ -13,9 +13,14 @@
 // on screen away from people. A shot aimed at it (a person always wins the aim) is a claim: `sendShot(seq, weapon,
 // null, id)`. Rewards come back as bonus_claimed: the bonus weapon is granted to WeaponState, the shield and points
 // are shown in the HUD panels.
+//
+// Public place (ADR-0044): colours only suggest a name. It appears when the person moves like that player's phone (MovementLink feeds
+// IdentityResolver) or when the user confirms "Anna?" with a press on FIRE, which then does not shoot (ConfirmPrompt). A person without
+// a name is aimed at, but never handed to the FxEngine: nothing is drawn on strangers.
 
 import { BONUS_WEAPONS, SHIELD_MS } from '../../../shared/constants';
-import type { AnyWeaponId, HitZone } from '../../../shared/constants';
+import type { AnyWeaponId, HitZone, Place } from '../../../shared/constants';
+import { MOTION_BATCH_MS, MOTION_SAMPLE_MS } from '../../../shared/motionWire';
 import type { BodyAnchor, PlayerState, RespawnEvent, RoomSnapshot, ShieldState, ShotEvent, SpecialWeaponState } from '../../../shared/protocol';
 import { isBonusWeaponId, weaponDef } from '../../../shared/rules';
 import { buildBody, wireAnchor } from '../ar/BodyModel';
@@ -40,6 +45,7 @@ import { Tracker } from '../ar/Tracker';
 import { Viewport } from '../ar/Viewport';
 import { FxEngine } from '../fx/FxEngine';
 import { fontsReady } from '../ui/fonts';
+import { askMotion, motionRefused, willAskMotion } from '../ui/motionConsent';
 import type {
   ActiveBonus,
   AppContext,
@@ -65,11 +71,13 @@ import type {
 import { FULL_FRAME, LM } from '../types';
 import { BonusClaimTracker, specialToResume } from './bonusClaim';
 import { BONUS_RADIUS_M, BonusTarget, bonusDistance, bonusWinsAim, createAvoidBoxes, pushAvoidBox } from './bonusTarget';
+import { ConfirmPrompt, type PromptTarget } from './confirmPrompt';
 import { Disposer, h } from './dom';
 import { createDroneBody, buildDroneBody } from './droneBody';
 import { createPose, isDroneHittable, DRONE_COLOR, DRONE_COUNT, DRONE_MAX_HEALTH, DRONE_RADIUS_M, DroneField, type DroneView } from './drones';
 import { Hud, type FireState, type HudView, type MotionHudView } from './Hud';
 import { cameraHelp, countdownText, detectPlatform, lowHealthIntensity, practiceShieldNote, rewardText, secondsLeft, weaponName } from './hudFormat';
+import { MovementLink } from './movementLink';
 import { ConfirmDialog, ErrorOverlay, LoadingOverlay, MenuSheet, type MenuItem } from './overlays';
 import { createPointer, edgePointer } from './pointers';
 import { PracticeAuthority, type PracticeBonusOptions } from './PracticeAuthority';
@@ -150,6 +158,16 @@ export interface GameDebugState {
   rewards: { shield: ShieldState | null; special: SpecialWeaponState | null; bonusPoints: number; bonusClaims: number; weaponSpecial: string | null };
   /** Bonus targets are on for this match / practice session. */
   bonuses: boolean;
+  /** Room setting (null in practice), what the crosshair shows and the person FIRE would confirm (ADR-0044). */
+  place: Place | null;
+  crosshair: string;
+  prompt: { trackId: number; playerId: string } | null;
+  /** The named person whose name ✕ would take back. */
+  undo: { trackId: number; playerId: string } | null;
+  /** Targets the FxEngine draws something on. */
+  drawn: number;
+  /** Movement batches sent and received in this match. */
+  movement: { sent: number; received: number } | null;
   /**
    * Practice drones (ADR-0031): 'motion' = world-locked with the motion sensors this frame; 'fallback' = moving on
    * screen (no sensor events, front camera); 'denied' = the permission was refused; 'pending' = waiting for the
@@ -227,6 +245,11 @@ type VisionState = 'idle' | 'loading' | 'ok' | 'error';
 const PRACTICE_COLOR = '#8FD3CA';
 const UNKNOWN_COLOR = '#E5867A';
 const HUD_INTERVAL_MS = 100;
+/** After a reload an iPhone needs one tap to deliver motion again: try this often at most. */
+const MOTION_TAP_TRIES = 3;
+/** Public place: a name can be taken back (✕) this long after a YES, and whenever its person is aimed at without shooting for a while. */
+const UNDO_MS = 5000;
+const UNDO_REST_MS = 3000;
 const GO_SHOW_MS = 900;
 const MAX_PENDING = 64;
 const PENDING_TTL_MS = 10_000;
@@ -320,10 +343,22 @@ export class GameController {
   private candidates: IdentityCandidate[] = [];
   private readonly slots = new Map<number, TrackSlot>();
   private targets: RenderTarget[] = [];
+  /** What the FxEngine gets: in a public place without the people who have no name. */
+  private readonly drawn: RenderTarget[] = [];
   private bodies: Array<BodyShapes | null> = [];
   /** Draw layer per target (0 = a person in the camera image, 1 = a practice drone drawn over it): aim tie-break. */
   private readonly layers: number[] = [];
   private lastTracks: Track[] = [];
+  // Public place (ADR-0044).
+  private readonly movement: MovementLink | null;
+  private readonly prompt = new ConfirmPrompt();
+  private promptReady = false;
+  private place: Place | null = null;
+  /** The last YES. */
+  private confirmed: { trackId: number; at: number } | null = null;
+  /** The aimed person with a name that ✕ would take back. */
+  private undo: PromptTarget | null = null;
+  private motionTapsLeft = MOTION_TAP_TRIES;
   private aim: AimResult | null = null;
   private zoom = 1;
   private seq = 0;
@@ -437,8 +472,10 @@ export class GameController {
       const practice = new PracticeAuthority({ bonus });
       this.practice = practice;
       this.authority = practice;
+      this.movement = null;
     } else {
       this.practice = null;
+      this.movement = new MovementLink(ctx.motion, ctx.clock, (batch) => ctx.conn.send({ t: 'motion', ...batch }), undefined, () => motionRefused(ctx));
       this.authority = {
         sendShot: (seq, weapon, hit, bonus) => {
           this.ctx.conn.send(bonus !== undefined ? { t: 'shot', seq, weapon, hit, bonus } : { t: 'shot', seq, weapon, hit });
@@ -478,6 +515,7 @@ export class GameController {
       exit: () => this.exitPractice(),
       motion: () => this.motionTapped(),
       recenter: () => this.recenterDrones(),
+      dismiss: () => this.dismissPrompt(),
     });
     const exitLabel = this.mode === 'practice' ? 'Exit practice' : 'Leave match';
     this.loading = new LoadingOverlay('Starting AR', exitLabel, () => this.exitRequested());
@@ -514,9 +552,11 @@ export class GameController {
     this.reducedMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
     // Online bonus targets are world-locked with the motion sensors when they run (iOS asked in the lobby).
     if (this.practice ? this.practice.bonusesEnabled : this.ctx.store.room?.settings.bonuses) this.startMotion();
+    if (this.movement) this.bindMovement(this.movement);
     this.installDebug();
 
     // Reflect the current room state immediately (countdown, death, etc.).
+    this.syncPlace();
     this.refreshCandidates();
     this.prevPhase = null;
 
@@ -585,8 +625,7 @@ export class GameController {
       // next frame; maybeRun() below moves detection onto it.
       this.appliedTransform = '';
       // New camera stream: old tracks belong to the previous stream.
-      this.tracker.reset();
-      this.identity.reset();
+      this.forgetPeople();
     } catch (err) {
       if (this.disposed) return;
       this.cameraState = 'error';
@@ -655,7 +694,122 @@ export class GameController {
     if (this.disposed || this.paused) return;
     this.tracker.update(frame);
     this.detections++;
+    if (this.movement && this.place === 'public') this.movement.addFrame(frame, this.tracker.tracks(performance.now()));
   };
+
+  /** Nobody in view is known any more (new camera stream, the page was hidden). */
+  private forgetPeople(): void {
+    this.tracker.reset();
+    this.identity.reset();
+    this.movement?.reset();
+    this.prompt.clear();
+    this.confirmed = null;
+  }
+
+  // =========================================================================================================
+  // Public place (ADR-0044)
+  // =========================================================================================================
+
+  private bindMovement(link: MovementLink): void {
+    this.d.add(link.listen(window));
+    const samples = setInterval(() => {
+      if (this.place === 'public' && !this.paused) link.sample(this.sharesMovement());
+    }, MOTION_SAMPLE_MS);
+    const batches = setInterval(() => {
+      if (this.sharesMovement()) link.flush();
+    }, MOTION_BATCH_MS);
+    this.d.add(() => {
+      clearInterval(samples);
+      clearInterval(batches);
+    });
+    this.d.add(
+      this.ctx.conn.onMessage((msg) => {
+        if (msg.t !== 'motions' || this.place !== 'public' || this.paused) return;
+        link.receive(msg.from, (id) => this.candidates.some((c) => c.playerId === id));
+      }),
+    );
+    // iPhone after a reload during a match: the permission is there, but only a tap brings it back.
+    this.d.on(
+      this.root,
+      'click',
+      () => {
+        if (this.place !== 'public' || this.motionTapsLeft <= 0 || !willAskMotion(this.ctx)) return;
+        this.motionTapsLeft--;
+        void askMotion(this.ctx);
+      },
+      { capture: true },
+    );
+  }
+
+  /** This phone's movement leaves it only during a match (and its countdown) in a public place. */
+  private sharesMovement(): boolean {
+    const phase = this.ctx.store.room?.phase;
+    return this.place === 'public' && !this.paused && (phase === 'countdown' || phase === 'playing') && this.ctx.conn.status === 'open';
+  }
+
+  /** Follows the room setting; the host can change it between matches. */
+  private syncPlace(): void {
+    const place = this.room()?.settings.place;
+    if (!place || place === this.place) return;
+    this.place = place;
+    this.identity.setPlace(place);
+    this.identity.setMovement(place === 'public' ? (this.movement?.evidence ?? null) : null);
+    this.movement?.reset();
+    this.prompt.clear();
+    if (place === 'public') this.startMotion();
+  }
+
+  /** Whether FIRE would confirm somebody ("Anna?"), after the aim of this frame is known. */
+  private updatePrompt(now: number, room: RoomSnapshot | null): void {
+    const { prompt } = this;
+    const before = prompt.current;
+    const beforeUndo = this.undo;
+    this.undo = null;
+    const running = room?.phase === 'countdown' || room?.phase === 'playing';
+    if (this.place !== 'public' || !running || this.dead || this.menu.isOpen || this.confirm.isOpen || this.ctx.orientation.blocked || this.bonusAim) prompt.clear();
+    else if (!this.aim) prompt.away(now);
+    else {
+      const t = this.targets[this.aim.index];
+      const id = t.label ? null : this.identity.candidate(t.trackId);
+      if (t.label && this.canUndo(t.trackId, now)) this.undo = { trackId: t.trackId, playerId: t.label.playerId };
+      if (id !== null && this.ctx.store.player(id)) prompt.aim(t.trackId, id, now);
+      else prompt.clear();
+    }
+    const ready = prompt.ready(now);
+    if (prompt.current !== before || this.undo?.playerId !== beforeUndo?.playerId || ready !== this.promptReady) this.hudDirty = true;
+    this.promptReady = ready;
+  }
+
+  private canUndo(trackId: number, now: number): boolean {
+    if (this.confirmed?.trackId === trackId && now - this.confirmed.at < UNDO_MS) return true;
+    return this.prompt.restedFor(now) >= UNDO_REST_MS;
+  }
+
+  /** The press that answers "Anna?": no shot, no ammo. When the person changed meanwhile, nothing happens at all. */
+  private confirmPerson(p: PromptTarget): void {
+    if (this.identity.confirmByTap(p.trackId, p.playerId)) {
+      this.confirmed = { trackId: p.trackId, at: performance.now() };
+      this.play('ui_tap');
+      this.ctx.haptics.pulse('tap');
+    }
+    this.hudDirty = true;
+  }
+
+  /** ✕: not this player. Answers the question, or takes back the name of the aimed person. */
+  private dismissPrompt(): void {
+    const p = this.prompt.current ?? this.undo;
+    if (!p) return;
+    this.undo = null;
+    this.identity.dismiss(p.trackId, p.playerId);
+    this.prompt.clear();
+    this.play('ui_tap', 0.6);
+    this.ctx.haptics.pulse('tap');
+    this.hudDirty = true;
+  }
+
+  private playerName(p: PromptTarget | null): string | null {
+    return p ? (this.ctx.store.player(p.playerId)?.name ?? null) : null;
+  }
 
   private updateOverlays(): void {
     if (this.disposed || !this.mounted) return;
@@ -727,8 +881,7 @@ export class GameController {
   private resume(): void {
     if (!this.paused || this.disposed) return;
     this.paused = false;
-    this.tracker.reset();
-    this.identity.reset();
+    this.forgetPeople();
     // The sensor's yaw reference may have moved while hidden: drop old samples. Drones keep their place on screen
     // while the sensor restarts (screen mode) and are re-expressed in the new frame once samples flow (ADR-0031).
     if (this.motionStarted) this.ctx.motion.clearSamples();
@@ -815,7 +968,7 @@ export class GameController {
     );
   }
 
-  /** Desktop shortcuts: Space/Enter fire, R reload, Q switch, E/Z scope, Esc menu. */
+  /** Desktop shortcuts: Space/Enter fire, R reload, Q switch, E/Z scope, X "not Anna", Esc menu. */
   private onKey(e: KeyboardEvent, down: boolean): void {
     const t = e.target as HTMLElement | null;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
@@ -846,6 +999,7 @@ export class GameController {
     if (e.code === 'KeyR') this.reloadPressed();
     else if (e.code === 'KeyQ') this.switchPressed();
     else if (e.code === 'KeyE' || e.code === 'KeyZ') this.scopePressed();
+    else if (e.code === 'KeyX') this.dismissPrompt();
   }
 
   private applyHand(): void {
@@ -881,6 +1035,7 @@ export class GameController {
     this.d.add(
       store.subscribe(
         guard(() => {
+          this.syncPlace();
           this.refreshCandidates();
           this.hudDirty = true;
         }),
@@ -902,7 +1057,9 @@ export class GameController {
     const prev = this.candidates;
     const same =
       next.length === prev.length && next.every((c, i) => c.playerId === prev[i].playerId && c.signature === prev[i].signature);
-    if (!same) this.candidates = next;
+    if (same) return;
+    this.candidates = next;
+    this.movement?.evidence.setPlayers(next.map((c) => c.playerId));
   }
 
   private myId(): string | null {
@@ -1234,7 +1391,10 @@ export class GameController {
     if (f.active && this.bonusOnScreen && v.state !== 'fizzle' && f.hittable(serverNow) && !this.dead) {
       dist = bonusDistance(v.x, v.y, v.size, W / 2, H / 2);
     }
-    this.bonusAim = bonusWinsAim(dist, tol, this.aim ? this.aim.hit.distance : null);
+    // Public place: somebody without a name and without a question is no target, so they do not stand in the way.
+    const t = this.aim ? this.targets[this.aim.index] : null;
+    const person = this.aim && t && (this.place !== 'public' || t.label || this.identity.candidate(t.trackId) !== null) ? this.aim.hit.distance : null;
+    this.bonusAim = bonusWinsAim(dist, tol, person);
     v.aimed = this.bonusAim;
   }
 
@@ -1341,11 +1501,18 @@ export class GameController {
   private fireDown(): void {
     if (this.disposed || this.menu.isOpen || this.confirm.isOpen || this.ctx.orientation.blocked) return;
     const now = performance.now();
+    // The one place every way to fire goes through (button, mouse, keyboard). The trigger stays up: holding does not shoot.
+    const person = this.prompt.press(now);
+    if (person) {
+      this.confirmPerson(person);
+      return;
+    }
     this.weapon.setEnabled(this.firingAllowed());
     this.handleWeaponEvents(this.weapon.pressTrigger(now), now);
   }
 
   private fireUp(): void {
+    this.prompt.release(performance.now());
     this.weapon.releaseTrigger();
   }
 
@@ -1655,7 +1822,10 @@ export class GameController {
     const me = this.me();
     const myId = this.myId();
     if (this.practice) this.practice.syncTracks(tracks);
-    else this.identity.update(tracks, this.candidates, now);
+    else {
+      if (this.place === 'public') this.movement?.step(now);
+      this.identity.update(tracks, this.candidates, now);
+    }
     this.buildTargets(tracks, room, me, myId, serverNow);
     // Whenever bonuses are on (not only while a target is live): a new target is placed beside the current heading.
     if (this.drones || this.bonusesOn()) this.updateView(now, W, H);
@@ -1668,6 +1838,7 @@ export class GameController {
     this.aim = pickAimedTarget(this.bodies, { x: W / 2, y: H / 2 }, tol, this.layers);
     this.aimBonus(W, H, serverNow, tol);
     if (this.aim && !this.bonusAim) this.targets[this.aim.index].aimed = true;
+    this.updatePrompt(now, room);
 
     // Authority + self state.
     if (this.practice) this.practice.update();
@@ -1691,7 +1862,7 @@ export class GameController {
     // Effects.
     const hs = this.hudState;
     const aimedLabel = this.aim ? this.targets[this.aim.index].label : null;
-    hs.crosshair = this.dead ? 'idle' : this.bonusAim ? 'bonus' : crosshairState(!!this.aim, aimedLabel);
+    hs.crosshair = this.dead ? 'idle' : this.bonusAim ? 'bonus' : crosshairState(!!this.aim, aimedLabel, this.place ?? undefined);
     hs.weapon = this.weapon.weapon;
     hs.zoom = this.zoom;
     hs.reloading = this.weapon.reloadProgress(now);
@@ -1708,7 +1879,7 @@ export class GameController {
     hs.bonus = this.bonusVisual;
     hs.shield = this.myShieldLife(me, serverNow);
     hs.reducedMotion = this.reducedMotion;
-    this.fx.render(now, this.targets, hs);
+    this.fx.render(now, this.visibleTargets(), hs);
 
     // Low-health heartbeat (only touch the audio graph when the intensity changes noticeably).
     const lh = hs.lowHealth;
@@ -1731,6 +1902,14 @@ export class GameController {
       this.lastPruneAt = now;
       for (const [seq, p] of this.pending) if (now - p.at > PENDING_TTL_MS) this.pending.delete(seq);
     }
+  }
+
+  /** A stranger must not see a frame, a name or an effect on somebody else's screen: people without a name are left out. */
+  private visibleTargets(): RenderTarget[] {
+    if (this.place !== 'public') return this.targets;
+    this.drawn.length = 0;
+    for (const t of this.targets) if (t.label) this.drawn.push(t);
+    return this.drawn;
   }
 
   private buildTargets(
@@ -2024,7 +2203,8 @@ export class GameController {
     } else if (now < this.goUntil) {
       text = 'GO';
     }
-    this.hud.setCountdown(text);
+    const motion = this.place === 'public' ? this.ctx.motion.state : null;
+    this.hud.setCountdown(text, motion === 'active' || motion === 'pending');
   }
 
   private updateDeathOverlay(room: RoomSnapshot | null, me: PlayerState | null, serverNow: number): void {
@@ -2100,6 +2280,9 @@ export class GameController {
       bonusPoints: bonuses ? rewards.bonusPoints : null,
       bonusTimer,
       teamPoints: room && room.settings.mode === 'teams' && room.teamPoints ? room.teamPoints : null,
+      confirmName: this.playerName(this.prompt.current),
+      confirmReady: this.promptReady,
+      undoName: this.playerName(this.undo),
     };
   }
 
@@ -2264,8 +2447,14 @@ export class GameController {
         return { shield: r.shield, special: r.special, bonusPoints: r.bonusPoints, bonusClaims: r.bonusClaims, weaponSpecial: sp ? sp.weapon : null };
       })(),
       bonuses: this.bonusesOn(),
+      place: this.place,
+      crosshair: this.hudState.crosshair,
+      prompt: this.prompt.current,
+      undo: this.undo,
+      drawn: this.visibleTargets().length,
+      movement: this.movement ? { sent: this.movement.sent, received: this.movement.received } : null,
       practiceMotion: this.practiceMotion(),
-      motionState: this.drones ? this.ctx.motion.state : null,
+      motionState: this.drones || this.place === 'public' ? this.ctx.motion.state : null,
       fov: this.fovDeg,
       focal: round1(this.droneFocal),
       heading: { az: round1(this.droneView.headingAz), el: round1(this.droneView.headingEl) },

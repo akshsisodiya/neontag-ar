@@ -320,7 +320,7 @@ export function compareMotion(body: readonly BodySample[], phone: PhoneGrid, fro
   const len = (to - from) / blocks;
   const lags = Math.floor((opts.lagMaxMs - opts.lagMinMs) / opts.lagStepMs) + 1;
   const total = new Float64Array(lags);
-  let measured = 0, compared = 0, moved = 0;
+  let measured = 0, compared = 0, moved = 0, hands = false;
 
   for (let b = 0; b < blocks; b++) {
     const a = from + b * len;
@@ -330,15 +330,16 @@ export function compareMotion(body: readonly BodySample[], phone: PhoneGrid, fro
     if (rows.length < Math.max(4, (MIN_RATE * len) / 1000)) continue;
     const span = rows[rows.length - 1].t - rows[0].t;
     if (span < MIN_COVERAGE * len) continue;
-    const size = smoothSizes(rows);
+    const seen = seenCurves(rows);
     const lagScores = new Float64Array(lags);
-    let blockMoved = 0, usable = 0;
+    let blockMoved = 0, usable = 0, blind = true;
     for (let l = 0; l < lags; l++) {
       const lag = opts.lagMinMs + l * opts.lagStepMs;
-      const r = scoreBlock(rows, size, phone, lag, len / 1000, opts);
+      const r = scoreBlock(seen, phone, lag, len / 1000, opts);
       if (!r) continue;
       usable++;
       blockMoved = Math.max(blockMoved, r.moved);
+      if (r.hands) blind = false;
       lagScores[l] = r.score;
     }
     if (usable < lags) continue;
@@ -346,7 +347,8 @@ export function compareMotion(body: readonly BodySample[], phone: PhoneGrid, fro
     moved = Math.max(moved, blockMoved);
     if (blockMoved < opts.minMoveDeg) continue; // the phone rested: no evidence either way
     compared++;
-    for (let l = 0; l < lags; l++) total[l] += lagScores[l] - opts.blockPenalty;
+    if (!blind) hands = true;
+    for (let l = 0; l < lags; l++) total[l] += lessPenalty(lagScores[l], opts.blockPenalty, blind);
   }
   if (measured * 2 < blocks || measured === 0) return none('no_data');
   if (compared === 0) return none('still', moved);
@@ -354,11 +356,19 @@ export function compareMotion(body: readonly BodySample[], phone: PhoneGrid, fro
   for (let l = 1; l < lags; l++) if (total[l] > total[best]) best = l;
   return {
     status: 'compared',
-    score: total[best] - opts.lagPenalty,
+    score: lessPenalty(total[best], opts.lagPenalty, !hands),
     lagMs: opts.lagMinMs + best * opts.lagStepMs,
     movedDeg: moved,
     seconds: (compared * len) / 1000,
   };
+}
+
+/**
+ * The penalty for fitted values. Without a visible hand (`blind`: the person is seen from behind) it must not turn "nothing to see"
+ * into "does not fit".
+ */
+function lessPenalty(score: number, penalty: number, blind: boolean): number {
+  return blind ? Math.max(Math.min(score, 0), score - penalty) : score - penalty;
 }
 
 /** Median-free smoothing: average of the sizes within ±0.5 s. */
@@ -373,18 +383,45 @@ function smoothSizes(rows: readonly BodySample[]): Float64Array {
   return out;
 }
 
-function scoreBlock(rows: readonly BodySample[], size: Float64Array, phone: PhoneGrid, lag: number, seconds: number, opts: MatchOptions): { score: number; moved: number } | null {
-  const n = rows.length;
+/** The seen curves of a block in body sizes, and the line of sight: the same for every time offset. */
+interface Seen {
+  t: Float64Array;
+  cos: Float64Array;
+  sin: Float64Array;
+  leftX: Float64Array;
+  leftY: Float64Array;
+  rightX: Float64Array;
+  rightY: Float64Array;
+  shoulders: Float64Array;
+}
+
+function seenCurves(rows: readonly BodySample[]): Seen {
+  const size = smoothSizes(rows);
+  const curve = (get: (r: BodySample, i: number) => number): Float64Array => Float64Array.from(rows, get);
+  return {
+    t: curve((r) => r.t),
+    cos: curve((r) => Math.cos(r.ray * D2R)),
+    sin: curve((r) => Math.sin(r.ray * D2R)),
+    leftX: curve((r, i) => r.leftX / size[i]),
+    leftY: curve((r, i) => r.leftY / size[i]),
+    rightX: curve((r, i) => r.rightX / size[i]),
+    rightY: curve((r, i) => r.rightY / size[i]),
+    shoulders: curve((r, i) => r.shoulders / size[i]),
+  };
+}
+
+function scoreBlock(seen: Seen, phone: PhoneGrid, lag: number, seconds: number, opts: MatchOptions): { score: number; moved: number; hands: boolean } | null {
+  const n = seen.t.length;
   const e = new Float64Array(n), nn = new Float64Array(n), u = new Float64Array(n);
   let ok = 0;
   for (let i = 0; i < n; i++) {
-    const pos = (rows[i].t - lag - phone.from) / phone.stepMs;
+    const pos = (seen.t[i] - lag - phone.from) / phone.stepMs;
     const k = Math.floor(pos), f = pos - k;
     const E = phone.east[k] * (1 - f) + phone.east[k + 1] * f;
     const N = phone.north[k] * (1 - f) + phone.north[k + 1] * f;
     u[i] = phone.up[k] * (1 - f) + phone.up[k + 1] * f;
     // Turn relative to the line of sight.
-    const c = Math.cos(rows[i].ray * D2R), s = Math.sin(rows[i].ray * D2R);
+    const c = seen.cos[i], s = seen.sin[i];
     e[i] = E * c - N * s;
     nn[i] = N * c + E * s;
     if (Number.isFinite(e[i])) ok++;
@@ -392,10 +429,10 @@ function scoreBlock(rows: readonly BodySample[], size: Float64Array, phone: Phon
   if (ok < MIN_COVERAGE * n || ok < 4) return null;
 
   // Moments of one seen curve; pictures without a value (hidden hand, phone gap) are left out.
-  const moments = (get: (r: BodySample) => number): Moments & { ee: number; nn: number; en: number; uu: number } => {
+  const moments = (curve: Float64Array): Moments & { ee: number; nn: number; en: number; uu: number } => {
     let m = 0, so = 0, se = 0, sn = 0, su = 0, oo = 0, oe = 0, on = 0, ou = 0, ee = 0, n2 = 0, en = 0, uu = 0;
     for (let i = 0; i < n; i++) {
-      const o = get(rows[i]) / size[i], E = e[i], N = nn[i], U = u[i];
+      const o = curve[i], E = e[i], N = nn[i], U = u[i];
       if (!Number.isFinite(o) || !Number.isFinite(E)) continue;
       m++;
       so += o; se += E; sn += N; su += U;
@@ -409,9 +446,9 @@ function scoreBlock(rows: readonly BodySample[], size: Float64Array, phone: Phon
       ee: ee / m - se * se, nn: n2 / m - sn * sn, en: en / m - se * sn, uu: uu / m - su * su,
     };
   };
-  const lx = moments((r) => r.leftX), rx = moments((r) => r.rightX);
-  const ly = moments((r) => r.leftY), ry = moments((r) => r.rightY);
-  const sh = moments((r) => r.shoulders);
+  const lx = moments(seen.leftX), rx = moments(seen.rightX);
+  const ly = moments(seen.leftY), ry = moments(seen.rightY);
+  const sh = moments(seen.shoulders);
   const moved = Math.max(Math.sqrt(Math.max(0, sh.ee + sh.nn)), Math.sqrt(Math.max(0, sh.uu))) * R2D;
 
   const evidence = (seen: number, left: number, noise: number, share: number): number =>
@@ -438,7 +475,7 @@ function scoreBlock(rows: readonly BodySample[], size: Float64Array, phone: Phon
   }
   let tilt = 0;
   for (const h of lifts) tilt += evidence(h.oo, unexplained(h.oo, h.ou, h.uu, opts.reach[0], opts.reach[1]), opts.handNoise, h.n / n) / lifts.length;
-  return { score: turn + tilt, moved };
+  return { score: turn + tilt, moved, hands: hands.length > 0 };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -460,6 +497,13 @@ const COMPASS_SIGMA_DEG = 35;
 const COMPASS_OUTLIERS = 0.15;
 const MIN_COMPASS_SAMPLES = 8;
 
+/** Log likelihood ratio of a difference between the two directions against "any direction". */
+export function compassScore(errorDeg: number): number {
+  const z = errorDeg / COMPASS_SIGMA_DEG;
+  const peak = 360 / (COMPASS_SIGMA_DEG * Math.sqrt(2 * Math.PI));
+  return Math.log((1 - COMPASS_OUTLIERS) * peak * Math.exp(-0.5 * z * z) + COMPASS_OUTLIERS);
+}
+
 /** Compares where the body faces with where the phone points, averaged over [from, to]. */
 export function compareCompass(body: readonly BodySample[], phone: readonly PhoneSample[], from: number, to: number): CompassFit {
   let c = 0, s = 0, n = 0;
@@ -476,9 +520,7 @@ export function compareCompass(body: readonly BodySample[], phone: readonly Phon
   }
   if (n < MIN_COMPASS_SAMPLES) return { errorDeg: NaN, score: 0, n };
   const errorDeg = Math.atan2(s, c) * R2D;
-  const z = errorDeg / COMPASS_SIGMA_DEG;
-  const peak = 360 / (COMPASS_SIGMA_DEG * Math.sqrt(2 * Math.PI));
-  return { errorDeg, score: Math.log((1 - COMPASS_OUTLIERS) * peak * Math.exp(-0.5 * z * z) + COMPASS_OUTLIERS), n };
+  return { errorDeg, score: compassScore(errorDeg), n };
 }
 
 export interface PersonFit {

@@ -671,6 +671,70 @@
   color: var(--g-text-2);
 }
 
+/* The hint is a sentence, not a caption: normal spacing, and it must fit beside each other on the smallest phone. */
+.nt-game .nt-countdown.has-hint .nt-countdown__sub {
+  padding: 0 24px;
+  font-size: 15px;
+  letter-spacing: 0;
+  text-align: center;
+  color: var(--g-text);
+}
+
+/* "Anna?" (public place, ADR-0044): under the crosshair, clear of its ring and the reload arc. */
+.nt-game .nt-ask {
+  position: absolute;
+  top: calc(50% + 34px);
+  left: 50%;
+  /* Centred on the name, not on the name plus the button. */
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  max-width: min(36vw, 260px);
+  height: 44px;
+  padding-left: 14px;
+  border: 1px solid var(--g-border-strong);
+  border-radius: var(--g-r-sm);
+  background: var(--g-panel);
+  color: var(--g-text);
+  font: 600 16px/1 var(--g-font);
+}
+/* Below the crosshair caption ("LOCKED · BOB"), which an unnamed person does not have. */
+.nt-game .nt-ask.is-named {
+  top: calc(50% + 54px);
+}
+.nt-game .nt-ask[hidden] {
+  display: none;
+}
+.nt-game .nt-ask__text {
+  display: flex;
+  min-width: 0;
+}
+.nt-game .nt-ask__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  /* Room for descenders inside the clipped box. */
+  line-height: 1.3;
+}
+.nt-game .nt-ask__text {
+  line-height: 1.3;
+}
+.nt-game .nt-ask__no {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin-left: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--g-text-2);
+  touch-action: none;
+}
+.nt-game .nt-ask__no .nt-icon {
+  width: 16px;
+  height: 16px;
+}
+
 .nt-game .nt-center-msg {
   position: absolute;
   top: 38%;
@@ -993,6 +1057,12 @@
 .nt-game .nt-fire[data-state='locked']::before,
 .nt-game .nt-fire[data-state='dead']::before {
   border-color: rgba(255, 255, 255, 0.08);
+}
+
+.nt-game .nt-fire.is-ask {
+  border-color: var(--g-text);
+  color: var(--g-text);
+  opacity: 1;
 }
 
 /* Buttons over the camera image need an opaque-ish backing to stay readable on bright scenes. */
