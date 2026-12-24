@@ -48,7 +48,9 @@ export interface Report {
   timing: string[];
   /** For tests and further reading. */
   numbers: {
+    /** Seen from the front or the side; `found4AllViews` counts people seen from behind too. */
     found4: Share;
+    found4AllViews: Share;
     found8: Share;
     bystander4: Share;
     bystander8: Share;
@@ -442,6 +444,8 @@ interface Measured {
   found: Record<Length, Share>;
   bystander: Record<Length, Share>;
   byView: Record<View, { hits: number; n: number }>;
+  /** Front and side together: hands behind the body cannot be compared, so the 4 s row is judged without them (ADR-0043). */
+  facing: Share;
   wrongPhone: number;
   contradicted: Share;
   strangersContradicted: Share;
@@ -451,7 +455,7 @@ function measure(all: Record<Length, Window[]>, compass: UseCompass): Measured {
   const limits = {} as Record<Length, number>, setOn = {} as Record<Length, number>;
   const found = {} as Record<Length, Share>, bystander = {} as Record<Length, Share>;
   const byView = {} as Measured['byView'];
-  let wrongPhone = 0;
+  let wrongPhone = 0, facing = share([]);
   for (const len of ['four', 'eight'] as const) {
     const { limit, n } = setLimit(all[len], compass);
     limits[len] = limit;
@@ -465,6 +469,7 @@ function measure(all: Record<Length, Window[]>, compass: UseCompass): Measured {
     found[len] = share(items);
     if (len === 'four') {
       wrongPhone = items.length ? items.filter((i) => i.wrong).length / items.length : NaN;
+      facing = share(items.filter((i) => i.side !== 'back'));
       for (const view of VIEWS) {
         const part = items.filter((i) => i.side === view);
         byView[view] = { hits: part.filter((i) => i.hit).length, n: part.length };
@@ -479,7 +484,7 @@ function measure(all: Record<Length, Window[]>, compass: UseCompass): Measured {
   };
   const compared = (w: Window, slot: number): boolean => w.fits.get(slot)?.motion.status === 'compared';
   return {
-    limits, setOn, found, bystander, byView, wrongPhone,
+    limits, setOn, found, bystander, byView, facing, wrongPhone,
     contradicted: share(four.filter((w) => typeof w.who === 'number' && compared(w, w.who)).map((w) => ({ hit: against(w, w.who as number), cluster: w.cluster }))),
     strangersContradicted: share(
       four.filter((w) => w.who === 'bystander').flatMap((w) => [...w.fits.keys()].filter((s) => compared(w, s)).map((s) => ({ hit: scoreOf(w, s, compass) <= AGAINST_LIMIT, cluster: w.cluster }))),
@@ -596,8 +601,8 @@ export function analyse(recordings: readonly { name: string; rec: Recording }[])
     return n < MIN_VIEW_WINDOWS || !limitOk('four') ? 'TOO LITTLE DATA' : hits / n >= 0.6 ? 'GO' : hits / n < 0.4 ? 'STOP' : 'BETWEEN';
   };
   const viewText = VIEWS.map((v) => `${v} ${main.byView[v].n ? `${pct(main.byView[v].hits / main.byView[v].n)} of ${main.byView[v].n}` : 'none'} (${viewVerdict(v)})`).join(', ');
-  const n4: string[] = [limitNote('four'), `by view of the person: ${viewText}. The total depends on how people happened to stand`, `a wrong phone was found in ${pct(main.wrongPhone)}`, `${otherName}: ${shown(other.found.four)}`];
-  rows.push({ id: 'found4', check: 'Moving player, unbroken view: right phone found after 4 s', value: shown(main.found.four), goal: 'go >= 60 %, stop < 40 %', verdict: decide('four', judge(main.found.four, true, 0.6, 0.4, MIN_PLAYER_WINDOWS.four, n4), n4), notes: n4 });
+  const n4: string[] = [limitNote('four'), `by view of the person: ${viewText}. Not counted here: people seen from behind`, `all views together: ${shown(main.found.four)}`, `a wrong phone was found in ${pct(main.wrongPhone)}`, `${otherName}: ${shown(other.facing)}`];
+  rows.push({ id: 'found4', check: 'Moving player seen from the front or the side, unbroken view: right phone found after 4 s', value: shown(main.facing), goal: 'go >= 60 %, stop < 40 %', verdict: decide('four', judge(main.facing, true, 0.6, 0.4, MIN_PLAYER_WINDOWS.four, n4), n4), notes: n4 });
   const n8: string[] = [limitNote('eight'), `${otherName}: ${shown(other.found.eight)}`];
   // The proposal names no stop value for 8 s. Less than the stop value of 4 s cannot be anything but a stop.
   rows.push({ id: 'found8', check: '... after 8 s', value: shown(main.found.eight), goal: 'go >= 80 %, stop < 40 % (as for 4 s)', verdict: decide('eight', judge(main.found.eight, true, 0.8, 0.4, MIN_PLAYER_WINDOWS.eight, n8), n8), notes: n8 });
@@ -632,7 +637,7 @@ export function analyse(recordings: readonly { name: string; rec: Recording }[])
     rows, notes, timing,
     overall: worst(decisive),
     numbers: {
-      found4: main.found.four, found8: main.found.eight, bystander4: by, bystander8: main.bystander.eight, contradicted: main.contradicted, byView: main.byView,
+      found4: main.facing, found4AllViews: main.found.four, found8: main.found.eight, bystander4: by, bystander8: main.bystander.eight, contradicted: main.contradicted, byView: main.byView,
       setOn: { ...main.setOn, people: setPeople },
       lost: { noCamera: rowsInFiles ? lost.noCamera / rowsInFiles : 0, noShoulders: rowsInFiles ? lost.noShoulders / rowsInFiles : 0 }, offsets,
       limits: main.limits, compassDeg, usedCompass, detectionsPerSec: speed.value,
@@ -691,7 +696,7 @@ export function printReport(r: Report): string {
   const front = r.numbers.byView.front, stops = r.rows.filter((x) => x.verdict === 'STOP' && ['found4', 'found8', 'bystander', 'contradicted'].includes(x.id));
   if (stops.length && stops.every((x) => x.notes.includes(CLOSE))) meaning.STOP = 'but close to the limit. Record more before giving up.';
   if (r.overall === 'STOP' && front.n >= MIN_VIEW_WINDOWS && front.hits / front.n >= 0.6 && stops.every((x) => x.id !== 'bystander' && x.id !== 'contradicted')) {
-    meaning.STOP = 'too few phones are found over all views together, but seen from the front it works. Hands behind the body cannot be compared: decide which views have to work before giving up.';
+    meaning.STOP = 'too few phones are found, but seen from the front it works. Read the views in the first row and the 8 s row before giving up.';
   }
   out.push(`OVERALL (first four rows): ${r.overall}: ${meaning[r.overall]}`);
   out.push('Compass and detection speed are judged on their own rows.');

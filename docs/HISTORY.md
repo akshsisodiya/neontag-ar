@@ -14,6 +14,8 @@ to ADRs / designs for details.
   4 s) was chosen with that generator. These numbers do not predict real phones.
 - A review with a second, independent generator changed the evaluation: no verdict on a limit that was set on too few bystanders, a margin for that limit, compass
   per phone, delay and clock per phone, speed per setting, views judged apart. The page now survives a lost camera, a phone at rest, new tabs and a failed download.
+- Changed before any real recording: the 4 s row counts only people seen from the front or the side. In 10 made-up tests this added about 4 points, so hidden hands
+  are not the main reason for the low numbers in that row.
 - The game's files are byte for byte the same as before, except `sw.js` (two lines and its version).
 - Next: the owner runs Test A; then the decision on #91 and removal of the page.
 
