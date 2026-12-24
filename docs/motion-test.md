@@ -59,10 +59,11 @@ It prints one block for each row of the table "Test A" with GO, BETWEEN, STOP or
   half that sets the limits, the rows that use the limit say TOO LITTLE DATA, whatever the numbers look like. So have bystanders in every recording.
 - The limit lets 3 of 1000 bystander windows pass in the first half; GO allows 5 of 1000 in the second. In made-up tests with perfectly following
   hands the bystander row then said GO in 22 of 30. One BETWEEN there is not yet a bad sign.
-- **Seen from behind, the hands are hidden.** The first row therefore also shows a verdict for front, side and back. The total depends on how people
-  happened to stand. In made-up recordings with perfectly following hands the total was only 21 to 60 % and this row said
-  STOP in 23 of 30 tests, so STOP can come out although the hands follow:
-  read the views and the 8 second row before giving up.
+- **Seen from behind, the hands are hidden.** The first row counts only people seen from the front or the side (within 130° of facing
+  the camera), and lists the back and all views together as notes. All other rows count every view.
+- **A STOP in the first row alone is not the end.** Leaving out the back helps only a little. In 10 made-up tests of 80 minutes with perfectly following
+  hands this row reached 33 to 55 % (30 to 52 % with all views): one STOP, nine BETWEEN, no GO. Hands that do not follow reached 0 to 1 %. So read the
+  8 second row too before giving up.
 - **Timing** lists for every phone how late the picture is and how wrong its clock may be. The comparison searches -200 to 300 ms. A constant delay outside is
   found, corrected and marked with WARNING. If no delay stands out and the clock was bad, a STOP becomes TOO LITTLE DATA.
 - "Body rows left out": times without a reading of the filming phone or without visible shoulders. Much more than 10 % without a reading means that the

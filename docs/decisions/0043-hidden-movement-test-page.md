@@ -26,6 +26,8 @@ developer's computer has not. The test must not cost players anything: no larger
 - **The evaluation sets its limits on real recordings**, on one half, and checks them on the other. The limits on the page are for the eye only.
   A limit set on too few bystanders gives no verdict. Compasses are judged phone by phone, speeds by setting, so that one bad value cannot hide in an average.
   The limit lets 3 of 1000 bystander windows pass although GO allows 5: with the same number a perfect method would pass only every second time.
+- **The 4 s row counts front and side views only** (fixed before the first real recording): the hands of a person seen from behind are hidden. The back is
+  still reported, and the 8 s, bystander and contradiction rows count every view.
 
 ## Alternatives considered
 - **A second input of the game's build:** Vite then moves shared code into other files, so every player's download changes.

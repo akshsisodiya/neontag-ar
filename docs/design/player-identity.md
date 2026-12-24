@@ -176,7 +176,7 @@ web, one cheap Android phone, one better one. Indoors and outdoors, 3-10 m, all 
 
 | Check | Go | Stop |
 |---|---|---|
-| Moving player, unbroken view: right phone found | ≥ 60 % after 4 s and ≥ 80 % after 8 s | < 40 % after 4 s |
+| Moving player, unbroken view: right phone found | ≥ 60 % after 4 s (seen from the front or the side) and ≥ 80 % after 8 s (all views) | < 40 % after 4 s |
 | Bystander fits some phone, 4 s windows | ≤ 5 of 1000 | > 20 of 1000 |
 | True player wrongly contradicted | ≤ 5 % of windows | > 10 % |
 | Compass against body direction | typical error ≤ 30° | > 60°: leave the compass out and check the first two rows again |

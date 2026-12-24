@@ -101,7 +101,7 @@ handoff's docs.
     cheap phone, delays of sensors and cameras, and whether saving, sharing and keeping the screen on work on an iPhone;
   - in test pictures with several people side by side the detector missed some or all of them when they were small, and with the limit at 8 it found only 3 or 4 of 6
     large ones at once. Watch this at 5-10 m;
-  - with made-up recordings of perfectly following hands the first row reaches only 21 to 60 % (hands are hidden from behind; the noise is guessed): a STOP there needs a look at the views;
+  - with made-up recordings of perfectly following hands the first row, which counts front and side views, reaches only 33 to 55 % (the noise is guessed): a STOP there alone is not the end;
   - a restart of the server ends a running test; the recording on the filming phone goes on.
 - Native app (#67, ADR-0040, ADR-0041), not yet tried on a real phone:
   - camera, detection speed, GPU use and the fit of picture and skeleton are unproven; iOS compiles in CI but has run on no iPhone;

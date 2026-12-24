@@ -33,6 +33,15 @@ describe('Test A numbers', () => {
     expect(follow.numbers.usedCompass).toBe(true);
   });
 
+  it('judges the 4 s row without people seen from behind, and still reports them', () => {
+    const { found4, found4AllViews, byView } = follow.numbers;
+    expect(byView.back.n).toBeGreaterThan(0);
+    expect(found4.n).toBe(byView.front.n + byView.side.n);
+    expect(found4.hits).toBe(byView.front.hits + byView.side.hits);
+    expect(found4AllViews.n).toBe(found4.n + byView.back.n);
+    expect(follow.rows[0].value).toContain(`${found4.hits} of ${found4.n}`);
+  });
+
   it('does not say GO for bystanders on too few windows', () => {
     expect(follow.numbers.bystander4.n).toBeLessThan(1000);
     expect(verdict(follow, 'bystander')).toBe('TOO LITTLE DATA');
