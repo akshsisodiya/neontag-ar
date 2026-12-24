@@ -101,7 +101,10 @@ client/src/game/**       game agent     GameController, WeaponState, PracticeAut
 client/src/main.ts, client/index.html, client/public/(manifest, sw.js, icons)   app agent
 assets/blender/**        art            scripted models and effects behind the sprites in client/src/assets/ (offline, ADR-0037)
 client/dev/**            each agent its own harness page: vision.html, fx.html (dev only, not shipped)
-scripts/make-test-video.py  fixtures: e2e/fixtures/{solo_landscape,solo_red_landscape,duo_landscape,empty_room,solo_portrait}.{png,y4m}, person.png
+client/motion-test/**    hidden movement test page, own build (vite.motion-test.config.ts), temporary (§4.6, ADR-0043); with it server/motionTest.ts,
+                         shared/motionTest.ts (messages, recording format), scripts/motion-test/** (evaluation)
+shared/motionMatch.ts    pure comparison of a person's body points with a phone's movement; used by the test page only so far
+scripts/make-test-video.py  fixtures: e2e/fixtures/{solo_landscape,solo_red_landscape,duo_landscape,empty_room,solo_portrait}.{png,y4m}, crowd_landscape.y4m, person.png
 e2e/**                   integration (Playwright)
 scripts/release/**       Android releases: version, signing, verification, publishing (docs/release.md, ADR-0042)
 mobile/**                native Android / iOS app (React Native, §9); reuses shared/ and the modules listed in mobile/src/logic/index.ts
@@ -147,7 +150,7 @@ and the outfit-scan screen provides `calibration()` (`{ status, fraction, done, 
   (`https://<lan-ip>:<port>`). Graceful shutdown on SIGINT/SIGTERM.
 - Routes: `GET /healthz` → `{ ok: true, rooms, players, uptimeSec, commit }`; `commit` is the full git commit from
   `RENDER_GIT_COMMIT` (set by Render), `null` when it is missing or not a commit id. The release workflow waits for it (ADR-0042).
-  `/ws` → WebSocket upgrade (`ws` `noServer`, `maxPayload: MAX_MESSAGE_BYTES`); everything else → static files from `STATIC_DIR`:
+  `/ws` → WebSocket upgrade (`ws` `noServer`, `maxPayload: MAX_MESSAGE_BYTES`); `/motion-test/ws` → relay of the movement test (§4.6); everything else → static files from `STATIC_DIR`:
   correct MIME (`.wasm` application/wasm, `.task` application/octet-stream, `.webmanifest`
   application/manifest+json, `.mjs/.js` text/javascript ...), serve precompressed `.br` / `.gz` siblings when the
   client accepts them (`Vary: Accept-Encoding`), `Cache-Control: public, max-age=31536000, immutable` for
@@ -336,6 +339,14 @@ protection precedence, death and disconnect withdrawal, the respawn gate with a 
 'next' delay, the crowd and catch-up factors reaching the schedule, score limit, team points, end / lobby clearing,
 protocol 1–2 acceptance (a v1 creator starts with bonuses off, a v1 resume loses shield and nova) and the
 test-hook config.
+
+### 4.6 Movement test relay (temporary, ADR-0043, `docs/motion-test.md`)
+`/motion-test/ws` (`server/motionTest.ts`, messages in `shared/motionTest.ts`), apart from rooms and from `shared/protocol.ts`. One filming phone (`host` →
+`hosting {code, key, phones}`), up to 6 player phones (`join` → `joined {slot, name, key}`). The key takes a place back after a reconnect or in a new tab
+(kept in `localStorage`); a place that has sent movement is never given to somebody else. `motion` batches (turn, tilt, roll, compass in tenths of a degree; 16 readings and 4 batches per second) go to the filming phone
+only; `rec` tells the phones that they are recorded; `ping` / `pong` as in the game. Limits: `MT_*` constants; a socket with 256 KB unsent data is cut off. Close codes 4100 ended, 4101 opened
+elsewhere, 4102 refused: the page does not reconnect. Nothing is stored or logged. The page is `/motion-test/index.html` (build: ADR-0043); its live
+comparison and the evaluation use `shared/motionMatch.ts`.
 
 ---
 
@@ -822,8 +833,8 @@ upright (recommended by the hint) or sideways, also when it is turned during a s
 ### 7.5 PWA
 `manifest.webmanifest` (name "NeonTag AR", display fullscreen, orientation landscape (ADR-0033), theme `#0D0F11`, icons 192,
 512, maskable 512, apple-touch-icon 180), `sw.js` (cache-first for `/models/`, `/mediapipe/`, `/assets/`, icons;
-navigations to app routes — extension-less paths and `/index.html` — answered from the worker's own shell cache
-`/`, see Updates below; versioned cache name — the production build stamps a hash of the build output into
+navigations to app routes — extension-less paths and `/index.html`, but not `/motion-test` (§4.6) — answered from the worker's own shell cache
+`/`, see Updates below; versioned cache name — the production build stamps a hash of the build output and of `sw.js` itself into
 `VERSION`, so each release installs a new worker and drops the previous shell cache; skip `/ws`). The model cache
 is `neontag-models-${MODEL_VERSION}`, where the build stamps `MODEL_VERSION` = hash of the tasks-vision version and
 the shipped `/mediapipe/` + `/models/` bytes: it survives ordinary releases and is replaced when the runtime or a
@@ -968,6 +979,9 @@ title sized by min(10 % of the width, 12 % of the height)). Portrait rules remai
   again), results show SCORE and the claims, then the host turns bonuses off and none appears); the other practice specs switch bonus targets off. All flows run in landscape phone viewports
   (844×390) with landscape camera fixtures (1280×720: `solo_landscape`, `solo_red_landscape`, `duo_landscape`,
   `empty_room`).
+- Movement test page (`motion-test.spec.ts`, §4.6): a filming page and two player pages with synthetic sensor events, table, marks, saved file through
+  the evaluation script; more than 4 people in one picture with the limit at 8 (`crowd_landscape`); a lost camera comes back; not in the game's downloads or caches, not answered by the game.
+  `scripts/motion-test/*.test.ts` run the evaluation on made-up recordings with known truth, the null case included (must be STOP).
 
 ---
 

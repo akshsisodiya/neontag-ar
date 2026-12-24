@@ -172,7 +172,7 @@ Only adults who agreed, also as bystanders. No pictures or video are saved. Limi
 checked on the other half, with other people.
 
 **Test A: recording page.** 3 players and at least 4 bystanders (walking, standing, filming, two in similar clothes). One iPhone on the
-web, one cheap Android phone, one better one. Indoors and outdoors, 3-10 m, all sides, at least 40 minutes in total.
+web, one cheap Android phone, one better one. Indoors and outdoors, 3-10 m, all sides, at least 40 minutes in total (about 2 hours to answer the bystander row, see `docs/motion-test.md`).
 
 | Check | Go | Stop |
 |---|---|---|

@@ -60,6 +60,8 @@ function serviceWorkerVersion(): Plugin {
       const html = resolve(outDir, 'index.html');
       if (existsSync(html)) hash.update(readFileSync(html));
       const source = readFileSync(file, 'utf8');
+      // A changed worker with an unchanged build must not share a cache with the running one: a failed install deletes it.
+      hash.update(source);
       const version = hash.digest('hex').slice(0, 12);
       const runtime = [...shippedFiles(outDir, resolve(outDir, 'mediapipe')), ...shippedFiles(outDir, resolve(outDir, 'models'))];
       const stamped = stampServiceWorker(source, {
@@ -95,6 +97,8 @@ export default defineConfig(({ command }) => ({
     port: 5173,
     proxy: {
       '/ws': { target: `ws://${gameServer}`, ws: true },
+      // Relay of the hidden movement test page (ADR-0043); the page itself is served by this server too.
+      '/motion-test/ws': { target: `ws://${gameServer}`, ws: true },
       '/healthz': { target: `http://${gameServer}` },
     },
   },

@@ -1,6 +1,6 @@
 // HTTP(S) + WebSocket server wiring (SPEC §4.1). Creates everything in-process so tests can run a
 // real server on port 0: routes /healthz, /ws (upgrade) and static files, drives the room tick
-// loop and the WebSocket keepalive.
+// loop and the WebSocket keepalive. /motion-test/ws is the separate relay of the hidden test page (ADR-0043).
 
 import { createServer as createHttpServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
@@ -8,8 +8,10 @@ import type { AddressInfo } from 'node:net';
 import type { Duplex } from 'node:stream';
 import { WebSocket, WebSocketServer, type RawData } from 'ws';
 import { MAX_MESSAGE_BYTES, SERVER_TICK_MS } from '../shared/constants';
+import { MOTION_TEST_WS_PATH } from '../shared/motionTest';
 import type { Rng } from '../shared/bonus';
 import type { IdSource } from './ids';
+import { createMotionTest, type MotionTestOptions } from './motionTest';
 import type { BonusConfig } from './Room';
 import { RoomManager, silentLogger, type Logger } from './RoomManager';
 import { applySecurityHeaders, createStaticHandler } from './static';
@@ -27,6 +29,8 @@ export interface GameServerOptions {
   tickMs?: number;
   /** WebSocket protocol ping interval (default 15 s); a client that misses a pong is terminated. 0 disables. */
   keepaliveMs?: number;
+  /** Limits and timers of the movement test relay (tests; ADR-0043). */
+  motionTest?: MotionTestOptions;
   maxRooms?: number;
   /** A client whose unsent backlog exceeds this is too slow and gets terminated. */
   maxBufferedBytes?: number;
@@ -96,6 +100,8 @@ export function createGameServer(opts: GameServerOptions = {}): GameServer {
   });
   const serveStatic = opts.staticDir ? createStaticHandler({ root: opts.staticDir }) : null;
 
+  const motionTest = createMotionTest({ clock, keepaliveMs, ...opts.motionTest });
+
   let closing = false;
   let closePromise: Promise<void> | null = null;
   let tickTimer: NodeJS.Timeout | null = null;
@@ -126,8 +132,8 @@ export function createGameServer(opts: GameServerOptions = {}): GameServer {
       res.end(head ? undefined : body);
       return;
     }
-    if (path === '/ws') {
-      sendPlain(res, 426, 'This is the game WebSocket endpoint: upgrade required', head, { Upgrade: 'websocket' });
+    if (path === '/ws' || path === MOTION_TEST_WS_PATH) {
+      sendPlain(res, 426, 'This is a WebSocket endpoint: upgrade required', head, { Upgrade: 'websocket' });
       return;
     }
     if (serveStatic) {
@@ -184,7 +190,12 @@ export function createGameServer(opts: GameServerOptions = {}): GameServer {
 
   server.on('upgrade', (req: IncomingMessage, socket: Duplex, headBuf: Buffer) => {
     socket.on('error', () => socket.destroy());
-    if (closing || pathOf(req.url) !== '/ws') {
+    const path = pathOf(req.url);
+    if (!closing && path === MOTION_TEST_WS_PATH) {
+      motionTest.upgrade(req, socket, headBuf);
+      return;
+    }
+    if (closing || path !== '/ws') {
       socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
       return;
     }
@@ -237,6 +248,7 @@ export function createGameServer(opts: GameServerOptions = {}): GameServer {
         const onListening = (): void => {
           server.off('error', onError);
           startTimers();
+          motionTest.start();
           resolve(server.address() as AddressInfo);
         };
         server.once('error', onError);
@@ -256,9 +268,11 @@ export function createGameServer(opts: GameServerOptions = {}): GameServer {
       stopTimers();
       closePromise = new Promise<void>((resolve) => {
         for (const ws of wss.clients) ws.close(1001, 'Server shutting down');
+        motionTest.close();
         // Clients that do not complete the closing handshake in time are cut off.
         const force = setTimeout(() => {
           for (const ws of wss.clients) ws.terminate();
+          motionTest.close(true);
           server.closeAllConnections();
         }, SHUTDOWN_GRACE_MS);
         force.unref();

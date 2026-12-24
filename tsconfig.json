@@ -16,5 +16,5 @@
     "forceConsistentCasingInFileNames": true,
     "allowImportingTsExtensions": false
   },
-  "include": ["shared", "server", "client/src", "client/dev", "e2e", "*.ts"]
+  "include": ["shared", "server", "client/src", "client/dev", "client/motion-test", "scripts/motion-test", "e2e", "*.ts"]
 }
