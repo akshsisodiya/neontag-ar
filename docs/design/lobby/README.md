@@ -18,3 +18,8 @@ Every player is a bobblehead character: head larger than the body, so the face i
 - Before the scan: a plain grey figure without a face. After it: the full character, its top in the scanned colour; the player can pick another look.
 - Ready: smile and thumbs up. Offline: grey. The words stay beside every picture.
 - No photo is used or sent. The chosen look has to be sent to the room: one optional number in the protocol.
+
+## Squad stage (owner's wish, 2026-12-24): waiting for approval
+No boxes: all players stand together in the middle on one arena floor, you in front (`stage-1.png`, `stage-2.png`). Replaces the board of layout A; its top bar,
+bottom bar and sheets stay. With 1 to 4 players the QR code stands at the right, from 5 players on it moves to the invite sheet. Teams stand as two groups.
+Labels above the heads carry the state in words. About 220 kB of pictures for all ten looks; a phone loads only the looks in the room.
