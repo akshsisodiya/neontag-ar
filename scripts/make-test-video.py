@@ -10,6 +10,7 @@ Outputs (in e2e/fixtures/):
   solo_landscape.y4m     2 s @ 15 fps of solo_landscape with a slight sway
   solo_red_landscape.y4m 2 s @ 15 fps of solo_red_landscape with a slight sway
   duo_landscape.y4m      2 s @ 15 fps of duo_landscape with a slight sway
+  crowd_landscape.y4m    2 s @ 15 fps of five people side by side (movement test page, ADR-0043: more than 4 people at once)
   empty_room.png         1280x720 landscape frame of an empty room (wall, floor, door, picture; nobody in it)
   empty_room.y4m         2 s @ 15 fps of empty_room with light sensor noise (practice drones, ADR-0031)
 
@@ -95,6 +96,21 @@ def duo_frame(person, dx=0):
     return frame
 
 
+def crowd_frame(person, dx=0):
+    """Five people next to each other, every second one in red. The detector finds all five in
+    every picture; with six, or with taller ones, it found only 3 or 4 at once."""
+    W, H = 1280, 720
+    frame = Image.new('RGB', (W, H), WALL)
+    a = scaled(person, 560)
+    b = scaled(red_shirt(person), 560)
+    step = W // 5
+    for i in range(5):
+        p = b if i % 2 else a
+        crop = p.crop(((p.width - min(p.width, step)) // 2, 0, (p.width + min(p.width, step)) // 2, p.height))
+        frame.paste(crop, (i * step + (step - crop.width) // 2 + dx, 80))
+    return frame
+
+
 def empty_room_frame(seed=0):
     """An empty room: wall, floor, a door and a picture frame. Light per-frame noise like a real sensor."""
     from PIL import ImageDraw
@@ -150,6 +166,7 @@ def main():
     write_y4m([solo_frame(person, d, red=True) for d in sway], os.path.join(OUT, 'solo_red_landscape.y4m'))
     write_y4m([solo_portrait_frame(person, d) for d in sway], os.path.join(OUT, 'solo_portrait.y4m'))
     write_y4m([duo_frame(person, d) for d in sway], os.path.join(OUT, 'duo_landscape.y4m'))
+    write_y4m([crowd_frame(person, d) for d in sway], os.path.join(OUT, 'crowd_landscape.y4m'))
     for f in sorted(os.listdir(OUT)):
         print(f'[fixtures] {f}: {os.path.getsize(os.path.join(OUT, f)) / 1e6:.1f} MB')
 

@@ -85,6 +85,7 @@ to the session; reading works without it because the repository is public.
 | `npm start` | Production server on port 8787 serving `dist/client` over HTTP (put trusted HTTPS in front) |
 | `npm run lan` | Build + serve over HTTPS with a self-signed certificate, for phones on the same Wi-Fi |
 | `npm run typecheck` / `npm test` | `tsc` (strict) / vitest unit tests (node, colocated `*.test.ts`) |
+| `npm run motion:evaluate -- <files>` | Numbers of the movement test from recordings (`docs/motion-test.md`); `motion:example` makes made-up ones |
 | `npm run e2e` | Build + Playwright end-to-end tests with Chromium fake cameras (`e2e/*.spec.ts`) |
 
 Native app, in `mobile/` (after `npm ci` in the root **and** in `mobile/`; tools and phones: `mobile/README.md`):
@@ -108,6 +109,8 @@ Native app, in `mobile/` (after `npm ci` in the root **and** in `mobile/`; tools
 | `client/src/main.ts`, `net/`, `state/`, `ui/` | App shell: connection, room store, routing, Home / Lobby / Results, PWA install |
 | `client/public/` | Manifest, service worker, icons; pose models + WASM (generated, git-ignored) |
 | `client/dev/` | Dev-only harness pages for vision, effects and gameplay (not shipped) |
+| `client/motion-test/`, `server/motionTest.ts`, `shared/motionTest.ts`, `scripts/motion-test/` | Hidden movement test page, its relay and evaluation (`docs/motion-test.md`, ADR-0043). Temporary. Recordings of people never go into the repository |
+| `shared/motionMatch.ts` | Compares a person's body points with a phone's movement (used by the test page only) |
 | `mobile/` | Native Android / iOS app (React Native): `src/` screens and app shell, `src/logic/index.ts` the reused web modules, `modules/neontag-native/` camera + pose detection in Kotlin, Swift and C++ |
 | `.github/workflows/mobile.yml` | CI of the native app: JS checks, Android build + tests, iOS simulator build |
 | `.github/workflows/release.yml`, `scripts/release/` | Android release after each merge that reaches players (below) |
@@ -144,7 +147,7 @@ Runbook and contract: `docs/release.md`; reasons: ADR-0042.
   The server validates every incoming message.
 - Mobile performance: never block the render loop on detection; no `shadowBlur` in per-frame drawing;
   canvas DPR ≤ 2; avoid per-frame allocations in hot paths.
-- Tests: colocated `*.test.ts` (in `scripts/`: `*.test.mjs`; vitest in node, no DOM) for logic; `mobile/__tests__` (Jest) for the native app; browser behaviour via Playwright with fake
+- Tests: colocated `*.test.ts` (in `scripts/`: `*.test.mjs` or `.ts`; vitest in node, no DOM) for logic; `mobile/__tests__` (Jest) for the native app; browser behaviour via Playwright with fake
   cameras. Run typecheck + tests before declaring work done.
 - Large/generated files are git-ignored and reproducible: pose models + WASM (`npm install`), E2E videos
   (`npm run e2e:fixtures`), `certs/`, `dist/`.

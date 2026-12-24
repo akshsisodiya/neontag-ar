@@ -3,6 +3,20 @@
 Newest first. One entry per working session: what was done, why, and what is next. Keep it short and link
 to ADRs / designs for details.
 
+## 2026-12-24 (#94 movement test page, first step of #91)
+- #75 was merged (pull request #92); its releases wait for the owner's key (#93). The proposal for #91 (`docs/design/player-identity.md`) recommends to
+  confirm players by the movement of their phones and asks for proof first. This session built that proof's tool.
+- Hidden page `/motion-test/index.html`: one phone films, up to 6 others send turn, tilt and compass. Live table person x phone, marks for the truth, recording
+  without pictures, file saved on the phone. Own build, own relay, nothing stored. ADR-0043, SPEC §4.6, guide `docs/motion-test.md`.
+- `shared/motionMatch.ts` compares a person with a phone; `npm run motion:evaluate` prints the Test A table with ranges and go / between / stop.
+- Checked with made-up recordings from a separate 3D generator: hands that have nothing to do with the phones, and phones turned only in the wrists, both come
+  out as STOP. With following hands, 15 tests of 2 x 75 minutes found the right phone in 39 % of the windows after 4 s and 75 % after 8 s on average. One setting (one free angle per 8 s instead of per
+  4 s) was chosen with that generator. These numbers do not predict real phones.
+- A review with a second, independent generator changed the evaluation: no verdict on a limit that was set on too few bystanders, a margin for that limit, compass
+  per phone, delay and clock per phone, speed per setting, views judged apart. The page now survives a lost camera, a phone at rest, new tabs and a failed download.
+- The game's files are byte for byte the same as before, except `sw.js` (two lines and its version).
+- Next: the owner runs Test A; then the decision on #91 and removal of the page.
+
 ## 2026-12-23 (#75 Android releases)
 - Every merge into `main` that reaches players now publishes a signed APK as a GitHub release: `.github/workflows/release.yml`, tested scripts in
   `scripts/release/`, runbook and version contract in `docs/release.md`, ADR-0042.

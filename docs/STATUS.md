@@ -1,6 +1,6 @@
 # Project status
 
-_Last updated: 2026-12-23. Update this file at every milestone (see `CLAUDE.md` → Rules)._
+_Last updated: 2026-12-24. Update this file at every milestone (see `CLAUDE.md` → Rules)._
 
 ## Where we are
 **Phase 1 — core proof of concept (PWA)** is functionally complete (see ADR-0009 for how it was built).
@@ -54,8 +54,12 @@ handoff's docs.
   HUD, outfit scan, every canvas effect, the app icons and theme colour; Inter / Inter Tight are bundled and
   precached. Branch `claude/issue-57-ui-refresh`; E2E screenshots in `docs/screenshots/` are regenerated.
   The owner saw it on a phone and likes it; measurements on real phones stay with #8 / #20.
-- **#75 APK in GitHub releases: built (2026-12-23), waits for the owner's signing key.** After the merge, every feature on `main` publishes a signed
-  APK (ADR-0042, `docs/release.md`; branch `claude/issue-75-apk-release`). **Owner, once:** create the key and save it on GitHub
+- **#91 who is a player: proposal, waits for the owner's decision** (`docs/design/player-identity.md`): a name only when the person also moves like that
+  player's phone. **#94, its first step, is built (2026-12-24):** a hidden test page at `/motion-test/index.html` with a relay and an evaluation script
+  (ADR-0043). The game, its protocol and its first load are unchanged. **Owner:** run Test A with real phones and people, `docs/motion-test.md`. Nothing
+  about real phones is known yet. The page is removed after the decision.
+- **#75 APK in GitHub releases: merged (2026-12-23, pull request #92); releases wait for the owner's signing key (#93).** Every feature on `main` publishes a signed
+  APK (ADR-0042, `docs/release.md`). **Owner, once:** create the key and save it on GitHub
   (`docs/release.md` → "Create the signing key"). Until then the *Release* workflow fails in its first job and names what is missing. Never
   run for real yet: publishing, waiting for Render, and updating the app on a phone.
 - **#67 base of the native Android and iOS app: merged (2026-12-23, pull request #78).** React Native app in `mobile/` (ADR-0040, ADR-0041,
@@ -80,7 +84,8 @@ handoff's docs.
   - #58 decided and closed (2026-12-22): React Native (ADR-0040);
   - #59 native iOS / Android apps: the base (#67) is merged, the rest are issues #79 to #90.
 - **Waiting for the owner:**
-  - the signing key for Android releases (#75, `docs/release.md`);
+  - the signing key for Android releases (#93, `docs/release.md`);
+  - Test A with real phones (#94, `docs/motion-test.md`), then the decision on #91;
   - #56's 13 balance questions (defaults are implemented);
   - real-phone checks #8 and #20: iPhone black borders (ADR-0030), drone field of view (ADR-0031), rotate prompt
     and Android lock (ADR-0033), install sheet and update prompt.
@@ -91,6 +96,13 @@ handoff's docs.
   final check. The reusable review script is `docs/process/briefs/review.workflow.js`.
 
 ## Known issues and limitations
+- Movement test page (#94, ADR-0043), never used on a real phone:
+  - only phones can show whether hands follow phones, how good compasses are, the direction iPhones report in landscape, detections per second on a
+    cheap phone, delays of sensors and cameras, and whether saving, sharing and keeping the screen on work on an iPhone;
+  - in test pictures with several people side by side the detector missed some or all of them when they were small, and with the limit at 8 it found only 3 or 4 of 6
+    large ones at once. Watch this at 5-10 m;
+  - with made-up recordings of perfectly following hands the first row reaches only 21 to 60 % (hands are hidden from behind; the noise is guessed): a STOP there needs a look at the views;
+  - a restart of the server ends a running test; the recording on the filming phone goes on.
 - Native app (#67, ADR-0040, ADR-0041), not yet tried on a real phone:
   - camera, detection speed, GPU use and the fit of picture and skeleton are unproven; iOS compiles in CI but has run on no iPhone;
   - on a very slow emulator a white screen and a Home screen that ignored taps were seen and not explained (`docs/design/native-app.md`);

@@ -15,7 +15,7 @@ export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const SCREENSHOT_DIR = join(ROOT, 'docs', 'screenshots');
 export const BASE_URL = `http://localhost:${process.env.E2E_PORT ?? 8795}`;
 
-export type Fixture = 'solo_landscape' | 'solo_red_landscape' | 'duo_landscape' | 'empty_room' | 'solo_portrait';
+export type Fixture = 'solo_landscape' | 'solo_red_landscape' | 'duo_landscape' | 'empty_room' | 'solo_portrait' | 'crowd_landscape';
 /** The app is landscape-only (ADR-0033): every flow runs in a phone-sized landscape viewport. */
 export const LANDSCAPE = { width: 844, height: 390 } as const;
 /** iPhone SE (1st gen) sideways: the smallest landscape phone the layout supports. */
