@@ -29,6 +29,17 @@ describe('ConfirmPrompt', () => {
     }
   });
 
+  it('is ready exactly when a press would confirm, and never while FIRE is held', () => {
+    const p = new ConfirmPrompt();
+    expect(p.ready(1000)).toBe(false);
+    p.aim(1, 'anna', 1000);
+    expect([p.ready(999 + PROMPT_READ_MS), p.ready(1000 + PROMPT_READ_MS)]).toEqual([false, true]);
+    p.press(1100);
+    expect(p.ready(5000)).toBe(false);
+    p.release(5000);
+    expect([p.ready(4999 + PROMPT_REST_MS), p.ready(5000 + PROMPT_REST_MS)]).toEqual([false, true]);
+  });
+
   it('the end of a burst counts as shooting too', () => {
     const p = new ConfirmPrompt();
     p.press(1000);

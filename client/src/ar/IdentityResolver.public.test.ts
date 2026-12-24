@@ -289,6 +289,24 @@ describe('IdentityResolver in a public place: players without a scan', () => {
     }
   });
 
+  it('a tap that moves the name drops the clothes of the wrong person: the real player keeps it', () => {
+    const r = noScan().see({ s, real }, 5);
+    r.tap('s');
+    r.see({ s, real }, 70).fits('real', 7).fits('s', -1).see({ s, real });
+    expect([r.who('s'), r.maybe('real'), r.tap('real')]).toEqual(['anna', 'anna', true]);
+    expect([r.who('s'), r.who('real')]).toEqual([null, 'anna']);
+    r.fits('real', 3).see({ s, real }, 20);
+    expect([r.who('real'), r.maybe('s')]).toEqual(['anna', null]);
+  });
+
+  it('✕ still holds when the learned clothes are forgotten', () => {
+    const r = noScan().see({ s, real }, 5);
+    r.resolver.dismiss(r.id('s'), 'anna');
+    r.tap('real');
+    r.see({ s, real }, 70).see({ s }, 40);
+    expect(r.maybe('s')).toBeNull();
+  });
+
   it('is suggested again soon after the wrong person is gone', () => {
     const r = noScan().see({ s }, 5);
     r.tap('s');

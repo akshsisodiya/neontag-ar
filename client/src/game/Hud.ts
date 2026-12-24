@@ -73,8 +73,10 @@ export interface HudView {
   bonusTimer?: number | null;
   /** Team points (score limit with bonuses on) shown instead of team kills. */
   teamPoints?: [number, number] | null;
-  /** Public place: the next FIRE press confirms that the person under the crosshair is this player ("Anna?"), else null. */
+  /** Public place: the person under the crosshair might be this player ("Anna?"), else null. */
   confirmName?: string | null;
+  /** A press would confirm now (not while shooting): FIRE says YES. */
+  confirmReady?: boolean;
   /** Public place: the aimed person has this name, and ✕ would take it back. */
   undoName?: string | null;
 }
@@ -561,7 +563,8 @@ export class Hud {
       this.scopeBtn.setAttribute('aria-pressed', String(scoped));
     }
 
-    // "Anna?": FIRE says YES while a press confirms instead of shooting.
+    // "Anna?": FIRE says YES once a press confirms instead of shooting.
+    const yes = v.confirmReady === true;
     const ask = v.confirmName ?? '';
     const asked = ask || (v.undoName ?? '');
     if (this.changed('ask', `${ask !== ''}/${asked}`)) {
@@ -575,11 +578,11 @@ export class Hud {
     }
 
     // FIRE button.
-    if (this.changed('fire', `${v.fireState}/${ask !== ''}`)) {
-      toggleClass(this.fireBtn, 'is-ask', ask !== '');
+    if (this.changed('fire', `${v.fireState}/${yes}`)) {
+      toggleClass(this.fireBtn, 'is-ask', yes);
       this.fireBtn.dataset.state = v.fireState;
       const label =
-        ask !== '' ? 'YES' : v.fireState === 'reloading' ? 'RELOAD' : v.fireState === 'switching' ? 'SWITCH' : v.fireState === 'dead' ? '—' : 'FIRE';
+        yes ? 'YES' : v.fireState === 'reloading' ? 'RELOAD' : v.fireState === 'switching' ? 'SWITCH' : v.fireState === 'dead' ? '—' : 'FIRE';
       setText(this.fireLabel, label);
       toggleClass(this.reloadBtn, 'is-disabled', v.fireState === 'dead');
       toggleClass(this.switchBtn, 'is-disabled', v.fireState === 'dead');

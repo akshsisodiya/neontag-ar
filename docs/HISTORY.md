@@ -13,6 +13,7 @@ to ADRs / designs for details.
   `client/src/ar/`, now shared.
 - Home said that nothing leaves the phone "but the game"; it now says that the camera picture never leaves it, which stays true.
 - `e2e/public-place.spec.ts`; specs that need names at once choose "Only players here".
+- A last review before the deploy: moving a name by tap now drops the clothes learned from the wrong person, ✕ survives forgotten clothes, FIRE says YES only when a press confirms.
 - Reviews of the change found and fixed: a wrong YES locked the real player out (now ✕ takes a name back, a tap on somebody who fits better moves it, learned clothes are forgotten);
   no candidate with several players without a scan (now one name after the other); fast tapping said YES; one missed picture beside somebody cost the name; a person seen from
   behind counted as a contradiction; names always survived a mix-up at a crossing; clock pings defeated the reconnect backoff; movement was sent after a refusal if the browser

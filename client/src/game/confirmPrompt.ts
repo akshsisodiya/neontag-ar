@@ -20,6 +20,7 @@ export class ConfirmPrompt {
   private shownAt = 0;
   private aimedAt = 0;
   private firedAt = -Infinity;
+  private held = false;
 
   get current(): PromptTarget | null {
     return this.target;
@@ -47,15 +48,26 @@ export class ConfirmPrompt {
   /** FIRE was pressed: the person to confirm instead of shooting, or null = shoot. */
   press(now: number): PromptTarget | null {
     const t = this.target;
-    const rested = now - this.firedAt >= PROMPT_REST_MS;
+    const answers = this.answers(now);
     this.firedAt = now;
-    if (!t || !rested || now - this.shownAt < PROMPT_READ_MS) return null;
+    this.held = true;
+    if (!t || !answers) return null;
     this.target = null;
     return t;
   }
 
+  private answers(now: number): boolean {
+    return this.target !== null && now - this.firedAt >= PROMPT_REST_MS && now - this.shownAt >= PROMPT_READ_MS;
+  }
+
+  /** Whether a new press would confirm now: only then FIRE says YES. */
+  ready(now: number): boolean {
+    return !this.held && this.answers(now);
+  }
+
   /** FIRE was let go (the end of a burst). */
   release(now: number): void {
+    this.held = false;
     this.firedAt = now;
   }
 

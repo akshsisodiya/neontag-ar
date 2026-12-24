@@ -352,6 +352,7 @@ export class GameController {
   // Public place (ADR-0044).
   private readonly movement: MovementLink | null;
   private readonly prompt = new ConfirmPrompt();
+  private promptReady = false;
   private place: Place | null = null;
   /** The last YES. */
   private confirmed: { trackId: number; at: number } | null = null;
@@ -774,7 +775,9 @@ export class GameController {
       if (id !== null && this.ctx.store.player(id)) prompt.aim(t.trackId, id, now);
       else prompt.clear();
     }
-    if (prompt.current !== before || this.undo?.playerId !== beforeUndo?.playerId) this.hudDirty = true;
+    const ready = prompt.ready(now);
+    if (prompt.current !== before || this.undo?.playerId !== beforeUndo?.playerId || ready !== this.promptReady) this.hudDirty = true;
+    this.promptReady = ready;
   }
 
   private canUndo(trackId: number, now: number): boolean {
@@ -2278,6 +2281,7 @@ export class GameController {
       bonusTimer,
       teamPoints: room && room.settings.mode === 'teams' && room.teamPoints ? room.teamPoints : null,
       confirmName: this.playerName(this.prompt.current),
+      confirmReady: this.promptReady,
       undoName: this.playerName(this.undo),
     };
   }

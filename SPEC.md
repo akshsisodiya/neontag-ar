@@ -773,7 +773,7 @@ query); the subtitle says "Score limit reached" for `kill_limit`. Bonuses off: u
   - `MovementLink` (`game/movementLink.ts`): reads the phone every 60 ms, sends batches every 250 ms only during countdown / playing with an open connection, takes in
     `motions`, gives each detection picture's people to `MovementEvidence`, does part of the comparison per drawn picture. Starts anew with the tracker (new camera
     stream, page hidden). The first taps ask for motion access again where a reload lost it and it was not refused.
-  - `ConfirmPrompt` (`game/confirmPrompt.ts`): the aimed person has no name but a candidate → `hud-ask` shows "Anna?" with ✕, FIRE says YES. The next press (button, mouse,
+  - `ConfirmPrompt` (`game/confirmPrompt.ts`): the aimed person has no name but a candidate → `hud-ask` shows "Anna?" with ✕. As soon as a press would confirm (`ready`), FIRE says YES. That press (button, mouse,
     Space / Enter) confirms: no shot, no ammo, and the trigger counts as up. Presses in the first 400 ms, or within 500 ms of the last press or release of FIRE, are shots. The question stays 300 ms when the aim slips onto nobody;
     it goes at once on another person, on the bonus target, when dead, with a menu open or the phone upright. Works during the countdown too. X = ✕.
     The same box without "?" offers ✕ on an aimed person with a name: 5 s after a YES, and when FIRE has rested for 3 s.

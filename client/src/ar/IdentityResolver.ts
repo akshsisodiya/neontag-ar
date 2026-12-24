@@ -281,6 +281,13 @@ export class IdentityResolver implements IdentityResolverApi {
     const p = this.byTrack.get(trackId) as Person;
     const pl = this.candidateOf(p);
     if (!pl) return false;
+    const before = pl.holder;
+    if (before && before !== p && before.confirmed) {
+      // The name moves: the clothes learned from the other person were the wrong ones.
+      this.unlearn(pl);
+      if (before.lock) this.unlock(before);
+      this.publish(before);
+    }
     if (!p.lock) this.lock(p, pl, 'assumed');
     this.confirm(p, 'tap');
     this.publish(p);
@@ -651,7 +658,7 @@ export class IdentityResolver implements IdentityResolverApi {
     for (const pl of this.players) {
       if (this.isPublic ? pl.holder?.confirmed : pl.holder) pl.heldAt = now;
       else if (pl.learned && now - pl.heldAt > (this.isPublic ? this.opts.forgetPublicMs : this.opts.forgetMs)) {
-        this.forgetPlayer(pl);
+        this.forgetOutfit(pl);
         pl.learned = null;
       }
     }
