@@ -11,3 +11,10 @@ structure changes. Every current function has a place in all three.
 
 Pictures: `lobby-a.png`, `lobby-b.png`, `lobby-c.png` (844x390 and 568x320, host and guest, 2 and 8 players, teams, settings, invite).
 In A and C the first tap on Ready or Start would explain motion access before the phone asks, if it was not decided yet (a small change to ADR-0044). B does the same.
+
+## Bobblehead players (owner's wish, 2026-12-24)
+Every player is a bobblehead character: head larger than the body, so the face is easy to tell apart. Drawn on layout A in two styles, both original work:
+`bobblehead-p3d.png` (3D toy figures, recommended) and `bobblehead-flat.png` (flat cartoons).
+- Before the scan: a plain grey figure without a face. After it: the full character, its top in the scanned colour; the player can pick another look.
+- Ready: smile and thumbs up. Offline: grey. The words stay beside every picture.
+- No photo is used or sent. The chosen look has to be sent to the room: one optional number in the protocol.
