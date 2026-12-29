@@ -56,14 +56,15 @@ handoff's docs.
   HUD, outfit scan, every canvas effect, the app icons and theme colour; Inter / Inter Tight are bundled and
   precached. Branch `claude/issue-57-ui-refresh`; E2E screenshots in `docs/screenshots/` are regenerated.
   The owner saw it on a phone and likes it; measurements on real phones stay with #8 / #20.
-- **#79 match in the native app: steps 1 to 3, 5 and 6 of 10 built (2026-12-29), together on `claude/issue-79-match`** with the server limits (#5) and TestFlight (#89). The app plays practice, not yet a match with others.
-  - Drawing library react-native-skia (ADR-0048). **Go or no-go:** the *Android* and *iOS* jobs of the pull request. The APK grows from 88.7 to 113.1 MB. On phones: AR check → *Drawing test*,
-    note the numbers.
-  - The match runs in `MatchEngine`, without a browser; `GameController` is the browser shell (ADR-0049). Nothing changes for players of the web app.
-  - Practice in the app (ADR-0051): drones and bonus targets, simple line graphics, HUD, vibration, menu, left-handed layout. No room or connection needed. It never marks people.
-    **Not proven:** nothing has run on a phone; the vibration module is compiled for the first time by the *Android* and *iOS* jobs. To try on phones: hold FIRE and tap RELOAD with
-    the other hand; rotate between the two landscape directions; notch side; screen reader.
-  - Next: motion sensor (step 4, own branch), then the online match (step 7) and sound (step 9).
+- **#79 match in the native app: built (2026-12-29), waits for GitHub's builds and real phones.** All on `claude/issue-79-match`, together with the server limits (#5) and TestFlight (#89). The app plays
+  practice and full matches in the same rooms as the web app, also in a public place.
+  - Drawing library react-native-skia (ADR-0048). **Go or no-go:** the *Android* and *iOS* jobs of the pull request. The APK grew from 88.7 to 113.1 MB, plus 0.7 MB of sounds. On phones: AR check →
+    *Drawing test*, note the numbers.
+  - The match runs in `MatchEngine`, without a browser; `GameController` is the browser shell (ADR-0049). Simple line graphics, HUD, one view for all fingers (ADR-0051), online match and sounds (ADR-0052).
+  - Motion sensor (`NeonTagMotion`; iPhone without compass). The app asks before it shares movement (ADR-0050). Nothing is sent without a yes.
+  - Tested: a match of the app's own code against a second phone through the real server in a public place, with pretended camera, sensors and drawing.
+    **Not proven:** nothing has run on a phone. To try: names and hits at 3 to 10 m; hold FIRE and tap RELOAD with the other hand; both landscape directions; notch side; delay of sound and vibration;
+    a call during a match; turning (drones stay in place); screen reader.
 - **#100 new name Light Ops: built (2026-12-29), waits for the owner's approval.** Every text players see, the app ID `com.lightops.app` on both
   platforms, and `lightops-<version>.apk`. Internal names stay (ADR-0045). For Android it is a new app: the next release tells people with v1.0.1 to
   install Light Ops, then remove the old app. Installed web apps go on at the same address with their data. To check on phones: v1.0.1 and Light Ops
@@ -72,11 +73,11 @@ handoff's docs.
   rooms and wrong codes per address (generously, for mobile operators), and players read that the server is updating instead of "you were away too long".
   **After the deploy:** `npm run check:client-address -- https://neontag-ar.onrender.com` has to say "Good" (`docs/deployment.md` → "Client addresses behind a proxy").
 - **#89 iPhone app to TestFlight: built (2026-12-29), waits for the owner's key.** Workflow *TestFlight*, started by hand; steps for the owner in
-  `docs/testflight.md`; ADR-0047. Pages `/privacy/` and `/support/`. The app has practice but no match with others yet (#79); the first build is for practice, camera, lobby and scan (#80).
+  `docs/testflight.md`; ADR-0047. Pages `/privacy/` and `/support/`. The app can play full matches (#79). Try one on an iPhone (#80) before inviting external testers.
   **Not proven:** signing and upload have never run. The Release archive for iPhones is built for the first time by the pull request.
   Still open in #89: Play internal testing, screenshots, app size, update notice in store builds.
 - **#91 who is a player: built for a beta (2026-12-24), ADR-0044.** The owner decided not to wait for Test A. New room setting *Place*: in a public place (default) a name needs the
-  movement of that player's phone or a tap on "Anna?"; "Only players here" is the old behaviour. Web app and server; players of the native app are confirmed by tap until it has a match screen.
+  movement of that player's phone or a tap on "Anna?"; "Only players here" is the old behaviour. Web app, native app and server.
   **Nothing is proven on real phones**: the limits come from simulations, a two-phone try of the test page looked good by eye only. What beta players should know and report:
   README → "Beta: playing in a public place". To switch the default back: ADR-0044 → "Switching back".
   **Owner:** collect the reports. Open: may a name confirmed by tap survive a close crossing when the two wear clearly different outfits?
@@ -84,8 +85,8 @@ handoff's docs.
 - **#75 APK in GitHub releases: merged (2026-12-23, pull request #92); v1.0.1 was published on 2026-12-24 (#93).** Every feature on `main` publishes a signed
   APK (ADR-0042, `docs/release.md`). Not tried yet: updating the app on a phone from one release to the next.
 - **#67 base of the native Android and iOS app: merged (2026-12-23, pull request #78).** React Native app in `mobile/` (ADR-0040, ADR-0041,
-  `docs/design/native-app.md`, setup in `mobile/README.md`). It creates and joins rooms and has lobby, outfit scan, AR check and settings; it cannot
-  play a match yet. Android builds and was seen running on a slow emulator; pose detection has not run on any phone. The
+  `docs/design/native-app.md`, setup in `mobile/README.md`). It creates and joins rooms and has lobby, outfit scan, AR check and settings; the match
+  came with #79. Android builds and was seen running on a slow emulator; pose detection has not run on any phone. The
   *Mobile* workflow is green on GitHub, including the first Xcode build (simulator). The rest of the native work is issues #79 to #90 (#79 match
   screen, #90 `Podfile.lock`).
 - **#4 rejoin after a relaunch: merged (2026-12-23).** An installed app that was closed or killed takes its slot
@@ -133,7 +134,7 @@ handoff's docs.
 - Native app (#67, ADR-0040, ADR-0041), not yet tried on a real phone:
   - camera, detection speed, GPU use and the fit of picture and skeleton are unproven; iOS compiles in CI but has run on no iPhone;
   - on a very slow emulator a white screen and a Home screen that ignored taps were seen and not explained (`docs/design/native-app.md`);
-  - no match HUD: a native player in a match is a target that cannot shoot; the outfit scan is landscape only; invite links open the web app;
+  - simple graphics: no gun, no particles, no heartbeat sound; the outfit scan is landscape only; invite links open the web app;
   - needs Android 9 or iOS 15.1. React Native's Android libraries come from `repo.reactnative.dev`, which cloud sessions block by default.
 - Game assets (#66, ADR-0037), not yet seen on a real phone: check frame rate in a busy fight (drawing costs up to about
   1.6 times as much as before with everything on screen, measured on a software canvas) and memory on older iPhones.

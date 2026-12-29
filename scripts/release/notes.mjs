@@ -2,10 +2,11 @@
 
 const SITE = 'https://neontag-ar.onrender.com';
 
-/** What testers have to know. Remove the first line together with the placeholder match screen (#79). */
+/** What testers have to know. */
 const LIMITS = [
-  'The app cannot shoot yet: in a match you are a target only. To play a full match, use the web app.',
-  'Pose detection in the app is new and has not been tried on many phones. Tell us what you see.',
+  'This is a beta: matches in the app are new and have not been tried on many phones. Tell us what you see.',
+  'In a public place the app asks before it shares how your phone moves. Without it the others confirm you with a tap.',
+  'The graphics are simpler than in the web app.',
 ];
 
 /** One line of plain text for Markdown: no formatting, HTML, links or mentions. */

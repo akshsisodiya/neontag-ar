@@ -57,6 +57,7 @@ product owner's decision (see the open-decisions table in `docs/STATUS.md` and t
 | [0049](0049-one-match-engine-for-web-and-native.md) | One match engine for the web page and the native app | Accepted |
 | [0050](0050-the-app-asks-before-it-shares-movement.md) | The native app asks by itself before it shares movement | Accepted |
 | [0051](0051-match-screen-of-the-app.md) | The match screen of the native app: simple drawing, HUD, touch, practice | Accepted |
+| [0052](0052-online-match-and-sound-in-the-app.md) | Online match in the native app; sounds as files from the web app's recipes | Accepted |
 
 ## Template
 ```markdown

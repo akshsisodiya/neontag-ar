@@ -3,8 +3,8 @@
 TestFlight is Apple's app for test versions. A workflow on GitHub builds Light Ops for iPhones, signs it and sends it there. You start it by
 hand. Nobody needs a Mac.
 
-**What this first version can do.** The iPhone app **cannot play a match with others yet** (#79). It has practice against drones; the rest is for testing the
-camera (AR check), the outfit scan and the lobby on a real iPhone (#80). To play with others, use the web app in Safari.
+**What this version can do.** Everything for a match: lobby, outfit scan, full matches together with other apps and web players, and practice against drones
+(#79). It is a beta: **nobody has played with it on a real iPhone yet**. Try it yourself first (#80), then invite others.
 
 Reasons for all of this: [ADR-0047](decisions/0047-testflight-builds-by-hand.md).
 
@@ -73,7 +73,7 @@ this only for people you trust.
 1. On the iPhone, open the **App Store**, search **TestFlight** (by Apple) and install it.
 2. Open TestFlight. Sign in with the same Apple Account as in App Store Connect, if it asks.
 3. Tap **Light Ops**, then **Install**.
-4. What to test is in issue [#80](https://github.com/akshsisodiya/neontag-ar/issues/80): AR check with both cameras, the outfit scan, a room
+4. What to test is in issue [#80](https://github.com/akshsisodiya/neontag-ar/issues/80): AR check with both cameras, the outfit scan, a match
    together with a phone that uses the web app. Write there what you see, with your iPhone model and iOS version. No photos of people.
 
 A test version stops working after 90 days. Then do step 5 again.
@@ -102,23 +102,26 @@ steps 1 and 3 again. Installed apps go on working.
 
 Internal testers do not need these. They are needed for **external** testers (anybody by link or email) and for the store.
 
-**Wait with external testers until a match can be played (#79).** Apple reviews the first build for them, and may refuse an app whose main
-function is missing.
+**First play a match yourself on an iPhone (#80), then invite external testers.** Apple reviews the first build for them, and may refuse an app that
+does not work.
 
 TestFlight → **Test Information**:
 
 **Beta App Description**
-> Light Ops is laser tag with your phone. Point the camera at the other players and tag them. This early test version for iPhone does not play
-> matches yet. You can check the camera, scan your outfit, and create or join a room. To play a full match today, open the web app in Safari:
-> https://neontag-ar.onrender.com
+> Light Ops is laser tag with your phone. Point the camera at the other players and tag them. Create a room, share its code and play
+> a match with friends: up to 8 players, alone or in teams. Friends without the app join in their browser: https://neontag-ar.onrender.com
+> Alone you can practise against drones. This is an early test version: please tell us what does not work.
 
 **What to Test** (per build)
 > 1. AR check: does the skeleton sit on the person, with the back and with the front camera? Try both ways of holding the phone sideways.
 >    Turn to the right: does the number after "Turn" go up, in both ways of holding the phone?
 > 2. Outfit scan: does it finish? Is the colour right?
 > 3. Lobby: create a room and join it from another phone. Are both players shown?
-> 4. Leave the app and come back. Turn the phone. Take a call.
-> Matches cannot be played in this version. The first connection can take about a minute, because the test server sleeps when nobody plays.
+> 4. Match with two or more players: is the right name above the head? Do hits, sound and vibration come without delay? In a public place, does the
+>    game ask "Anna?", and do FIRE (yes) and X (no) work? Hold FIRE and tap RELOAD with the other hand.
+> 5. Practice: do the drones stay in their place when you turn?
+> 6. During a match: leave the app and come back. Turn the phone. Take a call.
+> The first connection can take about a minute, because the test server sleeps when nobody plays.
 > Please send only screenshots without people who did not agree.
 
 | Field | Value |
@@ -131,8 +134,8 @@ TestFlight → **Test Information**:
 | Contact for the review | your name, phone and email. Only Apple sees them |
 
 **Review notes**
-> No account is needed. Type any name and tap Create room. Two devices are needed to see a second player; the second one can use
-> https://neontag-ar.onrender.com in a browser. The camera picture is processed on the device and is not sent. The server may need about a minute
+> No account is needed. Type any name and tap Create room. To try the app alone, tap Practice on the start screen: it
+> needs no second device and no connection. A match needs two devices; the second one can use https://neontag-ar.onrender.com in a browser. The camera picture is processed on the device and is not sent. The server may need about a minute
 > to wake up for the first connection.
 
 ## Privacy answers

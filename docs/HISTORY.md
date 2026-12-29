@@ -3,6 +3,18 @@
 Newest first. One entry per working session: what was done, why, and what is next. Keep it short and link
 to ADRs / designs for details.
 
+## 2026-12-29 (#79 steps 8 and 9: online match and sound in the native app)
+- The motion sensor and the match screen are on one branch now. The placeholder for the match is gone: countdown, "Anna?" with YES on FIRE and X, scores, ping, kill feed, death and respawn, reconnecting,
+  camera taken away, app in the background, host leaves or ends the match, results. The rules are the shared engine's; the app adds only the screen (ADR-0052).
+- Players who joined late or were not ready are asked about sharing movement when the match begins. Without a yes nothing is sent.
+- One change in the shared engine: the hint to tilt the phone is not shown to players who do not share movement. The same on the web.
+- Sounds: `npm run sounds` turns the web app's recipes into 30 small files; a small native module plays them. No new library. The checks before a release and a TestFlight upload look for the sounds.
+- All texts that said the app cannot play are changed (lobby, support page, release text, TestFlight texts, documents).
+- Checks: typecheck, 103 files / 1387 unit tests, build, 32 E2E tests, mobile typecheck, 160 Jest tests (one plays the app's own session against a second phone through the real server in a public place:
+  name by tap, hit, kill, respawn, results, movement only after a yes), both JavaScript bundles, React Native's code generator for the new module. Its Kotlin and Swift files were only compiled alone against
+  stand-ins.
+- Not proven: the Android and iOS builds (GitHub) and everything on real phones. Next: pull request, the builds, then a match with two phones (#80).
+
 ## 2026-12-29 (#79 steps 5 and 6: match graphics, HUD and practice in the native app)
 - Home has *Practice*: drones and bonus targets over the camera picture, without a room or a connection. It never marks people. ADR-0051.
 - `NativeMatchFx` draws nameplates, crosshair, lock, tracer, hits, damage and scope as plain lines and panels; the HUD has FIRE, reload, switch, scope, vitals or practice numbers, clock, notices and a menu

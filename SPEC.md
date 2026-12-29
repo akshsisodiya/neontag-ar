@@ -799,7 +799,7 @@ query); the subtitle says "Score limit reached" for `kill_limit`. Bonuses off: u
     The same box without "?" offers ✕ on an aimed person with a name: 5 s after a YES, and when FIRE has rested for 3 s.
   - Only targets with a name go to `fx.render`: nothing is drawn on strangers. Aiming still sees everybody: crosshair `unnamed` (hollow ring), the shot is a miss.
     Somebody without name and candidate does not keep the crosshair from the bonus target.
-  - Countdown: "Hold your phone up and tilt it for 2 seconds" on phones whose sensors deliver.
+  - Countdown: "Hold your phone up and tilt it for 2 seconds" on phones whose sensors deliver and whose player shares movement.
 - Practice mode (`PracticeAuthority`): local simulation with the same damage rules and the same shot rate
   token bucket (`takeShotToken`, ADR-0019; `reset()` refills it); each visible track is a
   dummy (`playerId = 'dummy-<trackId>'`, name `DUMMY <n>`, 100 HP, respawn 3 s, no protection); emits the same
@@ -1068,7 +1068,7 @@ vision contract are in `docs/design/native-app.md`; setup is in `mobile/README.m
 - **Same server, same protocol** (`shared/protocol.ts`, unchanged). `Connection`, `RoomStore` and the relaunch session (§7.1) are the
   web app's own files. The app has one window, so the slot lock is always granted.
 - **Reused modules** are exactly those exported by `mobile/src/logic/index.ts`. They get storage, socket address and clock from the
-  outside and are type-checked without the DOM library. `MatchEngine` (§7.3) is among them: the match itself is shared. Practice uses it.
+  outside and are type-checked without the DOM library. `MatchEngine` (§7.3) is among them: the match itself is shared by practice and the online match.
 - **Vision:** `NativeVisionPipeline` implements `VisionPipelineApi` (§5.2) and `NativeCamera` implements `CameraController` without `video`.
   Frames follow §5: un-mirrored full-frame landmarks, `v = min(visibility, presence)`, `captureTime` on the `performance.now()` clock.
   MediaPipe runs natively in VIDEO mode on its own thread; JS reads only the newest result.
@@ -1077,17 +1077,21 @@ vision contract are in `docs/design/native-app.md`; setup is in `mobile/README.m
 - **Movement in a public place** (ADR-0050): the app asks by itself at the first Ready or Start, in the lobby card or in Settings; nothing is shared without a yes (`motionRefused(services)`).
   `LobbyMovement` reports `ready` with `motion` as the web lobby does; the sensors run in the lobby only in a public place and after a yes.
 - **Outfit descriptor:** `neontag_frame.cpp` computes the values of `descriptor.ts` (§5.3), so web and native players can compare outfits.
-- **Screens so far:** Home, Settings (detection model, share movement, server, app version, links to the privacy and support pages), Lobby (code, share, players, ready / start, match length, place, movement question, "Confirm by tap", own team),
-  outfit scan (landscape only), AR check (with turn, tilt, roll and compass), and a placeholder for the match: clock and result, no shooting. While a match runs, a native
-  player is a target the others can tag.
+- **Screens:** Home, Settings (detection model, share movement, sound, vibration, server, app version, links to the privacy and support pages), Lobby (code, share, players, ready / start, match length, place, movement question, "Confirm by tap", own team),
+  outfit scan (landscape only), AR check (with turn, tilt, roll and compass), practice, and the match with its results.
 - **Look:** the colours of §7.6 in `mobile/src/theme/tokens.ts`; system fonts. User-provided strings go into React Native `Text` only.
 - **Practice** (ADR-0051): three drones and bonus targets, no room or connection needed. `practicePeople: false`: people in the picture are nothing, the detector does not run. Stands still in the menu, in the
-  background and while the camera is away. Without a motion sensor the drones move on the screen. Menu: vibration, side of the FIRE button (`leftHanded`), leave; the back button opens and closes it.
+  background and while the camera is away. Without a motion sensor the drones move on the screen. Menu: sound, vibration, side of the FIRE button (`leftHanded`), leave; the back button opens and closes it.
+- **Online match** (ADR-0052): the engine runs from the countdown to the end, also while the camera or the detector still loads; until then, in the menu and under a question the buttons do nothing.
+  Clock, team scores, ping, kill feed (3 rows), "RECONNECTING…". Public place: "Anna?" below the crosshair, FIRE says YES, X says no and takes a name back; a hint to tilt the phone in the countdown, only for
+  players who share movement. Who has not answered the movement question yet is asked when the match begins. Menu: also sharing movement (public place), *End match* (host), leave after a question.
+  In the background the engine rests, as on the web. Results as in §7.2, the jingle plays once.
+- **Sound:** the sounds of §6 as files, played by `NeonTagSound`; `settings.muted` switches them off. No heartbeat at low health: only the picture shows it.
 - **Match graphics** (`src/draw/NativeMatchFx.ts`): nameplate (name, health with damage ghost, shield, bonus weapon), crosshair with the states of §6 as lines, corners around the aimed enemy, tracer, hit marker,
   damage number, damage and low-health edges, shield frame, scope, drones and bonus target as line art, pointers at the edge. Nothing on people without a name. At most 40 effects at once. With "reduce motion" nothing grows or pulses.
 - **HUD** (`src/screens/match/`): the layout of §7.6 from 568 × 320 dp upwards, inside the safe areas. FIRE is held; a second finger can use the other buttons meanwhile.
 - **Vibration:** the patterns of `audio/Haptics.ts` through `NeonTagHaptics.vibrate`.
-- **Not built yet:** online match, sound, motion sensor, gun and particles, store setup (issues #79 to #90), update notice (#76).
+- **Not built yet:** gun and particles in the picture, store setup (issues #79 to #90), update notice (#76).
 - **Versions and releases** (Android, ADR-0042): version name `<line>.<version code>`, tag `v` + version name, both from the release workflow;
   `services.version` is the installed version (`null` on iOS), Settings shows it. iPhone (TestFlight, ADR-0047): short version `<line>`, build number =
   number of the workflow run; `docs/testflight.md`. Names of the release's files and the contract of
