@@ -53,6 +53,8 @@ export async function collectChanges(commits, github, log = console.log) {
 }
 
 const MAX_CHANGES = 30;
+/** The APK contains this file too (ADR-0048). */
+export const NOTICES = 'mobile/modules/neontag-native/notices/third-party-notices.txt';
 
 /** `keyChanged`: signed with another key than the release before, so Android refuses it as an update.
  * `replacesTag`: the release people have, when it has another application ID (ADR-0045); its app, NeonTag AR, stays on the phone beside this one. */
@@ -96,5 +98,7 @@ ${LIMITS.map((l) => `- ${l}`).join('\n')}
 | SHA-256 of the APK | \`${metadata.apk.sha256}\` |
 | SHA-256 of the signing certificate | \`${metadata.certificateSha256}\` |
 | Built from | ${metadata.commit} |
+
+[Notices for the drawing software by others in this app](${github}/blob/${metadata.commit}/${NOTICES})
 `;
 }

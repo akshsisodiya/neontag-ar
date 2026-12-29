@@ -6,7 +6,7 @@ import { FrameStats } from '../src/draw/frameStats';
 import { GameCanvas, type Painter } from '../src/draw/GameCanvas';
 import * as skia from '../src/draw/skia';
 import { TEST_LINES, TEST_NAMES, createTestLoad } from '../src/draw/testLoad';
-import { fake } from './helpers/fakeSkia';
+import { Skia, fake } from './helpers/fakeSkia';
 
 describe('FrameStats', () => {
   it('gives rate, recording time and the longest gap since the last call', () => {
@@ -125,6 +125,21 @@ describe('GameCanvas', () => {
     await act(async () => tree.unmount());
     expect(painter.dispose).toHaveBeenCalledTimes(1);
     expect(fake.alive.size).toBe(0);
+  });
+
+  it('frees what the test load had made when it fails half-way', async () => {
+    const onError = jest.fn();
+    let made = 0;
+    const make = Skia.ParagraphBuilder.Make;
+    jest.spyOn(Skia.ParagraphBuilder, 'Make').mockImplementation(() => {
+      if (++made === 3) throw new Error('no text');
+      return make();
+    });
+    await show({ createPainter: createTestLoad, onError });
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(made).toBe(3);
+    expect(fake.alive.size).toBe(0);
+    await act(async () => tree.unmount());
   });
 
   it('reports a library without its native part instead of crashing', async () => {

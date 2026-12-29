@@ -25,6 +25,8 @@ export async function loadRealSkia(): Promise<RealSkia> {
   const make = Skia.ParagraphBuilder.Make.bind(Skia.ParagraphBuilder);
   Skia.ParagraphBuilder.Make = (style) => {
     const builder = make(style, fonts);
+    // As on phones, where the native builder does not have it.
+    Object.assign(builder, { dispose: undefined });
     const add = builder.addText.bind(builder);
     builder.addText = (t) => {
       texts.push(t);

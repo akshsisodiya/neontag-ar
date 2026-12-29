@@ -14,7 +14,7 @@ export interface Painter {
 }
 
 interface GameCanvasProps {
-  /** Must keep its identity: a new function starts a new painter. */
+  /** Must keep its identity: a new function starts a new painter. When it throws, it frees first what it had already made. */
   createPainter(skia: SkiaModule): Painter;
   stats?: FrameStats;
   /** The library is missing or drawing failed. The canvas stays empty from then on. Must keep its identity. */

@@ -58,7 +58,11 @@ Decision and measurements: ADR-0048. `src/draw/` draws over the camera in every 
   result. `createPainter` makes the paints and texts, `dispose` frees them. An error stops the drawing and goes to `onError`; it never ends the app.
 - `skia.ts` and `skiaPackage.ts`: the only files that know the library. Take types and functions from `skia.ts`; add a missing part of the library in `skiaPackage.ts`.
 - `testLoad.ts` and `frameStats.ts`: the *Drawing test* of the AR check screen. The frame rate is that of the JS thread; the graphics chip is not measured.
-- In a `Painter`: make paints, texts and rectangles once and change them, use paragraphs for names (they find letters of other fonts), free what you make.
+- In a `Painter`: make paints, texts and rectangles once and change them, use paragraphs for names (they find letters of other fonts), free what you make,
+  also when `createPainter` fails half-way.
+- `dispose()` is not on every native object, although the types and the WebAssembly version have it: a `ParagraphBuilder` does not have it on phones, and the call
+  throws there. Before calling it on a new kind of object, look for `installCommon` in its class in the package's `cpp/api` and add it to `drawPixels.test.ts`.
+- Licence texts of the library and of everything built into it: `modules/neontag-native/notices/`, packed into both apps. Check them with every new version.
 - Tests: `__tests__/helpers/fakeSkia.ts` counts native objects that nobody freed; `helpers/realSkia.ts` draws with the real Skia as WebAssembly, without fonts.
 
 ## Reuse map

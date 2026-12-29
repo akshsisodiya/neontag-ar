@@ -34,7 +34,8 @@ class Paragraph extends Native {
     canvas.commands.push(`text ${this.text}`);
   }
 }
-class ParagraphBuilder extends Native {
+/** Has no dispose() on phones, although the library's types say so. */
+class ParagraphBuilder {
   private text = '';
   addText(t: string): this {
     this.text += t;

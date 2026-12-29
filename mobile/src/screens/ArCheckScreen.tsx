@@ -64,13 +64,11 @@ export function ArCheckScreen() {
     return () => {
       clearInterval(timer);
       setDrawn(null);
+      // The next canvas tries again.
+      setDrawError(false);
     };
   }, [frames, running, drawing]);
 
-  const toggleDrawing = (): void => {
-    setDrawError(false);
-    setDrawing((on) => !on);
-  };
   const onDrawError = useCallback((e: unknown) => {
     console.warn('Drawing test failed', e);
     setDrawError(true);
@@ -113,7 +111,7 @@ export function ArCheckScreen() {
             </T>
           ) : null}
         </View>
-        <Button label="Drawing test" variant="panel" selected={drawing} onPress={toggleDrawing} testID="ar-drawing-toggle" />
+        <Button label="Drawing test" variant="panel" selected={drawing} onPress={() => setDrawing((on) => !on)} testID="ar-drawing-toggle" />
       </View>
     </ArStage>
   );

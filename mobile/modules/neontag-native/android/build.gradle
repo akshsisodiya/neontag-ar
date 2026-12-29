@@ -32,6 +32,8 @@ android {
     }
     externalNativeBuild { cmake { path "src/main/cpp/CMakeLists.txt" } }
     sourceSets.main.assets.directories.add(modelAssets.get().asFile.path)
+    // Licence texts of the drawing library, which every copy of the app has to contain (ADR-0048).
+    sourceSets.main.assets.directories.add(file("../notices").path)
     packagingOptions { jniLibs { excludes += ["**/libc++_shared.so"] } }
 }
 

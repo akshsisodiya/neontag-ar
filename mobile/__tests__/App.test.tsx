@@ -445,6 +445,17 @@ it('says so when drawing does not work, and the rest of the screen goes on', asy
   expect(words()).toContain('Nobody in view');
   expect(warn).toHaveBeenCalledWith('Drawing test failed', expect.any(Error));
   expect(drawing.alive.size).toBe(0);
+
+  // The camera pauses and comes back: a new canvas, which works this time, so the message is gone.
+  jest.mocked(Skia.PictureRecorder).mockRestore();
+  await run(() => vision.cameraState.emit({ state: 'interrupted', code: '', message: '' }));
+  expect(has('ar-drawing')).toBe(false);
+  await run(() => vision.cameraState.emit({ state: 'running', code: '', message: '' }));
+  await run(() => vision.publish({ poses: [] }));
+  const canvas = tree.root.findAll((n) => n.props.testID === 'ar-drawing' && n.props.onLayout !== undefined)[0];
+  await run(() => (canvas.props.onLayout as (e: unknown) => void)({ nativeEvent: { layout: { x: 0, y: 0, width: 844, height: 390 } } }));
+  await run(() => jest.advanceTimersByTime(1100));
+  expect(words()).toMatch(/Drawing \d+ fps/);
 });
 
 it('draws a person where the picture shows them, mirrored with the selfie camera', async () => {

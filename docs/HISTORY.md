@@ -9,6 +9,9 @@ to ADRs / designs for details.
 - Only four parts of the package are loaded: the whole one brings an own React renderer and six times the bytecode.
 - Checks: mobile typecheck, Jest, both JavaScript bundles, `pod install`, Android release and debug APK, Kotlin tests and lint, against React Native built from source.
 - Not proven: the iOS build, any run on a phone, frame rate.
+- Review: the drawing would have failed on every phone, because a native `ParagraphBuilder` has no `dispose()`; the tests did not see it, now they do. Licence notices of
+  Skia and the libraries inside it are in the app, linked in the release text and checked before a release.
+  Checks after the review: 1270 unit tests, 62 Jest tests, 32 E2E tests, both bundles. The APK was not built again and `pod install` was not run again.
 - Next: the GitHub builds decide; then step 2 and 3 (one match engine for web and app) and the native motion sensor.
 
 ## 2026-12-29 (#100 the game is called Light Ops)

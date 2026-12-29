@@ -55,5 +55,11 @@ React Native itself came from an own build of its 0.89.1 source, because this se
 - The APK on GitHub is about a quarter larger, because it holds both processor types.
 - `mobile/node_modules` grows by about 780 MB, 310 MB of it libraries for Apple TV and Mac that nobody uses; the packages do not allow leaving them out.
 - The first Android build compiles the library's C++ code, which takes some minutes.
-- Skia is under the BSD licence, which asks for its notice in the app. The app has no page with licences yet; it needs one before a store release (#89).
+- **Licence notices are due with every copy**, so from the first public APK with the library, which the merge publishes (ADR-0042). The library's packages bring
+  only the MIT text of react-native-skia, not those of Skia and what is built into it. `mobile/modules/neontag-native/notices/third-party-notices.txt` has them:
+  15 entries, made from the names of the object files inside the Skia binaries and the licence files of their projects. Where the exact revision could not be
+  reached (zlib, libjpeg-turbo, ICU, PIEX, Adobe DNG SDK) the text is from a public copy of the project. The file is an asset in the APK and the bundle `NeonTagNotices` on iOS,
+  and the release text links to it; the release stops when it is missing from the APK. A test fails when the library's version changes, so that somebody checks again.
+- Not solved here: the app has no page that shows the notices, and the file does not list React Native, Hermes, MediaPipe and the other software that was in the
+  app before. Both are needed before a store release (#89).
 - Drawing commands are made on the JS thread, together with game logic and detection results. The recording time in the test shows the cost.

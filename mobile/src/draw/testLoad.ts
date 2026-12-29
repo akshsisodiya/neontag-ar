@@ -13,9 +13,28 @@ const PLATE_H = 34;
 const BAR_H = 5;
 const PAD = 7;
 
-export function createTestLoad({ Skia, PaintStyle, FontWeight }: SkiaModule): Painter {
+type Freeable = { dispose(): void };
+
+export function createTestLoad(skia: SkiaModule): Painter {
+  const owned: Freeable[] = [];
+  const dispose = (): void => {
+    for (const o of owned.splice(0)) o.dispose();
+  };
+  const own = <T extends Freeable>(o: T): T => {
+    owned.push(o);
+    return o;
+  };
+  try {
+    return { paint: preparePaint(skia, own), dispose };
+  } catch (e) {
+    dispose();
+    throw e;
+  }
+}
+
+function preparePaint({ Skia, PaintStyle, FontWeight }: SkiaModule, own: <T extends Freeable>(o: T) => T): Painter['paint'] {
   const fill = (css: string) => {
-    const p = Skia.Paint();
+    const p = own(Skia.Paint());
     p.setAntiAlias(true);
     p.setColor(Skia.Color(css));
     return p;
@@ -39,12 +58,11 @@ export function createTestLoad({ Skia, PaintStyle, FontWeight }: SkiaModule): Pa
       ellipsis: '…',
       textStyle: { color: Skia.Color(color.text), fontSize: 13, fontStyle: { weight: FontWeight.SemiBold } },
     });
-    const text = builder.addText(name).build();
-    builder.dispose();
+    // On phones a builder has no dispose(), although the types say so: the garbage collector frees it.
+    const text = own(builder.addText(name).build());
     text.layout(PLATE_W - 2 * PAD);
     return text;
   });
-  const owned = [panel, track, health, hairline, cross, ring, tracer, ...names];
 
   // Changed for every shape instead of making new ones: the library copies the numbers.
   const rect: { -readonly [K in keyof SkRect]: SkRect[K] } = { x: 0, y: 0, width: 0, height: 0 };
@@ -72,27 +90,22 @@ export function createTestLoad({ Skia, PaintStyle, FontWeight }: SkiaModule): Pa
     canvas.drawRRect(box(x + PAD, barY, barW * (0.55 + 0.4 * Math.sin(t + i)), BAR_H, BAR_H / 2), health);
   };
 
-  return {
-    paint(canvas, w, h, now) {
-      const t = now / 1000;
-      const cx = w / 2;
-      const cy = h / 2;
-      for (let i = 0; i < TEST_LINES; i++) {
-        const angle = (i / TEST_LINES) * 2 * Math.PI + t * 0.4;
-        const from = 40 + 30 * (0.5 + 0.5 * Math.sin(t * 3 + i));
-        const dx = Math.cos(angle);
-        const dy = Math.sin(angle);
-        canvas.drawLine(cx + dx * from, cy + dy * from, cx + dx * (from + 60), cy + dy * (from + 60), tracer);
-      }
-      for (let i = 0; i < names.length; i++) plate(canvas, i, w, h, t);
-      canvas.drawLine(cx - 16, cy, cx - 6, cy, cross);
-      canvas.drawLine(cx + 6, cy, cx + 16, cy, cross);
-      canvas.drawLine(cx, cy - 16, cx, cy - 6, cross);
-      canvas.drawLine(cx, cy + 6, cx, cy + 16, cross);
-      canvas.drawCircle(cx, cy, 22, ring);
-    },
-    dispose() {
-      for (const o of owned) o.dispose();
-    },
+  return (canvas, w, h, now) => {
+    const t = now / 1000;
+    const cx = w / 2;
+    const cy = h / 2;
+    for (let i = 0; i < TEST_LINES; i++) {
+      const angle = (i / TEST_LINES) * 2 * Math.PI + t * 0.4;
+      const from = 40 + 30 * (0.5 + 0.5 * Math.sin(t * 3 + i));
+      const dx = Math.cos(angle);
+      const dy = Math.sin(angle);
+      canvas.drawLine(cx + dx * from, cy + dy * from, cx + dx * (from + 60), cy + dy * (from + 60), tracer);
+    }
+    for (let i = 0; i < names.length; i++) plate(canvas, i, w, h, t);
+    canvas.drawLine(cx - 16, cy, cx - 6, cy, cross);
+    canvas.drawLine(cx + 6, cy, cx + 16, cy, cross);
+    canvas.drawLine(cx, cy - 16, cx, cy - 6, cross);
+    canvas.drawLine(cx, cy + 6, cx, cy + 16, cross);
+    canvas.drawCircle(cx, cy, 22, ring);
   };
 }
