@@ -73,6 +73,7 @@ const LATENCY = Math.max(0, Number(param('latency', '60')) || 0);
 class FakeConnection implements ConnectionApi {
   status: ConnectionStatus = 'open';
   rttMs = 42;
+  readonly lastCloseCode = null;
   readonly sent: ClientMessage[] = [];
   handler: ((msg: ClientMessage) => void) | null = null;
   private readonly msgListeners = new Set<(m: ServerMessage) => void>();

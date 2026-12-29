@@ -7,7 +7,7 @@ jest.mock('../src/draw/skiaPackage', () => jest.requireActual('./helpers/fakeSki
 
 import { uprightPose } from '../../client/src/ar/test-helpers';
 import App from '../App';
-import { DESCRIPTOR_LENGTH, RELAUNCH_STAMP_MS, loadSavedSignature, saveSignature, type RoomSnapshot } from '../src/logic';
+import { CLOSE_SERVER_RESTART, DESCRIPTOR_LENGTH, RELAUNCH_STAMP_MS, loadSavedSignature, saveSignature, type RoomSnapshot } from '../src/logic';
 import type { FakePose } from './helpers/fakeVision';
 import { Skeleton } from '../src/ui/Skeleton';
 import type { Bone } from '../src/ui/poseOverlay';
@@ -113,6 +113,21 @@ it('connects to the public server, shows the connection and cleans up', async ()
   expect(words()).toContain('Online');
   await run(() => FakeSocket.last.drop());
   expect(words()).toContain('Reconnecting…');
+});
+
+it('says that the server is updating, goes Home when the room is gone, and offers no way back into it', async () => {
+  await start();
+  await press('home-create');
+  await online();
+  await enter(room());
+  await run(() => FakeSocket.last.drop(CLOSE_SERVER_RESTART));
+  expect(words()).toContain('The server is updating');
+  expect(has('screen-lobby')).toBe(true);
+  await online();
+  await run(() => FakeSocket.last.deliver({ t: 'error', code: 'SESSION_EXPIRED', message: 'x' }));
+  expect(has('screen-home')).toBe(true);
+  expect(words()).toContain('The server was updated and room K7QX has ended');
+  expect(get('home-code').props.value).toBe('');
 });
 
 it('creates a room with the stored callsign, shares it and starts the match', async () => {

@@ -3,6 +3,7 @@
 import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { REWARD_KINDS, type RewardKind } from '../shared/constants';
+import { TRUST_NOBODY, parseTrustProxy, type ClientAddressConfig, type TrustProxy } from './clientAddress';
 import type { BonusConfig } from './Room';
 
 export interface ServerConfig {
@@ -25,6 +26,10 @@ export interface ServerConfig {
   bonusConfig: BonusConfig | null;
   /** Git commit this build was made from (Render sets RENDER_GIT_COMMIT); shown by /healthz. null = unknown. */
   commit: string | null;
+  /** Where the client's address comes from (TRUST_PROXY, CLIENT_IP_HEADER; ADR-0046). */
+  clientAddress: ClientAddressConfig;
+  /** Settings that were ignored, to be logged. */
+  warnings: string[];
 }
 
 export type ConfigResult = { ok: true; config: ServerConfig } | { ok: false; help: true } | { ok: false; error: string };
@@ -44,11 +49,14 @@ Options:
   --port <n>         Port (default ${DEFAULT_PORT}, env PORT).
   --host <addr>      Bind address (default ${DEFAULT_HOST}, env HOST).
   --static <dir>     Built client directory (default dist/client, env STATIC_DIR).
+  --trust-proxy <v>  Which proxies may say who the client is (env TRUST_PROXY; default off): the number of
+                     proxies in front, or their addresses / CIDRs ("private" = private networks).
+                     Read from X-Forwarded-For, or from the header named in CLIENT_IP_HEADER.
   --no-qr            Do not print the QR code of the LAN URL.
   --dev              Behind the Vite dev server (npm run dev): banner points to the Vite URLs.
   -h, --help         Show this help.
 
-Environment: PORT, HOST, STATIC_DIR, HTTPS=1, TLS_CERT, TLS_KEY, NO_QR=1,
+Environment: PORT, HOST, STATIC_DIR, HTTPS=1, TLS_CERT, TLS_KEY, NO_QR=1, TRUST_PROXY, CLIENT_IP_HEADER,
              RENDER_GIT_COMMIT (set by Render; shown by /healthz)
 Test only (never in production): NEONTAG_TEST_HOOKS=1 enables BONUS_FIRST_MS, BONUS_INTERVAL_MS
 (${TEST_DELAY_MIN_MS}-${TEST_DELAY_MAX_MS}) and BONUS_FORCE_REWARD (weapon | shield | heal, or a comma-separated list cycled per claim).`;
@@ -102,6 +110,22 @@ export function parseBonusHooks(env: NodeJS.ProcessEnv): BonusConfig | null | st
   return out;
 }
 
+/**
+ * A mistake here turns the limits per address off instead of stopping the server: they protect the game, players come first.
+ */
+export function parseClientAddress(trustProxy: string | undefined, headerName: string | undefined): { config: ClientAddressConfig; warnings: string[] } {
+  const off = (warning: string): ReturnType<typeof parseClientAddress> => ({
+    config: { trust: TRUST_NOBODY, header: null },
+    warnings: [`${warning}. Client addresses behind a proxy stay unknown, limits per address are off for them.`],
+  });
+  const trust: TrustProxy | { error: string } = parseTrustProxy(trustProxy);
+  if ('error' in trust) return off(trust.error);
+  const header = headerName?.trim().toLowerCase() || null;
+  if (header !== null && !/^[a-z0-9-]+$/.test(header)) return off('Invalid CLIENT_IP_HEADER: not a header name');
+  if (header !== null && trust.kind === 'off') return off('CLIENT_IP_HEADER needs TRUST_PROXY');
+  return { config: { trust, header }, warnings: [] };
+}
+
 function parsePort(raw: string, source: string): number | string {
   if (!/^\d+$/.test(raw.trim())) return `Invalid ${source}: "${raw}" is not a port number`;
   const n = Number(raw);
@@ -124,6 +148,7 @@ export function parseConfig(
   let https = truthy(env.HTTPS);
   let qr = !truthy(env.NO_QR);
   let dev = false;
+  let trustProxy = env.TRUST_PROXY;
   const tlsCert = env.TLS_CERT && env.TLS_CERT.trim() ? resolve(cwd, env.TLS_CERT.trim()) : null;
   const tlsKey = env.TLS_KEY && env.TLS_KEY.trim() ? resolve(cwd, env.TLS_KEY.trim()) : null;
 
@@ -167,6 +192,12 @@ export function parseConfig(
         host = v.trim();
         break;
       }
+      case '--trust-proxy': {
+        const v = value();
+        if (v === null || !v.trim()) return { ok: false, error: '--trust-proxy needs a value' };
+        trustProxy = v;
+        break;
+      }
       case '--static': {
         const v = value();
         if (v === null || !v.trim()) return { ok: false, error: '--static needs a value' };
@@ -184,8 +215,14 @@ export function parseConfig(
   if ((tlsCert === null) !== (tlsKey === null)) {
     return { ok: false, error: 'TLS_CERT and TLS_KEY must be set together' };
   }
+  const address = parseClientAddress(trustProxy, env.CLIENT_IP_HEADER);
   return {
     ok: true,
-    config: { port, host, staticDir, https, tlsCert, tlsKey, qr, dev, bonusConfig, commit: parseCommit(env.RENDER_GIT_COMMIT) },
+    config: {
+      port, host, staticDir, https, tlsCert, tlsKey, qr, dev, bonusConfig,
+      commit: parseCommit(env.RENDER_GIT_COMMIT),
+      clientAddress: address.config,
+      warnings: address.warnings,
+    },
   };
 }

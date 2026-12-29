@@ -130,6 +130,7 @@ describe('labels', () => {
     expect(friendlyError('ROOM_FULL')).toContain('full');
     expect(leftMessage('kicked', 'ABCD')).toEqual({ text: 'The host removed you from room ABCD', kind: 'error' });
     expect(leftMessage('left', null).kind).toBe('info');
+    expect(leftMessage('restarted', 'ABCD').text).toBe('The server was updated and room ABCD has ended. Please create a new room');
   });
 });
 

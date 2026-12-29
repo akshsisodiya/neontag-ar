@@ -4,16 +4,16 @@
 // follows kills and respawns with a full snapshot anyway); `left` clears it. The session {code, playerId, token}
 // is persisted (roomSession.ts, ADR-0039) so a reload, a dropped socket or a relaunched app resumes the same slot
 // automatically: whenever the connection (re)opens and a session exists, `resume` is sent, after checking that no other
-// window is using the slot. The session is cleared on `left` and when a resume is rejected with SESSION_EXPIRED.
+// window is using the slot. The session is cleared on `left` and when a resume is rejected with SESSION_EXPIRED; when the server
+// had said that it restarts (CLOSE_SERVER_RESTART), that rejection is reported as 'restarted'.
 //
 // Snapshots are treated as immutable: every patch creates new room / player objects, so screens may compare
 // references to detect changes.
 
-import { KILL_POINTS, PROTOCOL_VERSION } from '../../../shared/constants';
+import { CLOSE_SERVER_RESTART, KILL_POINTS, PROTOCOL_VERSION } from '../../../shared/constants';
 import type {
   ClientMessage,
   ErrorCode,
-  LeftReason,
   PlayerState,
   RespawnEvent,
   RoomSnapshot,
@@ -21,7 +21,7 @@ import type {
   ShotEvent,
 } from '../../../shared/protocol';
 import { isBonusWeaponId, normalizeRoomCode } from '../../../shared/rules';
-import type { ActiveBonus, BonusMessage, ConnectionApi, ConnectionStatus, RoomStoreApi } from '../types';
+import type { ActiveBonus, BonusMessage, ConnectionApi, ConnectionStatus, RoomEndReason, RoomStoreApi } from '../types';
 import {
   defaultSessionStorage,
   isFirstStart,
@@ -175,6 +175,8 @@ export class RoomStore implements RoomStoreApi {
   private _session: StoredSession | null;
   /** A `resume` was sent and its answer (welcome / error) has not arrived yet. */
   private _resuming = false;
+  /** The server closed the connection to restart while we were in a room. */
+  private serverRestarted = false;
   /** create/join waiting for the socket to open. */
   private pending: RoomRequest | null = null;
   /** create/join sent, waiting for welcome / error. */
@@ -194,7 +196,8 @@ export class RoomStore implements RoomStoreApi {
   /** The local player's active bonus target (ADR-0034): state, so a screen mounted later still sees it. */
   private _myBonus: ActiveBonus | null = null;
   private readonly welcomeListeners = new Set<(info: WelcomeInfo) => void>();
-  private readonly leftListeners = new Set<(reason: LeftReason) => void>();
+  private readonly leftListeners = new Set<(reason: RoomEndReason) => void>();
+  private readonly restartListeners = new Set<() => void>();
   private readonly slotBusyListeners = new Set<(code: string) => void>();
   private readonly errorListeners = new Set<(code: ErrorCode, message: string) => void>();
 
@@ -293,8 +296,13 @@ export class RoomStore implements RoomStoreApi {
   }
 
   /** No longer in the room: server `left`, local leave(), or a resume rejected as expired. */
-  onLeft(cb: (reason: LeftReason) => void): () => void {
+  onLeft(cb: (reason: RoomEndReason) => void): () => void {
     return addListener(this.leftListeners, cb);
+  }
+
+  /** The server restarts while this player is in a room. onLeft('restarted') follows when it is back without the room. */
+  onServerRestart(cb: () => void): () => void {
+    return addListener(this.restartListeners, cb);
   }
 
   /** The stored session was not resumed: another window of this browser is using it. */
@@ -416,6 +424,10 @@ export class RoomStore implements RoomStoreApi {
       this.awaitingReply = false;
       this.discardResumeReply = false;
       this.discardNotInRoom = false;
+      if (this._session && !this.serverRestarted && this.conn.lastCloseCode === CLOSE_SERVER_RESTART) {
+        this.serverRestarted = true;
+        emit(this.restartListeners, undefined);
+      }
     }
     this.emitChange();
   }
@@ -502,6 +514,7 @@ export class RoomStore implements RoomStoreApi {
     this._resuming = false;
     this.awaitingReply = false;
     this.pending = null;
+    this.serverRestarted = false;
     this._myId = playerId;
     this._room = room;
     // A resume re-sends an active bonus after the welcome (and a fresh connection never has one).
@@ -536,8 +549,9 @@ export class RoomStore implements RoomStoreApi {
     }
     if (code === 'SESSION_EXPIRED' && (wasResuming || this._session)) {
       const hadRoom = this._myId !== null || this._session !== null;
+      const reason = this.serverRestarted ? 'restarted' : 'expired';
       this.forget();
-      if (hadRoom) this.emitLeft('expired');
+      if (hadRoom) this.emitLeft(reason);
     }
     for (const cb of [...this.errorListeners]) if (this.errorListeners.has(cb)) safeCall(() => cb(code, message));
     this.emitChange();
@@ -549,6 +563,7 @@ export class RoomStore implements RoomStoreApi {
     if (this._session && !keepRelaunch) removeRelaunch(this.relaunchStorage, this._session);
     this.slotLock?.release();
     this.claiming = false;
+    this.serverRestarted = false;
     this.lastHeardAt = 0;
     this._myBonus = null;
     this._room = null;
@@ -570,7 +585,7 @@ export class RoomStore implements RoomStoreApi {
     this.emitChange();
   }
 
-  private emitLeft(reason: LeftReason): void {
+  private emitLeft(reason: RoomEndReason): void {
     emit(this.leftListeners, reason);
   }
 

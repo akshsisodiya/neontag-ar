@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_SETTINGS, PROTOCOL_VERSION } from '../../../shared/constants';
+import { CLOSE_SERVER_RESTART, DEFAULT_SETTINGS, PROTOCOL_VERSION } from '../../../shared/constants';
 import type { ClientMessage, PlayerState, RoomSnapshot, ServerMessage } from '../../../shared/protocol';
 import type { ConnectionApi, ConnectionStatus } from '../types';
 import { Connection, SOCKET_CONNECTING, SOCKET_OPEN, type SocketLike } from '../net/Connection';
@@ -25,6 +25,7 @@ class FakeConn implements ConnectionApi {
   status: ConnectionStatus = 'idle';
   sent: ClientMessage[] = [];
   rttMs = 0;
+  lastCloseCode: number | null = null;
   private msgCbs = new Set<(m: ServerMessage) => void>();
   private statusCbs = new Set<(s: ConnectionStatus) => void>();
   connect(): void {}
@@ -199,6 +200,45 @@ describe('RoomStore', () => {
     // Resume rejected: the session is cleared and the queued create goes out.
     conn.receive({ t: 'error', code: 'SESSION_EXPIRED', message: 'expired' });
     expect(conn.sent.map((m) => m.t)).toEqual(['resume', 'create']);
+  });
+
+  it('a server restart is announced once, and the lost room is reported as restarted, not expired', () => {
+    const { conn, store } = setup();
+    const events: string[] = [];
+    store.onServerRestart(() => events.push('restart'));
+    store.onLeft((r) => events.push(r));
+    conn.setStatus('open');
+    conn.lastCloseCode = CLOSE_SERVER_RESTART;
+    conn.setStatus('reconnecting'); // not in a room: nothing to say
+    expect(events).toEqual([]);
+
+    const drop = (code: number): void => {
+      conn.lastCloseCode = null;
+      conn.setStatus('open');
+      conn.lastCloseCode = code;
+      conn.setStatus('reconnecting');
+    };
+    conn.lastCloseCode = null;
+    conn.setStatus('open');
+    conn.receive({ t: 'welcome', playerId: 'p1', token: 'tok-1', room: snapshot() });
+    drop(CLOSE_SERVER_RESTART);
+    // The next attempts fail in another way: the reason stays.
+    drop(1006);
+    drop(CLOSE_SERVER_RESTART);
+    expect(events).toEqual(['restart']);
+    conn.setStatus('open');
+    conn.receive({ t: 'error', code: 'SESSION_EXPIRED', message: 'x' });
+    expect(events).toEqual(['restart', 'restarted']);
+
+    // A later room that is lost without a restart is an ordinary expiry; a resume that works clears the reason too.
+    conn.receive({ t: 'welcome', playerId: 'p1', token: 'tok-2', room: snapshot() });
+    drop(CLOSE_SERVER_RESTART);
+    conn.setStatus('open');
+    conn.receive({ t: 'welcome', playerId: 'p1', token: 'tok-2', room: snapshot() });
+    drop(1006);
+    conn.setStatus('open');
+    conn.receive({ t: 'error', code: 'SESSION_EXPIRED', message: 'x' });
+    expect(events).toEqual(['restart', 'restarted', 'restart', 'expired']);
   });
 
   it('clears the session when a resume is rejected (SESSION_EXPIRED) and reports left(expired)', () => {

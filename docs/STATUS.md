@@ -27,8 +27,7 @@ production build OK, E2E 4/4 (35.8 s).
 ## Next steps (in order)
 The tasks themselves are GitHub issues #2–#44 (ADR-0016); this is only the outline.
 1. Done 2026-12-19: pull request #1 merged into `main` (#2); unblocked issues moved to `ready`.
-2. Phase 1 hardening left over from the review: TRUST_PROXY #3, per-IP limits #5, kick ban across reloads
-   #6.
+2. Phase 1 hardening left over from the review: kick ban across reloads #6 (#3, #5 and #22 are built, ADR-0046).
 3. Deployment: Render free plan (ADR-0026, `render.yaml`); the owner connects the repository once (#18, #20 —
    Render runbook in `docs/deployment.md`). Then CI (#17). `deploy/oci/` stays as a tested Oracle alternative.
 4. Phase 2: accounts, friends and direct invites — `docs/design/accounts-friends-invites.md`, ADR-0013
@@ -63,6 +62,9 @@ handoff's docs.
   platforms, and `lightops-<version>.apk`. Internal names stay (ADR-0045). For Android it is a new app: the next release tells people with v1.0.1 to
   install Light Ops, then remove the old app. Installed web apps go on at the same address with their data. To check on phones: v1.0.1 and Light Ops
   side by side; whether the name under the icon of an installed web app changes. The invite links and the server address still say neontag.
+- **#3, #5, #22 server limits and restart notice: built (2026-12-29), ADR-0046.** The server knows the player's address behind Render or Caddy, limits connections, new
+  rooms and wrong codes per address (generously, for mobile operators), and players read that the server is updating instead of "you were away too long".
+  **After the deploy:** `npm run check:client-address -- https://neontag-ar.onrender.com` has to say "Good" (`docs/deployment.md` → "Client addresses behind a proxy").
 - **#91 who is a player: built for a beta (2026-12-24), ADR-0044.** The owner decided not to wait for Test A. New room setting *Place*: in a public place (default) a name needs the
   movement of that player's phone or a tap on "Anna?"; "Only players here" is the old behaviour. Web app and server; players of the native app are confirmed by tap, and rooms it hosts are always public.
   **Nothing is proven on real phones**: the limits come from simulations, a two-phone try of the test page looked good by eye only. What beta players should know and report:
@@ -100,7 +102,7 @@ handoff's docs.
   - #56's 13 balance questions (defaults are implemented);
   - real-phone checks #8 and #20: iPhone black borders (ADR-0030), drone field of view (ADR-0031), rotate prompt
     and Android lock (ADR-0033), install sheet and update prompt.
-- **Other ready backlog** (`ready` label): #3 TRUST_PROXY, #5 per-IP limits, #17 CI,
+- **Other ready backlog** (`ready` label): #17 CI,
   and the rest.
 - **Process used in this project:** every task is an issue → branch → pull request with `Closes #n` → the owner
   merges (ADR-0016). Larger tasks ran as multi-agent workflows: implement → independent reviewers → repair →
@@ -166,10 +168,8 @@ handoff's docs.
 - The damage vignette is tinted with the attacker's colour (deliberate, strong for big hits).
 - Kill-feed rows can briefly cover a nameplate when a head is at the very top of the frame.
 - On localhost the lobby QR / invite link points to localhost; use the server's Network URL on a LAN.
-- No real client IP behind hosting proxies yet, and the failed-join limiter is per connection (reconnecting
-  resets it) — hardening planned in `docs/deployment.md`. Until then (ADR-0017) an attacker holding many idle
-  sockets can still fill MAX_ROOMS at the global create rate (10 rooms/s), and a kicked player can rejoin
-  after a reload.
+- Limits per address (ADR-0046) are not proven on the live server until the check above ran there. An attacker with many addresses can still fill MAX_ROOMS, somebody
+  who floods from an operator's shared address blocks new rooms and joins for its other customers, and a kicked player can rejoin after a reload (#6).
 - Fixed in the review + fix pass (2026-12-18): room-creation flood (lonely-room TTL, global create bucket,
   ADR-0017); snapshot amplification (ADR-0018); rifle shots dropped under jitter (token bucket, ADR-0019);
   Leave during a failed resume leaving Home stuck; reconnect backoff not reset after pong timeouts; kick ban

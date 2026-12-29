@@ -4,6 +4,7 @@
 
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  CLOSE_SERVER_RESTART,
   COUNTDOWN_MS,
   MAX_MESSAGE_BYTES,
   MSG_BURST,
@@ -322,11 +323,80 @@ describe('game server: WebSocket protocol', () => {
     await expect(WsTestClient.connect(`ws://127.0.0.1:${env.port}/other`)).rejects.toThrow(/404/);
   });
 
-  it('close() sends 1001 to every client', async () => {
+  it('close() tells every client that the server restarts', async () => {
     const env = await start();
     const c = await env.connect();
     await env.server.close();
-    expect((await c.closed).code).toBe(1001);
+    expect((await c.closed).code).toBe(CLOSE_SERVER_RESTART);
+  });
+});
+
+describe('game server: client addresses behind a proxy (ADR-0046)', () => {
+  const clientAddress = { trust: { kind: 'hops', hops: 1 }, header: null } as const;
+  const from = (ip: string) => ({ headers: { 'X-Forwarded-For': ip } });
+
+  it('an address full of idle sockets does not keep a player out of a running match', async () => {
+    const env = await start({ clientAddress, tickMs: 10, addressLimits: { maxWaiting: 5 } });
+    const A = '198.51.100.7';
+    const player = await env.connect(from(A));
+    player.send({ t: 'create', v, name: 'Player' });
+    const { room, playerId, token } = await player.next('welcome');
+    const guest = await env.connect(from('198.51.100.8'));
+    guest.send({ t: 'join', v, code: room.code, name: 'Guest' });
+    await guest.next('welcome');
+    player.send({ t: 'start' });
+    await guest.next('room', (m) => m.room.phase === 'countdown');
+    env.clock.advance(COUNTDOWN_MS);
+    await guest.next('room', (m) => m.room.phase === 'playing');
+
+    const idle: WsTestClient[] = [];
+    // The part of the header that a client can invent does not help it.
+    for (let i = 0; i < 12; i++) idle.push(await env.connect(from(`9.9.9.${i}, ${A}`)));
+    await Promise.all(idle.slice(0, 7).map((c) => c.closed)); // the oldest had to go
+    await player.close();
+    await guest.next('room', (m) => m.room.players[0]?.connected === false);
+    idle.push(await env.connect(from(A))); // takes the free place
+
+    const back = await env.connect(from(A));
+    back.send({ t: 'resume', v, code: room.code, playerId, token });
+    const welcome = await back.next('welcome');
+    expect(welcome.playerId).toBe(playerId);
+    expect(welcome.room.phase).toBe('playing');
+  });
+
+  it('caps the movement test sockets of one address apart from the game, and frees them', async () => {
+    const env = await start({ clientAddress, addressLimits: { maxTestSockets: 1 } });
+    const testUrl = env.url.replace('/ws', '/motion-test/ws');
+    const open = (ip: string) => WsTestClient.connect(testUrl, from(ip)).then((c) => (clients.push(c), c));
+    const first = await open('198.51.100.7');
+    await expect(open('198.51.100.7')).rejects.toThrow(/429/);
+    await open('198.51.100.8');
+    await env.connect(from('198.51.100.7'));
+    await first.close();
+    await expect.poll(() => open('198.51.100.7').then(() => true, () => false)).toBe(true);
+  });
+
+  it('without a usable address nobody is limited', async () => {
+    const env = await start({ clientAddress, addressLimits: { maxInRoom: 1, maxWaiting: 1, createBurst: 1 } });
+    for (let i = 0; i < 4; i++) {
+      const c = await env.connect(i % 2 ? undefined : from('10.0.0.1'));
+      c.send({ t: 'create', v, name: 'x' });
+      await c.next('welcome');
+    }
+  });
+
+  it('/healthz?client names the group of the caller, never the address', async () => {
+    const env = await start({ clientAddress });
+    const ask = async (ip?: string) => {
+      const res = await rawRequest(env.port, '/healthz?client', ip === undefined ? {} : from(ip));
+      expect(res.body.toString()).not.toContain('198.51');
+      return (JSON.parse(res.body.toString()) as { client: { source: string; group: string | null } }).client;
+    };
+    const a = await ask('198.51.100.7');
+    expect(a).toEqual({ source: 'forwarded', group: expect.stringMatching(/^[0-9a-f]{8}$/) });
+    expect(await ask('1.2.3.4, 198.51.100.7')).toEqual(a);
+    expect((await ask('198.51.100.8')).group).not.toBe(a.group);
+    expect(await ask()).toEqual({ source: 'unknown', group: null });
   });
 });
 

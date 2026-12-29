@@ -14,7 +14,7 @@ The game is called Light Ops. The Render service, its address and the names in `
 ## What is being deployed
 - One Node.js process (`node dist/server/index.mjs`) serves the built PWA (`dist/client`) and the game
   WebSocket at `/ws` on the same port (default 8787). Configuration: `PORT`, `HOST`, `STATIC_DIR`,
-  `HTTPS=1` / `--https`, `TLS_CERT`, `TLS_KEY` (see `node dist/server/index.mjs --help`).
+  `HTTPS=1` / `--https`, `TLS_CERT`, `TLS_KEY`, `TRUST_PROXY`, `CLIENT_IP_HEADER` ([below](#client-addresses-behind-a-proxy)) (see `node dist/server/index.mjs --help`).
   **Never set `NEONTAG_TEST_HOOKS`** in production (Render, Oracle Cloud): it enables the E2E-only bonus
   overrides `BONUS_FIRST_MS`, `BONUS_INTERVAL_MS` and `BONUS_FORCE_REWARD` (ADR-0034); the server logs a warning
   at startup when it is set.
@@ -24,6 +24,28 @@ The game is called Light Ops. The Render service, its address and the names in `
   release waits for it (ADR-0042).
 - Load: phones do the AR work; the server relays small messages. First visit downloads ~10 MB per phone
   (pose model + compressed WASM + app), then the service worker caches it — 100 testers ≈ 1 GB.
+
+### Client addresses behind a proxy
+Limits per address (ADR-0046) need the player's address, not the proxy's. `render.yaml` and `deploy/oci/compose.yaml` set it:
+
+| Hosting | `TRUST_PROXY` | `CLIENT_IP_HEADER` |
+|---|---|---|
+| Render (Cloudflare in front) | `1` | `cf-connecting-ip` |
+| Oracle Cloud (Caddy in front) | `1` | — |
+| Cloudflare quick tunnel to a laptop | `private` | `cf-connecting-ip` |
+| Fly.io (from its documentation, not tried) | `1` | `fly-client-ip` |
+| No proxy, `npm run lan`, `npm run dev` | — | — |
+
+A wrong or missing value does not lock players out: an address that is not clearly a player's is not limited. Never set `CLIENT_IP_HEADER` to a header that the
+proxy does not write itself: players could then fake their address.
+
+**Check a live server** (after the first deploy with these settings, and after every change of the hosting):
+1. `npm run check:client-address -- https://neontag-ar.onrender.com` (in a Claude Code cloud session put `NODE_USE_ENV_PROXY=1` in front). It has to end with "Good".
+2. Open `https://neontag-ar.onrender.com/healthz?client` on two phones, one on Wi-Fi and one on mobile data. The eight characters after `group` have to be different. They are
+   not an address and change with every restart, so a screenshot is safe.
+
+If the script says that the server does not know client addresses: Render → service `neontag-ar` → **Environment**. `TRUST_PROXY` = `1` and
+`CLIENT_IP_HEADER` = `cf-connecting-ip` have to be there. If not, add both and press **Save, rebuild, and deploy**.
 
 ## Render runbook
 About 10 minutes, then 5–10 minutes for the first build. Render's menus change from time to time: if a label
@@ -57,7 +79,7 @@ repository). The free plan needs no payment card.
 - **Sleep**: after 15 minutes without visitors the service sleeps. The next visit wakes it in about 30–60 s:
   the app opens at once from the phone's cache, and it connects as soon as the server is up. Open the address
   a minute before a play session.
-- **Matches end** on every sleep, deploy or restart (rooms are in memory): players create a new room.
+- **Matches end** on every sleep, deploy or restart (rooms are in memory). At a deploy the app says that the server is updating; players create a new room.
 - **Updates**: every push or merge to `main` redeploys automatically (and ends running matches). To deploy by
   hand: service → **Manual Deploy** → **Deploy latest commit**.
 - **Rollback**: service → **Events** → pick an earlier successful deploy → **Rollback**. A rollback is just
@@ -410,13 +432,11 @@ on the VM).
 - [x] Code in a GitHub repository (decision D1).
 - [ ] CI: typecheck + unit tests + build on every push; Playwright E2E on pull requests; deploy only after
       checks pass (no workflow yet; deploy target: `neontag-deploy` over SSH).
-- [ ] Real client IP behind the proxy (`TRUST_PROXY` → `X-Forwarded-For`, #3); per-IP limits on WebSocket
-      connections and failed room-code joins (today the join-failure limit is per connection). Caddy already
-      sets `X-Forwarded-For`; until #3 every client appears with Caddy's address.
+- [x] Real client address behind the proxy (`TRUST_PROXY`, #3) and limits per address on connections, new rooms and
+      wrong room codes (#5, ADR-0046). After the first deploy run the check above.
 - [ ] Optional `ALLOWED_ORIGINS` check on the WebSocket upgrade (mandatory once cookies are used, phase 2).
 - [ ] Pin SHA-256 checksums of the pose models downloaded at build time.
-- [ ] On shutdown (deploy/restart) tell connected clients "server updating" so they show a clear message
-      (the server closes sockets with code 1001 "Server shutting down"; the client shows no specific message).
+- [x] On shutdown (deploy/restart) the app tells players that the server is updating (close code 1012, #22, ADR-0046).
 - [x] Service-worker updates wait for the player: "Update available" outside matches, applied on tap
       (ADR-0028, which replaced "no `skipWaiting`"), and the cache version is stamped on every build (ADR-0015,
       ADR-0022). **Rollback caution:** do not roll back to a build older than ADR-0028 (it has no

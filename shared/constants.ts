@@ -56,6 +56,11 @@ export const ROOM_CREATE_BURST = 50;
  */
 export const PLAYER_UPDATE_INTERVAL_MS = 1000;
 export const MAX_MESSAGE_BYTES = 16 * 1024;
+/**
+ * WebSocket close code ("service restart") of a server that stops, for example for an update: its rooms are gone. Older apps
+ * treat it like any lost connection.
+ */
+export const CLOSE_SERVER_RESTART = 1012;
 /** Token bucket per connection: sustained messages per second and burst size. */
 export const MSG_RATE_PER_SEC = 40;
 export const MSG_BURST = 80;

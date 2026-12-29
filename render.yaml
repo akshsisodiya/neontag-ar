@@ -23,3 +23,10 @@ services:
         value: "8787"
       - key: NODE_ENV
         value: production
+      # Who the client is, for the limits per address (ADR-0046). Render's network puts Cloudflare in front of every web
+      # service, and Cloudflare writes this header itself. The container is reachable only through that network.
+      # Check after a change: npm run check:client-address -- https://neontag-ar.onrender.com
+      - key: TRUST_PROXY
+        value: "1"
+      - key: CLIENT_IP_HEADER
+        value: cf-connecting-ip
