@@ -3,6 +3,7 @@ import renderer, { act, type ReactTestInstance, type ReactTestRenderer } from 'r
 
 jest.mock('react-native-safe-area-context', () => jest.requireActual('react-native-safe-area-context/jest/mock').default);
 jest.mock('../modules/neontag-native/src', () => jest.requireActual('./helpers/nativeModules'));
+jest.mock('../src/draw/skiaPackage', () => jest.requireActual('./helpers/fakeSkia'));
 
 import { uprightPose } from '../../client/src/ar/test-helpers';
 import App from '../App';
@@ -11,6 +12,7 @@ import type { FakePose } from './helpers/fakeVision';
 import { Skeleton } from '../src/ui/Skeleton';
 import type { Bone } from '../src/ui/poseOverlay';
 import { FakeSocket, player, room } from './helpers/fakeServer';
+import { Skia, fake as drawing } from './helpers/fakeSkia';
 import { NeonTagStorage, NeonTagVision } from './helpers/nativeModules';
 
 const vision = NeonTagVision;
@@ -397,6 +399,52 @@ it('AR check draws every tracked person and the speed, and stops the camera when
   vision.calls.length = 0;
   await press('back');
   expect(vision.calls).toEqual(expect.arrayContaining(['stop', 'stopCamera']));
+});
+
+it('runs the drawing test on request, measures it and frees everything when it ends', async () => {
+  drawing.reset();
+  await start();
+  await press('home-archeck');
+  await layout();
+  expect(has('ar-drawing')).toBe(false);
+  expect(has('ar-drawing-stats')).toBe(false);
+  await press('ar-drawing-toggle');
+  expect(get('ar-drawing-toggle').props.selected).toBe(true);
+  expect(words()).toContain('Measuring the drawing…');
+  const canvas = tree.root.findAll((n) => n.props.testID === 'ar-drawing' && n.props.onLayout !== undefined)[0];
+  await run(() => (canvas.props.onLayout as (e: unknown) => void)({ nativeEvent: { layout: { x: 0, y: 0, width: 844, height: 390 } } }));
+  await run(() => jest.advanceTimersByTime(1100));
+  expect(drawing.shown.length).toBeGreaterThan(10);
+  expect(words()).toMatch(/Drawing \d+ fps · slowest \d+ ms · \d+\.\d ms per frame/);
+  await press('ar-drawing-toggle');
+  expect(has('ar-drawing')).toBe(false);
+  expect(drawing.alive.size).toBe(0);
+
+  // The pause does not count as a slow frame, and leaving the screen ends the test too.
+  await run(() => jest.advanceTimersByTime(5000));
+  await press('ar-drawing-toggle');
+  const again = tree.root.findAll((n) => n.props.testID === 'ar-drawing' && n.props.onLayout !== undefined)[0];
+  await run(() => (again.props.onLayout as (e: unknown) => void)({ nativeEvent: { layout: { x: 0, y: 0, width: 844, height: 390 } } }));
+  await run(() => jest.advanceTimersByTime(1100));
+  expect(Number(/slowest (\d+) ms/.exec(words())?.[1])).toBeLessThan(200);
+  await press('back');
+  expect(drawing.alive.size).toBe(0);
+});
+
+it('says so when drawing does not work, and the rest of the screen goes on', async () => {
+  drawing.reset();
+  const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+  jest.spyOn(Skia, 'PictureRecorder').mockImplementation(() => {
+    throw new Error('no graphics');
+  });
+  await start();
+  await press('home-archeck');
+  await layout();
+  await press('ar-drawing-toggle');
+  expect(words()).toContain('Drawing does not work on this phone');
+  expect(words()).toContain('Nobody in view');
+  expect(warn).toHaveBeenCalledWith('Drawing test failed', expect.any(Error));
+  expect(drawing.alive.size).toBe(0);
 });
 
 it('draws a person where the picture shows them, mirrored with the selfie camera', async () => {

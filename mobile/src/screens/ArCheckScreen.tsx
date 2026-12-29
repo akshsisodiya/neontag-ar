@@ -1,14 +1,18 @@
-// Shows what the phone sees: the camera, everybody it follows, and how fast the detection runs.
+// Shows what the phone sees: the camera, everybody it follows, and how fast the detection runs. The drawing test puts about the load of a
+// match on top, to measure the drawing library on real phones (ADR-0048).
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useApp } from '../app/AppContext';
 import { useArSession } from '../app/useArSession';
+import { FrameStats, type FrameSummary } from '../draw/frameStats';
+import { GameCanvas } from '../draw/GameCanvas';
+import { createTestLoad } from '../draw/testLoad';
 import { Tracker, Viewport, type VisionStats } from '../logic';
 import { color, radius } from '../theme/tokens';
 import { ArStage } from '../ui/ArStage';
 import { Skeleton } from '../ui/Skeleton';
-import { T } from '../ui/components';
+import { Button, T } from '../ui/components';
 import { personOverlays, type PersonOverlay } from '../ui/poseOverlay';
 
 const STATS_MS = 500;
@@ -21,6 +25,10 @@ export function ArCheckScreen() {
   const [people, setPeople] = useState<PersonOverlay[]>(NOBODY);
   const [stats, setStats] = useState<VisionStats | null>(null);
   const size = useRef({ w: 0, h: 0 });
+  const [drawing, setDrawing] = useState(false);
+  const [drawError, setDrawError] = useState(false);
+  const [drawn, setDrawn] = useState<FrameSummary | null>(null);
+  const [frames] = useState(() => new FrameStats());
 
   const { facing, running } = session;
   useEffect(() => {
@@ -49,6 +57,25 @@ export function ArCheckScreen() {
     };
   }, [vision, running]);
 
+  useEffect(() => {
+    if (!running || !drawing) return;
+    frames.reset();
+    const timer = setInterval(() => setDrawn(frames.take()), STATS_MS);
+    return () => {
+      clearInterval(timer);
+      setDrawn(null);
+    };
+  }, [frames, running, drawing]);
+
+  const toggleDrawing = (): void => {
+    setDrawError(false);
+    setDrawing((on) => !on);
+  };
+  const onDrawError = useCallback((e: unknown) => {
+    console.warn('Drawing test failed', e);
+    setDrawError(true);
+  }, []);
+
   const onSize = useCallback((w: number, h: number) => {
     size.current = { w, h };
   }, []);
@@ -60,18 +87,33 @@ export function ArCheckScreen() {
       onBack={() => app.navigate({ name: 'home' })}
       onSize={onSize}
       testID="screen-archeck"
-      overlay={people.map((p) => (
-        <Person key={p.id} person={p} />
-      ))}>
-      <View style={styles.bottom} pointerEvents="none">
-        <View style={styles.panel} testID="ar-stats">
+      overlay={
+        <>
+          {people.map((p) => (
+            <Person key={p.id} person={p} />
+          ))}
+          {drawing ? <GameCanvas createPainter={createTestLoad} stats={frames} onError={onDrawError} testID="ar-drawing" /> : null}
+        </>
+      }>
+      <View style={styles.bottom} pointerEvents="box-none">
+        <View style={styles.panel} pointerEvents="none" testID="ar-stats">
           <T variant="strong">{people.length === 0 ? 'Nobody in view' : people.length === 1 ? '1 person in view' : `${people.length} people in view`}</T>
           <T variant="note" style={styles.numbers}>
             {stats
               ? `${stats.fps.toFixed(0)} fps · ${stats.latencyMs.toFixed(0)} ms behind · detection ${stats.inferenceMs.toFixed(0)} ms · ${settings.model === 'full' ? 'Full' : 'Lite'} model`
               : 'Measuring…'}
           </T>
+          {drawing ? (
+            <T variant="note" style={styles.numbers} testID="ar-drawing-stats">
+              {drawError
+                ? 'Drawing does not work on this phone'
+                : drawn
+                  ? `Drawing ${drawn.fps.toFixed(0)} fps · slowest ${drawn.worstGapMs.toFixed(0)} ms · ${drawn.recordMs.toFixed(1)} ms per frame`
+                  : 'Measuring the drawing…'}
+            </T>
+          ) : null}
         </View>
+        <Button label="Drawing test" variant="panel" selected={drawing} onPress={toggleDrawing} testID="ar-drawing-toggle" />
       </View>
     </ArStage>
   );
@@ -92,7 +134,7 @@ function Person({ person: p }: { person: PersonOverlay }) {
 }
 
 const styles = StyleSheet.create({
-  bottom: { flex: 1, justifyContent: 'flex-end', alignItems: 'flex-start' },
+  bottom: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 10, justifyContent: 'space-between', alignItems: 'flex-end', alignContent: 'flex-end' },
   panel: { backgroundColor: color.hudPanel, borderColor: color.hudBorder, borderWidth: 1, borderRadius: radius.md, paddingHorizontal: 14, paddingVertical: 8 },
   numbers: { fontVariant: ['tabular-nums'] },
   box: { position: 'absolute', borderWidth: 1, borderColor: color.accent, borderRadius: radius.sm },

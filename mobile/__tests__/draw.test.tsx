@@ -1,0 +1,141 @@
+import renderer, { act, type ReactTestRenderer } from 'react-test-renderer';
+
+jest.mock('../src/draw/skiaPackage', () => jest.requireActual('./helpers/fakeSkia'));
+
+import { FrameStats } from '../src/draw/frameStats';
+import { GameCanvas, type Painter } from '../src/draw/GameCanvas';
+import * as skia from '../src/draw/skia';
+import { TEST_LINES, TEST_NAMES, createTestLoad } from '../src/draw/testLoad';
+import { fake } from './helpers/fakeSkia';
+
+describe('FrameStats', () => {
+  it('gives rate, recording time and the longest gap since the last call', () => {
+    const s = new FrameStats();
+    expect(s.take()).toBeNull();
+    s.add(0, 100);
+    expect(s.take()).toBeNull();
+    s.add(10, 1);
+    s.add(40, 3);
+    expect(s.take()).toEqual({ fps: 50, recordMs: 2, worstGapMs: 30 });
+    // The gap over the call belongs to the next summary.
+    s.add(60, 4);
+    expect(s.take()).toEqual({ fps: 50, recordMs: 4, worstGapMs: 20 });
+    expect(s.take()).toBeNull();
+    // Switched off for a while and on again.
+    s.reset();
+    s.add(9000, 1);
+    s.add(9020, 1);
+    expect(s.take()).toEqual({ fps: 50, recordMs: 1, worstGapMs: 20 });
+  });
+});
+
+describe('GameCanvas', () => {
+  let tree: ReactTestRenderer;
+  let frames: Array<() => void>;
+  const frame = (): void => {
+    const due = frames;
+    frames = [];
+    for (const f of due) f();
+  };
+  const show = async (props: Parameters<typeof GameCanvas.type>[0], w = 844, h = 390): Promise<void> => {
+    await act(async () => {
+      tree = renderer.create(<GameCanvas {...props} testID="canvas" />);
+    });
+    const onLayout = tree.root.findAll((n) => n.props.testID === 'canvas' && n.props.onLayout)[0].props.onLayout as (e: unknown) => void;
+    onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: w, height: h } } });
+  };
+
+  beforeEach(() => {
+    fake.reset();
+    frames = [];
+    const ids = new Map<number, () => void>();
+    let next = 1;
+    jest.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((cb) => {
+      const run = (): void => cb(0);
+      ids.set(next, run);
+      frames.push(run);
+      return next++;
+    });
+    jest.spyOn(globalThis, 'cancelAnimationFrame').mockImplementation((id) => {
+      frames = frames.filter((f) => f !== ids.get(id as number));
+    });
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it('shows one new picture per frame without rendering React again, and frees everything', async () => {
+    const stats = new FrameStats();
+    await show({ createPainter: createTestLoad, stats });
+    const before = tree.toJSON();
+    frame();
+    const kept = fake.alive.size;
+    for (let i = 0; i < 100; i++) frame();
+    expect(fake.shown).toHaveLength(101);
+    expect(new Set(fake.shown.map((s) => s.view)).size).toBe(1);
+    expect(fake.alive.size).toBe(kept);
+    expect(tree.toJSON()).toEqual(before);
+    expect(stats.take()).not.toBeNull();
+
+    await act(async () => tree.unmount());
+    expect(frames).toHaveLength(0);
+    expect(fake.alive.size).toBe(0);
+  });
+
+  it('draws the whole test load: every name, bars, lines and the crosshair', async () => {
+    await show({ createPainter: createTestLoad });
+    frame();
+    const { commands } = fake.shown[0];
+    expect(commands.filter((c) => c.startsWith('text '))).toEqual(TEST_NAMES.map((n) => `text ${n}`));
+    expect(TEST_NAMES).toHaveLength(8);
+    expect(commands.filter((c) => c === 'rrect')).toHaveLength(4 * TEST_NAMES.length);
+    expect(commands.filter((c) => c === 'line')).toHaveLength(TEST_LINES + 4);
+    expect(commands.filter((c) => c === 'circle')).toHaveLength(1);
+    await act(async () => tree.unmount());
+  });
+
+  it('waits for its size', async () => {
+    await show({ createPainter: createTestLoad }, 0, 0);
+    frame();
+    expect(fake.shown).toHaveLength(0);
+    expect(frames).toHaveLength(1);
+    await act(async () => tree.unmount());
+  });
+
+  it('never takes touches', async () => {
+    await show({ createPainter: createTestLoad });
+    const root = tree.toJSON() as { props: { pointerEvents?: string }; children: Array<{ props: { pointerEvents?: string } }> };
+    expect(root.props.pointerEvents).toBe('none');
+    expect(root.children[0].props.pointerEvents).toBe('none');
+    await act(async () => tree.unmount());
+  });
+
+  it('stops and reports once when a frame fails', async () => {
+    const onError = jest.fn();
+    const painter: Painter = {
+      paint: () => {
+        throw new Error('no');
+      },
+      dispose: jest.fn(),
+    };
+    const createPainter = (): Painter => painter;
+    await show({ createPainter, onError });
+    frame();
+    frame();
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(frames).toHaveLength(0);
+    await act(async () => tree.unmount());
+    expect(painter.dispose).toHaveBeenCalledTimes(1);
+    expect(fake.alive.size).toBe(0);
+  });
+
+  it('reports a library without its native part instead of crashing', async () => {
+    const onError = jest.fn();
+    const missing = new Error('Native RNSkia Module cannot be found!');
+    jest.spyOn(skia, 'loadSkia').mockImplementation(() => {
+      throw missing;
+    });
+    await show({ createPainter: createTestLoad, onError });
+    expect(onError).toHaveBeenCalledWith(missing);
+    expect(frames).toHaveLength(0);
+    await act(async () => tree.unmount());
+  });
+});

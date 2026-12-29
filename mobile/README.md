@@ -102,6 +102,7 @@ another key or a lower version code: uninstall the app first.
   repository of prebuilt libraries. Allow the host. If that is not possible, build React Native from the source in the npm package:
   <https://reactnative.dev/contributing/how-to-build-from-source>. That takes much longer.
 - **`Received status code 429` from Maven Central:** too many requests. Wait a minute and run the command again; finished downloads are kept.
+- **`No space left on device`:** `node_modules` needs about 1 GB, most of it the prebuilt drawing library for all platforms; `pod install` copies 0.5 GB of it again.
 - **`Pose model missing`:** run `npm ci` or `npm run assets` in the repository root.
 - **`Android Gradle plugin` or toolchain errors about Java 17:** install JDK 17 beside JDK 21.
 - **`pod install` stops with `NeonTagNative depends upon React-FabricImage, which does not define modules`:** CocoaPods is building React
