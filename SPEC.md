@@ -100,6 +100,7 @@ client/src/ui/**         app agent      dom helpers, styles, Home/Lobby/Results 
 client/src/ui/screens/GameScreen.ts       game agent
 client/src/ui/screens/CalibrateScreen.ts  game agent
 client/src/game/**       game agent     GameController, WeaponState, PracticeAuthority, HUD
+                         without DOM: hudView (HUD data), arView (camera pose, projection), droneStage, bonusStage
 client/src/main.ts, client/index.html, client/public/(manifest, sw.js, icons)   app agent
 assets/blender/**        art            scripted models and effects behind the sprites in client/src/assets/ (offline, ADR-0037)
 client/dev/**            each agent its own harness page: vision.html, fx.html (dev only, not shipped)
@@ -784,7 +785,7 @@ query); the subtitle says "Score limit reached" for `kill_limit`. Bonuses off: u
   token bucket (`takeShotToken`, ADR-0019; `reset()` refills it); each visible track is a
   dummy (`playerId = 'dummy-<trackId>'`, name `DUMMY <n>`, 100 HP, respawn 3 s, no protection); emits the same
   ShotEvent/RespawnEvent shapes; HUD shows hits/kills instead of a timer.
-- Practice drones (ADR-0031, `game/drones.ts`, `game/droneBody.ts`, `game/pointers.ts`): `DRONE_COUNT` = 3 virtual
+- Practice drones (ADR-0031, `game/drones.ts`, `game/droneStage.ts`, `game/droneBody.ts`, `game/pointers.ts`): `DRONE_COUNT` = 3 virtual
   dummies (`PracticeAuthority.addVirtual`: `drone-<n>`, "DRONE n", 60 HP, `#E5867A`; never bound to tracks or
   forgotten; same damage, bucket, respawn and stats). Each frame after the person targets: camera basis = motion
   sensor pose 50 ms ago (`motion.state === 'active'`, back camera) else the fixed basis; `DroneField.update` follows
@@ -813,9 +814,9 @@ query); the subtitle says "Score limit reached" for `kill_limit`. Bonuses off: u
   `heading`, `drones[]` (state, life, trackId, onScreen, pointer, x, y, size, az, el).
 - Bonus targets (ADR-0034, `game/bonusTarget.ts`, pure, seeded, no allocation in `update`): the game follows
   `authority.bonus()` every frame (store state online, practice authority offline) and keeps one `BonusTarget`. The
-  camera pose / projection is shared with the drones (`updateView`, run every frame while bonuses are on, so a new
+  camera pose / projection is shared with the drones (`ArView.update` in `game/arView.ts`, run every frame while bonuses are on, so a new
   target is placed beside the current heading); motion sensors are started on mount when bonuses are on. The target
-  is placed by the frame (`stepBonus`), never from the `bonus_spawn` handler. **World mode** (sensor pose, back camera): spawned 20–60° to either side of where the camera
+  is placed by the frame (`BonusStage.step` in `game/bonusStage.ts`), never from the `bonus_spawn` handler. **World mode** (sensor pose, back camera): spawned 20–60° to either side of where the camera
   looked, elevation −5…+12°, 3–4 m; drift ±3° and a 0.4° bob (reduced motion: 1° float); sized by
   2·f·0.22 m / (distance · depth), 28–220 px; an edge pointer (`kind: 'bonus'`) while off screen. **Screen mode**
   (no sensors, front camera, desktop; the crosshair cannot move over the picture, so the target comes to it): an

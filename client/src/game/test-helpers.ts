@@ -4,7 +4,8 @@
 import { DEFAULT_SETTINGS } from '../../../shared/constants';
 import type { ClientMessage, PlayerState, RoomSnapshot, ServerMessage } from '../../../shared/protocol';
 import { makeDetected, makeFrame, syntheticDescriptor, uprightPose } from '../ar/test-helpers';
-import type { ConnectionApi, ConnectionStatus, DetectedPose, DetectionFrame } from '../types';
+import { quatFromEuler, type Quat } from '../ar/devicePose';
+import type { ConnectionApi, ConnectionStatus, DetectedPose, DetectionFrame, MotionSensorApi, MotionState } from '../types';
 
 /** Server clock minus performance.now() in the match tests. */
 export const SERVER_OFFSET = 1_000_000;
@@ -109,4 +110,28 @@ export function person(cx: number, outfit: number[] | null, aim: 'torso' | 'head
 
 export function picture(at: number, ...people: DetectedPose[]): DetectionFrame {
   return makeFrame(people, at);
+}
+
+/** A phone held level in landscape, turned `turn` degrees to the left. */
+export class FakeSensor implements MotionSensorApi {
+  state: MotionState = 'active';
+  permission: MotionSensorApi['permission'] = 'not_needed';
+  needsGesture = false;
+  turn = 0;
+  angle = 90;
+  requests = 0;
+  request(): Promise<MotionState> {
+    this.requests++;
+    return Promise.resolve(this.state);
+  }
+  start(): void {}
+  stop(): void {}
+  clearSamples(): void {}
+  readPose(_at: number, out: Quat): boolean {
+    quatFromEuler(this.turn, 0, -90, out);
+    return true;
+  }
+  screenAngle(): number {
+    return this.angle;
+  }
 }

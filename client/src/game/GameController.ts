@@ -24,22 +24,7 @@ import { MOTION_BATCH_MS, MOTION_SAMPLE_MS } from '../../../shared/motionWire';
 import type { BodyAnchor, PlayerState, RespawnEvent, RoomSnapshot, ShieldState, ShotEvent, SpecialWeaponState } from '../../../shared/protocol';
 import { isBonusWeaponId, weaponDef } from '../../../shared/rules';
 import { buildBody, wireAnchor } from '../ar/BodyModel';
-import {
-  azimuthOf,
-  cameraBasis,
-  createBasis,
-  dirFromAzEl,
-  elevationOf,
-  fixedBasis,
-  focalPx,
-  FOV_DEFAULT_DEG,
-  FOV_IPHONE_DEG,
-  project,
-  quat,
-  toCamera,
-  vec3,
-  type Projected,
-} from '../ar/devicePose';
+import { FOV_DEFAULT_DEG, FOV_IPHONE_DEG } from '../ar/devicePose';
 import { IdentityResolver } from '../ar/IdentityResolver';
 import { Tracker } from '../ar/Tracker';
 import { Viewport } from '../ar/Viewport';
@@ -47,15 +32,11 @@ import { FxEngine } from '../fx/FxEngine';
 import { fontsReady } from '../ui/fonts';
 import { askMotion, motionRefused, willAskMotion } from '../ui/motionConsent';
 import type {
-  ActiveBonus,
   AppContext,
-  BodyShapes,
   BonusMessage,
-  BonusVisual,
   CameraErrorCode,
   CropRect,
   DetectionFrame,
-  DroneVisual,
   GameAuthority,
   HudRenderState,
   IdentityCandidate,
@@ -69,17 +50,18 @@ import type {
   VisionPipelineApi,
 } from '../types';
 import { FULL_FRAME, LM } from '../types';
-import { BonusClaimTracker, specialToResume } from './bonusClaim';
-import { BONUS_RADIUS_M, BonusTarget, bonusDistance, bonusWinsAim, createAvoidBoxes, pushAvoidBox } from './bonusTarget';
+import { ArView, type Scene } from './arView';
+import { specialToResume } from './bonusClaim';
+import { BonusStage } from './bonusStage';
 import { ConfirmPrompt, type PromptTarget } from './confirmPrompt';
 import { Disposer, h } from './dom';
-import { createDroneBody, buildDroneBody } from './droneBody';
-import { createPose, isDroneHittable, DRONE_COLOR, DRONE_COUNT, DRONE_MAX_HEALTH, DRONE_RADIUS_M, DroneField, type DroneView } from './drones';
-import { Hud, type FireState, type HudView, type MotionHudView } from './Hud';
-import { cameraHelp, countdownText, detectPlatform, lowHealthIntensity, practiceShieldNote, rewardText, secondsLeft, weaponName } from './hudFormat';
+import { createPose, DRONE_COLOR, DRONE_COUNT } from './drones';
+import { DroneStage } from './droneStage';
+import { Hud } from './Hud';
+import { cameraHelp, countdownText, detectPlatform, lowHealthIntensity, practiceShieldNote, rewardText, secondsLeft } from './hudFormat';
+import type { FireState, HudView, MotionHudView } from './hudView';
 import { MovementLink } from './movementLink';
 import { ConfirmDialog, ErrorOverlay, LoadingOverlay, MenuSheet, type MenuItem } from './overlays';
-import { createPointer, edgePointer } from './pointers';
 import { PracticeAuthority, type PracticeBonusOptions } from './PracticeAuthority';
 import {
   aimTolerancePx,
@@ -208,19 +190,6 @@ interface PracticeTestOptions {
   bonus?: false | PracticeBonusOptions;
 }
 
-/** One practice drone's render data (allocated once at mount). */
-interface DroneSlot {
-  body: BodyShapes;
-  target: RenderTarget;
-  label: TargetLabel;
-  visual: DroneVisual;
-  pointer: ScreenPointer;
-  onScreen: boolean;
-  x: number;
-  y: number;
-  size: number;
-}
-
 interface PendingShot {
   weapon: AnyWeaponId;
   trackId: number | null;
@@ -255,21 +224,6 @@ const MAX_PENDING = 64;
 const PENDING_TTL_MS = 10_000;
 /** Torso-centre anchor used when the server echoes no anchor. */
 const DEFAULT_ANCHOR: BodyAnchor = { u: 0, v: 0.6 };
-/** Size used to order drones for drawing: the drone body's scale (hull width, CSS px). */
-function sizeOf(t: RenderTarget): number {
-  return t.body.scale;
-}
-
-/** Drone track ids: positive and far above tracker ids; one id per drone life (effects never carry over). */
-const DRONE_TRACK_BASE = 2 ** 30;
-/** The camera image lags the motion sensor: drones are placed with the pose this long ago. */
-const CAMERA_LATENCY_MS = 50;
-/** Drones are hidden this long after the screen rotates (angle and size change at different moments). */
-const ROTATE_HIDE_MS = 250;
-/** Expired bonus target: grey shrink (ms). */
-const BONUS_FIZZLE_MS = 300;
-/** Spin of the crystal (radians per second). */
-const BONUS_SPIN = 0.9;
 /** Every drone off screen this long (world mode) → the chip offers to bring them back. */
 const LOST_HINT_MS = 8000;
 /** Before showing "MOTION OFF · TAP TO ENABLE", give the sensor this long to start on its own. */
@@ -342,12 +296,10 @@ export class GameController {
   private readonly authority: GameAuthority;
   private candidates: IdentityCandidate[] = [];
   private readonly slots = new Map<number, TrackSlot>();
-  private targets: RenderTarget[] = [];
+  /** Who and what can be aimed at this frame. */
+  private readonly scene: Scene = { targets: [], bodies: [], layers: [] };
   /** What the FxEngine gets: in a public place without the people who have no name. */
   private readonly drawn: RenderTarget[] = [];
-  private bodies: Array<BodyShapes | null> = [];
-  /** Draw layer per target (0 = a person in the camera image, 1 = a practice drone drawn over it): aim tie-break. */
-  private readonly layers: number[] = [];
   private lastTracks: Track[] = [];
   // Public place (ADR-0044).
   private readonly movement: MovementLink | null;
@@ -410,52 +362,18 @@ export class GameController {
   private fovFn: ((deg: number) => void) | null = null;
   private centerFn: (() => boolean) | null = null;
 
-  // Bonus target (ADR-0034). Allocated once; the frame loop only writes into it.
-  private readonly bonusField = new BonusTarget();
-  private readonly bonusVisual: BonusVisual = {
-    active: false,
-    x: 0,
-    y: 0,
-    size: 0,
-    warp: 0,
-    life: 0,
-    state: 'idle',
-    fizzle: 0,
-    spin: 0,
-    aimed: false,
-  };
-  private readonly bonusPointer: ScreenPointer = { ...createPointer(), kind: 'bonus', color: BONUS_WEAPONS.nova.accent, progress: 1 };
-  private readonly avoid = createAvoidBoxes();
-  private bonusOnScreen = false;
-  /** The crosshair is on the bonus target this frame (a shot claims it). */
-  private bonusAim = false;
-  private fizzleStart = 0;
-  /** Claim shots for the current bonus id (one in flight, retries, the id that ended here). */
-  private readonly claims = new BonusClaimTracker();
+  /** Camera pose and projection for the drones and the bonus target. */
+  private readonly ar: ArView;
+  // Bonus target (ADR-0034).
+  private readonly bonus: BonusStage;
   /** `until` (authority ms) of the server's bonus weapon last given to WeaponState (resume / remount seeding). */
   private specialSeededUntil = 0;
-  private lastStepAt = 0;
   private motionStarted = false;
   private reducedMotion = false;
 
-  // Practice drones (ADR-0031). Everything is allocated at mount; the frame loop only writes into it.
-  private drones: DroneField | null = null;
-  private readonly droneSlots: DroneSlot[] = [];
-  private readonly droneAlive: boolean[] = [];
+  // Practice drones (ADR-0031).
+  private drones: DroneStage | null = null;
   private readonly pointers: ScreenPointer[] = [];
-  private readonly poseQ = quat();
-  private readonly basis = createBasis();
-  private readonly dronePose = createPose();
-  private readonly droneDir = vec3();
-  private readonly droneCam = vec3();
-  private readonly proj: Projected = { x: 0, y: 0, depth: 0 };
-  private readonly droneView: DroneView = { world: false, headingAz: 0, headingEl: 0, halfX: 30, halfY: 50 };
-  private fovDeg = FOV_DEFAULT_DEG;
-  private droneFocal = 1;
-  private droneWorld = false;
-  private lastScreenAngle = -1;
-  private dronesHiddenUntil = 0;
-  private lastDroneSeenAt = 0;
   private mountedAt = 0;
   /**
    * Phones and tablets have touch. Desktop Chromium also has DeviceOrientationEvent.requestPermission and answers
@@ -484,6 +402,8 @@ export class GameController {
         onBonus: (cb) => this.ctx.store.onBonus(cb),
       };
     }
+    this.ar = new ArView(this.viewport, ctx.motion);
+    this.bonus = new BonusStage(this.ar, this.scene, this.authority, (name, volume) => this.play(name, volume));
   }
 
   // =========================================================================================================
@@ -546,10 +466,9 @@ export class GameController {
     this.bindInput();
     this.subscribe();
     this.mountedAt = performance.now();
-    this.lastDroneSeenAt = this.mountedAt;
-    this.pointers.push(this.bonusPointer);
+    this.pointers.push(this.bonus.pointer);
     if (this.practice) this.setupDrones(this.practice);
-    this.reducedMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.bonus.reducedMotion = this.reducedMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
     // Online bonus targets are world-locked with the motion sensors when they run (iOS asked in the lobby).
     if (this.practice ? this.practice.bonusesEnabled : this.ctx.store.room?.settings.bonuses) this.startMotion();
     if (this.movement) this.bindMovement(this.movement);
@@ -603,7 +522,7 @@ export class GameController {
       this.root.remove();
     }
     this.slots.clear();
-    this.targets = [];
+    this.scene.targets = [];
     this.pending.clear();
   }
 
@@ -766,10 +685,10 @@ export class GameController {
     const beforeUndo = this.undo;
     this.undo = null;
     const running = room?.phase === 'countdown' || room?.phase === 'playing';
-    if (this.place !== 'public' || !running || this.dead || this.menu.isOpen || this.confirm.isOpen || this.ctx.orientation.blocked || this.bonusAim) prompt.clear();
+    if (this.place !== 'public' || !running || this.dead || this.menu.isOpen || this.confirm.isOpen || this.ctx.orientation.blocked || this.bonus.aimed) prompt.clear();
     else if (!this.aim) prompt.away(now);
     else {
-      const t = this.targets[this.aim.index];
+      const t = this.scene.targets[this.aim.index];
       const id = t.label ? null : this.identity.candidate(t.trackId);
       if (t.label && this.canUndo(t.trackId, now)) this.undo = { trackId: t.trackId, playerId: t.label.playerId };
       if (id !== null && this.ctx.store.player(id)) prompt.aim(t.trackId, id, now);
@@ -1098,10 +1017,11 @@ export class GameController {
 
   /** The visible track showing a player this frame (highest identity confidence), or null. */
   private trackForPlayer(playerId: string): number | null {
-    for (const ds of this.droneSlots) if (ds.onScreen && ds.label.playerId === playerId) return ds.target.trackId;
+    const drone = this.drones ? this.drones.trackOf(playerId) : null;
+    if (drone !== null) return drone;
     let best: number | null = null;
     let bestConf = -1;
-    for (const t of this.targets) {
+    for (const t of this.scene.targets) {
       const slot = this.slots.get(t.trackId);
       if (!slot || slot.playerId !== playerId) continue;
       if (slot.confidence > bestConf) {
@@ -1225,23 +1145,23 @@ export class GameController {
     const myId = this.myId();
     switch (m.t) {
       case 'bonus_spawn':
-        // The target itself is placed by the next frame (stepBonus, after updateView refreshed the camera heading):
+        // The target itself is placed by the next frame (BonusStage.step, after ArView.update refreshed the camera heading):
         // spawning here would use the heading of the last frame that needed it, possibly many seconds old.
         this.play('bonus_spawn', 0.8);
         if (!this.paused) this.ctx.haptics.pulse('bonus');
         break;
       case 'bonus_end':
-        if (this.bonusField.active && this.bonusField.id === m.id) {
-          if (m.reason === 'expired') this.startFizzle(now);
-          else this.clearBonus();
+        if (this.bonus.field.active && this.bonus.field.id === m.id) {
+          if (m.reason === 'expired') this.bonus.startFizzle(now);
+          else this.bonus.clear();
         }
         break;
       case 'bonus_claimed': {
         if (m.playerId !== myId) break; // others: shown by their nameplate (no kill-feed rows, A11)
-        if (this.bonusField.active && this.bonusField.id === m.id) {
-          const v = this.bonusVisual;
-          if (this.bonusOnScreen) this.fx.bonusClaimed(v.x, v.y, v.size);
-          this.clearBonus();
+        if (this.bonus.field.active && this.bonus.field.id === m.id) {
+          const v = this.bonus.visual;
+          if (this.bonus.onScreen) this.fx.bonusClaimed(v.x, v.y, v.size);
+          this.bonus.clear();
         }
         const serverNow = this.serverNow();
         const r = m.reward;
@@ -1274,138 +1194,6 @@ export class GameController {
         this.hudDirty = true;
         break;
     }
-  }
-
-  /** Follows the authority's bonus (spawned while another screen was shown, or withdrawn by a death). */
-  private syncBonus(b: ActiveBonus | null, serverNow: number): void {
-    const f = this.bonusField;
-    if (!b) {
-      if (f.active && this.bonusVisual.state !== 'fizzle') this.clearBonus();
-      return;
-    }
-    if ((f.active && f.id === b.id) || this.claims.isDone(b.id)) return;
-    f.spawn(b.id, b.spawnAt, b.expiresAt, this.droneWorld ? 'world' : 'screen', this.droneView.headingAz, this.droneView.headingEl, this.width, this.height, serverNow);
-    this.bonusVisual.state = 'idle';
-    this.bonusVisual.fizzle = 0;
-    this.claims.begin(b.id);
-  }
-
-  private startFizzle(now: number): void {
-    if (!this.bonusField.active) return;
-    this.bonusVisual.state = 'fizzle';
-    this.fizzleStart = now;
-    this.claims.end(this.bonusField.id);
-    this.play('bonus_fizzle', 0.8);
-  }
-
-  private clearBonus(): void {
-    if (this.bonusField.active) this.claims.end(this.bonusField.id);
-    this.bonusField.clear();
-    this.bonusVisual.active = false;
-    this.bonusVisual.state = 'idle';
-    this.bonusVisual.aimed = false;
-    this.bonusPointer.active = false;
-    this.bonusOnScreen = false;
-    this.bonusAim = false;
-  }
-
-  /**
-   * Places the bonus target for this frame (after people and drones are known): world mode through the camera
-   * pose, screen mode clear of people's boxes; an edge chevron while it is off screen. No allocation.
-   */
-  private stepBonus(now: number, W: number, H: number, serverNow: number): void {
-    this.syncBonus(this.authority.bonus(), serverNow);
-    const f = this.bonusField;
-    const v = this.bonusVisual;
-    const ptr = this.bonusPointer;
-    ptr.active = false;
-    this.bonusOnScreen = false;
-    if (!f.active) {
-      v.active = false;
-      return;
-    }
-    if (v.state === 'fizzle') {
-      v.fizzle = Math.min(1, (now - this.fizzleStart) / BONUS_FIZZLE_MS);
-      if (v.fizzle >= 1) {
-        this.clearBonus();
-        return;
-      }
-    } else if (serverNow >= f.expiresAt) {
-      // Local hide at the expiry even if bonus_end is late.
-      this.startFizzle(now);
-    }
-    const claim = this.claims.step(now);
-    if (claim === 'retry' && v.state === 'claiming') v.state = 'idle';
-    // Every claim went unanswered (rate limit, a skewed clock, packet loss): end it here rather than keep a gold
-    // lock on a target this client will never claim.
-    else if (claim === 'exhausted' && v.state !== 'fizzle') this.startFizzle(now);
-    if (v.state !== 'fizzle') f.setMode(this.droneWorld ? 'world' : 'screen', serverNow, this.droneView.headingAz, this.droneView.headingEl);
-    // People's boxes (not drones) for the screen-mode repulsion.
-    const avoid = this.avoid;
-    avoid.count = 0;
-    for (let i = 0; i < this.targets.length; i++) {
-      const t = this.targets[i];
-      if (t.drone) continue;
-      const b = t.body.bounds;
-      pushAvoidBox(avoid, b.x, b.y, b.w, b.h);
-    }
-    const dt = this.lastStepAt > 0 ? Math.min(0.05, Math.max(0, (now - this.lastStepAt) / 1000)) : 0;
-    f.update(serverNow, dt, W, H, avoid, this.reducedMotion);
-    let x: number;
-    let y: number;
-    let size: number;
-    if (f.mode === 'world') {
-      dirFromAzEl(f.az, f.el, this.droneDir);
-      const inFront = project(this.basis, this.droneDir, this.droneFocal, W / 2, H / 2, this.proj);
-      size = inFront ? Math.min(220, Math.max(28, (2 * this.droneFocal * BONUS_RADIUS_M) / (f.dist * Math.max(0.05, this.proj.depth)))) : 0;
-      x = this.proj.x;
-      y = this.proj.y;
-      const m = size * 0.5;
-      this.bonusOnScreen = inFront && x >= -m && x <= W + m && y >= -m && y <= H + m;
-      if (!this.bonusOnScreen && v.state !== 'fizzle') {
-        toCamera(this.basis, this.droneDir, this.droneCam);
-        edgePointer(this.droneCam.x, -this.droneCam.y, W, H, 28, ptr);
-        ptr.alpha = 0.95;
-        ptr.progress = f.life(serverNow);
-      }
-    } else {
-      x = f.x;
-      y = f.y;
-      size = f.size(W, H, 1);
-      this.bonusOnScreen = true;
-    }
-    v.active = this.bonusOnScreen;
-    v.x = x;
-    v.y = y;
-    v.size = size;
-    v.warp = f.warp(serverNow);
-    v.life = f.life(serverNow);
-    v.spin = this.reducedMotion ? 0 : (now / 1000) * BONUS_SPIN;
-  }
-
-  /** Decides whether the crosshair is on the bonus target (A7: a person always wins). Call after pickAimedTarget. */
-  private aimBonus(W: number, H: number, serverNow: number, tol: number): void {
-    const f = this.bonusField;
-    const v = this.bonusVisual;
-    let dist: number | null = null;
-    if (f.active && this.bonusOnScreen && v.state !== 'fizzle' && f.hittable(serverNow) && !this.dead) {
-      dist = bonusDistance(v.x, v.y, v.size, W / 2, H / 2);
-    }
-    // Public place: somebody without a name and without a question is no target, so they do not stand in the way.
-    const t = this.aim ? this.targets[this.aim.index] : null;
-    const person = this.aim && t && (this.place !== 'public' || t.label || this.identity.candidate(t.trackId) !== null) ? this.aim.hit.distance : null;
-    this.bonusAim = bonusWinsAim(dist, tol, person);
-    v.aimed = this.bonusAim;
-  }
-
-  /** A shot at the bonus target: the claim (one in flight per id, at most BONUS_CLAIM_TRIES). */
-  private claimBonus(seq: number, weapon: AnyWeaponId, now: number): boolean {
-    const f = this.bonusField;
-    if (!f.active || !this.claims.canClaim(f.id)) return false;
-    this.authority.sendShot(seq, weapon, null, f.id);
-    this.claims.sent(now);
-    this.bonusVisual.state = 'claiming';
-    return true;
   }
 
   private onRespawn(e: RespawnEvent): void {
@@ -1461,7 +1249,7 @@ export class GameController {
       // A new match: fresh weapons, no stale shots or effects.
       this.pending.clear();
       this.fx.clear();
-      this.clearBonus();
+      this.bonus.clear();
       this.weapon.refill();
       this.setZoom(1);
       this.hitsConfirmed = 0;
@@ -1478,7 +1266,7 @@ export class GameController {
     } else if (next === 'ended') {
       this.releaseTriggers();
       this.setZoom(1);
-      this.clearBonus();
+      this.bonus.clear();
       this.handleWeaponEvents(this.weapon.endSpecial(now), now);
       this.hud.setCenterMessage('MATCH OVER');
     } else {
@@ -1585,11 +1373,11 @@ export class GameController {
   }
 
   private fireShot(weapon: AnyWeaponId, now: number): void {
-    if (this.bonusAim) {
+    if (this.bonus.aimed) {
       // The crosshair is on the bonus target: this shot is a claim (or a plain miss while a claim is in flight).
       const seq = ++this.seq;
       this.pending.set(seq, { weapon, trackId: null, targetId: null, zone: null, anchor: null, at: now });
-      if (!this.claimBonus(seq, weapon, now)) this.authority.sendShot(seq, weapon, null);
+      if (!this.bonus.claim(seq, weapon, now)) this.authority.sendShot(seq, weapon, null);
       this.fx.fire(weapon, { x: this.width / 2, y: this.height / 2 }, null, this.myColor());
       this.play(`shot_${weapon}` as SfxName);
       this.ctx.haptics.pulse('shot');
@@ -1599,7 +1387,7 @@ export class GameController {
       return;
     }
     const aim = this.aim;
-    const target = aim ? this.targets[aim.index] : undefined;
+    const target = aim ? this.scene.targets[aim.index] : undefined;
     const label = target?.label ?? null;
     const claim = buildShotClaim(aim, label);
     const seq = ++this.seq;
@@ -1695,7 +1483,7 @@ export class GameController {
       },
     ];
     if (this.practice) {
-      if (this.drones && this.droneWorld) {
+      if (this.drones && this.ar.world) {
         items.push({
           id: 'recenter',
           label: 'Recenter targets',
@@ -1828,16 +1616,15 @@ export class GameController {
     }
     this.buildTargets(tracks, room, me, myId, serverNow);
     // Whenever bonuses are on (not only while a target is live): a new target is placed beside the current heading.
-    if (this.drones || this.bonusesOn()) this.updateView(now, W, H);
-    if (this.drones) this.stepDrones(now, W, H, serverNow);
-    this.stepBonus(now, W, H, serverNow);
-    this.lastStepAt = now;
+    if (this.drones || this.bonusesOn()) this.ar.update(now, W, H, cam.facing);
+    if (this.drones) this.drones.step(now, W, H, serverNow);
+    this.bonus.step(now, W, H, serverNow);
 
     // Aim (a person or drone always wins over the bonus target, A7).
     const tol = aimTolerancePx(this.weapon.weapon, W, H);
-    this.aim = pickAimedTarget(this.bodies, { x: W / 2, y: H / 2 }, tol, this.layers);
-    this.aimBonus(W, H, serverNow, tol);
-    if (this.aim && !this.bonusAim) this.targets[this.aim.index].aimed = true;
+    this.aim = pickAimedTarget(this.scene.bodies, { x: W / 2, y: H / 2 }, tol, this.scene.layers);
+    this.bonus.aim(W, H, serverNow, tol, this.aimedDistance(), this.dead);
+    if (this.aim && !this.bonus.aimed) this.scene.targets[this.aim.index].aimed = true;
     this.updatePrompt(now, room);
 
     // Authority + self state.
@@ -1861,8 +1648,8 @@ export class GameController {
 
     // Effects.
     const hs = this.hudState;
-    const aimedLabel = this.aim ? this.targets[this.aim.index].label : null;
-    hs.crosshair = this.dead ? 'idle' : this.bonusAim ? 'bonus' : crosshairState(!!this.aim, aimedLabel, this.place ?? undefined);
+    const aimedLabel = this.aim ? this.scene.targets[this.aim.index].label : null;
+    hs.crosshair = this.dead ? 'idle' : this.bonus.aimed ? 'bonus' : crosshairState(!!this.aim, aimedLabel, this.place ?? undefined);
     hs.weapon = this.weapon.weapon;
     hs.zoom = this.zoom;
     hs.reloading = this.weapon.reloadProgress(now);
@@ -1876,7 +1663,7 @@ export class GameController {
     hs.showWeapon = true;
     hs.leftHanded = this.ctx.settings.leftHanded;
     hs.pointers = this.pointers;
-    hs.bonus = this.bonusVisual;
+    hs.bonus = this.bonus.visual;
     hs.shield = this.myShieldLife(me, serverNow);
     hs.reducedMotion = this.reducedMotion;
     this.fx.render(now, this.visibleTargets(), hs);
@@ -1904,11 +1691,18 @@ export class GameController {
     }
   }
 
+  /** Distance (px) of the person or drone that keeps the crosshair from the bonus target, or null. */
+  private aimedDistance(): number | null {
+    // Public place: somebody without a name and without a question is no target, so they do not stand in the way.
+    const t = this.aim ? this.scene.targets[this.aim.index] : null;
+    return this.aim && t && (this.place !== 'public' || t.label || this.identity.candidate(t.trackId) !== null) ? this.aim.hit.distance : null;
+  }
+
   /** A stranger must not see a frame, a name or an effect on somebody else's screen: people without a name are left out. */
   private visibleTargets(): RenderTarget[] {
-    if (this.place !== 'public') return this.targets;
+    if (this.place !== 'public') return this.scene.targets;
     this.drawn.length = 0;
-    for (const t of this.targets) if (t.label) this.drawn.push(t);
+    for (const t of this.scene.targets) if (t.label) this.drawn.push(t);
     return this.drawn;
   }
 
@@ -1920,9 +1714,9 @@ export class GameController {
     serverNow: number,
   ): void {
     const frame = this.frames;
-    this.targets.length = 0;
-    this.bodies.length = 0;
-    this.layers.length = 0;
+    this.scene.targets.length = 0;
+    this.scene.bodies.length = 0;
+    this.scene.layers.length = 0;
     for (const t of tracks) {
       const body = buildBody(t.landmarks, this.viewport);
       if (!body) continue;
@@ -1950,12 +1744,12 @@ export class GameController {
       target.alpha = t.alpha;
       target.label = label;
       target.aimed = false;
-      this.targets.push(target);
-      this.bodies.push(body);
-      this.layers.push(0);
+      this.scene.targets.push(target);
+      this.scene.bodies.push(body);
+      this.scene.layers.push(0);
     }
     // Forget slots of tracks that are gone.
-    if (this.slots.size > this.targets.length) {
+    if (this.slots.size > this.scene.targets.length) {
       for (const [id, slot] of this.slots) if (slot.frame !== frame) this.slots.delete(id);
     }
   }
@@ -1964,39 +1758,13 @@ export class GameController {
   // Practice drones (ADR-0031)
   // =========================================================================================================
 
-  /** Registers the drones as virtual dummies and allocates their render data. */
   private setupDrones(practice: PracticeAuthority): void {
     const opts = (hookHost().__neontag?.practiceOptions ?? null) as PracticeTestOptions | null;
-    this.fovDeg = resolveFov(opts?.fov);
+    this.ar.fovDeg = resolveFov(opts?.fov);
     const count = typeof opts?.drones === 'number' && Number.isFinite(opts.drones) ? Math.max(0, Math.floor(opts.drones)) : DRONE_COUNT;
     if (count === 0) return;
-    const field = new DroneField({
-      count,
-      seed: typeof opts?.seed === 'number' ? opts.seed : undefined,
-      rejectSpawn: (az, el) => this.spawnCoversPerson(az, el),
-    });
-    this.drones = field;
-    for (const d of field.drones) {
-      const dmy = practice.addVirtual(d.playerId, d.name, DRONE_COLOR, DRONE_MAX_HEALTH);
-      const body = createDroneBody();
-      const label = dummyLabel(dmy, 0);
-      const visual: DroneVisual = { bank: 0, warp: 0, damage: 0 };
-      const pointer = createPointer();
-      pointer.color = DRONE_COLOR;
-      this.droneSlots.push({
-        body,
-        label,
-        visual,
-        pointer,
-        target: { trackId: DRONE_TRACK_BASE + d.slot * 4096, body, alpha: 1, label, aimed: false, drone: visual },
-        onScreen: false,
-        x: 0,
-        y: 0,
-        size: 0,
-      });
-      this.droneAlive.push(true);
-      this.pointers.push(pointer);
-    }
+    this.drones = new DroneStage(this.ar, this.scene, practice, this.mountedAt, { count, seed: typeof opts?.seed === 'number' ? opts.seed : undefined });
+    for (const slot of this.drones.slots) this.pointers.push(slot.pointer);
     // Android / desktop: listen right away (no permission needed). iOS asked from the Practice tap already.
     this.startMotion();
   }
@@ -2007,138 +1775,9 @@ export class GameController {
     this.ctx.motion.start();
   }
 
-  /**
-   * Camera pose and projection for world-locked drones and the bonus target (motion sensors, or the fixed basis):
-   * sets basis, droneWorld, droneFocal and droneView. No allocation.
-   */
-  private updateView(now: number, W: number, H: number): void {
-    const cam = this.ctx.camera;
-    const motion = this.ctx.motion;
-
-    // Camera pose.
-    const angle = motion.screenAngle();
-    if (angle !== this.lastScreenAngle) {
-      if (this.lastScreenAngle >= 0) this.dronesHiddenUntil = now + ROTATE_HIDE_MS;
-      this.lastScreenAngle = angle;
-    }
-    const world = cam.facing === 'environment' && motion.state === 'active' && motion.readPose(now - CAMERA_LATENCY_MS, this.poseQ);
-    if (world) cameraBasis(this.poseQ, angle, this.basis);
-    else fixedBasis(this.basis);
-    this.droneWorld = world;
-
-    // Projection (the focal length includes the cover scale and the scope zoom).
-    const cfg = this.viewport.config;
-    const f = focalPx(cfg.videoW, cfg.videoH, this.viewport.pxPerVideoPx, this.fovDeg);
-    this.droneFocal = f;
-    const f1 = f / Math.max(1, cfg.zoom);
-    const view = this.droneView;
-    view.world = world;
-    view.headingAz = world ? azimuthOf(this.basis.fwd) : 0;
-    view.headingEl = world ? elevationOf(this.basis.fwd) : 0;
-    view.basis = this.basis; // a frame change keeps drones where they are on screen (roll and pitch included)
-    view.halfX = (Math.atan(W / 2 / f1) * 180) / Math.PI;
-    view.halfY = (Math.atan(H / 2 / f1) * 180) / Math.PI;
-  }
-
-  /**
-   * Places the drones for this frame: camera pose (motion sensors, or the fixed basis) → projection → synthetic
-   * bodies appended to targets / bodies, or edge pointers for drones outside the view.
-   */
-  private stepDrones(now: number, W: number, H: number, serverNow: number): void {
-    const field = this.drones;
-    const practice = this.practice;
-    if (!field || !practice) return;
-    const f = this.droneFocal;
-    const view = this.droneView;
-
-    // Simulation follows the authority (alive / dead / revived).
-    for (let i = 0; i < field.drones.length; i++) {
-      const dmy = practice.dummy(field.drones[i].playerId);
-      this.droneAlive[i] = !!dmy && dmy.alive;
-    }
-    field.setKills(practice.stats.kills);
-    field.update(now, view, this.droneAlive);
-
-    const hidden = now < this.dronesHiddenUntil;
-    const firstDrone = this.targets.length;
-    const cx = W / 2;
-    const cy = H / 2;
-    let anyOnScreen = false;
-    for (let i = 0; i < field.drones.length; i++) {
-      const d = field.drones[i];
-      const slot = this.droneSlots[i];
-      slot.onScreen = false;
-      slot.pointer.active = false;
-      if (d.state === 'destroyed' || hidden) continue;
-      const pose = field.poseAt(i, now, this.dronePose);
-      dirFromAzEl(pose.az, pose.el, this.droneDir);
-      const inFront = project(this.basis, this.droneDir, f, cx, cy, this.proj);
-      let size = 0;
-      if (inFront) {
-        size = Math.min(480, Math.max(16, (2 * f * DRONE_RADIUS_M) / (pose.dist * this.proj.depth)));
-        const m = size * 0.5;
-        slot.onScreen = this.proj.x >= -m && this.proj.x <= W + m && this.proj.y >= -m && this.proj.y <= H + m;
-      }
-      if (!slot.onScreen) {
-        toCamera(this.basis, this.droneDir, this.droneCam);
-        edgePointer(this.droneCam.x, -this.droneCam.y, W, H, 28, slot.pointer);
-        slot.pointer.alpha = d.state === 'warping' ? 0.5 : 0.95;
-        continue;
-      }
-      anyOnScreen = true;
-      slot.x = this.proj.x;
-      slot.y = this.proj.y;
-      slot.size = size;
-      buildDroneBody(this.proj.x, this.proj.y, size, pose.bank, slot.body);
-      const dmy = practice.dummy(d.playerId);
-      if (dmy) dummyLabel(dmy, serverNow, slot.label);
-      const v = slot.visual;
-      v.bank = pose.bank;
-      v.warp = pose.warp;
-      v.damage = dmy ? 1 - dmy.health / Math.max(1, dmy.maxHealth) : 0;
-      const t = slot.target;
-      t.trackId = DRONE_TRACK_BASE + d.slot * 4096 + (d.life % 4096);
-      t.body = slot.body;
-      t.alpha = 1;
-      t.label = slot.label;
-      t.aimed = false;
-      // Drawn from the start of the warp-in, hittable only once it is mostly there (the sprite grows from ~1 %).
-      const first = this.targets.length;
-      this.targets.push(t);
-      this.bodies.push(isDroneHittable(pose) ? slot.body : null);
-      this.layers.push(1);
-      // Keep the drones in ascending size order: the renderer draws them in target order, so the nearest (largest)
-      // is drawn on top, as pickAimedTarget's tie-break assumes. Insertion step, no allocation (≤ 8 drones).
-      for (let j = first; j > firstDrone && sizeOf(this.targets[j - 1]) > size; j--) {
-        this.targets[j] = this.targets[j - 1];
-        this.bodies[j] = this.bodies[j - 1];
-        this.targets[j - 1] = t;
-        this.bodies[j - 1] = isDroneHittable(pose) ? slot.body : null;
-      }
-    }
-    if (anyOnScreen || !this.droneWorld) this.lastDroneSeenAt = now;
-  }
-
-  /** Spawn filter: a drone at (az, el) would cover a real person in view (people stay shootable). */
-  private spawnCoversPerson(az: number, el: number): boolean {
-    if (this.targets.length === 0) return false;
-    dirFromAzEl(az, el, this.droneDir);
-    const W = this.width;
-    const H = this.height;
-    if (!project(this.basis, this.droneDir, this.droneFocal, W / 2, H / 2, this.proj)) return false;
-    const x = this.proj.x;
-    const y = this.proj.y;
-    for (const t of this.targets) {
-      if (t.drone) continue;
-      const b = t.body.bounds;
-      if (x >= b.x - 20 && x <= b.x + b.w + 20 && y >= b.y - 20 && y <= b.y + b.h + 20) return true;
-    }
-    return false;
-  }
-
   /** The practice motion chip: ask for the sensor (user gesture) or, in world mode, bring the drones back. */
   private motionTapped(): void {
-    if (this.droneWorld) {
+    if (this.ar.world) {
       this.recenterDrones();
       return;
     }
@@ -2154,16 +1793,15 @@ export class GameController {
 
   /** Turns the drone group so it is centred in front of the camera again (world mode). */
   private recenterDrones(): void {
-    if (!this.drones || !this.droneWorld) return;
-    this.drones.recenter(this.droneView.headingAz, this.droneView.headingEl);
-    this.lastDroneSeenAt = performance.now();
+    if (!this.drones || !this.ar.world) return;
+    this.drones.recenter(performance.now());
     this.play('ui_tap', 0.6);
     this.hudDirty = true;
   }
 
   private practiceMotion(): GameDebugState['practiceMotion'] {
     if (!this.drones) return null;
-    if (this.droneWorld) return 'motion';
+    if (this.ar.world) return 'motion';
     if (this.ctx.camera.facing === 'user') return 'fallback';
     const st = this.ctx.motion.state;
     if (st === 'denied') return this.touchDevice ? 'denied' : 'fallback';
@@ -2174,8 +1812,8 @@ export class GameController {
   private motionView(now: number): MotionHudView {
     const none: MotionHudView = { chip: null, chipMuted: false, recenter: false };
     if (!this.drones) return none;
-    if (this.droneWorld) {
-      const lost = now - this.lastDroneSeenAt > LOST_HINT_MS;
+    if (this.ar.world) {
+      const lost = now - this.drones.lastSeenAt > LOST_HINT_MS;
       return { chip: lost ? 'TARGETS ARE AROUND YOU · TAP TO BRING THEM BACK' : null, chipMuted: false, recenter: true };
     }
     if (this.ctx.camera.facing === 'user') return none;
@@ -2243,8 +1881,8 @@ export class GameController {
     const sh = rewards.shield;
     const shieldMs = sh && (me ? me.alive : true) ? sh.until - serverNow : 0;
     const sp = w.specialWeapon;
-    const f = this.bonusField;
-    const bonusTimer = f.active && !this.bonusOnScreen && this.bonusVisual.state !== 'fizzle' ? secondsLeft(f.expiresAt - serverNow) : null;
+    const f = this.bonus.field;
+    const bonusTimer = f.active && !this.bonus.onScreen && this.bonus.visual.state !== 'fizzle' ? secondsLeft(f.expiresAt - serverNow) : null;
     return {
       health: me ? me.health : 100,
       maxHealth: room ? room.settings.maxHealth : 100,
@@ -2311,8 +1949,8 @@ export class GameController {
     host.__neontag = { ...(host.__neontag ?? {}), debug: fn };
     // Tests: move the screen-mode bonus target under the crosshair (true when there was one).
     const centre = (): boolean => {
-      if (!this.bonusField.active) return false;
-      this.bonusField.centre();
+      if (!this.bonus.field.active) return false;
+      this.bonus.field.centre();
       return true;
     };
     this.centerFn = centre;
@@ -2320,7 +1958,7 @@ export class GameController {
     if (this.practice) {
       // Tuning on real phones: window.__neontag.setPracticeFov(deg) (also ?fov= in the URL).
       const setFov = (deg: number): void => {
-        if (Number.isFinite(deg) && deg >= 20 && deg <= 130) this.fovDeg = deg;
+        if (Number.isFinite(deg) && deg >= 20 && deg <= 130) this.ar.fovDeg = deg;
       };
       this.fovFn = setFov;
       host.__neontag.setPracticeFov = setFov;
@@ -2412,7 +2050,7 @@ export class GameController {
       detections: this.detections,
       renderErrors: this.renderErrors,
       screen: { w: this.width, h: this.height },
-      targets: this.targets.map((t) => ({
+      targets: this.scene.targets.map((t) => ({
         trackId: t.trackId,
         playerId: t.label ? t.label.playerId : '',
         name: t.label ? t.label.name : '',
@@ -2429,16 +2067,16 @@ export class GameController {
         special: t.label?.special ?? null,
       })),
       practice: this.practice ? { ...this.practice.stats } : null,
-      bonus: this.bonusField.active
+      bonus: this.bonus.field.active
         ? {
-            id: this.bonusField.id,
-            state: this.bonusVisual.state,
-            onScreen: this.bonusOnScreen,
-            hittable: this.bonusField.hittable(this.serverNow()),
-            aimed: this.bonusAim,
-            x: round1(this.bonusVisual.x),
-            y: round1(this.bonusVisual.y),
-            world: this.bonusField.mode === 'world',
+            id: this.bonus.field.id,
+            state: this.bonus.visual.state,
+            onScreen: this.bonus.onScreen,
+            hittable: this.bonus.field.hittable(this.serverNow()),
+            aimed: this.bonus.aimed,
+            x: round1(this.bonus.visual.x),
+            y: round1(this.bonus.visual.y),
+            world: this.bonus.field.mode === 'world',
           }
         : null,
       rewards: (() => {
@@ -2455,13 +2093,13 @@ export class GameController {
       movement: this.movement ? { sent: this.movement.sent, received: this.movement.received } : null,
       practiceMotion: this.practiceMotion(),
       motionState: this.drones || this.place === 'public' ? this.ctx.motion.state : null,
-      fov: this.fovDeg,
-      focal: round1(this.droneFocal),
-      heading: { az: round1(this.droneView.headingAz), el: round1(this.droneView.headingEl) },
+      fov: this.ar.fovDeg,
+      focal: round1(this.ar.focal),
+      heading: { az: round1(this.ar.view.headingAz), el: round1(this.ar.view.headingEl) },
       drones: this.drones
-        ? this.drones.drones.map((d, i) => {
-            const slot = this.droneSlots[i];
-            const pose = this.drones!.poseAt(i, now, createPose());
+        ? this.drones.field.drones.map((d, i) => {
+            const slot = this.drones!.slots[i];
+            const pose = this.drones!.field.poseAt(i, now, createPose());
             return {
               playerId: d.playerId,
               name: d.name,

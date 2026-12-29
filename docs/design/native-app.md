@@ -63,7 +63,7 @@ Not part of this base: match HUD, weapons and effects, sound, store setup (issue
 | `state/settings.ts`, `game/signatureStore.ts` | reused | `localStorage` → pass the storage argument **always** (the default is nothing here) |
 | `ar/descriptor.ts` | distance, average, blend, swatch reused; the per-pose computation runs in C++ | pixels stay native |
 | `ar/Tracker`, `IdentityResolver`, `Calibration`, `BodyModel`, `Viewport`, `frameMath`, `devicePose`, `OneEuro`, `poseGeometry` | reused | none (`Viewport` works in dp instead of CSS px) |
-| `game/WeaponState`, `targeting`, `PracticeAuthority`, `bonus*`, `drone*`, `pointers`, `hudFormat` | reused | none (`cameraHelp` has browser texts: write native ones) |
+| `game/WeaponState`, `targeting`, `PracticeAuthority`, `bonus*`, `drone*`, `arView`, `pointers`, `hudFormat`, `hudView` | reused | none (`cameraHelp` has browser texts: write native ones) |
 | `ui/errors`, `format`, `routing` | reused | none |
 | `ar/VisionPipeline`, `poseEngine`, `vision.worker` | rewritten: `src/vision/NativeVisionPipeline.ts` + native | WebAssembly, WebGL, workers |
 | `ar/Camera` | rewritten: `src/vision/NativeCamera.ts` + native | `getUserMedia`, `<video>` |

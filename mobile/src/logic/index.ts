@@ -59,6 +59,10 @@ export * from '../../../client/src/game/drones';
 export * from '../../../client/src/game/droneBody';
 export * from '../../../client/src/game/pointers';
 export * from '../../../client/src/game/hudFormat';
+export * from '../../../client/src/game/hudView';
+export * from '../../../client/src/game/arView';
+export * from '../../../client/src/game/droneStage';
+export * from '../../../client/src/game/bonusStage';
 
 // Texts and routing.
 export * from '../../../client/src/ui/errors';
