@@ -61,11 +61,13 @@ this only for people you trust.
 
 ## 5. Build and send
 1. Open <https://github.com/akshsisodiya/neontag-ar/actions/workflows/testflight.yml>.
-2. Click **Run workflow**. Branch: `main`. Leave the tick at "Send the build to TestFlight". Click the green **Run workflow**.
+2. **The very first time, make a trial run:** click **Run workflow**, branch `main`, **remove** the tick at "Send the build to TestFlight", click the
+   green **Run workflow**. This builds, signs and checks the app, but sends nothing. It shows whether signing with your key works; nobody could try that before.
 3. Wait until the run has a green tick. If it has a red cross, open it: the reason is at the top. See [When it fails](#when-it-fails).
-4. Apple then prepares the build. That often takes some minutes, sometimes an hour. Apple sends you an email.
+4. Now the real run: click **Run workflow** again, branch `main`, and this time **leave** the tick. Wait for the green tick.
+5. Apple then prepares the build. That often takes some minutes, sometimes an hour. Apple sends you an email.
 
-*Without the tick, the run is a trial: it builds, signs and checks, but sends nothing.*
+*Later you do not need the trial run. Start with point 4.*
 
 ## 6. Install it on your iPhone
 1. On the iPhone, open the **App Store**, search **TestFlight** (by Apple) and install it.
@@ -88,7 +90,7 @@ A test version stops working after 90 days. Then do step 5 again.
 | "no app with the bundle ID" | The key belongs to another Apple account than the app |
 | "Do not re-run an old run" | Start a new one with **Run workflow** |
 | "made from the branch main only", "not allowed to deploy to release" | Choose `main` when you start it |
-| "This build must not go to TestFlight" | A mistake in the app or the workflow, not yours. Write an issue with the message |
+| "This build must not go to TestFlight" | Nothing was sent. A mistake in the app, the workflow or the signing, not yours. Write an issue with the message |
 | Green, but no build in TestFlight after some hours | Look for an email from Apple. It says what Apple did not like |
 
 **If somebody else saw the key:** App Store Connect → Users and Access → Integrations → Team Keys → **Edit** → select it → **Revoke Key**. Then do
@@ -146,6 +148,9 @@ the same; change both together.
   needs. Our own server holds a room in memory and forgets it (page `/privacy`, checked in the code). By that rule alone our part would not count,
   but Apple's page also says: "Your app includes game saves, multiplayer matching, or gameplay logic: Declare Gameplay Content". So we do.
 - **Not collected:** photos or videos (the picture stays on the phone), location, contacts. *Movement* is only sent by the web app, not by this one.
+- **Player name:** a typed name is a screen name, which Apple lists under *User ID*. We do not declare that type: the server holds the name in memory while the
+  room is open and forgets it with the room, so by Apple's rule it is not "collected". If you prefer the careful answer, declare *User ID* (App Functionality) in
+  three places together: `PrivacyInfo.xcprivacy`, the table above, and `COLLECTED` in `scripts/testflight/verify.mjs`.
 - **MediaPipe:** its iPhone library 1.0.1 contains Google's client for usage statistics, and the class that runs the detection starts it. We read
   this in the library's code; we have not watched the traffic of an iPhone. Google's notice about MediaPipe describes the statistics. That they are
   not linked to a person is our reading of the notice. **Google says that the app's maker must inform the users and, where the law asks for it, get

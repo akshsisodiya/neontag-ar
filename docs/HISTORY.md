@@ -10,6 +10,8 @@ to ADRs / designs for details.
 - The app: iPhone only (was also iPad, untested), answer to Apple's encryption question, `PrivacyInfo.xcprivacy` with what is collected and listed in the project's resources.
 - Pages `/privacy/` and `/support/`, linked on Home and in the native settings; not in the service worker.
 - Found: MediaPipe sends usage statistics to Google, on web, Android and iOS. Seen in the code of the libraries, not measured. Now in the privacy page.
+- A review found one false sentence on the privacy page: phones whose browser has no permission question send movement in a public place without asking. The page and
+  a test now say so; the game is unchanged (open question in STATUS). The owner's first run is a trial run, because it is also the first proof of the signing.
 - Checks: typecheck, unit tests, build, mobile typecheck and Jest tests; Home, `/privacy/` and `/support/` looked at in 568x320 and 844x390 with an active
   service worker. The scripts ran against stand-ins for Apple's API and `xcodebuild`.
 - Not proven: anything that needs a Mac or Apple. The Release archive (the pull request builds it), cloud signing of an unsigned archive, the upload, an iPhone.

@@ -4,6 +4,8 @@ import { createContext, runInContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { createGameServer } from '../../../server/app';
 import { DEFAULT_SERVER, PRIVACY_URL, SUPPORT_URL } from '../../../mobile/src/platform/server';
+import { placeLabel } from './format';
+import { motionRefused } from './motionConsent';
 
 const read = (path: string): string => readFileSync(new URL(`../../../${path}`, import.meta.url), 'utf8');
 const pages = { privacy: read('client/public/privacy/index.html'), support: read('client/public/support/index.html') };
@@ -67,6 +69,15 @@ describe('what the privacy page says', () => {
       '`websocket error: ${e.message}`)',
       'msg',
     ]);
+  });
+
+  it('is still true for movement: only a phone that has a question can say no', () => {
+    const refused = (permission: 'denied' | 'not_needed'): boolean =>
+      motionRefused({ motion: { permission }, settings: { motionRefused: true } } as Parameters<typeof motionRefused>[0]);
+    expect([refused('denied'), refused('not_needed')]).toEqual([true, false]);
+    expect(pages.privacy).toContain('if you say no, it is not sent');
+    expect(pages.privacy).toContain('it is sent without a question');
+    expect(pages.privacy).toContain(`sets <em>Place</em> to "${placeLabel('private')}"`);
   });
 
   it('is still true for the camera library: it reports its use to Google', () => {

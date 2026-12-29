@@ -16,6 +16,10 @@ on:
     paths:
       - '.github/workflows/testflight.yml'
       - 'scripts/testflight/**'
+      - 'scripts/release/cli.mjs'
+      - 'scripts/release/contract.mjs'
+      - 'scripts/fetch-assets.mjs'
+      - 'mobile/android/gradle.properties'
       - 'mobile/ios/**'
       - 'mobile/modules/neontag-native/ios/**'
       - 'mobile/modules/neontag-native/cpp/**'

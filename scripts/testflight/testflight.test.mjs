@@ -245,6 +245,14 @@ describe('the workflow', () => {
     }
   });
 
+  it('builds a pull request that changes a file of others that the pipeline needs', () => {
+    const paths = /pull_request:\n([\s\S]*?)\npermissions:/.exec(workflow)?.[1];
+    for (const f of ['scripts/release/cli.mjs', 'scripts/release/contract.mjs', 'scripts/fetch-assets.mjs', 'mobile/android/gradle.properties']) {
+      expect(paths).toContain(`- '${f}'`);
+      expect(existsSync(new URL(f, root)), f).toBe(true);
+    }
+  });
+
   it("uses only GitHub's own actions, each at a fixed commit", () => {
     const uses = [...workflow.matchAll(/uses: (\S+)/g)].map((m) => m[1]);
     expect(uses.length).toBeGreaterThan(5);

@@ -98,6 +98,8 @@ handoff's docs.
   - TestFlight (#89): key at Apple, four secrets on GitHub, start the workflow (`docs/testflight.md`, about 20 minutes once);
   - MediaPipe sends usage statistics to Google on every platform (ADR-0047). The privacy page says so. Google asks app makers to get consent where the law
     needs it: decide whether to ask players, best with legal advice, before external testers or a store release;
+  - browsers without a permission question for the motion sensors send movement in a public place without asking (ADR-0047; the privacy page says so): decide
+    whether the web app should ask itself or get a switch;
   - a contact that is not a public GitHub issue, for privacy questions and as the feedback address in App Store Connect;
   - approval of the new name's change (#100), and whether to have the name checked (D9);
   - Test A with real phones (#94, `docs/motion-test.md`), then the decision on #91;

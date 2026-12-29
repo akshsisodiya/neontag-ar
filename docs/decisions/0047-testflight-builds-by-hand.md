@@ -38,6 +38,10 @@ play a match yet (#79).
 that the *camera picture* never leaves the phone, which stays true. The privacy page and the privacy manifest now name it. Not decided here: asking for
 consent, or blocking the requests.
 
+**Not every phone asks before the web app sends movement** (public place, ADR-0044). Where the browser has no permission question for the motion sensors,
+the app has none either, and no way to refuse except the room's setting *Place*. The privacy page says so. A question or a switch of our own would be a
+change of the game and needs its own issue.
+
 ## Alternatives considered
 - **fastlane or an upload action:** more code of others beside an Admin key, for what two `xcodebuild` calls do.
 - **Own certificate and profile as secrets:** works with a weaker key, but the owner would have to make, renew and store them, without a Mac.
