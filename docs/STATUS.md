@@ -76,7 +76,7 @@ handoff's docs.
   **Not proven:** signing and upload have never run. The Release archive for iPhones is built for the first time by the pull request.
   Still open in #89: Play internal testing, screenshots, app size, update notice in store builds.
 - **#91 who is a player: built for a beta (2026-12-24), ADR-0044.** The owner decided not to wait for Test A. New room setting *Place*: in a public place (default) a name needs the
-  movement of that player's phone or a tap on "Anna?"; "Only players here" is the old behaviour. Web app and server; players of the native app are confirmed by tap, and rooms it hosts are always public.
+  movement of that player's phone or a tap on "Anna?"; "Only players here" is the old behaviour. Web app and server; players of the native app are confirmed by tap until it has a match screen.
   **Nothing is proven on real phones**: the limits come from simulations, a two-phone try of the test page looked good by eye only. What beta players should know and report:
   README → "Beta: playing in a public place". To switch the default back: ADR-0044 → "Switching back".
   **Owner:** collect the reports. Open: may a name confirmed by tap survive a close crossing when the two wear clearly different outfits?

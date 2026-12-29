@@ -189,6 +189,11 @@ export interface MotionSensorApi {
   /** The browser has an iOS-style permission API that has not been answered from a user gesture yet. */
   readonly needsGesture: boolean;
   /**
+   * The phone has no question of its own, so the game asks (native app). `permission` is then the player's answer about sharing
+   * movement: 'unknown' until answered, and only 'granted' allows sharing. The readings themselves work without it.
+   */
+  readonly askedByGame?: boolean;
+  /**
    * Asks for permission (when the browser has the API) and starts listening. Call it synchronously as the first
    * statement of a user-gesture handler. Resolves with the state after the permission answer.
    */

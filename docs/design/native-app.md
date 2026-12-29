@@ -19,7 +19,7 @@ Not part of this base: match HUD, weapons and effects, sound, store setup (issue
       | NativeCamera, NativeVisionPipeline      JS thread: game logic imported from ../shared and ../client/src
       |        ^ onFrameReady (signal only)
       v        | readFrame(buffer)  copies the newest result, 6 KB at most
- modules/neontag-native  (TurboModules NeonTagVision, NeonTagStorage; Fabric view NeonTagCameraPreview)
+ modules/neontag-native  (TurboModules NeonTagVision, NeonTagMotion, NeonTagStorage; Fabric view NeonTagCameraPreview)
       |                                   detector thread: MediaPipe, then cpp/neontag_frame.cpp (outfit descriptor)
       v
  CameraX / AVFoundation ----------------> native preview view (never waits for detection or JS)
@@ -91,18 +91,19 @@ Tests: `matchFx.test.ts` (what is drawn in which state, limits over 10 000 frame
 |---|---|---|
 | `shared/*` | reused | none |
 | `client/src/types.ts` | reused | names `HTMLElement` / `HTMLVideoElement` in types only → `types/web-only.d.ts` |
+| `net/serverClock.ts` | reused | none |
 | `net/Connection.ts` | reused | `WebSocket` → `nativeSocket` (`src/platform/socket.ts`): on Android a socket cannot be closed while it connects; `location` → URL from `src/platform/server.ts` |
 | `state/RoomStore.ts`, `roomSession.ts` | reused | `sessionStorage` → `null`; `localStorage` → `createStorage(NeonTagStorage)`; Web Locks → `singleWindowSlotLock` (the app has one window) |
 | `state/settings.ts`, `game/signatureStore.ts` | reused | `localStorage` → pass the storage argument **always** (the default is nothing here) |
 | `ar/descriptor.ts` | distance, average, blend, swatch reused; the per-pose computation runs in C++ | pixels stay native |
 | `ar/Tracker`, `IdentityResolver`, `Calibration`, `BodyModel`, `Viewport`, `frameMath`, `devicePose`, `OneEuro`, `poseGeometry` | reused | none (`Viewport` works in dp instead of CSS px) |
 | `game/MatchEngine`, `matchPorts` (the match itself, ADR-0049) | reused by practice (`src/app/matchSession.ts`) | effects, HUD, sound, haptics, camera, detector, clock → `MatchPorts`; the app passes in its own |
-| `ar/movement`, `phoneMotion`, `clockSync`, `game/movementLink`, `confirmPrompt`, `ui/motionConsent` | reused | compass events → `MatchPorts.compass`, optional |
+| `ar/movement`, `phoneMotion`, `clockSync`, `game/movementLink`, `confirmPrompt`, `ui/motionConsent` | reused | compass → `MatchPorts.compass`: `services.motion` |
 | `game/WeaponState`, `targeting`, `PracticeAuthority`, `bonus*`, `drone*`, `arView`, `pointers`, `hudFormat`, `hudView`, `hudRows` | reused | none (`cameraHelp` has browser texts: write native ones) |
 | `ui/errors`, `format`, `routing` | reused | none |
 | `ar/VisionPipeline`, `poseEngine`, `vision.worker` | rewritten: `src/vision/NativeVisionPipeline.ts` + native | WebAssembly, WebGL, workers |
 | `ar/Camera` | rewritten: `src/vision/NativeCamera.ts` + native | `getUserMedia`, `<video>` |
-| `ar/MotionSensor` | later (practice drones): class reusable with a native event source | `deviceorientation` |
+| `ar/MotionSensor` | rewritten: `src/motion/NativeMotionSensor.ts` + native | `deviceorientation` |
 | `fx/easing`, `color`, `palette`, `anchor`, `plate` (health bar, plates apart), `aimState` (crosshair colours and captions) | reused | none |
 | `audio/Haptics` | reused | `navigator.vibrate` → `NeonTagHaptics.vibrate` |
 | the other `fx/*`, `game/Hud` | rewritten: `src/draw/NativeMatchFx.ts`, `src/screens/match/` | canvas, DOM |
@@ -177,13 +178,35 @@ not start it. It may be mounted before or after `startCamera`.
 **Permission.** `granted` / `denied` (asking again is possible) / `blocked` (only the system settings help). On Android only
 `requestCameraPermission` can tell `blocked`; `getCameraPermission` says `denied` there.
 
+## Motion contract
+
+Contract file: `modules/neontag-native/src/specs/NativeNeonTagMotion.ts`. Changing it means changing `MotionModule.kt`, `MotionController.swift`, both `MotionSamples`,
+`src/motion/NativeMotionSensor.ts` and `__tests__/helpers/fakeMotion.ts`.
+
+- **No events.** The native side keeps the newest 128 readings; JS fetches them with `readSamples` when it needs a pose, all in one call. Nobody has to keep up with the sensor.
+- **All methods are synchronous.** Methods without a result would run later on another thread, so a `stop` could overtake the `start` after it.
+- **Rotation:** a unit quaternion from the phone (x right, y top, z out of the screen, as held upright) to the world (z up), the frame of `devicePose.ts`. Android: `TYPE_GAME_ROTATION_VECTOR`
+  (without gyroscope: `TYPE_ROTATION_VECTOR`), 50 per second. iOS: `CMDeviceMotion.attitude` with `xArbitraryZVertical`, 50 per second.
+- **Compass** (kind 1, a second rotation with north as zero): Android `TYPE_ROTATION_VECTOR`, 10 per second. iOS sends none yet, and the privacy page says so.
+- **Clock:** the time of the measurement on the clock of `NeonTagVision.nowMs()`. iOS: `CMLogItem.timestamp` is that clock. Android: sensors count sleep (`elapsedRealtimeNanos`) or, on some
+  phones, do not; `PoseMath.captureTimeMs` decides, as for camera pictures. `src/vision/clock.ts` turns both into `performance.now()` time and looks every second whether the clocks still
+  fit, because one of them can stop while the phone sleeps.
+- **Screen angle:** as `screen.orientation.angle`. iOS names its orientations after the home button: `landscapeRight` is 90.
+- **Background:** JS stops the sensors (`services.ts`) and starts them anew afterwards.
+- **Permission:** neither system asks. The app does (ADR-0050). `permission` is the player's answer, `needsGesture` is always false.
+
+What a match screen has to pass to the engine: `motion: services.motion`, `compass: services.motion`, `clock: services.clock`, `movementRefused: () => motionRefused(services)`.
+
+**To check on real phones** (AR check shows the numbers): turning to the right raises *Turn*, in both landscape directions; *tilt* is about 0 with the camera on the horizon and rises when it
+looks up; *roll* is about 0 when held level; *compass* on Android is about 0 to the north.
+
 ## Native code layout (`mobile/modules/neontag-native`)
 
 | Path | Content |
 |---|---|
 | `src/specs/`, `cpp/neontag_frame.*` | The contract: module interfaces, result layout, outfit descriptor |
-| `android/` | Kotlin: `VisionModule` (JS face), `VisionController`, `CameraSession` + `CameraStatus` (CameraX), `PoseEngine` (detector thread), `FrameGeometry` + `resample.cpp` (rotate, crop, scale in one pass), `CameraPreviewView`, `storage/`, `haptics/`; unit tests in `src/test` |
-| `ios/*.swift`, `ios/*.mm` | Swift / Objective-C++ that needs Apple's frameworks: `VisionController`, `CameraSession`, `PoseDetector`, `PixelBuffers`, `CameraPreviewView`, module faces |
+| `android/` | Kotlin: `VisionModule` (JS face), `VisionController`, `CameraSession` + `CameraStatus` (CameraX), `PoseEngine` (detector thread), `FrameGeometry` + `resample.cpp` (rotate, crop, scale in one pass), `CameraPreviewView`, `storage/`, `haptics/`, `motion/`, `sound/`; unit tests in `src/test` |
+| `ios/*.swift`, `ios/*.mm` | Swift / Objective-C++ that needs Apple's frameworks: `VisionController`, `CameraSession`, `PoseDetector`, `PixelBuffers`, `CameraPreviewView`, `MotionController`, module faces |
 | `ios/Logic/`, `ios/Tests/` | Swift without Apple frameworks and its XCTest tests, run by `swift test` (`Package.swift`) on macOS or Linux |
 
 New source folders below `ios/` must be added to `NeonTagNative.podspec`.

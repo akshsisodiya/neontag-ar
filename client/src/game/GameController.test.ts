@@ -224,6 +224,7 @@ function setup(mode: 'online' | 'practice', room: RoomSnapshot | null = null) {
   if (room) conn.receive({ t: 'welcome', playerId: 'p1', token: 't', room } as ServerMessage);
   const sensor = { state: 'active' as MotionState, needsGesture: false, permission: 'not_needed', turn: 0, tilt: 0, angle: 90 };
   const motion = rec.recorder('motion', {
+    askedByGame: false,
     get state() {
       return sensor.state;
     },

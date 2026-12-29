@@ -13,7 +13,9 @@ type Ctx = Pick<AppContext, 'motion' | 'settings' | 'saveSettings'>;
  * not only look whether data flows.
  */
 export function motionRefused(ctx: Pick<AppContext, 'motion' | 'settings'>): boolean {
-  const { permission } = ctx.motion;
+  const { permission, askedByGame } = ctx.motion;
+  // Not asked yet is a no as well: these sensors deliver before anybody has said yes.
+  if (askedByGame) return permission !== 'granted' || ctx.settings.motionRefused;
   if (permission === 'denied') return true;
   return ctx.settings.motionRefused && permission !== 'granted' && permission !== 'not_needed';
 }

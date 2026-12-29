@@ -13,6 +13,7 @@ export * from '../../../client/src/types';
 
 // Connection, room state and settings.
 export * from '../../../client/src/net/Connection';
+export * from '../../../client/src/net/serverClock';
 export * from '../../../client/src/state/RoomStore';
 export {
   readRelaunch,

@@ -2,7 +2,7 @@
   "name": "neontag-native",
   "version": "0.0.1",
   "private": true,
-  "description": "Light Ops native code: camera preview, pose detection, vibration and synchronous key-value storage. Not published.",
+  "description": "Light Ops native code: camera preview, pose detection, motion sensor, vibration, sound and synchronous key-value storage. Not published.",
   "license": "UNLICENSED",
   "author": "Light Ops",
   "homepage": "https://github.com/akshsisodiya/neontag-ar",
@@ -17,7 +17,8 @@
       "modulesProvider": {
         "NeonTagVision": "RCTNeonTagVision",
         "NeonTagStorage": "RCTNeonTagStorage",
-        "NeonTagHaptics": "RCTNeonTagHaptics"
+        "NeonTagHaptics": "RCTNeonTagHaptics",
+        "NeonTagMotion": "RCTNeonTagMotion"
       },
       "componentProvider": {
         "NeonTagCameraPreview": "RCTNeonTagCameraPreview"

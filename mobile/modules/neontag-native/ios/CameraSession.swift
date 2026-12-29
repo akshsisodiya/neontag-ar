@@ -328,8 +328,7 @@ final class CameraSession: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
   }
 
   @MainActor private static func displayOrientation() -> AVCaptureVideoOrientation? {
-    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-    switch (scenes.first { $0.activationState == .foregroundActive } ?? scenes.first)?.interfaceOrientation {
+    switch displayInterfaceOrientation() {
     case .landscapeLeft?: return .landscapeLeft
     case .landscapeRight?: return .landscapeRight
     case .portrait?: return .portrait
@@ -337,4 +336,10 @@ final class CameraSession: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     default: return nil
     }
   }
+}
+
+/// How the app is shown now; nil before it has a window.
+@MainActor func displayInterfaceOrientation() -> UIInterfaceOrientation? {
+  let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+  return (scenes.first { $0.activationState == .foregroundActive } ?? scenes.first)?.interfaceOrientation
 }

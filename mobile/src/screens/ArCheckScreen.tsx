@@ -8,7 +8,7 @@ import { useArSession } from '../app/useArSession';
 import { FrameStats, type FrameSummary } from '../draw/frameStats';
 import { GameCanvas } from '../draw/GameCanvas';
 import { createTestLoad } from '../draw/testLoad';
-import { Tracker, Viewport, type VisionStats } from '../logic';
+import { PhoneMotion, Tracker, Viewport, type MotionReading, type VisionStats } from '../logic';
 import { color, radius } from '../theme/tokens';
 import { ArStage } from '../ui/ArStage';
 import { Skeleton } from '../ui/Skeleton';
@@ -16,6 +16,7 @@ import { Button, T } from '../ui/components';
 import { personOverlays, type PersonOverlay } from '../ui/poseOverlay';
 
 const STATS_MS = 500;
+const MOTION_MS = 200;
 const NOBODY: PersonOverlay[] = [];
 
 export function ArCheckScreen() {
@@ -101,6 +102,7 @@ export function ArCheckScreen() {
               ? `${stats.fps.toFixed(0)} fps · ${stats.latencyMs.toFixed(0)} ms behind · detection ${stats.inferenceMs.toFixed(0)} ms · ${settings.model === 'full' ? 'Full' : 'Lite'} model`
               : 'Measuring…'}
           </T>
+          <MotionLine />
           {drawing ? (
             <T variant="note" style={styles.numbers} testID="ar-drawing-stats">
               {drawError
@@ -115,6 +117,38 @@ export function ArCheckScreen() {
       </View>
     </ArStage>
   );
+}
+
+/** Turn, tilt and roll of the phone, to check the directions on real phones: turning to the right has to raise the turn. Nothing is sent. */
+function MotionLine() {
+  const { motion } = useApp().services;
+  const [text, setText] = useState('Motion: waiting…');
+  useEffect(() => {
+    const phone = new PhoneMotion(motion);
+    const off = phone.listen(motion);
+    motion.start();
+    const timer = setInterval(() => {
+      const { state } = motion;
+      const r = state === 'active' ? phone.read(performance.now()) : null;
+      setText(r ? motionText(r) : state === 'unavailable' ? 'No motion sensor' : 'Motion: waiting…');
+    }, MOTION_MS);
+    return () => {
+      clearInterval(timer);
+      off();
+      motion.stop();
+    };
+  }, [motion]);
+  return (
+    <T variant="note" style={styles.numbers} testID="ar-motion">
+      {text}
+    </T>
+  );
+}
+
+const turn = (deg: number): string => `${(Math.round(deg) + 360) % 360}°`;
+
+function motionText(r: MotionReading): string {
+  return `Turn ${turn(r.yaw)} · tilt ${r.pitch.toFixed(0)}° · roll ${r.roll.toFixed(0)}° · ${r.heading === null ? 'no compass' : `compass ${turn(r.heading)}`}`;
 }
 
 function Person({ person: p }: { person: PersonOverlay }) {

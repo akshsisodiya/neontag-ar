@@ -1,6 +1,6 @@
 // What MatchEngine needs from the outside (SPEC §7.3). The web page (GameController) and the native app each pass in their own.
 
-import type { CompassEvents } from '../ar/phoneMotion';
+import type { AbsoluteRotations, CompassEvents } from '../ar/phoneMotion';
 import type {
   CameraController,
   ConnectionApi,
@@ -39,8 +39,8 @@ export interface MatchPorts {
   /** Server time of now() values, for comparing movement (ADR-0044). */
   readonly clock: ServerClock;
   readonly motion: MotionSensorApi;
-  /** Where compass events come from (the browser's window); without it this phone sends no compass. */
-  readonly compass?: CompassEvents;
+  /** Where the compass comes from (the browser's window, or the native sensor); without it this phone sends no compass. */
+  readonly compass?: CompassEvents | AbsoluteRotations;
   readonly camera: Pick<CameraController, 'facing' | 'videoWidth' | 'videoHeight'>;
   /** The pose detector. Its frames come in through MatchEngine.onDetection(). */
   readonly detector: { running(): boolean; setCrop(crop: CropRect): void };

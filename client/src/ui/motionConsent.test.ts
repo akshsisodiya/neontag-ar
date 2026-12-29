@@ -43,6 +43,18 @@ describe('motionRefused', () => {
   });
 });
 
+describe('motionRefused where the game asks (native app)', () => {
+  it('shares only after a yes, although the sensors deliver without one', () => {
+    const { ctx, motion, settings } = make('granted');
+    Object.assign(motion, { askedByGame: true, needsGesture: false, state: 'active' });
+    const refused = (['unknown', 'denied', 'granted', 'not_needed'] as const).map((p) => ((motion.permission = p), motionRefused(ctx)));
+    expect(refused).toEqual([true, true, false, true]);
+    motion.permission = 'granted';
+    settings.motionRefused = true;
+    expect(motionRefused(ctx)).toBe(true);
+  });
+});
+
 describe('askMotion', () => {
   it('asks inside the tap, remembers a refusal and does not nag', async () => {
     const { ctx, motion, settings } = make('denied');

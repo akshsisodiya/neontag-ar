@@ -39,6 +39,9 @@
 	</dict>
 	<key>NSCameraUsageDescription</key>
 	<string>Light Ops shows the camera picture and finds the other players in it. The picture never leaves your phone.</string>
+	<!-- iOS does not ask for this sensor (CMMotionManager), the app asks by itself (ADR-0050). The text is here in case Apple wants one. -->
+	<key>NSMotionUsageDescription</key>
+	<string>Light Ops uses how your phone turns to keep targets in their place. If you allow it in the game, the other players in your room can use it to recognise you.</string>
 	<key>RCTNewArchEnabled</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>

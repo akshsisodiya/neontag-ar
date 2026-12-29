@@ -28,6 +28,11 @@ export interface CompassEvents {
   removeEventListener(type: string, cb: (e: object) => void): void;
 }
 
+/** A second complete rotation of the phone with north as its zero (native app). `at`: when it was measured, performance.now() time. */
+export interface AbsoluteRotations {
+  onAbsolute(cb: (q: Readonly<Quat>, at: number) => void): () => void;
+}
+
 export interface MotionReading {
   yaw: number;
   pitch: number;
@@ -61,7 +66,8 @@ export class PhoneMotion {
   constructor(private readonly sensor: MotionSensorApi, private readonly now: () => number = () => performance.now()) {}
 
   /** Starts listening for the compass; the sensor itself is started by sensor.request() or start(). Returns how to stop. */
-  listen(target: CompassEvents): () => void {
+  listen(target: CompassEvents | AbsoluteRotations): () => void {
+    if ('onAbsolute' in target) return target.onAbsolute((q, at) => this.handleAbsolute(q, at));
     const relative = (e: object): void => this.handle(e as OrientationReading, false);
     const absolute = (e: object): void => this.handle(e as OrientationReading, true);
     target.addEventListener('deviceorientation', relative);
@@ -90,11 +96,16 @@ export class PhoneMotion {
       return;
     }
     if (!absoluteEvent && e.absolute !== true) return;
-    if (!this.sensor.readPose(this.now(), this.q)) return;
+    this.handleAbsolute(this.qa, this.now());
+  }
+
+  /** The rotation of the phone at time `at` with north as its zero. */
+  handleAbsolute(qa: Readonly<Quat>, at: number): void {
+    if (!this.sensor.readPose(at, this.q)) return;
     // The same axis in both rotations; whichever is more level.
     const axis = Math.abs(rotateVec(this.q, { x: 0, y: 0, z: -1 }, this.a).z) < 0.7 ? { x: 0, y: 0, z: -1 } : { x: 0, y: 1, z: 0 };
     const mine = rotateVec(this.q, axis, this.a);
-    const north = rotateVec(this.qa, axis, this.b);
+    const north = rotateVec(qa, axis, this.b);
     if (level(mine) < MIN_LEVEL || level(north) < MIN_LEVEL) return;
     this.correct('absolute', azimuthOf(north) - azimuthOf(mine));
   }

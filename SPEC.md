@@ -558,7 +558,7 @@ tan(fov / 2) × `Viewport.pxPerVideoPx` (cover scale × zoom); fov estimates alo
 68° others (`?fov=` / `__neontag.setPracticeFov(deg)` override). `project` (pinhole; behind the camera when the
 direction's forward component ≤ 0.05) / `unproject`, `dirFromAzEl` (az clockwise from north), `PoseBuffer` (32
 timestamped quaternions, `sampleAt(t)` = nlerp of the neighbours; never smooth Euler angles: β ≈ 90° is their
-singularity).
+singularity), `pushQuat` for sensors that give a quaternion.
 `ar/MotionSensor.ts` (`MotionSensorApi`, created once in `main.ts` as `ctx.motion`): `request()` calls
 `DeviceOrientationEvent.requestPermission()` synchronously when it exists (call it as the first statement of a click
 handler) and starts listening; `start()` / `stop()` / `clearSamples()`; `readPose(at, out)`; `screenAngle()`.
@@ -570,6 +570,7 @@ samples — desktop / headless Chromium sends one all-null event — or a stall)
 (a steady stream) is the heartbeat, and the stream counts as stalled only after 1 s with neither event; without any
 `devicemotion` data since listening started, the last pose is kept (no stall from silence). `clearSamples()` /
 `stop()` reset samples and heartbeat. The permission answer is advisory: events win.
+`askedByGame` (optional, native app, ADR-0050): the phone has no question of its own; `permission` is the player's answer about sharing and says nothing about the readings.
 
 ---
 
@@ -756,9 +757,9 @@ Place (ADR-0044): `lobby-setting-place` in the Edit panel, first chip of the sum
 phone shares and why (`MOTION_WHY`, `ui/motionConsent.ts`) with an "Allow" button where the phone would ask. The sensors are asked for at Join, Ready, Start and "Allow"
 (first thing in the tap). `LocalSettings.motionRefused` remembers a refusal; then only "Allow" and Practice ask. Where no tap is needed the lobby starts the sensors,
 keeps looking whether they deliver (a phone at rest may send nothing) and reports it (`ready` with `motion`).
-`motionRefused(ctx)` rules: after a refusal nothing is shared, also when events flow (`MovementLink`). Rows of players without movement say "Confirm by tap" (`confirmedByTapOnly`: after Ready, for the host after 4 s, after a match or for
+`motionRefused(ctx)` rules: after a refusal nothing is shared, also when events flow (`MovementLink`); with `askedByGame` everything but a yes is a refusal. Rows of players without movement say "Confirm by tap" (`confirmedByTapOnly`: after Ready, for the host after 4 s, after a match or for
 older apps).
-`AppContext.clock` (`ar/clockSync.ts`, fed with every `pong`) turns `performance.now()` times into server time; extra pings (`Connection.ping()`, never connects) after connecting and after the page was hidden.
+`AppContext.clock` (`ar/clockSync.ts`, fed with every `pong` by `net/serverClock.ts`) turns `performance.now()` times into server time; extra pings (`Connection.ping()`, never connects) after connecting and after the page was hidden.
 Results with bonuses (`results.bonuses`): a SCORE column after the name (score, "◆n" claims in small sand under it);
 teams show "N pts" under their kills; the HS column is hidden when the table is narrower than 360 px (container
 query); the subtitle says "Score limit reached" for `kill_limit`. Bonuses off: unchanged.
@@ -1071,9 +1072,13 @@ vision contract are in `docs/design/native-app.md`; setup is in `mobile/README.m
 - **Vision:** `NativeVisionPipeline` implements `VisionPipelineApi` (§5.2) and `NativeCamera` implements `CameraController` without `video`.
   Frames follow §5: un-mirrored full-frame landmarks, `v = min(visibility, presence)`, `captureTime` on the `performance.now()` clock.
   MediaPipe runs natively in VIDEO mode on its own thread; JS reads only the newest result.
+- **Motion sensor:** `NativeMotionSensor` implements `MotionSensorApi` (§5.10) and `AbsoluteRotations` (`MatchPorts.compass`; Android only). Times are on the `performance.now()` clock,
+  as those of the camera pictures. It rests in the background.
+- **Movement in a public place** (ADR-0050): the app asks by itself at the first Ready or Start, in the lobby card or in Settings; nothing is shared without a yes (`motionRefused(services)`).
+  `LobbyMovement` reports `ready` with `motion` as the web lobby does; the sensors run in the lobby only in a public place and after a yes.
 - **Outfit descriptor:** `neontag_frame.cpp` computes the values of `descriptor.ts` (§5.3), so web and native players can compare outfits.
-- **Screens so far:** Home, Settings (detection model, server, app version, links to the privacy and support pages), Lobby (code, share, players, ready / start, match length, own team),
-  outfit scan (landscape only), AR check, practice, and a placeholder for the online match: clock and result, no shooting. While a match runs, a native
+- **Screens so far:** Home, Settings (detection model, share movement, server, app version, links to the privacy and support pages), Lobby (code, share, players, ready / start, match length, place, movement question, "Confirm by tap", own team),
+  outfit scan (landscape only), AR check (with turn, tilt, roll and compass), and a placeholder for the match: clock and result, no shooting. While a match runs, a native
   player is a target the others can tag.
 - **Look:** the colours of §7.6 in `mobile/src/theme/tokens.ts`; system fonts. User-provided strings go into React Native `Text` only.
 - **Practice** (ADR-0051): three drones and bonus targets, no room or connection needed. `practicePeople: false`: people in the picture are nothing, the detector does not run. Stands still in the menu, in the

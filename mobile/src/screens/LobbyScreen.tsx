@@ -5,21 +5,28 @@ import { Pressable, Share, StyleSheet, View } from 'react-native';
 import { useApp } from '../app/AppContext';
 import {
   MAX_PLAYERS,
+  MOTION_WHY,
   SETTINGS_OPTIONS,
   TEAM_COLORS,
   TEAM_NAMES,
+  confirmedByTapOnly,
   durationLabel,
   inviteUrl,
   outfitScanMatters,
+  placeLabel,
+  placeRule,
   settingsSummary,
   startBlockReason,
   unscannedWarning,
   withPendingSettings,
+  type GameSettings,
   type PendingSettings,
+  type Place,
   type PlayerState,
   type RoomSnapshot,
   type TeamId,
 } from '../logic';
+import { LobbyMovement } from '../motion';
 import { color, radius } from '../theme/tokens';
 import { Button, Card, Columns, Page, Segmented, T, TARGET, Tag } from '../ui/components';
 
@@ -27,6 +34,11 @@ import { Button, Card, Columns, Page, Segmented, T, TARGET, Tag } from '../ui/co
 const START_LOCK_MS = 2000;
 /** The host's tap is shown this long while the room's answer is on the way. */
 const SETTING_PENDING_MS = 2500;
+/** How often the lobby looks whether the motion sensors deliver. */
+const MOTION_LOOK_MS = 250;
+/** Until then the host's phone may not have found out whether its sensors work (the host has no Ready). */
+const HOST_SETTLED_MS = 4000;
+const PLACES: ReadonlyArray<{ value: Place; label: string }> = SETTINGS_OPTIONS.place.map((value) => ({ value, label: placeLabel(value) }));
 const LENGTHS = SETTINGS_OPTIONS.durationSec.map((value) => ({ value, label: durationLabel(value) }));
 const TEAMS: ReadonlyArray<{ value: TeamId; label: string }> = [
   { value: 0, label: TEAM_NAMES[0] },
@@ -58,11 +70,32 @@ function Lobby({ room }: { room: RoomSnapshot }) {
   };
 
   const settings = withPendingSettings(room.settings, pending, Date.now());
-  const setLength = (durationSec: number): void => {
-    if (!app.send({ t: 'settings', settings: { durationSec } })) return;
-    pending.durationSec = { value: durationSec, until: Date.now() + SETTING_PENDING_MS };
+  const setSetting = <K extends 'durationSec' | 'place'>(key: K, value: GameSettings[K]): void => {
+    if (!app.send({ t: 'settings', settings: { [key]: value } })) return;
+    pending[key] = { value, until: Date.now() + SETTING_PENDING_MS } as PendingSettings[K];
     renderAgain((n) => n + 1);
     later(() => renderAgain((n) => n + 1), SETTING_PENDING_MS + 50);
+  };
+
+  const [movement] = useState(() => new LobbyMovement(app.services));
+  const [hostSettled, setHostSettled] = useState(false);
+  useEffect(() => {
+    const look = (): void => {
+      if (movement.tick()) renderAgain((n) => n + 1);
+    };
+    look();
+    const timer = setInterval(look, MOTION_LOOK_MS);
+    const settled = setTimeout(() => setHostSettled(true), HOST_SETTLED_MS);
+    return () => {
+      clearInterval(timer);
+      clearTimeout(settled);
+      movement.release();
+    };
+  }, [movement]);
+
+  const setReady = (): void => {
+    const ready = !store.me()?.ready;
+    if (!movement.sendReady(ready)) app.showToast('Not connected — try again in a moment', 'error');
   };
   const start = (): void => {
     if (!app.send({ t: 'start' })) return;
@@ -78,7 +111,7 @@ function Lobby({ room }: { room: RoomSnapshot }) {
 
   const ready = room.players.filter((p) => p.ready).length;
   const block = startBlockReason(room);
-  const warning = unscannedWarning(room.players);
+  const warning = unscannedWarning(room.players, room.settings.place);
   const teams = room.settings.mode === 'teams';
 
   return (
@@ -106,7 +139,7 @@ function Lobby({ room }: { room: RoomSnapshot }) {
                 aside={!online ? 'Reconnecting…' : (block ?? `${room.players.length} players · ${ready} ready`)}
                 variant="primary"
                 disabled={!online || block !== null || starting}
-                onPress={start}
+                onPress={() => app.afterMovementQuestion(start)}
                 testID="lobby-start"
               />
             ) : (
@@ -116,7 +149,7 @@ function Lobby({ room }: { room: RoomSnapshot }) {
                 variant={me?.ready ? 'accent' : 'primary'}
                 selected={me?.ready ?? false}
                 disabled={!online || !me}
-                onPress={() => app.send({ t: 'ready', ready: !me?.ready })}
+                onPress={() => (me?.ready ? setReady() : app.afterMovementQuestion(setReady))}
                 testID="lobby-ready"
               />
             )}
@@ -134,13 +167,28 @@ function Lobby({ room }: { room: RoomSnapshot }) {
                 {host ? null : <T variant="note">Set by the host</T>}
               </View>
               {host ? (
-                <Segmented label="Match length" options={LENGTHS} value={settings.durationSec} disabled={!online} onChange={setLength} testID="lobby-length" />
+                <Segmented label="Match length" options={LENGTHS} value={settings.durationSec} disabled={!online} onChange={(v) => setSetting('durationSec', v)} testID="lobby-length" />
               ) : (
                 <T variant="heading" accessibilityLiveRegion="polite" testID="lobby-length-value">
                   {durationLabel(settings.durationSec)}
                 </T>
               )}
             </Card>
+            <Card>
+              <View style={styles.between}>
+                <T variant="kicker">Place</T>
+                {host ? null : <T variant="note">Set by the host</T>}
+              </View>
+              {host ? (
+                <Segmented label="Place" options={PLACES} value={settings.place} disabled={!online} onChange={(v) => setSetting('place', v)} testID="lobby-place" />
+              ) : (
+                <T variant="heading" accessibilityLiveRegion="polite" testID="lobby-place-value">
+                  {placeLabel(settings.place)}
+                </T>
+              )}
+              <T variant="note">{placeRule(settings.place)}</T>
+            </Card>
+            {room.settings.place === 'public' ? <MovementCard works={movement.works} /> : null}
             <View style={styles.between}>
               <T variant="kicker" accessibilityRole="header">
                 Players
@@ -149,7 +197,7 @@ function Lobby({ room }: { room: RoomSnapshot }) {
             </View>
             <Card style={styles.list} testID="lobby-players">
               {room.players.map((p, i) => (
-                <PlayerRow key={p.id} player={p} first={i === 0} isMe={p.id === store.myId} isHost={p.id === room.hostId} scanMatters={outfitScanMatters(room.players.length)} />
+                <PlayerRow key={p.id} player={p} first={i === 0} isMe={p.id === store.myId} isHost={p.id === room.hostId} scanMatters={outfitScanMatters(room.players.length)} byTap={confirmedByTapOnly(p, room, hostSettled)} />
               ))}
             </Card>
             {warning ? (
@@ -173,15 +221,44 @@ function Lobby({ room }: { room: RoomSnapshot }) {
   );
 }
 
+/** Public place: what this phone shares and why, before it is shared, with the way to change the answer. */
+function MovementCard({ works }: { works: boolean | null }) {
+  const app = useApp();
+  const answer = app.services.motionAnswer.value;
+  const text =
+    answer === 'denied'
+      ? 'This phone shares no movement: the others confirm you with a tap. You can play as usual.'
+      : answer === 'granted' && works === false
+        ? `No movement seen from this phone yet. Without it the others confirm you with a tap. ${MOTION_WHY}`
+        : MOTION_WHY;
+  return (
+    <Card testID="lobby-movement">
+      <View style={styles.between}>
+        <T variant="kicker">Your movement</T>
+        <T variant="note" testID="lobby-movement-state">
+          {answer === 'granted' ? 'Shared in the match' : answer === 'denied' ? 'Not shared' : 'Your choice'}
+        </T>
+      </View>
+      <T variant="note">{text}</T>
+      <View style={styles.row}>
+        {answer === 'granted' ? null : <Button label="Allow" onPress={() => app.setMovement(true)} testID="lobby-movement-allow" />}
+        {answer === 'denied' ? null : <Button label={answer === 'granted' ? 'Stop sharing' : 'Don’t allow'} onPress={() => app.setMovement(false)} testID="lobby-movement-deny" />}
+      </View>
+    </Card>
+  );
+}
+
 interface PlayerRowProps {
   player: PlayerState;
   first: boolean;
   isMe: boolean;
   isHost: boolean;
   scanMatters: boolean;
+  /** This phone gives no movement: the others confirm the player by tap. */
+  byTap: boolean;
 }
 
-function PlayerRow({ player: p, first, isMe, isHost, scanMatters }: PlayerRowProps) {
+function PlayerRow({ player: p, first, isMe, isHost, scanMatters, byTap }: PlayerRowProps) {
   const state = !p.connected ? 'Offline' : isHost ? 'Host' : p.ready ? 'Ready' : 'Not ready';
   const outfit = p.signature ? 'Outfit scanned' : scanMatters ? 'Scan needed' : 'Not scanned';
   const team = p.team === null ? null : TEAM_NAMES[p.team];
@@ -189,7 +266,7 @@ function PlayerRow({ player: p, first, isMe, isHost, scanMatters }: PlayerRowPro
     <View
       style={[styles.player, !first && styles.divider, !p.connected && styles.offline]}
       accessible
-      accessibilityLabel={[p.name, isMe ? 'you' : null, team ? `${team} team` : null, state, outfit].filter(Boolean).join(', ')}
+      accessibilityLabel={[p.name, isMe ? 'you' : null, team ? `${team} team` : null, state, outfit, byTap ? 'Confirm by tap' : null].filter(Boolean).join(', ')}
       testID="lobby-player">
       <View style={[styles.avatar, { borderColor: p.team === null ? p.color : TEAM_COLORS[p.team] }]}>
         <T variant="strong" maxFontSizeMultiplier={1} style={{ color: p.color }}>
@@ -209,6 +286,7 @@ function PlayerRow({ player: p, first, isMe, isHost, scanMatters }: PlayerRowPro
           <T variant="note" numberOfLines={1} style={!p.signature && scanMatters ? { color: color.warn } : null}>
             {outfit}
           </T>
+          {byTap ? <Tag label="Confirm by tap" /> : null}
         </View>
       </View>
       <T variant="note" style={p.ready && p.connected && !isHost ? { color: color.accent } : null}>

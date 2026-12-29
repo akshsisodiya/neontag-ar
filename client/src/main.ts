@@ -16,6 +16,7 @@ import { Sfx } from './audio/Sfx';
 import { gfx } from './fx/gfx';
 import { loadSavedSignature } from './game/signatureStore';
 import { Connection, defaultSocketUrl } from './net/Connection';
+import { feedServerClock } from './net/serverClock';
 import { RoomStore } from './state/RoomStore';
 import { defaultRelaunchStorage, defaultSlotLock } from './state/roomSession';
 import { loadSettings, sanitizeSettingsPatch, storeSettings } from './state/settings';
@@ -40,10 +41,6 @@ import { closeTopSheet, onSheetsChange, openSheetCount } from './ui/widgets';
 
 /** While the AR data download is in state 'error' and the app is visible, try again this often. */
 const ASSET_SLOW_RETRY_MS = 90_000;
-
-/** Pings in quick succession after connecting or waking up, so that the clock is good before a match starts. */
-const CLOCK_PINGS = 4;
-const CLOCK_PING_GAP_MS = 200;
 
 /** Elements whose taps get the UI click sound + a light haptic (the game screen has its own feedback). */
 const TAP_FEEDBACK_SELECTOR = '.ui-btn, .ui-iconbtn, .ui-seg__opt, .ui-switch__input, .lobby-code, .lobby-player__kick';
@@ -209,17 +206,7 @@ function boot(): void {
 
   // Server time of performance.now() readings, for comparing movement in a public place (ADR-0044).
   const clock = new ClockSync();
-  const syncClock = (): void => {
-    for (let i = 1; i <= CLOCK_PINGS; i++) window.setTimeout(() => conn.ping(), i * CLOCK_PING_GAP_MS);
-  };
-  conn.onMessage((msg) => {
-    if (msg.t !== 'pong') return;
-    const at = performance.now();
-    clock.add(at - (Date.now() - msg.clientTime), msg.serverTime, at);
-  });
-  conn.onStatus((s) => {
-    if (s === 'open') syncClock();
-  });
+  const clockFeed = feedServerClock(conn, clock);
 
   const ctx: ShellContext = {
     conn: appConn,
@@ -355,9 +342,8 @@ function boot(): void {
     if (document.visibilityState === 'hidden') store.stampSession();
     if (document.visibilityState === 'visible') {
       // While the phone slept its clocks may have stopped.
-      clock.reset();
+      clockFeed.restart();
       conn.nudge();
-      syncClock();
       if (assets.snapshot.state === 'error') retryAssets();
       // A home-screen app is mostly resumed, not reloaded: look for a new version now (ADR-0028).
       updates?.check();

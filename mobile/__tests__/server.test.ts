@@ -10,10 +10,11 @@ jest.mock('../modules/neontag-native/src', () => jest.requireActual('./helpers/n
 
 import { AppController } from '../src/app/controller';
 import { createServices, storeServer, type Services } from '../src/app/services';
-import { DESCRIPTOR_LENGTH, MatchEngine, type DetectedPose } from '../src/logic';
+import { DESCRIPTOR_LENGTH, MOTION_WHY, MatchEngine, type DetectedPose } from '../src/logic';
+import { LobbyMovement } from '../src/motion';
 import { createStorage } from '../src/platform/storage';
 import { OUTFIT, fakePorts, person, picture } from '../../client/src/game/test-helpers';
-import { NeonTagStorage } from './helpers/nativeModules';
+import { NeonTagMotion, NeonTagStorage, NeonTagVision } from './helpers/nativeModules';
 
 const ROOT = path.join(__dirname, '../..');
 const TSX = path.join(ROOT, 'node_modules/tsx/dist/cli.mjs');
@@ -129,6 +130,52 @@ it('creates, joins, gets ready, resumes after a relaunch, and follows a match wi
   await until('match ends without opponents', () => host.services.store.room?.phase === 'ended');
   host.app.send({ t: 'lobby' });
   await until('host back in the lobby', () => host.app.route.name === 'lobby');
+}, 40_000);
+
+it('the room learns who shares movement: the yes, the no and the change of mind', async () => {
+  const phone = (name: string): ReturnType<typeof startApp> => {
+    NeonTagStorage.clear();
+    storeServer(createStorage(NeonTagStorage), address);
+    const started = startApp();
+    started.app.saveName(name);
+    return started;
+  };
+  const asha = phone('Asha');
+  asha.app.create();
+  await until('room created', () => asha.app.route.name === 'lobby');
+  const bo = phone('Bo');
+  bo.app.setJoinCode(asha.services.store.room?.code ?? '');
+  bo.app.join();
+  await until('joined', () => bo.app.route.name === 'lobby');
+  const boId = bo.services.store.myId ?? '';
+  const seen = (): unknown[] => [asha.services.store.player(boId)?.ready, asha.services.store.player(boId)?.motion];
+  const batches: unknown[] = [];
+  asha.services.conn.onMessage((m) => void (m.t === 'motions' && batches.push(m)));
+
+  NeonTagMotion.nowMs = () => NeonTagVision.nowMs();
+  NeonTagMotion.steady = { x: 0, y: 0, z: 0, w: 1 };
+  jest.spyOn(NeonTagVision, 'nowMs').mockImplementation(() => performance.now() + 5000);
+  const movement = new LobbyMovement(bo.services);
+  const timer = setInterval(() => movement.tick(), 50);
+  try {
+    bo.app.afterMovementQuestion(() => movement.sendReady(true));
+    expect(bo.app.dialog?.text).toContain(MOTION_WHY);
+    await new Promise((r) => setTimeout(r, 300));
+    expect([seen(), NeonTagMotion.running]).toEqual([[false, 'none'], false]);
+    bo.app.confirmDialog();
+    await until('the room knows that the phone moves', () => seen()[0] === true && seen()[1] === 'ok');
+    bo.app.setMovement(false);
+    await until('the room knows that it stopped', () => seen()[1] === 'none');
+    expect([seen(), NeonTagMotion.running, batches]).toEqual([[true, 'none'], false, []]);
+    // Both have a good estimate of the server's clock by now.
+    expect([asha.services.clock.ready, bo.services.clock.ready]).toEqual([true, true]);
+    expect(Math.abs(bo.services.clock.toServer(performance.now()) - Date.now())).toBeLessThan(100);
+  } finally {
+    clearInterval(timer);
+    movement.release();
+    NeonTagMotion.steady = null;
+    jest.restoreAllMocks();
+  }
 }, 40_000);
 
 /** The match of one phone: the shared engine on the app's own connection, with a pretended camera picture. */

@@ -14,6 +14,18 @@ to ADRs / designs for details.
   alone against Android's own classes.
 - Not proven: the Android and iOS builds (GitHub) and anything on a phone. Next: motion sensor, then the online match.
 
+## 2026-12-29 (#79 steps 4 and 7: motion sensor of the native app, place and question in its lobby)
+- `NeonTagMotion` in Kotlin and Swift with one contract (`docs/design/native-app.md`, "Motion contract"), `NativeMotionSensor` behind the web app's `MotionSensorApi`. Android with compass, iPhone without.
+- Neither system asks for these sensors, so the app asks by itself and shares nothing without a yes (ADR-0050). The shared rule `motionRefused()` knows this case: "not asked yet" is a no there.
+- Lobby: the host sets the place, a card shows and changes the answer, "Confirm by tap" marks players without movement. The same switch in Settings. AR check shows turn, tilt, roll and compass.
+- Shared with the web page now: `net/serverClock.ts` (was in `main.ts`). `PhoneMotion` takes a second rotation as compass. The clock between native side and JS notices within a second when one of the two stood still.
+- Privacy page, `docs/testflight.md` and the texts say what the app shares; tests tie the page to the code. The categories in `PrivacyInfo.xcprivacy` stay the same.
+- Checks: typecheck (web and app), 1382 root tests, 87 Jest tests (one against the real server: yes, no, change of mind), 37 Swift logic tests on Linux, the Kotlin tests of the
+  sensor and the pose maths (8, run without Gradle), both JS bundles, web build, 11 browser tests (multiplayer, practice drones, public place, relaunch). The Kotlin module compiles against the
+  real React Native classes; the iOS files were only type-checked against hand-written stand-ins for Apple's frameworks.
+- Not proven: directions, clocks and speed on real phones; the complete Android and iOS builds (GitHub).
+- Next: the match screen passes `motionRefused(services)` to the engine; then movement really leaves the phone.
+
 ## 2026-12-29 (#79 drawing, match engine, server limits and TestFlight on one branch)
 - `claude/issue-79-match` holds the four branches of the entries below, because the match in the native app builds on all of them.
 - What only the combination needed: the privacy page now says that the server holds IP addresses in memory for its limits, with a test; the TestFlight check

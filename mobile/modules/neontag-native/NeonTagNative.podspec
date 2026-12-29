@@ -28,7 +28,7 @@ Pod::Spec.new do |s|
   s.private_header_files = 'ios/*.h'
   # Bundle "NeonTagModels" with pose_landmarker_{lite,full}.task, bundle "NeonTagNotices" with the licence texts of the drawing library.
   s.resource_bundles = { 'NeonTagModels' => ['ios/models/*.task'], 'NeonTagNotices' => ['notices/*.txt'] }
-  s.frameworks = 'Accelerate', 'AVFoundation', 'CoreMedia', 'CoreVideo', 'QuartzCore', 'UIKit'
+  s.frameworks = 'Accelerate', 'AVFoundation', 'CoreMedia', 'CoreMotion', 'CoreVideo', 'QuartzCore', 'UIKit'
   s.pod_target_xcconfig = {
     'DEFINES_MODULE' => 'YES',
     # The descriptor must round like JavaScript does (cpp/neontag_frame.cpp).
