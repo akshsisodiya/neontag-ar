@@ -1,6 +1,8 @@
 // Tiny DOM helpers for the game and calibration screens (plain DOM, no framework). User-provided strings
 // are only ever inserted with textContent.
 
+import { Cleanup } from './cleanup';
+
 export type Child = Node | string | null | undefined | false;
 
 export interface ElProps {
@@ -55,23 +57,7 @@ export function toggleClass(el: Element, cls: string, on: boolean): void {
  * Collects cleanup work (event listeners, timers, subscriptions) so a screen can release everything on
  * unmount with one call.
  */
-export class Disposer {
-  private fns: Array<() => void> = [];
-  private disposed = false;
-
-  get isDisposed(): boolean {
-    return this.disposed;
-  }
-
-  /** Registers a cleanup function (runs immediately if already disposed). */
-  add(fn: () => void): void {
-    if (this.disposed) {
-      safeRun(fn);
-      return;
-    }
-    this.fns.push(fn);
-  }
-
+export class Disposer extends Cleanup {
   on<K extends keyof HTMLElementEventMap>(
     target: HTMLElement,
     type: K,
@@ -94,21 +80,5 @@ export class Disposer {
   timeout(fn: () => void, ms: number): void {
     const id = setTimeout(fn, ms);
     this.add(() => clearTimeout(id));
-  }
-
-  dispose(): void {
-    if (this.disposed) return;
-    this.disposed = true;
-    const fns = this.fns;
-    this.fns = [];
-    for (let i = fns.length - 1; i >= 0; i--) safeRun(fns[i]);
-  }
-}
-
-function safeRun(fn: () => void): void {
-  try {
-    fn();
-  } catch (err) {
-    console.error('[game] cleanup failed', err);
   }
 }

@@ -210,14 +210,18 @@ export class GameController {
     cancelAnimationFrame(this.raf);
     this.raf = 0;
     this.d.dispose();
-    this.frameUnsub?.();
-    this.frameUnsub = null;
-    if (this.pipeline && this.pipelineRunning) this.pipeline.stop();
-    this.pipeline?.setCrop(FULL_FRAME);
-    this.pipelineRunning = false;
-    this.ctx.camera.stop();
-    this.releaseWakeLock();
-    if (this.mounted) this.engine.stop();
+    try {
+      this.frameUnsub?.();
+      this.frameUnsub = null;
+      if (this.pipeline && this.pipelineRunning) this.pipeline.stop();
+      this.pipeline?.setCrop(FULL_FRAME);
+      this.pipelineRunning = false;
+      this.ctx.camera.stop();
+      this.releaseWakeLock();
+    } finally {
+      // Also when the camera or the detector fails to stop: no movement may be sent after leaving.
+      if (this.mounted) this.engine.stop();
+    }
     this.removeDebug();
     if (this.mounted) {
       const video = this.ctx.camera.video;

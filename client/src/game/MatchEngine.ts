@@ -45,6 +45,7 @@ import { FULL_FRAME, LM } from '../types';
 import { ArView, type Scene } from './arView';
 import { specialToResume } from './bonusClaim';
 import { BonusStage } from './bonusStage';
+import { Cleanup, safeRun } from './cleanup';
 import { ConfirmPrompt, type PromptTarget } from './confirmPrompt';
 import { createPose, DRONE_COLOR, DRONE_COUNT } from './drones';
 import { DroneStage } from './droneStage';
@@ -224,7 +225,7 @@ export class MatchEngine {
   private readonly touchDevice: boolean;
   private readonly reducedMotion: boolean;
   /** Undoes what start() set up, last first. */
-  private readonly d: Array<() => void> = [];
+  private readonly d = new Cleanup();
   private stopped = false;
   private _paused = false;
 
@@ -369,12 +370,12 @@ export class MatchEngine {
   stop(): void {
     if (this.stopped) return;
     this.stopped = true;
-    for (let i = this.d.length - 1; i >= 0; i--) this.d[i]();
-    this.d.length = 0;
+    // A port that fails here must not keep the rest running.
+    this.d.dispose();
     this.weapon.releaseTrigger();
-    this.p.sfx.setHeartbeat(0);
-    this.practice?.dispose();
-    if (this.motionStarted) this.p.motion.stop();
+    safeRun(() => this.p.sfx.setHeartbeat(0));
+    safeRun(() => this.practice?.dispose());
+    if (this.motionStarted) safeRun(() => this.p.motion.stop());
     this.slots.clear();
     this.scene.targets = [];
     this.pending.clear();
@@ -451,18 +452,18 @@ export class MatchEngine {
   // =========================================================================================================
 
   private bindMovement(link: MovementLink): void {
-    if (this.p.compass) this.d.push(link.listen(this.p.compass));
+    if (this.p.compass) this.d.add(link.listen(this.p.compass));
     const samples = setInterval(() => {
       if (this.place === 'public' && !this.paused) link.sample(this.sharesMovement());
     }, MOTION_SAMPLE_MS);
     const batches = setInterval(() => {
       if (this.sharesMovement()) link.flush();
     }, MOTION_BATCH_MS);
-    this.d.push(() => {
+    this.d.add(() => {
       clearInterval(samples);
       clearInterval(batches);
     });
-    this.d.push(
+    this.d.add(
       this.p.conn.onMessage((msg) => {
         if (msg.t !== 'motions' || this.place !== 'public' || this.paused) return;
         link.receive(msg.from, (id) => this.candidates.some((c) => c.playerId === id));
@@ -557,16 +558,16 @@ export class MatchEngine {
         }
       }
     };
-    this.d.push(this.authority.onBonus(guard((m: BonusMessage) => this.onBonusMessage(m))));
+    this.d.add(this.authority.onBonus(guard((m: BonusMessage) => this.onBonusMessage(m))));
     if (this.practice) {
-      this.d.push(this.practice.onShot(guard((e: ShotEvent) => this.onShot(e))));
-      this.d.push(this.practice.onRespawn(guard((e: RespawnEvent) => this.onRespawn(e))));
+      this.d.add(this.practice.onShot(guard((e: ShotEvent) => this.onShot(e))));
+      this.d.add(this.practice.onRespawn(guard((e: RespawnEvent) => this.onRespawn(e))));
       return;
     }
     const { store, conn } = this.p;
-    this.d.push(store.onShot(guard((e: ShotEvent) => this.onShot(e))));
-    this.d.push(store.onRespawn(guard((e: RespawnEvent) => this.onRespawn(e))));
-    this.d.push(
+    this.d.add(store.onShot(guard((e: ShotEvent) => this.onShot(e))));
+    this.d.add(store.onRespawn(guard((e: RespawnEvent) => this.onRespawn(e))));
+    this.d.add(
       store.subscribe(
         guard(() => {
           this.syncPlace();
@@ -575,7 +576,7 @@ export class MatchEngine {
         }),
       ),
     );
-    this.d.push(
+    this.d.add(
       conn.onStatus(
         guard(() => {
           this.hudDirty = true;

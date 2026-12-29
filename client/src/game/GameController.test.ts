@@ -587,6 +587,22 @@ describe('GameController recordings', () => {
     await expect(text).toMatchFileSnapshot('./recordings/public.txt');
   });
 
+  it('leaves nothing of the match running when the camera fails to stop', async () => {
+    const g = setup('online', testRoom({ settings: settings({ place: 'public', bonuses: true }) }));
+    const before = g.conn.listeners;
+    await g.start();
+    await g.run(500);
+    expect(g.conn.listeners).toBeGreaterThan(before);
+    expect(win.live).toBeGreaterThan(0);
+    g.camera.stop = () => {
+      throw new Error('camera');
+    };
+    expect(() => g.game.unmount()).toThrow('camera');
+    expect(g.conn.listeners).toBe(before);
+    expect(win.live).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it('teams in a private place, seen by the front camera', async () => {
     const room = testRoom({ settings: settings({ place: 'private', mode: 'teams', bonuses: false }), teamScores: [1, 2] });
     room.players = room.players.map((p, i) => ({ ...p, team: i === 1 ? 1 : 0 }));

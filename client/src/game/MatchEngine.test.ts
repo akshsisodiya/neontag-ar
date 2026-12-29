@@ -6,7 +6,11 @@ import type { GameSettings } from '../../../shared/constants';
 import type { PlayerState, RoomSnapshot, ServerMessage } from '../../../shared/protocol';
 import { RoomStore } from '../state/RoomStore';
 import type { DetectedPose } from '../types';
+import { ArView } from './arView';
+import { BonusStage } from './bonusStage';
+import { DroneStage } from './droneStage';
 import { MatchEngine, type MatchOptions } from './MatchEngine';
+import type { MatchPorts } from './matchPorts';
 import { FakeConn, OUTFIT, fakePorts, person, picture, testRoom } from './test-helpers';
 
 beforeEach(() => {
@@ -18,13 +22,15 @@ afterEach(() => vi.useRealTimers());
 const now = (): number => performance.now();
 const settings = (p: Partial<GameSettings>): GameSettings => ({ ...testRoom().settings, place: 'private', bonuses: false, ...p });
 
-function match(room: Partial<RoomSnapshot> | null, opts: Partial<MatchOptions> = {}) {
+function match(room: Partial<RoomSnapshot> | null, opts: Partial<MatchOptions> = {}, change: (ports: MatchPorts) => void = () => undefined) {
   // Nothing here may need a browser.
   expect(typeof window).toBe('undefined');
   const conn = new FakeConn(now);
   const store = new RoomStore(conn, { storage: null });
   if (room) conn.receive({ t: 'welcome', playerId: 'p1', token: 't', room: testRoom({ settings: settings({}), ...room }) } as ServerMessage);
   const { ports, state } = fakePorts(now, conn, store);
+  const listenersBefore = conn.listeners;
+  change(ports);
   const engine = new MatchEngine(ports, { mode: room ? 'online' : 'practice', bonus: false, seed: 4, ...opts });
   engine.setScreen(844, 390, 2);
   engine.start();
@@ -60,7 +66,7 @@ function match(room: Partial<RoomSnapshot> | null, opts: Partial<MatchOptions> =
   };
   /** What happened since the last call. */
   const calls = (): string[] => state.calls.splice(0);
-  return { engine, conn, store, state, run, fire, shots, answer, hurt, push, calls, at, see: (...p: DetectedPose[]) => (people = p) };
+  return { engine, conn, listenersBefore, store, state, run, fire, shots, answer, hurt, push, calls, at, see: (...p: DetectedPose[]) => (people = p) };
 }
 
 /** Anna stands under the crosshair and has her name. */
@@ -225,6 +231,34 @@ describe('MatchEngine: the course of a match', () => {
   });
 });
 
+describe('MatchEngine: when a port fails to clean up', () => {
+  it('stop() lets go of everything else', () => {
+    const failed = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const m = match({ settings: settings({ place: 'public', bonuses: true }) }, {}, (ports) => {
+      const { onStatus } = ports.conn;
+      ports.conn.onStatus = (cb) => {
+        const off = onStatus.call(ports.conn, cb);
+        return () => {
+          off();
+          throw new Error('unsubscribe');
+        };
+      };
+      const { setHeartbeat } = ports.sfx;
+      ports.sfx.setHeartbeat = (v) => {
+        setHeartbeat(v);
+        throw new Error('sound');
+      };
+    });
+    const stopped = vi.spyOn(m.state.motion, 'stop');
+    m.engine.stop();
+    expect(failed.mock.calls.map((c) => (c[1] as Error).message)).toEqual(['unsubscribe', 'sound']);
+    expect(m.conn.listeners).toBe(m.listenersBefore);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(stopped).toHaveBeenCalledTimes(1);
+    failed.mockRestore();
+  });
+});
+
 describe('MatchEngine: public place', () => {
   const room = { settings: settings({ place: 'public' }) };
 
@@ -284,6 +318,21 @@ describe('MatchEngine: practice', () => {
     m.see(person(0.2, null));
     m.run(1000);
     expect([...m.state.drawn].sort()).toEqual(['DRONE 1', 'DUMMY 1']);
+  });
+
+  it('moves the view first, then the drones, then the bonus target', () => {
+    const m = match(null, { drones: 1, bonus: { firstMs: 100 } });
+    m.run(500);
+    const order: string[] = [];
+    const note = (name: string) => (): void => void order.push(name);
+    const spies = [
+      vi.spyOn(BonusStage.prototype, 'step').mockImplementation(note('bonus')),
+      vi.spyOn(DroneStage.prototype, 'step').mockImplementation(note('drones')),
+      vi.spyOn(ArView.prototype, 'update').mockImplementation(note('view')),
+    ];
+    m.engine.frame(now());
+    for (const s of spies) s.mockRestore();
+    expect(order).toEqual(['view', 'drones', 'bonus']);
   });
 
   it('drones only: people in the picture are nothing to aim at, and the detector is not needed', () => {

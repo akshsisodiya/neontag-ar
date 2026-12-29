@@ -100,7 +100,7 @@ client/src/ui/**         app agent      dom helpers, styles, Home/Lobby/Results 
 client/src/ui/screens/GameScreen.ts       game agent
 client/src/ui/screens/CalibrateScreen.ts  game agent
 client/src/game/**       game agent     GameController (browser shell), HUD, overlays; without DOM, shared with mobile/: MatchEngine (the match), matchPorts,
-                         WeaponState, PracticeAuthority, hudView (HUD data), arView (camera pose, projection), droneStage, bonusStage
+                         WeaponState, PracticeAuthority, hudView (HUD data), arView (camera pose, projection), droneStage, bonusStage, cleanup
 client/src/main.ts, client/index.html, client/public/(manifest, sw.js, icons)   app agent
 assets/blender/**        art            scripted models and effects behind the sprites in client/src/assets/ (offline, ADR-0037)
 client/dev/**            each agent its own harness page: vision.html, fx.html (dev only, not shipped)

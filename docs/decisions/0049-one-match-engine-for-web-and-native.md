@@ -23,6 +23,6 @@ start-up, overlays and keyboard. The native app cannot run that file, and a seco
 ## Consequences
 - A change of play is made once. It needs the checks in `mobile/` too.
 - Small differences in order that players cannot notice: a camera that stopped is restarted before the effects take on a new size (was: after), and when the page is hidden the detector stops after
-  the heartbeat sound (was: before).
+  the heartbeat sound (was: before). On leaving, the match lets go of its subscriptions and timers after the camera stopped (was: before), also when stopping the camera fails.
 - A wanted change of play changes the recordings: `npx vitest run GameController -u`, then read the difference.
 - The effects (`fx/*`), the DOM HUD and the sounds stay web only. The app brings its own behind the same ports (next steps of #79).
