@@ -31,6 +31,14 @@ export * from '../../../client/src/ar/BodyModel';
 export * from '../../../client/src/ar/Viewport';
 export * from '../../../client/src/ar/devicePose';
 
+// Movement of the phones: names in a public place.
+export * from '../../../client/src/ar/phoneMotion';
+export * from '../../../client/src/ar/movement';
+export * from '../../../client/src/ar/clockSync';
+export * from '../../../client/src/game/movementLink';
+export * from '../../../client/src/game/confirmPrompt';
+export * from '../../../client/src/ui/motionConsent';
+
 // Game.
 export * from '../../../client/src/game/WeaponState';
 export {
@@ -63,6 +71,8 @@ export * from '../../../client/src/game/hudView';
 export * from '../../../client/src/game/arView';
 export * from '../../../client/src/game/droneStage';
 export * from '../../../client/src/game/bonusStage';
+export * from '../../../client/src/game/matchPorts';
+export * from '../../../client/src/game/MatchEngine';
 
 // Texts and routing.
 export * from '../../../client/src/ui/errors';

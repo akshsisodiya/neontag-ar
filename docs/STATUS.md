@@ -57,6 +57,8 @@ handoff's docs.
   HUD, outfit scan, every canvas effect, the app icons and theme colour; Inter / Inter Tight are bundled and
   precached. Branch `claude/issue-57-ui-refresh`; E2E screenshots in `docs/screenshots/` are regenerated.
   The owner saw it on a phone and likes it; measurements on real phones stay with #8 / #20.
+- **#79 match screen of the native app, steps 2 and 3: built (2026-12-29), branch `claude/issue-79-engine`.** The match now runs in `MatchEngine`, without a browser; `GameController`
+  is the browser shell (ADR-0049). Nothing changes for players. The native app has the engine but no screen for it yet: next are drawing, HUD and sound behind `matchPorts.ts`.
 - **#100 new name Light Ops: built (2026-12-29), waits for the owner's approval.** Every text players see, the app ID `com.lightops.app` on both
   platforms, and `lightops-<version>.apk`. Internal names stay (ADR-0045). For Android it is a new app: the next release tells people with v1.0.1 to
   install Light Ops, then remove the old app. Installed web apps go on at the same address with their data. To check on phones: v1.0.1 and Light Ops

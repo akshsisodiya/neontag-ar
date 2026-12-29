@@ -3,6 +3,16 @@
 Newest first. One entry per working session: what was done, why, and what is next. Keep it short and link
 to ADRs / designs for details.
 
+## 2026-12-29 (#79 one match engine for the web page and the native app)
+- Steps 2 and 3 of the match screen. The match moved out of `GameController` into `game/MatchEngine.ts` with `game/matchPorts.ts` (ADR-0049, SPEC §7.3); before that the HUD data, drones and
+  bonus target got their own files. `GameController` is the browser shell. The code was moved, not rewritten.
+- First came recordings of three scripted runs on the old code (`GameController.test.ts`); they are byte for byte the same after each step. They do not notice everything: swapping the
+  drones and the bonus target within a frame goes unseen.
+- New: `MatchEngine.test.ts` with pretended ports, option `practicePeople`, and a match of two engines through the real server in `mobile/__tests__/server.test.ts`.
+- Checks: typecheck, 95 files / 1299 unit tests, build, 32 E2E tests without a change to them, mobile typecheck and 45 Jest tests.
+- Found, was there before: on a busy computer `practice-bonus.spec.ts` can fail with "the first press did not claim it". Practice counts as ready while "Starting AR" still covers FIRE.
+- Not proven: anything on a real phone. Next: drawing, HUD and sound of the native app behind the ports.
+
 ## 2026-12-29 (#100 the game is called Light Ops)
 - The owner chose the name and created the App Store entry "Light Ops: AR Laser Tag" with the ID `com.lightops.app`. ADR-0045.
 - Changed: every text a player can read (web app, installed app name, offline page, native app, share texts, movement test page, server banner), the word

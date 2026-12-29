@@ -107,7 +107,7 @@ Native app, in `mobile/` (after `npm ci` in the root **and** in `mobile/`; tools
 | `server/` | Authoritative game server: rooms, match rules, message validation, static hosting, TLS/LAN mode |
 | `client/src/ar/` | Camera, MediaPipe pose pipeline (module worker), tracking, outfit identity, screen mapping, hit shapes, outfit scan |
 | `client/src/fx/`, `client/src/audio/` | Canvas 2D effects (nameplates, health bars, tracers, impacts, guns), synthesized sound, haptics |
-| `client/src/game/`, `client/src/ui/screens/{Game,Calibrate}Screen.ts` | Gameplay: HUD, weapons, targeting, practice mode, outfit-scan screen |
+| `client/src/game/`, `client/src/ui/screens/{Game,Calibrate}Screen.ts` | Gameplay: `MatchEngine` (the match, no DOM, shared with `mobile/`, ADR-0049), `GameController` (browser shell), HUD, weapons, targeting, practice mode, outfit-scan screen |
 | `client/src/main.ts`, `net/`, `state/`, `ui/` | App shell: connection, room store, routing, Home / Lobby / Results, PWA install |
 | `client/public/` | Manifest, service worker, icons; pose models + WASM (generated, git-ignored) |
 | `client/dev/` | Dev-only harness pages for vision, effects and gameplay (not shipped) |

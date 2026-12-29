@@ -5,7 +5,9 @@ import { DEFAULT_SETTINGS } from '../../../shared/constants';
 import type { ClientMessage, PlayerState, RoomSnapshot, ServerMessage } from '../../../shared/protocol';
 import { makeDetected, makeFrame, syntheticDescriptor, uprightPose } from '../ar/test-helpers';
 import { quatFromEuler, type Quat } from '../ar/devicePose';
-import type { ConnectionApi, ConnectionStatus, DetectedPose, DetectionFrame, MotionSensorApi, MotionState } from '../types';
+import type { ConnectionApi, ConnectionStatus, CropRect, DetectedPose, DetectionFrame, MotionSensorApi, MotionState, RenderTarget, RoomStoreApi } from '../types';
+import type { HudView } from './hudView';
+import type { MatchPorts } from './matchPorts';
 
 /** Server clock minus performance.now() in the match tests. */
 export const SERVER_OFFSET = 1_000_000;
@@ -134,4 +136,60 @@ export class FakeSensor implements MotionSensorApi {
   screenAngle(): number {
     return this.angle;
   }
+}
+
+/** Ports for MatchEngine that write down what the match does: `calls` = "fx.fire", "sfx.play hit", ...; and the last picture. */
+export function fakePorts(now: () => number, conn: MatchPorts['conn'], store: RoomStoreApi) {
+  const calls: string[] = [];
+  const args = new Map<string, unknown[]>();
+  const recorder = (prefix: string, own: object = {}): never =>
+    new Proxy(own, {
+      get: (o, key: string) =>
+        key in o
+          ? (Reflect.get(o, key) as unknown)
+          : (...a: unknown[]) => {
+              calls.push(prefix === 'sfx' || prefix === 'haptics' ? `${prefix}.${key} ${String(a[0])}` : `${prefix}.${key}`);
+              args.set(`${prefix}.${key}`, a);
+            },
+    }) as never;
+  const state = {
+    calls,
+    /** Arguments of the last call, e.g. of "fx.confirmHit". */
+    args,
+    motion: new FakeSensor(),
+    camera: { facing: 'environment' as 'environment' | 'user', videoWidth: 1280, videoHeight: 720 },
+    /** Names of the people and drones handed to the drawing in the last frame; null = somebody without a name. */
+    drawn: [] as Array<string | null>,
+    crosshair: '',
+    hud: null as HudView | null,
+    crops: [] as CropRect[],
+    detecting: true,
+    blocked: false,
+    refused: false,
+    zoom: 1,
+  };
+  const ports: MatchPorts = {
+    store,
+    conn,
+    clock: { ready: true, errorMs: 5, toServer: (t) => t + SERVER_OFFSET },
+    motion: state.motion,
+    camera: state.camera,
+    detector: { running: () => state.detecting, setCrop: (c) => void state.crops.push(c) },
+    fx: recorder('fx', {
+      render: (_now: number, targets: RenderTarget[], h: { crosshair: string }) => {
+        state.drawn = targets.map((t) => t.label?.name ?? null);
+        state.crosshair = h.crosshair;
+      },
+    }),
+    hud: recorder('hud', { update: (v: HudView) => void (state.hud = v), tick: () => undefined, setMotion: () => undefined }),
+    sfx: recorder('sfx'),
+    haptics: recorder('haptics'),
+    settings: { showSkeleton: false, leftHanded: false },
+    now,
+    inputBlocked: () => state.blocked,
+    movementRefused: () => state.refused,
+    releaseControls: () => void calls.push('releaseControls'),
+    showCamera: (zoom) => void (state.zoom = zoom),
+  };
+  return { ports, state };
 }

@@ -257,7 +257,7 @@ Server options: `node dist/server/index.mjs [--https] [--http] [--port n] [--hos
 │ Tracker (One Euro smoothing, stable ids)                   │      │   playing → ended; damage, kills,│
 │ IdentityResolver (outfit signatures → player ids)          │      │   respawns, shields, results     │
 │ Viewport + BodyModel (screen hit shapes, body anchors)     │      │ validate.ts every message        │
-│ GameController: aim, WeaponState, HUD, kill feed           │      └──────────────▲───────────────────┘
+│ MatchEngine: aim, WeaponState, kill feed; GameController   │      └──────────────▲───────────────────┘
 │ FxEngine (Canvas 2D overlay) · Sfx (WebAudio) · Haptics    │                     │ JSON over WebSocket
 │ Connection (reconnect, ping, clock offset) · RoomStore ────┼─────────────────────┘
 └────────────────────────────────────────────────────────────┘

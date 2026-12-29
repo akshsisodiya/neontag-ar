@@ -22,6 +22,12 @@ export interface OrientationReading {
   webkitCompassAccuracy?: number;
 }
 
+/** Where `deviceorientation` and `deviceorientationabsolute` come from: the browser's window. */
+export interface CompassEvents {
+  addEventListener(type: string, cb: (e: object) => void): void;
+  removeEventListener(type: string, cb: (e: object) => void): void;
+}
+
 export interface MotionReading {
   yaw: number;
   pitch: number;
@@ -55,9 +61,9 @@ export class PhoneMotion {
   constructor(private readonly sensor: MotionSensorApi, private readonly now: () => number = () => performance.now()) {}
 
   /** Starts listening for the compass; the sensor itself is started by sensor.request() or start(). Returns how to stop. */
-  listen(target: Pick<Window, 'addEventListener' | 'removeEventListener'> = window): () => void {
-    const relative = (e: Event): void => this.handle(e as unknown as OrientationReading, false);
-    const absolute = (e: Event): void => this.handle(e as unknown as OrientationReading, true);
+  listen(target: CompassEvents): () => void {
+    const relative = (e: object): void => this.handle(e as OrientationReading, false);
+    const absolute = (e: object): void => this.handle(e as OrientationReading, true);
     target.addEventListener('deviceorientation', relative);
     target.addEventListener('deviceorientationabsolute', absolute);
     return () => {

@@ -99,8 +99,8 @@ client/src/state/**      app agent      RoomStore
 client/src/ui/**         app agent      dom helpers, styles, Home/Lobby/Results screens   (except the two below)
 client/src/ui/screens/GameScreen.ts       game agent
 client/src/ui/screens/CalibrateScreen.ts  game agent
-client/src/game/**       game agent     GameController, WeaponState, PracticeAuthority, HUD
-                         without DOM: hudView (HUD data), arView (camera pose, projection), droneStage, bonusStage
+client/src/game/**       game agent     GameController (browser shell), HUD, overlays; without DOM, shared with mobile/: MatchEngine (the match), matchPorts,
+                         WeaponState, PracticeAuthority, hudView (HUD data), arView (camera pose, projection), droneStage, bonusStage
 client/src/main.ts, client/index.html, client/public/(manifest, sw.js, icons)   app agent
 assets/blender/**        art            scripted models and effects behind the sprites in client/src/assets/ (offline, ADR-0037)
 client/dev/**            each agent its own harness page: vision.html, fx.html (dev only, not shipped)
@@ -753,7 +753,15 @@ Results with bonuses (`results.bonuses`): a SCORE column after the name (score, 
 teams show "N pts" under their kills; the HS column is hidden when the table is narrower than 360 px (container
 query); the subtitle says "Score limit reached" for `kill_limit`. Bonuses off: unchanged.
 
-### 7.3 GameController (game screen)
+### 7.3 MatchEngine and GameController (game screen)
+- **Who does what (ADR-0049):** `game/MatchEngine.ts` plays the match and has no DOM; the native app uses the same file. `game/GameController.ts` is the browser shell: page
+  elements, camera and detector start-up with overlays, menu, keyboard, wake lock, page visibility, the rAF loop, `window.__neontag`.
+- **Engine:** `new MatchEngine(ports, options)`, `setScreen(w, h, pixelRatio)`, `start()`, then `frame(now)` once per drawn picture and `onDetection(frame)` per detector result; `fireDown`,
+  `fireUp`, `reload`, `switchWeapon`, `scope`, `dismiss` (✕), `recenter`, `motionTapped`; `pause` / `resume` (background), `forgetPeople` (new camera stream), `resendCrop` (detector started
+  anew), `debug()`, `stop()`. `ports` (`game/matchPorts.ts`): store, connection, clocks, motion sensor, compass, camera size, detector, effects, HUD, sound, haptics, settings, `inputBlocked`,
+  `movementRefused`, `releaseControls`, `showCamera`. `options.practicePeople: false`: practice with drones and bonus targets only.
+- **Order in a frame:** size → viewport, zoom, crop → tracks → names → bodies → drones → bonus target → aim → "Anna?" → authority, own state, phase, countdown → weapon → `fx.render` →
+  heartbeat → HUD (≤ 10 Hz). `GameController.test.ts` compares scripted runs with recordings (`game/recordings/`): every call to the outside, in order.
 - Mount: start back camera, `ensureVision` (progress overlay), `pipeline.start(video)`, wake lock, rAF loop.
 - Each detection frame → `tracker.update`. Each render frame: `tracks = tracker.tracks(now)`;
   candidates = other players (`id !== me`), all of them (alive or not) — in teams mode allies are candidates too
@@ -1045,7 +1053,7 @@ vision contract are in `docs/design/native-app.md`; setup is in `mobile/README.m
 - **Same server, same protocol** (`shared/protocol.ts`, unchanged). `Connection`, `RoomStore` and the relaunch session (§7.1) are the
   web app's own files. The app has one window, so the slot lock is always granted.
 - **Reused modules** are exactly those exported by `mobile/src/logic/index.ts`. They get storage, socket address and clock from the
-  outside and are type-checked without the DOM library.
+  outside and are type-checked without the DOM library. `MatchEngine` (§7.3) is among them: the match itself is shared. No screen uses it yet.
 - **Vision:** `NativeVisionPipeline` implements `VisionPipelineApi` (§5.2) and `NativeCamera` implements `CameraController` without `video`.
   Frames follow §5: un-mirrored full-frame landmarks, `v = min(visibility, presence)`, `captureTime` on the `performance.now()` clock.
   MediaPipe runs natively in VIDEO mode on its own thread; JS reads only the newest result.

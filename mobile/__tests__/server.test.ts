@@ -10,8 +10,9 @@ jest.mock('../modules/neontag-native/src', () => jest.requireActual('./helpers/n
 
 import { AppController } from '../src/app/controller';
 import { createServices, storeServer, type Services } from '../src/app/services';
-import { DESCRIPTOR_LENGTH } from '../src/logic';
+import { DESCRIPTOR_LENGTH, MatchEngine, type DetectedPose } from '../src/logic';
 import { createStorage } from '../src/platform/storage';
+import { OUTFIT, fakePorts, person, picture } from '../../client/src/game/test-helpers';
 import { NeonTagStorage } from './helpers/nativeModules';
 
 const ROOT = path.join(__dirname, '../..');
@@ -129,3 +130,87 @@ it('creates, joins, gets ready, resumes after a relaunch, and follows a match wi
   host.app.send({ t: 'lobby' });
   await until('host back in the lobby', () => host.app.route.name === 'lobby');
 }, 40_000);
+
+/** The match of one phone: the shared engine on the app's own connection, with a pretended camera picture. */
+function play({ services }: { services: Services }) {
+  const now = (): number => performance.now();
+  const { ports, state } = fakePorts(now, services.conn, services.store);
+  const engine = new MatchEngine(ports, { mode: 'online' });
+  engine.setScreen(844, 390, 2);
+  engine.start();
+  const people: DetectedPose[] = [];
+  let frames = 0;
+  const loop = setInterval(() => {
+    if (frames++ % 6 === 0) engine.onDetection(picture(now() - 40, ...people));
+    engine.frame(now());
+  }, 16);
+  const stop = (): void => {
+    clearInterval(loop);
+    engine.stop();
+  };
+  open.push({ dispose: stop });
+  return { engine, state, people, stop };
+}
+
+it('two phones play a match through the real server: hit, kill, respawn, results', async () => {
+  const phone = (name: string, signature: number[]): { app: AppController; services: Services } => {
+    NeonTagStorage.clear();
+    storeServer(createStorage(NeonTagStorage), address);
+    const started = startApp();
+    started.app.saveName(name);
+    started.app.saveOutfit({ signature, swatch: '#aabbcc', quality: 1, samples: 12 });
+    return started;
+  };
+  const asha = phone('Asha', OUTFIT.anna);
+  asha.app.create();
+  await until('room created', () => asha.app.route.name === 'lobby');
+  const bo = phone('Bo', OUTFIT.bo);
+  bo.app.setJoinCode(asha.services.store.room?.code ?? '');
+  bo.app.join();
+  await until('joined', () => bo.app.route.name === 'lobby');
+  const [ashaId, boId] = [asha.services.store.myId ?? '', bo.services.store.myId ?? ''];
+  await until('outfits shared', () => !!bo.services.store.player(ashaId)?.signature && !!asha.services.store.player(boId)?.signature);
+  bo.app.send({ t: 'ready', ready: true });
+  asha.app.send({ t: 'settings', settings: { place: 'private', bonuses: false, respawnSec: 3 } });
+  await until('ready', () => asha.services.store.player(boId)?.ready === true && bo.services.store.room?.settings.place === 'private');
+  asha.app.send({ t: 'start' });
+  await until('countdown', () => bo.services.store.room?.phase === 'countdown' && asha.services.store.room?.phase === 'countdown');
+
+  const a = play(asha);
+  const b = play(bo);
+  a.people.push(person(0.5, OUTFIT.bo));
+  b.people.push(person(0.5, OUTFIT.anna));
+  await until('match runs', () => a.state.hud?.fireState === 'ready' && b.state.hud?.fireState === 'ready');
+  await until('both see each other', () => a.state.drawn[0] === 'Bo' && b.state.drawn[0] === 'Asha');
+  expect(a.state.calls).toEqual(expect.arrayContaining(['sfx.play countdown', 'sfx.play go']));
+
+  // Asha shoots until Bo is out (the first shots may still meet his protection).
+  const shoot = async (p: ReturnType<typeof play>, what: string, done: () => boolean): Promise<void> => {
+    const trigger = setInterval(() => {
+      p.engine.fireDown();
+      p.engine.fireUp();
+    }, 350);
+    await until(what, done, 20_000).finally(() => clearInterval(trigger));
+  };
+  await shoot(a, 'first hit', () => a.engine.debug().hitsConfirmed > 0);
+  await until('Bo feels it', () => (b.state.hud?.health ?? 100) < 100);
+  expect(b.state.calls).toEqual(expect.arrayContaining(['fx.damageTaken', 'sfx.play hurt', 'fx.remoteFire']));
+  await shoot(a, 'kill', () => a.state.hud?.kills === 1);
+  await until('Bo is out', () => b.state.hud?.fireState === 'dead');
+  expect(a.state.calls).toEqual(expect.arrayContaining(['fx.confirmHit', 'sfx.play kill', 'hud.addKill']));
+  const { shotsFired } = b.engine.debug();
+  b.engine.fireDown();
+  b.engine.fireUp();
+  await until('Bo is back', () => b.state.calls.includes('fx.respawn') && b.state.hud?.fireState === 'ready');
+  expect(b.state.hud).toMatchObject({ health: 100, deaths: 1 });
+  expect(b.engine.debug().shotsFired).toBe(shotsFired);
+  await shoot(b, 'Bo hits back', () => b.engine.debug().hitsConfirmed > 0);
+
+  asha.app.send({ t: 'end' });
+  await until('results', () => asha.services.store.room?.results != null && bo.services.store.room?.results != null);
+  await until('the engines know', () => a.state.args.get('hud.setCenterMessage')?.[0] === 'MATCH OVER' && b.state.hud?.fireState === 'locked');
+  expect(bo.services.store.room?.results?.winnerIds).toEqual([ashaId]);
+  expect(bo.services.store.room?.results?.standings.map((s) => [s.name, s.kills, s.deaths])).toEqual([['Asha', 1, 0], ['Bo', 0, 1]]);
+  a.stop();
+  b.stop();
+}, 90_000);
