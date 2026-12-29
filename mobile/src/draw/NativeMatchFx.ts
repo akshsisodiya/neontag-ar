@@ -39,7 +39,7 @@ import {
   type TargetLabel,
   type Vec2,
 } from '../logic';
-import { Pen } from './pen';
+import { Pen, type Label } from './pen';
 import type { SkCanvas, SkiaModule } from './skia';
 
 const { ACCENT, BAR_TRACK, DANGER, LEADER, OK, PANEL_BG, PANEL_LINE, TEXT, TEXT_2, TEXT_3, UNDERLAY, WARN } = palette;
@@ -57,6 +57,12 @@ const DEATH_FADE_MS = 380;
 /** The damage edge: bands from the screen's edge inwards. */
 const EDGE_BANDS = 7;
 const EDGE_BAND = 9;
+/** Text of the bonus weapon beside a plate. */
+const SPECIAL_SIZE = 9;
+/** The corners around a person: distance, how much further out they start, and both with half a line. */
+const BRACKET_PAD = 6;
+const BRACKET_CLOSING = 12;
+const BRACKET_REACH = BRACKET_PAD + BRACKET_CLOSING + 2;
 const DEG = 180 / Math.PI;
 
 type EffectKind = 'tracer' | 'ring' | 'flash' | 'text';
@@ -358,8 +364,24 @@ export class NativeMatchFx implements PortFx {
       const { label } = t;
       const alpha = clamp01(t.alpha) * confidenceAlpha(label.confidence) * (t.drone ? clamp01(t.drone.warp) : 1);
       if (alpha <= 0.02) continue;
-      pen.faded(alpha, () => {
-        if (t.aimed && !t.drone && label.relation !== 'ally') drawBrackets(pen, t.body, plate, now, still);
+      const { box } = plate;
+      const bracketed = t.aimed && !t.drone && label.relation !== 'ally';
+      // The plate with its edge, beside it the bonus weapon, below it the line to the head and the corners around the body.
+      let x0 = box.cx - box.w / 2 - 2;
+      let x1 = box.cx + box.w / 2 + 2;
+      if (label.special && label.alive) x1 += 4 + pen.label(weaponShortName(label.special), SPECIAL_SIZE, WARN).w + 10;
+      if (!label.alive) x1 = Math.max(x1, box.cx - box.w / 2 + 8 * plateScale(t.body.scale) + outLabel(pen, label).w + 2);
+      let y0 = box.bottom + box.dy - box.h - 2;
+      let y1 = box.bottom + box.dy + 2;
+      if (bracketed) {
+        const b = t.body.bounds;
+        x0 = Math.min(x0, b.x - BRACKET_REACH);
+        x1 = Math.max(x1, b.x + b.w + BRACKET_REACH);
+        y0 = Math.min(y0, b.y - BRACKET_REACH);
+        y1 = Math.max(y1, b.y + b.h + BRACKET_REACH);
+      }
+      pen.faded(alpha, x0, y0, x1, y1, () => {
+        if (bracketed) drawBrackets(pen, t.body, plate, now, still);
         this.drawPlate(pen, plate, t.body, label, now);
       });
     }
@@ -420,8 +442,7 @@ export class NativeMatchFx implements PortFx {
 
     const y = row + 12 * s;
     if (dead) {
-      const text = label.respawnInMs === null ? 'ELIMINATED' : `ELIMINATED · ${Math.max(0, Math.ceil(label.respawnInMs / 1000))}s`;
-      pen.text(pen.label(text, 9, DANGER), x, y + 4 * s);
+      pen.text(outLabel(pen, label), x, y + 4 * s);
       return;
     }
     const barH = Math.max(3, 4 * s);
@@ -436,7 +457,7 @@ export class NativeMatchFx implements PortFx {
       pen.bar(x, y + barH + 3 * s, barW * clamp01(label.shield.frac), 2 * s, ACCENT, 0.55 + 0.45 * clamp01(label.shield.timeFrac));
     }
     if (label.special) {
-      const tag = pen.label(weaponShortName(label.special), 9, WARN);
+      const tag = pen.label(weaponShortName(label.special), SPECIAL_SIZE, WARN);
       pen.panel(left + box.w + 4, top + h / 2 - 8, tag.w + 10, 16, 4, PANEL_BG, PANEL_LINE);
       pen.text(tag, left + box.w + 9, top + h / 2);
     }
@@ -554,6 +575,11 @@ function nameSize(s: number): number {
   return Math.max(10, Math.round(12 * s));
 }
 
+/** In the place of the health bar; it can be wider than the plate. */
+function outLabel(pen: Pen, { respawnInMs }: TargetLabel): Label {
+  return pen.label(respawnInMs === null ? 'ELIMINATED' : `ELIMINATED · ${Math.max(0, Math.ceil(respawnInMs / 1000))}s`, 9, DANGER);
+}
+
 /** What the person is, by shape: friend, practice target, protected, else their colour. */
 function drawMark(pen: Pen, x: number, y: number, r: number, label: TargetLabel): void {
   if (!label.alive) pen.disc(x, y, r, TEXT_3);
@@ -570,7 +596,7 @@ function drawMark(pen: Pen, x: number, y: number, r: number, label: TargetLabel)
 /** Corners around the person under the crosshair. */
 function drawBrackets(pen: Pen, b: BodyShapes, plate: Plate, now: number, still: boolean): void {
   const closing = still ? 0 : 1 - easeOutCubic(clamp01((now - plate.aimedSince) / 180));
-  const pad = 6 + closing * 12;
+  const pad = BRACKET_PAD + closing * BRACKET_CLOSING;
   const x0 = b.bounds.x - pad;
   const x1 = b.bounds.x + b.bounds.w + pad;
   const y0 = Math.max(b.bounds.y - pad, plate.box.bottom + plate.box.dy + 2);

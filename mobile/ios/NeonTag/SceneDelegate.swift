@@ -3,6 +3,35 @@ import React_RCTAppDelegate
 import ReactAppDependencyProvider
 import UIKit
 
+/// While somebody plays, a swipe from the bottom or a side edge first shows the bar and only the next one leaves the app: the thumbs are there.
+final class RootViewController: UIViewController {
+  private var playing = false
+
+  init() {
+    super.init(nibName: nil, bundle: nil)
+    // Posted by RCTNeonTagEdges.mm, on the main thread.
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(playEdges(_:)), name: Notification.Name("NeonTagPlayEdges"), object: nil)
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) {
+    fatalError("not made from a storyboard")
+  }
+
+  @objc private func playEdges(_ note: Notification) {
+    playing = (note.object as? NSNumber)?.boolValue ?? false
+    setNeedsUpdateOfScreenEdgesDeferringSystemGestures()
+  }
+
+  override var preferredScreenEdgesDeferringSystemGestures: UIRectEdge {
+    playing ? [.bottom, .left, .right] : []
+  }
+
+  // React Native's own controller asks its StatusBar component. App.tsx always hides the bar.
+  override var prefersStatusBarHidden: Bool { true }
+}
+
 class SceneDelegate: RCTDefaultReactNativeFactoryDelegate, UIWindowSceneDelegate {
   var window: UIWindow?
   var reactNativeFactory: RCTReactNativeFactory?
@@ -51,6 +80,10 @@ class SceneDelegate: RCTDefaultReactNativeFactoryDelegate, UIWindowSceneDelegate
 
   func scene(_ scene: UIScene, continue userActivity: NSUserActivity) {
     RCTLinkingManager.scene(scene, continue: userActivity)
+  }
+
+  override func createRootViewController() -> UIViewController {
+    RootViewController()
   }
 
   override func bundleURL() -> URL? {

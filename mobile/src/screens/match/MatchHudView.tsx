@@ -1,9 +1,10 @@
 // All parts of the HUD in their places, and the one view that takes the fingers (TouchPad).
 
-import { memo, useLayoutEffect, useMemo } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
+import { NeonTagEdges } from '../../../modules/neontag-native/src';
 import type { MatchSession } from '../../app/matchSession';
-import { hudLayout, type Insets } from './layout';
+import { edgePlaces, hudLayout, type Insets } from './layout';
 import { ActionButtons, Ask, Banner, Clock, Feed, FireButton, MenuButton, MotionChip, Notices, Ping, Status, TiltHint, WeaponPanel, askedName, type Actions } from './parts';
 import { TouchPad } from './TouchPad';
 
@@ -13,12 +14,14 @@ interface MatchHudViewProps {
   h: number;
   insets: Insets;
   leftHanded: boolean;
+  /** Nothing covers the HUD: the edges under the thumbs belong to the game. */
+  open: boolean;
   /** Must keep its identity. */
   onMenu(): void;
 }
 
 /** The screen renders anew with every message of the room, the parts only when their own text changes. */
-export const MatchHudView = memo(function MatchHudView({ session, w, h, insets, leftHanded, onMenu }: MatchHudViewProps) {
+export const MatchHudView = memo(function MatchHudView({ session, w, h, insets, leftHanded, open, onMenu }: MatchHudViewProps) {
   const { hud } = session;
   const { top, bottom, left, right } = insets;
   const layout = useMemo(() => hudLayout(w, h, { top, bottom, left, right }, leftHanded), [w, h, top, bottom, left, right, leftHanded]);
@@ -47,6 +50,11 @@ export const MatchHudView = memo(function MatchHudView({ session, w, h, insets, 
     if (pad.layout) pad.release();
     pad.layout = layout;
   }, [pad, layout]);
+  useEffect(() => {
+    if (!open) return;
+    NeonTagEdges.protect(edgePlaces(layout, w));
+    return () => NeonTagEdges.protect([]);
+  }, [layout, w, open]);
 
   const actions = useMemo<Actions>(
     () => ({
@@ -60,7 +68,7 @@ export const MatchHudView = memo(function MatchHudView({ session, w, h, insets, 
   );
   const { controls } = layout;
   return (
-    <View style={StyleSheet.absoluteFill} collapsable={false} onTouchStart={pad.start} onTouchEnd={pad.end} onTouchCancel={pad.end} testID="hud">
+    <View style={StyleSheet.absoluteFill} pointerEvents="box-only" collapsable={false} onTouchStart={pad.start} onTouchEnd={pad.end} onTouchCancel={pad.end} testID="hud">
       <Status hud={hud} rect={layout.status} />
       <Clock hud={hud} rect={layout.clock} />
       <MenuButton rect={controls.menu} onActivate={onMenu} />

@@ -30,6 +30,13 @@ function toColor(css: string): Color {
   return Object.assign([0, 0, 0, alpha ? Number(alpha[1]) : 1], { css });
 }
 
+interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 class Paint extends Native {
   setAntiAlias(): void {}
   css = '';
@@ -45,7 +52,10 @@ class Paint extends Native {
     this.alpha = a;
   }
   setStyle(): void {}
-  setStrokeWidth(): void {}
+  width = 0;
+  setStrokeWidth(w: number): void {
+    this.width = w;
+  }
 }
 class Paragraph extends Native {
   constructor(readonly text: string) {
@@ -64,6 +74,7 @@ class Paragraph extends Native {
     this.use();
     finite(x, y);
     canvas.commands.push(`text ${this.text}`);
+    canvas.textAt(x, y, this.getLongestLine(), this.getHeight());
   }
 }
 /** Has no dispose() on phones, although the library's types say so. */
@@ -83,33 +94,53 @@ export class Canvas {
   readonly inks: string[] = [];
   /** save / saveLayer without restore. */
   depth = 0;
+  /** Places of the open layers: x0, y0, x1, y1. */
+  private readonly layers: number[][] = [];
+  /** Skia may cut off what a layer draws outside its place. */
+  private inside(x0: number, y0: number, x1: number, y1: number, line = 0): void {
+    const at = this.layers[this.layers.length - 1];
+    if (!at) return;
+    const m = line / 2;
+    if (x0 - m < at[0] || y0 - m < at[1] || x1 + m > at[2] || y1 + m > at[3]) throw new Error(`outside its layer: ${[x0, y0, x1, y1, line].join(' ')}, layer ${at.join(' ')}`);
+  }
   private draw(name: string, paint: Paint, ...numbers: number[]): void {
     paint.use();
     finite(...numbers);
     this.commands.push(name);
     this.inks.push(`${name} ${paint.css} ${paint.alpha.toFixed(2)}`);
   }
+  textAt(x: number, y: number, w: number, h: number): void {
+    this.inside(x, y, x + w, y + h);
+  }
   drawLine(x0: number, y0: number, x1: number, y1: number, p: Paint): void {
     this.draw('line', p, x0, y0, x1, y1);
+    this.inside(Math.min(x0, x1), Math.min(y0, y1), Math.max(x0, x1), Math.max(y0, y1), p.width);
   }
-  drawRRect(_r: unknown, p: Paint): void {
+  drawRRect({ rect: r }: { rect: Rect }, p: Paint): void {
     this.draw('rrect', p);
+    this.inside(r.x, r.y, r.x + r.width, r.y + r.height, p.width);
   }
-  drawRect(r: { x: number; y: number; width: number; height: number }, p: Paint): void {
+  drawRect(r: Rect, p: Paint): void {
     this.draw('rect', p, r.x, r.y, r.width, r.height);
+    this.inside(r.x, r.y, r.x + r.width, r.y + r.height, p.width);
   }
   drawArc(r: { x: number; y: number }, from: number, sweep: number, _center: boolean, p: Paint): void {
     this.draw('arc', p, r.x, r.y, from, sweep);
   }
   drawCircle(x: number, y: number, r: number, p: Paint): void {
     this.draw('circle', p, x, y, r);
+    this.inside(x - r, y - r, x + r, y + r, p.width);
   }
-  saveLayer(p: Paint): void {
+  /** Without a place the library makes a layer as large as the screen: too slow for each plate. */
+  saveLayer(p: Paint, at: Rect): void {
     p.use();
+    finite(at.x, at.y, at.width, at.height);
+    this.layers.push([at.x, at.y, at.x + at.width, at.y + at.height]);
     this.depth++;
   }
   restore(): void {
     if (this.depth-- <= 0) throw new Error('restore without save');
+    this.layers.pop();
   }
 }
 class Picture extends Native {

@@ -96,7 +96,9 @@ const bonusLine = (v: HudView): string =>
   [v.bonusPoints != null ? formatBonusPoints(v.bonusPoints) : '', v.alive && v.shield ? shieldText(v.shield.msLeft) : ''].filter(Boolean).join('  ');
 
 function PracticeStats({ hud, rect }: { hud: HudStore; rect: Rect }) {
-  const stats = useView(hud, '', ({ practice: p }) => (p ? `HITS ${p.hits}   KILLS ${p.kills}   ACC ${formatAccuracy(p.shots, p.hits)}` : ''));
+  // Two lines: one is too long for the smallest phones.
+  const score = useView(hud, '', ({ practice: p }) => (p ? `HITS ${p.hits}   KILLS ${p.kills}` : ''));
+  const accuracy = useView(hud, '', ({ practice: p }) => (p ? `ACCURACY ${formatAccuracy(p.shots, p.hits)}` : ''));
   const bonus = useView(hud, '', bonusLine);
   return (
     <Panel rect={rect} testID="hud-practice">
@@ -104,7 +106,8 @@ function PracticeStats({ hud, rect }: { hud: HudStore; rect: Rect }) {
         <H style={[styles.kicker, { color: color.accent }]}>PRACTICE</H>
         <H style={[styles.small, { color: color.warn }]}>{bonus}</H>
       </View>
-      <H style={styles.numbers}>{stats}</H>
+      <H style={styles.numbers}>{score}</H>
+      <H style={styles.small}>{accuracy}</H>
     </Panel>
   );
 }
@@ -319,7 +322,8 @@ export function Ask({ hud, rect, no, onNo }: { hud: HudStore; rect: Rect; no: Re
   return (
     <>
       <Panel rect={rect} style={styles.ask} accessibilityLabel={open ? `Is this ${name}?` : name} testID="hud-ask">
-        <H style={[styles.name, open && { color: color.accent }]}>{open ? `${name}?` : name}</H>
+        <H style={[styles.name, styles.askName, open && { color: color.accent }]}>{name}</H>
+        {open ? <H style={[styles.name, { color: color.accent }]}>?</H> : null}
       </Panel>
       <Control rect={no} label={`Not ${name}`} onActivate={onNo} testID="hud-dismiss">
         <H style={styles.action}>✕</H>
@@ -406,7 +410,8 @@ const styles = StyleSheet.create({
   feedName: { fontSize: 11, lineHeight: 14, fontWeight: '600', flexShrink: 1 },
   hint: { alignItems: 'center', justifyContent: 'center' },
   hintText: { color: color.text, backgroundColor: color.hudPanel, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 2, overflow: 'hidden' },
-  ask: { alignItems: 'center', paddingHorizontal: 6 },
+  ask: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 3 },
+  askName: { flexShrink: 1 },
   clockColumn: { position: 'absolute', alignItems: 'center', gap: 4 },
   pill: { height: 32, borderRadius: 16 },
   control: { alignItems: 'center', justifyContent: 'center', borderRadius: 14, borderWidth: 1, borderColor: color.hudBorder, backgroundColor: color.hudPanel },

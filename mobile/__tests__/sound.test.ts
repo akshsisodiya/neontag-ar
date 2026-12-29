@@ -29,6 +29,13 @@ it('there is a file for every sound, short, small, audible and not distorted', (
   expect(total).toBeLessThan(1_500_000);
 });
 
+it('the iPhone module names only sounds that exist', () => {
+  const swift = readFileSync(path.join(__dirname, '../modules/neontag-native/ios/SoundController.swift'), 'utf8');
+  const names = [...(/overlapping: Set<String> = \[([^\]]*)\]/.exec(swift)?.[1] ?? '').matchAll(/"(\w+)"/g)].map((m) => m[1]);
+  expect(names.length).toBeGreaterThan(5);
+  expect(names.filter((n) => !(SFX_NAMES as readonly string[]).includes(n))).toEqual([]);
+});
+
 it('is silent when muted and in the background', () => {
   const heard: string[] = [];
   const prepared: string[][] = [];

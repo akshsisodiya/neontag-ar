@@ -1090,6 +1090,7 @@ vision contract are in `docs/design/native-app.md`; setup is in `mobile/README.m
 - **Match graphics** (`src/draw/NativeMatchFx.ts`): nameplate (name, health with damage ghost, shield, bonus weapon), crosshair with the states of §6 as lines, corners around the aimed enemy, tracer, hit marker,
   damage number, damage and low-health edges, shield frame, scope, drones and bonus target as line art, pointers at the edge. Nothing on people without a name. At most 40 effects at once. With "reduce motion" nothing grows or pulses.
 - **HUD** (`src/screens/match/`): the layout of §7.6 from 568 × 320 dp upwards, inside the safe areas. FIRE is held; a second finger can use the other buttons meanwhile.
+  While nothing covers the HUD, the system's edge gestures do not start under the thumbs (`NeonTagEdges`, ADR-0053). Results: the table takes the whole width, so that names of 16 letters fit.
 - **Vibration:** the patterns of `audio/Haptics.ts` through `NeonTagHaptics.vibrate`.
 - **Not built yet:** gun and particles in the picture, store setup (issues #79 to #90), update notice (#76).
 - **Versions and releases** (Android, ADR-0042): version name `<line>.<version code>`, tag `v` + version name, both from the release workflow;

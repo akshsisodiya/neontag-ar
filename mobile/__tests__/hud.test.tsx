@@ -7,7 +7,7 @@ jest.mock('../modules/neontag-native/src', () => jest.requireActual('./helpers/n
 
 import { HudStore, useHud } from '../src/app/hudStore';
 import type { HudView } from '../src/logic';
-import { hudLayout, type ControlId, type HudLayout, type Rect } from '../src/screens/match/layout';
+import { edgePlaces, hudLayout, type ControlId, type HudLayout, type Rect } from '../src/screens/match/layout';
 import { ActionButtons, Banner, Clock, FireButton, Notices, Status, WeaponPanel } from '../src/screens/match/parts';
 import { TouchPad } from '../src/screens/match/TouchPad';
 
@@ -48,6 +48,25 @@ describe.each(SCREENS)('HUD on %i x %i', (w, h, safe) => {
   });
 });
 
+describe.each(SCREENS)('on %i x %i', (w, h, safe) => {
+  it.each([false, true])('left-handed %s: the question has room for a long name', (left) => {
+    // 17 letters of 7 dp, 1.15 times as large; padding and frame.
+    expect(hudLayout(w, h, safe, left).ask.w).toBeGreaterThanOrEqual(17 * 7 * 1.15 + 2 * 3 + 2);
+  });
+
+  it.each([false, true])('left-handed %s: FIRE, weapon and menu are kept from the back gesture, within what Android allows', (left) => {
+    const l = hudLayout(w, h, safe, left);
+    const places = edgePlaces(l, w);
+    const at = [0, 4, 8].map((i) => ({ x: places[i], y: places[i + 1], w: places[i + 2], h: places[i + 3] }));
+    for (const [i, r] of [l.controls.fire, l.weapon, l.controls.menu].entries()) {
+      const p = at[i];
+      expect([p.x <= r.x, p.y <= r.y, p.x + p.w >= r.x + r.w, p.y + p.h >= r.y + r.h]).toEqual([true, true, true, true]);
+      expect(p.x === 0 || p.x + p.w === w).toBe(true);
+    }
+    for (const side of [at.filter((p) => p.x === 0), at.filter((p) => p.x > 0)]) expect(side.reduce((sum, p) => sum + p.h, 0)).toBeLessThanOrEqual(200);
+  });
+});
+
 describe('TouchPad', () => {
   const layout = hudLayout(844, 390, NONE, false);
   let log: string[];
@@ -75,11 +94,14 @@ describe('TouchPad', () => {
     expect(log).toEqual(['down', 'up']);
   });
 
-  it('hears each finger once although iOS reports it for every view', () => {
-    const [a, b] = [finger(1, 'fire'), finger(2, 'reload')];
-    pad.start(event([a, b], [a, b]));
-    pad.start(event([a, b], [a, b]));
-    expect(log).toEqual(['down', 'reload']);
+  it('a finger with the number of one whose end was lost is a new press', () => {
+    pad.start(event([finger(0, 'dismiss')], [finger(0, 'dismiss')]));
+    pad.start(event([finger(0, 'fire')], [finger(0, 'fire')]));
+    expect(log).toEqual(['dismiss', 'down']);
+    pad.start(event([finger(0, 'fire')], [finger(0, 'fire')]));
+    expect(log).toEqual(['dismiss', 'down', 'up', 'down']);
+    pad.end(event([finger(0, 'fire')], []));
+    expect(log).toEqual(['dismiss', 'down', 'up', 'down', 'up']);
   });
 
   it('FIRE goes on when the finger slides off, and starts only on the button', () => {

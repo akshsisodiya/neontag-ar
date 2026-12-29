@@ -28,7 +28,8 @@ function LiveMatch() {
   const ar = useArSession(services, 'environment');
   const [menu, setMenu] = useState(false);
   const [broken, setBroken] = useState(false);
-  const { hud, session } = useMatch(services, 'online', ar.running && !broken, !menu && app.dialog === null);
+  const open = !menu && app.dialog === null;
+  const { hud, session } = useMatch(services, 'online', ar.running && !broken, open);
   const window = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const [size, setSize] = useState({ w: window.width, h: window.height });
@@ -56,7 +57,7 @@ function LiveMatch() {
         {session && !broken ? (
           <>
             <GameCanvas createPainter={session.createPainter} onError={onDrawError} testID="match-drawing" />
-            <MatchHudView session={session} w={size.w} h={size.h} insets={insets} leftHanded={services.settings.leftHanded} onMenu={openMenu} />
+            <MatchHudView session={session} w={size.w} h={size.h} insets={insets} leftHanded={services.settings.leftHanded} open={open} onMenu={openMenu} />
           </>
         ) : null}
         <SafeAreaView style={StyleSheet.absoluteFill} pointerEvents="box-none">

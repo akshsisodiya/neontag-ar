@@ -42,6 +42,10 @@ export interface Insets {
 const FIRE = 96;
 const ACTION = 56;
 const GAP = 8;
+/** "Maximilian Weber?" in the largest text of the HUD needs 143 with its frame. */
+const ASK_MIN = 146;
+const ASK_MAX = 164;
+const DISMISS = 44;
 
 export function hudLayout(w: number, h: number, safe: Insets, leftHanded: boolean): HudLayout {
   const low = h <= 360;
@@ -64,6 +68,13 @@ export function hudLayout(w: number, h: number, safe: Insets, leftHanded: boolea
   const feedW = Math.min(240, w / 2 - 84 - right);
   const noticesW = Math.min(300, w / 2 - 70 - weaponEdge);
   const noticesTop = top + 62 + 44 + 2 * GAP;
+  // The question and its X: in the middle, but between the weapon and the scope. From the weapon's side, as the offsets of fromWeapon().
+  const askTop = h / 2 + 63;
+  const askEnd = w - fireEdge - FIRE - ACTION - 2 * GAP - weaponEdge;
+  const askW = clamp(askEnd - DISMISS - 2 - (weaponW + 4), ASK_MIN, ASK_MAX);
+  const askX = Math.max(weaponW + 4, w / 2 - (askW + 2 + DISMISS) / 2 - weaponEdge);
+  // On most phones the question reaches into the notices' column.
+  const noticesBottom = noticesW > askX - 4 ? Math.min(weaponTop - GAP, askTop - 4) : weaponTop - GAP;
   return {
     controls: {
       fire: fromFire(0, bottom - FIRE, FIRE, FIRE),
@@ -72,7 +83,7 @@ export function hudLayout(w: number, h: number, safe: Insets, leftHanded: boolea
       switch: fromWeapon(weaponW + GAP, bottom - ACTION, ACTION, ACTION),
       menu: { x: w - right - ACTION, y: top, w: ACTION, h: 44 },
       motion: { x: left, y: top + 62 + GAP, w: Math.min(300, w / 2 - left - 60), h: 44 },
-      dismiss: { x: w / 2 + (leftHanded ? -88 : 40), y: h / 2 + 55, w: 48, h: 44 },
+      dismiss: fromWeapon(askX + askW + 2, h / 2 + 55, DISMISS, 44),
     },
     weapon: fromWeapon(0, weaponTop, weaponW, weaponH),
     status: { x: left, y: top, w: statusW, h: 62 },
@@ -80,7 +91,16 @@ export function hudLayout(w: number, h: number, safe: Insets, leftHanded: boolea
     hint: { x: w / 2 - 140, y: top + 72, w: 280, h: 24 },
     ping: { x: w - right - ACTION - GAP - 60, y: top, w: 60, h: 44 },
     feed: { x: w - right - feedW, y: top + 44 + GAP, w: feedW, h: 62 },
-    ask: { x: w / 2 - (leftHanded ? 36 : 68), y: h / 2 + 63, w: 104, h: 28 },
-    notices: fromWeapon(0, noticesTop, noticesW, Math.max(0, weaponTop - GAP - noticesTop)),
+    ask: fromWeapon(askX, askTop, askW, 28),
+    notices: fromWeapon(0, noticesTop, noticesW, Math.max(0, noticesBottom - noticesTop)),
   };
+}
+
+/** What NeonTagEdges.protect() gets: the thumbs' places (FIRE, weapon, menu), out to the edge of the screen. */
+export function edgePlaces({ controls, weapon }: HudLayout, w: number): number[] {
+  return [controls.fire, weapon, controls.menu].flatMap((r) => {
+    const right = r.x + r.w / 2 > w / 2;
+    const x = right ? r.x : 0;
+    return [x, r.y - 4, right ? w - x : r.x + r.w, r.h + 8];
+  });
 }

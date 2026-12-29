@@ -3,6 +3,18 @@
 Newest first. One entry per working session: what was done, why, and what is next. Keep it short and link
 to ADRs / designs for details.
 
+## 2026-12-29 (#79 fixes after the review of the match in the native app)
+- **The first press after X was lost**, usually FIRE. React Native never reports the end of a touch whose view was removed. The HUD's root now takes every touch itself (`box-only`), and a finger that comes with a
+  known number counts as new. The tests did not see it, because their fingers always ended; now they check both.
+- The results table takes the whole width: on small phones there was no room for names. "Anna?" has room for 16 letters and the "?" is never cut. The practice numbers use two lines.
+- Faded nameplates use a layer of their own size instead of one as large as the screen. The fake drawing library now fails when something is drawn outside a layer.
+- New native module `NeonTagEdges`: no back gesture under the thumbs on Android, a second swipe for leaving on iPhones (ADR-0053).
+- iPhone sounds: 50 players instead of 90 at the start, and they are made again when iOS restarts its sound system.
+- ADR-0050 and ADR-0052 name each other; the movement question says where the answer can be changed, also during a match. New: `docs/phone-test.md`, a short list for the owner.
+- Checks: typecheck, 103 files / 1387 unit tests, build, 32 E2E tests, mobile typecheck, 195 Jest tests, both JavaScript bundles, the code generator for both platforms. The new Kotlin file compiles against the
+  real React Native classes; the Swift changes were only type-checked against stand-ins, the Objective-C++ file was not compiled.
+- Not proven: the Android and iOS builds (GitHub) and everything on real phones, above all the edge gestures, the touch fix on the real touch system, and screen readers. Next: pull request, builds, `docs/phone-test.md`.
+
 ## 2026-12-29 (#79 steps 8 and 9: online match and sound in the native app)
 - The motion sensor and the match screen are on one branch now. The placeholder for the match is gone: countdown, "Anna?" with YES on FIRE and X, scores, ping, kill feed, death and respawn, reconnecting,
   camera taken away, app in the background, host leaves or ends the match, results. The rules are the shared engine's; the app adds only the screen (ADR-0052).

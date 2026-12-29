@@ -73,8 +73,8 @@ this only for people you trust.
 1. On the iPhone, open the **App Store**, search **TestFlight** (by Apple) and install it.
 2. Open TestFlight. Sign in with the same Apple Account as in App Store Connect, if it asks.
 3. Tap **Light Ops**, then **Install**.
-4. What to test is in issue [#80](https://github.com/akshsisodiya/neontag-ar/issues/80): AR check with both cameras, the outfit scan, a match
-   together with a phone that uses the web app. Write there what you see, with your iPhone model and iOS version. No photos of people.
+4. What to test: [phone-test.md](phone-test.md), a short list for two phones. Write what you see into issue
+   [#80](https://github.com/akshsisodiya/neontag-ar/issues/80), with your iPhone model and iOS version. No photos of people.
 
 A test version stops working after 90 days. Then do step 5 again.
 

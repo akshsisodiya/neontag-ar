@@ -22,7 +22,7 @@ describe('the name Light Ops', () => {
     const shown = [...files('client'), ...files('server'), ...files('shared'), ...files('mobile/src')];
     expect(shown.length).toBeGreaterThan(100);
     // Module names of the native app keep the old name: NeonTagStorage, NeonTagVision, NeonTagCameraPreview.
-    expect(shown.filter((f) => /NeonTag(?!Storage|Vision|Haptics|Motion|Sound|CameraPreview)/.test(read(f)))).toEqual([]);
+    expect(shown.filter((f) => /NeonTag(?!Edges|Storage|Vision|Haptics|Motion|Sound|CameraPreview)/.test(read(f)))).toEqual([]);
   });
 
   it('is on the home screen icon of every platform', () => {

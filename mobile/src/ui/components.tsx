@@ -24,7 +24,7 @@ import { color, radius } from '../theme/tokens';
 /** Smallest touch target (pt / dp). */
 export const TARGET = 44;
 /** Large system text still grows, but a 320 pt high screen stays usable. */
-const MAX_FONT_SCALE = 1.4;
+export const MAX_FONT_SCALE = 1.4;
 
 type Variant = 'title' | 'heading' | 'body' | 'note' | 'kicker' | 'strong';
 

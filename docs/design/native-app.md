@@ -75,12 +75,12 @@ Decisions: ADR-0051 (drawing, HUD, touch), ADR-0052 (online match, sound). Pract
 | `src/app/useMatch.ts`, `matchSession.ts` | One `MatchEngine` with native ports for as long as the screen is shown. `setRun`: practice stands still without a picture, in the background and in the menu; an online match goes on and only this player's buttons are off (it rests in the background). `GameCanvas` drives the frames; a frame that throws is skipped, after 60 in a row the screen says so |
 | `src/app/hudStore.ts` | `MatchHud` for React. `flush()` after each frame; `useHud(hud, select)` renders a part only when its value changed. `select` must not make new objects |
 | `src/app/useCamera.ts` | Camera without the detector |
-| `src/draw/NativeMatchFx.ts`, `pen.ts` | The graphics. `pen.ts` is the only place that makes paints and texts, with fixed limits. No method may need the canvas outside `beginFrame()` / `endFrame()` |
-| `src/screens/match/layout.ts`, `TouchPad.ts` | Places of all HUD parts, and which button a finger is on. Do not give HUD buttons touch handlers of their own (second finger on Android) |
+| `src/draw/NativeMatchFx.ts`, `pen.ts` | The graphics. `pen.ts` is the only place that makes paints and texts, with fixed limits. `faded()` needs the place of what it draws: without one the layer is as large as the screen, for each plate. No method may need the canvas outside `beginFrame()` / `endFrame()` |
+| `src/screens/match/layout.ts`, `TouchPad.ts` | Places of all HUD parts, and which button a finger is on. Do not give HUD buttons touch handlers of their own (second finger on Android). The view with the handlers has to stay `box-only`: React Native never reports the end of a touch whose innermost view was removed meanwhile. `edgePlaces()`: see "Edge gestures" |
 | `src/screens/match/parts.tsx`, `MenuSheet.tsx` | The HUD parts and the menu |
 | `src/audio/NativeSfx.ts` | The engine's sounds: silent when muted and in the background. No heartbeat |
 
-Tests: `matchFx.test.ts` (what is drawn in which state, limits over 10 000 frames), `hud.test.tsx` (places on seven screens, fingers, parts), `practice.test.tsx` and `match.test.tsx` (whole app with the real engine; `helpers/phone.tsx`),
+Tests: `matchFx.test.ts` (what is drawn in which state, plates within their layer, limits over 10 000 frames), `hud.test.tsx` (places on seven screens, fingers, parts), `practice.test.tsx` and `match.test.tsx` (whole app with the real engine; `helpers/phone.tsx`),
 `server.test.ts` (matches against the real server, one with the app's own session in a public place), `sound.test.ts`,
 `drawPixels.test.ts` (real Skia).
 
@@ -205,8 +205,15 @@ looks up; *roll* is about 0 when held level; *compass* on Android is about 0 to 
 ## Sound
 
 Contract file: `modules/neontag-native/src/specs/NativeNeonTagSound.ts`. `scripts/render-sounds.mjs` lets the web app's `Sfx.ts` play every sound into a file: mono, 16 bit, 32 kHz, 0.7 MB in
-all, in `media/sounds/`. Android: `SoundPool`, 12 at once, media volume, no audio focus. iOS: `AVAudioPlayer`, three per sound, session category *ambient*: the silent switch mutes the game, and
+all, in `media/sounds/`. Android: `SoundPool`, 12 at once, media volume, no audio focus. iOS: `AVAudioPlayer`, three each for sounds that overlap
+(list in `SoundController.swift`) and one for the others, made again when iOS restarts its sound system; session category *ambient*: the silent switch mutes the game, and
 music of other apps goes on. A new sound needs its name in `client/src/audio/names.ts` and a new run of the script; `sound.test.ts` notices a missing file, but not an outdated one.
+
+## Edge gestures
+
+Contract file: `modules/neontag-native/src/specs/NativeNeonTagEdges.ts`, decision: ADR-0053. `MatchHudView` hands over the places of FIRE, weapon panel and MENU while nothing covers the HUD. Android:
+`EdgesModule.kt` sets them as exclusion rectangles (at most 200 dp per side). iOS: `RCTNeonTagEdges.mm` posts the notification `NeonTagPlayEdges`, which `RootViewController` in `SceneDelegate.swift` listens to: the
+name is in both files. On Android the bottom edge cannot be protected.
 
 ## Native code layout (`mobile/modules/neontag-native`)
 
@@ -214,7 +221,7 @@ music of other apps goes on. A new sound needs its name in `client/src/audio/nam
 |---|---|
 | `media/sounds/` | The sound files, for both platforms |
 | `src/specs/`, `cpp/neontag_frame.*` | The contract: module interfaces, result layout, outfit descriptor |
-| `android/` | Kotlin: `VisionModule` (JS face), `VisionController`, `CameraSession` + `CameraStatus` (CameraX), `PoseEngine` (detector thread), `FrameGeometry` + `resample.cpp` (rotate, crop, scale in one pass), `CameraPreviewView`, `storage/`, `haptics/`, `motion/`, `sound/`; unit tests in `src/test` |
+| `android/` | Kotlin: `VisionModule` (JS face), `VisionController`, `CameraSession` + `CameraStatus` (CameraX), `PoseEngine` (detector thread), `FrameGeometry` + `resample.cpp` (rotate, crop, scale in one pass), `CameraPreviewView`, `storage/`, `haptics/`, `motion/`, `sound/`, `edges/`; unit tests in `src/test` |
 | `ios/*.swift`, `ios/*.mm` | Swift / Objective-C++ that needs Apple's frameworks: `VisionController`, `CameraSession`, `PoseDetector`, `PixelBuffers`, `CameraPreviewView`, `MotionController`, `SoundController`, module faces |
 | `ios/Logic/`, `ios/Tests/` | Swift without Apple frameworks and its XCTest tests, run by `swift test` (`Package.swift`) on macOS or Linux |
 

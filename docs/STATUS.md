@@ -63,8 +63,8 @@ handoff's docs.
   - The match runs in `MatchEngine`, without a browser; `GameController` is the browser shell (ADR-0049). Simple line graphics, HUD, one view for all fingers (ADR-0051), online match and sounds (ADR-0052).
   - Motion sensor (`NeonTagMotion`; iPhone without compass). The app asks before it shares movement (ADR-0050). Nothing is sent without a yes.
   - Tested: a match of the app's own code against a second phone through the real server in a public place, with pretended camera, sensors and drawing.
-    **Not proven:** nothing has run on a phone. To try: names and hits at 3 to 10 m; hold FIRE and tap RELOAD with the other hand; both landscape directions; notch side; delay of sound and vibration;
-    a call during a match; turning (drones stay in place); screen reader.
+  - Edge gestures of the system do not start under the thumbs while playing (`NeonTagEdges`, ADR-0053).
+  - **Not proven:** nothing has run on a phone. **Owner:** go through the short list in `docs/phone-test.md` with two phones, write the answers into #80.
 - **#100 new name Light Ops: built (2026-12-29), waits for the owner's approval.** Every text players see, the app ID `com.lightops.app` on both
   platforms, and `lightops-<version>.apk`. Internal names stay (ADR-0045). For Android it is a new app: the next release tells people with v1.0.1 to
   install Light Ops, then remove the old app. Installed web apps go on at the same address with their data. To check on phones: v1.0.1 and Light Ops

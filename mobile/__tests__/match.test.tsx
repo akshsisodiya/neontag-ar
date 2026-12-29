@@ -9,8 +9,9 @@ import type { ClientMessage, DetectedPose, GameSettings, MatchResults, PlayerSta
 import { DEFAULT_SETTINGS } from '../src/logic';
 import { FakeSocket, player, room } from './helpers/fakeServer';
 import { fake as drawing } from './helpers/fakeSkia';
-import { NeonTagMotion, NeonTagStorage, NeonTagVision as vision, buzzes, sounds } from './helpers/nativeModules';
-import { appState, get, hardwareBack, has, held, layOut, lift, part, press, run, setUp, startApp, tearDown, touch, wait, words } from './helpers/phone';
+import { NeonTagMotion, NeonTagStorage, NeonTagVision as vision, buzzes, edges, sounds } from './helpers/nativeModules';
+import { StyleSheet, type ViewStyle } from 'react-native';
+import { appState, get, hardwareBack, has, held, layOut, lift, part, press, run, setUp, startApp, tearDown, touch, tree, wait, words } from './helpers/phone';
 
 const NATIVE = 5000;
 let people: DetectedPose[];
@@ -131,7 +132,8 @@ it('public place: asks "Anna?", YES does not shoot, X takes the name back, and n
   await match({ place: 'public' });
   people = [person(0.5, OUTFIT.anna)];
   await play(2500);
-  expect(words()).toContain('Anna?');
+  expect(part('hud-ask').props.accessibilityLabel).toBe('Is this Anna?');
+  expect(words()).toContain('Anna ? ');
   expect(words()).toContain('YES');
   expect(picture()).not.toContain('ANNA');
   expect(part('hud-dismiss').props.accessibilityLabel).toBe('Not Anna');
@@ -139,7 +141,8 @@ it('public place: asks "Anna?", YES does not shoot, X takes the name back, and n
   await play(500);
   expect(shots()).toEqual([]);
   expect(picture()).toContain('ANNA');
-  expect(words()).not.toContain('Anna?');
+  expect(part('hud-ask').props.accessibilityLabel).toBe('Anna');
+  expect(words()).not.toContain('? ');
   await tap('hud-fire');
   await play(200);
   expect(shots()).toMatchObject([{ hit: { targetId: 'anna' } }]);
@@ -190,6 +193,21 @@ describe('movement', () => {
     await tap('hud-menu');
     expect(has('menu-movement')).toBe(false);
   });
+});
+
+it('the edges of the screen belong to the game only while nothing covers it', async () => {
+  await countdown({ place: 'public' }, null);
+  expect([has('dialog'), edges.places]).toEqual([true, []]);
+  await press('dialog-cancel');
+  expect(edges.places).toHaveLength(12);
+  await tap('hud-menu');
+  expect(edges.places).toEqual([]);
+  await press('menu-resume');
+  expect(edges.places).toHaveLength(12);
+  await tap('hud-menu');
+  await press('menu-leave');
+  await press('dialog-ok');
+  expect(edges.places).toEqual([]);
 });
 
 it('the menu blocks shots but not the match; back opens it, and leaving is asked', async () => {
@@ -307,7 +325,7 @@ describe('the end', () => {
     expect(FakeSocket.last.requests).toContainEqual({ t: 'end' });
     await update({ phase: 'ended', phaseEndsAt: null, results: results('me') });
     expect(has('screen-results')).toBe(true);
-    for (const text of ['You win!', 'Ended by the host', 'Victory · 1st of 2', 'Me (you)', '125', '50%']) expect(words()).toContain(text);
+    for (const text of ['You win!', 'Ended by the host', 'Victory · 1st of 2', 'Me you ', '125', '50%']) expect(words()).toContain(text);
     expect(vision.detecting).toBe(false);
     await wait(500);
     await update({});
@@ -317,6 +335,28 @@ describe('the end', () => {
     expect(get('results-lobby').props.disabled).toBe(true);
     await update({ phase: 'lobby' });
     expect(has('screen-lobby')).toBe(true);
+  });
+
+  it('has room for long names in the table, on small phones too', async () => {
+    await match({ place: 'private' });
+    await update({ phase: 'ended', phaseEndsAt: null, results: results('me') });
+    const style = (n: { props: Record<string, unknown> }): ViewStyle => StyleSheet.flatten(n.props.style as ViewStyle) ?? {};
+    const num = (v: unknown): number => (typeof v === 'number' ? v : 0);
+    const row = tree.root.findAll((n) => n.props.testID === 'results-row' && typeof n.type === 'string')[0];
+    const cells = row.children as Array<typeof row>;
+    const host = (n: typeof row): typeof row => (typeof n.type === 'string' ? n : host(n.children[0] as typeof row));
+    let taken = num(style(row).gap) * (cells.length - 1);
+    for (const c of cells) taken += num(style(host(c)).width);
+    // Everything around the row, up to the screen. Beside it there is nothing.
+    for (let n = row.parent; n; n = n.parent) {
+      if (typeof n.type !== 'string') continue;
+      const s = { ...style(n), ...style({ props: { style: n.props.contentContainerStyle } }) };
+      expect(s.flexDirection).not.toBe('row');
+      taken += 2 * (num(s.paddingHorizontal) || num(s.padding)) + 2 * num(s.borderWidth);
+    }
+    expect(taken).toBeGreaterThan(200);
+    // 16 letters need up to 140, "you" 30 more.
+    for (const width of [568, 667]) expect(width - taken).toBeGreaterThan(180);
   });
 
   it('a guest waits for the host, whoever that is now; an open question is gone', async () => {

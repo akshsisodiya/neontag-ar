@@ -140,6 +140,20 @@ it('draws drones, the bonus target, pointers at the edge and the scope', () => {
   expect(draw([], { zoom: 1.5 }).texts).toEqual(['×1.5']);
 });
 
+it.each([0.25, 0.5, 1, 1.6])('a plate that fades keeps within its own layer, person of size %d', (size) => {
+  // fakeSkia throws when something is drawn outside.
+  const b = body(0.5, size);
+  const states = [{}, { special: 'nova' as const, shield: { frac: 1, timeFrac: 1 } }, { alive: false, health: 0, respawnInMs: 12_000 }, { relation: 'ally' as const }, { protected: true }, { name: 'Maximilian Weber' }];
+  for (const aimed of [false, true]) {
+    for (const state of states) {
+      for (let i = 0; i < 4; i++) {
+        now += 60;
+        expect(draw([target({ body: b, aimed, label: label({ confidence: 0.2, ...state }) })], { crosshair: 'enemy' }).texts.length).toBeGreaterThan(0);
+      }
+    }
+  }
+});
+
 it('stays within its limits over 10 000 frames of heavy fighting, and frees everything', () => {
   let most = 0;
   const people = [0.2, 0.35, 0.5, 0.65, 0.8].map((x) => body(x));

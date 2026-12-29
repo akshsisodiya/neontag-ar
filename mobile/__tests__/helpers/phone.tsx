@@ -52,9 +52,11 @@ export const middle = (id: string): { pageX: number; pageY: number } => {
   const s = StyleSheet.flatten<ViewStyle>(part(id).props.style as ViewStyle) as unknown as { left: number; top: number; width: number; height: number };
   return { pageX: s.left + s.width / 2, pageY: s.top + s.height / 2 };
 };
-/** Fingers on the glass. As on Android, the events of every finger arrive at one view. */
+/** Fingers on the glass. The events of every finger arrive at one view, because no touch can go to a view inside it. */
 let down: Map<number, { identifier: number; pageX: number; pageY: number }>;
 export const touch = (finger: number, id: string): Promise<void> => {
+  // Otherwise a finger on a button that goes away would never be reported as lifted.
+  expect(part('hud').props.pointerEvents).toBe('box-only');
   const t = { identifier: finger, ...middle(id) };
   down.set(finger, t);
   return run(() => (get('hud').props.onTouchStart as (e: unknown) => void)({ nativeEvent: { changedTouches: [t], touches: [...down.values()] } }));

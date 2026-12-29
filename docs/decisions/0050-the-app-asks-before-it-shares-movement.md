@@ -1,5 +1,5 @@
 # ADR-0050: The native app asks by itself before it shares movement
-- Status: Accepted
+- Status: Accepted; when a player without an answer is asked: changed by ADR-0052
 - Date: 2026-12-29
 - Decided by: engineering (#79, #98), under the owner's decision that a public place is the default (ADR-0044)
 

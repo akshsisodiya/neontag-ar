@@ -118,14 +118,14 @@ export class Pen {
     label.paragraph.paint(this.on, x, y - label.h / 2);
   }
 
-  /** What `draw` draws, as a whole at this opacity. */
-  faded(alpha: number, draw: () => void): void {
+  /** What `draw` draws, as a whole at this opacity. It must stay between (x0, y0) and (x1, y1): without them the layer is as large as the screen. */
+  faded(alpha: number, x0: number, y0: number, x1: number, y1: number, draw: () => void): void {
     if (alpha >= 0.99) {
       draw();
       return;
     }
     this.layerPaint.setAlphaf(alpha);
-    this.on.saveLayer(this.layerPaint);
+    this.on.saveLayer(this.layerPaint, this.box(x0, y0, x1 - x0, y1 - y0));
     draw();
     this.on.restore();
   }

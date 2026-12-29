@@ -12,7 +12,8 @@ Practice (ADR-0051) showed that the shared engine, the simple drawing and the HU
 - **People have to be recognised again after every new camera stream**, as on the web.
 - **Back opens the menu**, it never leaves. Leaving and ending the match for everyone are asked first. An open question goes away when the match ends.
 - **The movement question also comes at the start of the match** when it has no answer yet: players who join late or were not ready never saw it in the lobby. Until the answer they can be tagged, but not
-  shoot. The menu shows the answer and changes it at once.
+  shoot. The menu shows the answer and changes it at once. This changes ADR-0050, which kept the question out of the match because it covers the picture at a bad moment. Without it such players would share nothing
+  for a whole match without knowing why, and everybody else would have to confirm them by tap. One question once is the smaller harm.
 - **Sounds are files made from the web app's recipes** (`npm run sounds`), in the repository and in both apps. A small native module plays them (`SoundPool`, `AVAudioPlayer`).
 - **Sound is a guest on the phone:** it mixes with music of other apps, follows the silent switch of an iPhone, and stops in the background.
 

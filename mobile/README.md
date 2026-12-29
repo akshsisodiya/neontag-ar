@@ -7,7 +7,7 @@ The native app: React Native 0.89.1, Hermes, new architecture, TypeScript strict
   [ADR-0040](../docs/decisions/0040-react-native-for-the-native-apps.md),
   [ADR-0041](../docs/decisions/0041-own-vision-module-and-logic-reuse.md).
 - What it can do today: name, create or join a room, lobby, outfit scan, AR check, settings, practice against drones, and full matches together
-  with web players. No match has been played on a real phone yet.
+  with web players. No match has been played on a real phone yet: the list for that is `docs/phone-test.md`.
 
 The app ID is `com.lightops.app`. The Xcode project, modules and Kotlin packages are still called `NeonTag` / `com.neontag.*`
 ([ADR-0045](../docs/decisions/0045-light-ops-name.md)). A development build made before the rename (`com.neontag.ar`) stays on the phone as a

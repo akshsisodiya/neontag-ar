@@ -16,7 +16,7 @@ Code: https://github.com/akshsisodiya/neontag-ar (default branch `main`; new wor
    owner action is an issue. Follow "Working from GitHub issues" below; if the owner named an issue, take it.
 3. Before changing behaviour, read the relevant section of **`SPEC.md`** (module contracts) and the ADRs in
    **`docs/decisions/`** (why things are the way they are). Proposals for upcoming work: **`docs/design/`**.
-   Product requirements: **`docs/REQUIREMENTS.md`**. Deployment: **`docs/deployment.md`**. Android releases: **`docs/release.md`**. iPhone (TestFlight): **`docs/testflight.md`**.
+   Product requirements: **`docs/REQUIREMENTS.md`**. Deployment: **`docs/deployment.md`**. Android releases: **`docs/release.md`**. iPhone (TestFlight): **`docs/testflight.md`**. Test on real phones: **`docs/phone-test.md`**.
 4. Set up and check the baseline:
    ```bash
    npm install            # postinstall downloads the pose models + copies the MediaPipe WASM (needs internet)

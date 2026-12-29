@@ -27,7 +27,7 @@ it('works without a connection, shows drones and never looks for people', async 
   await openPractice();
   expect(FakeSocket.last.readyState).toBe(0);
   expect(has('hud')).toBe(true);
-  expect(words()).toContain('HITS 0   KILLS 0   ACC 0%');
+  expect(words()).toContain('HITS 0   KILLS 0 ACCURACY 0%');
   await wait(3000);
   expect(drawing.shown.length).toBeGreaterThan(100);
   expect(drawing.shown.some((s) => s.commands.some((c) => /^text (LOCKED · )?[A-Z]/.test(c)))).toBe(true);

@@ -344,7 +344,7 @@ export class AppController {
     };
     this.dialog = {
       title: 'Share your movement?',
-      text: `${MOTION_WHY} Without it the others confirm you with a tap. You can change this in Settings.`,
+      text: `${MOTION_WHY} Without it the others confirm you with a tap. You can change this at any time in the match menu or in Settings.`,
       okLabel: 'Allow',
       cancelLabel: 'Don’t allow',
       onOk: answer(true),

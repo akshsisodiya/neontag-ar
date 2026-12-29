@@ -56,7 +56,7 @@ export function PracticeScreen() {
         {playing && session ? (
           <>
             <GameCanvas createPainter={session.createPainter} onError={onDrawError} testID="match-drawing" />
-            <MatchHudView session={session} w={size.w} h={size.h} insets={insets} leftHanded={services.settings.leftHanded} onMenu={openMenu} />
+            <MatchHudView session={session} w={size.w} h={size.h} insets={insets} leftHanded={services.settings.leftHanded} open={!menu} onMenu={openMenu} />
           </>
         ) : (
           <SafeAreaView style={styles.waiting}>

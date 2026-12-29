@@ -1,6 +1,7 @@
 // The fingers on the HUD. The buttons cannot take touches themselves: on Android every finger's events go to the view that the first
 // finger is on, so RELOAD would hear nothing while FIRE is held (React Native's JSTouchDispatcher). Therefore one view under all buttons
-// takes everything and the place of each finger decides.
+// takes everything and the place of each finger decides. It has to be `box-only`: a touch belongs to the innermost view under the finger, and
+// when that one goes away (X after a tap), React Native never reports the finger's end.
 
 import type { NativeTouchEvent } from 'react-native';
 import type { ButtonId, ControlId, HudLayout, Rect } from './layout';
@@ -30,8 +31,8 @@ export class TouchPad {
     // A finger whose end was never reported.
     for (const id of [...this.fingers.keys()]) if (!touches.some((t) => t.identifier === id)) this.lift(id);
     for (const t of changedTouches) {
-      // iOS reports the fingers of one moment once per view under them.
-      if (this.fingers.has(t.identifier)) continue;
+      // Numbers are used again. A finger that comes with a known one is new, and the end of the old one got lost.
+      this.lift(t.identifier);
       const control = this.at(t.pageX, t.pageY);
       if (!control) continue;
       const held = this.fireHeld;

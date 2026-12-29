@@ -26,4 +26,7 @@ export const NeonTagSound = {
   play: (name: string): void => void sounds.push(name),
   stopAll: (): void => void sounds.push('stopAll'),
 };
+/** Where swipes belong to the game: x, y, width, height, ... */
+export const edges: { places: number[] } = { places: [] };
+export const NeonTagEdges = { protect: (places: number[]): void => void (edges.places = places) };
 export const NeonTagCameraPreview = 'NeonTagCameraPreview';
