@@ -76,6 +76,8 @@ handoff's docs.
   play a match yet. Android builds and was seen running on a slow emulator; pose detection has not run on any phone. The
   *Mobile* workflow is green on GitHub, including the first Xcode build (simulator). The rest of the native work is issues #79 to #90 (#79 match
   screen, #90 `Podfile.lock`).
+- **#79 match in the native app: step 1 of 10 built (2026-12-29), the drawing library** (react-native-skia, ADR-0048), on `claude/issue-79-drawing`. A match cannot be
+  played yet. **Go or no-go:** the *Android* and *iOS* jobs of the pull request. The APK grows from 88.7 to 113.1 MB. On phones: AR check → *Drawing test*, note the numbers.
 - **#4 rejoin after a relaunch: merged (2026-12-23).** An installed app that was closed or killed takes its slot
   back within 60 s; a second window leaves a playing one alone (ADR-0039). Branch `claude/issue-4-resume-session`. To check on
   phones: swipe the installed app away during a match and open it again (Android and iPhone).

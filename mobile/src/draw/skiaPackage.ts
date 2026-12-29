@@ -1,0 +1,14 @@
+// The parts of react-native-skia that the app uses, by their paths inside the package (ADR-0048). The package's own index would add its
+// React renderer, its animation helpers and their dependencies: about 0.4 MB more bytecode, all of it run at the first import and none of
+// it needed. The version in package.json is exact, because these paths can change in any release; bundling fails when one is gone.
+//
+// `require`, because the paths lead to the library's TypeScript sources: an import would check them with our compiler settings.
+
+type Package = typeof import('react-native-skia');
+
+// First: it installs the native part, which the others read while they load. It throws when the app was built without the library.
+require('react-native-skia/src/skia/NativeSetup');
+
+export const { Skia } = require('react-native-skia/src/skia/Skia') as Pick<Package, 'Skia'>;
+export const { SkiaPictureView } = require('react-native-skia/src/views/SkiaPictureView') as Pick<Package, 'SkiaPictureView'>;
+export const { PaintStyle, FontWeight } = require('react-native-skia/src/skia/types') as Pick<Package, 'PaintStyle' | 'FontWeight'>;

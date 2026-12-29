@@ -14,6 +14,17 @@ to ADRs / designs for details.
 - Found, was there before: on a busy computer `practice-bonus.spec.ts` can fail with "the first press did not claim it". Practice counts as ready while "Starting AR" still covers FIRE.
 - Not proven: anything on a real phone. Next: drawing, HUD and sound of the native app behind the ports.
 
+## 2026-12-29 (#79 step 1: drawing library of the native app)
+- react-native-skia 2.15.7, name and origin checked on npm (the project left the `@shopify` name). `mobile/src/draw/`: transparent `GameCanvas` without React per frame.
+  AR check has a *Drawing test*. ADR-0048 with sizes and what is not proven.
+- Only four parts of the package are loaded: the whole one brings an own React renderer and six times the bytecode.
+- Checks: mobile typecheck, Jest, both JavaScript bundles, `pod install`, Android release and debug APK, Kotlin tests and lint, against React Native built from source.
+- Not proven: the iOS build, any run on a phone, frame rate.
+- Review: the drawing would have failed on every phone, because a native `ParagraphBuilder` has no `dispose()`; the tests did not see it, now they do. Licence notices of
+  Skia and the libraries inside it are in the app, linked in the release text and checked before a release.
+  Checks after the review: 1270 unit tests, 62 Jest tests, 32 E2E tests, both bundles. The APK was not built again and `pod install` was not run again.
+- Next: the GitHub builds decide; then step 2 and 3 (one match engine for web and app) and the native motion sensor.
+
 ## 2026-12-29 (#100 the game is called Light Ops)
 - The owner chose the name and created the App Store entry "Light Ops: AR Laser Tag" with the ID `com.lightops.app`. ADR-0045.
 - Changed: every text a player can read (web app, installed app name, offline page, native app, share texts, movement test page, server banner), the word

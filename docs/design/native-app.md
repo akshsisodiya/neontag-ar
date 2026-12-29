@@ -50,6 +50,21 @@ Not part of this base: match HUD, weapons and effects, sound, store setup (issue
 - The screen stays on while the app is in front (`MainActivity.kt`, `SceneDelegate.swift`): a sleeping phone loses its connection.
 - A native player in a running match is a target that cannot shoot; the lobby and the match screen say so.
 
+## Drawing
+
+Decision and measurements: ADR-0048. `src/draw/` draws over the camera in every frame, without React.
+
+- `GameCanvas.tsx`: a transparent view that never takes touches. It calls a `Painter` once per frame with a canvas, the size in dp and the time, and shows the
+  result. `createPainter` makes the paints and texts, `dispose` frees them. An error stops the drawing and goes to `onError`; it never ends the app.
+- `skia.ts` and `skiaPackage.ts`: the only files that know the library. Take types and functions from `skia.ts`; add a missing part of the library in `skiaPackage.ts`.
+- `testLoad.ts` and `frameStats.ts`: the *Drawing test* of the AR check screen. The frame rate is that of the JS thread; the graphics chip is not measured.
+- In a `Painter`: make paints, texts and rectangles once and change them, use paragraphs for names (they find letters of other fonts), free what you make,
+  also when `createPainter` fails half-way.
+- `dispose()` is not on every native object, although the types and the WebAssembly version have it: a `ParagraphBuilder` does not have it on phones, and the call
+  throws there. Before calling it on a new kind of object, look for `installCommon` in its class in the package's `cpp/api` and add it to `drawPixels.test.ts`.
+- Licence texts of the library and of everything built into it: `modules/neontag-native/notices/`, packed into both apps. Check them with every new version.
+- Tests: `__tests__/helpers/fakeSkia.ts` counts native objects that nobody freed; `helpers/realSkia.ts` draws with the real Skia as WebAssembly, without fonts.
+
 ## Reuse map
 
 `mobile/src/logic/index.ts` is this map in code. App code imports game logic only from there.
@@ -177,6 +192,9 @@ Built and checked in a cloud session without a Mac, a phone or hardware emulatio
   and, after another start, a Home screen that did not react to two taps while the system reported pause and redraw timeouts.
 - **iOS:** the Swift logic passes 32 tests on Linux; the rest was only type-checked against hand-written stand-ins for Apple's frameworks. The first
   Xcode build, unsigned for the simulator, passed in CI on 2026-12-23 (pull request #78); the app has not run on an iPhone.
+
+- **Drawing library (2026-12-29, ADR-0048):** the release APK with it builds here for both ARM types against React Native built from source, and `pod install` works.
+  The iOS build and every run on a phone are open.
 
 ## Known gaps
 

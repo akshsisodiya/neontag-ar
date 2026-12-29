@@ -51,6 +51,7 @@ product owner's decision (see the open-decisions table in `docs/STATUS.md` and t
 | [0043](0043-hidden-movement-test-page.md) | Hidden movement test page on the live server: separate build, own relay without storage, removed after the decision in #91 | Accepted (temporary) |
 | [0044](0044-names-in-a-public-place.md) | In a public place a name needs the phone's movement or a tap | Accepted (beta) |
 | [0045](0045-light-ops-name.md) | The game is called Light Ops, app ID `com.lightops.app`; internal names keep `neontag` | Accepted |
+| [0048](0048-drawing-with-react-native-skia.md) | Match graphics of the native app are drawn with react-native-skia, one picture per frame, without React | Accepted if both GitHub builds pass; speed not measured |
 | [0049](0049-one-match-engine-for-web-and-native.md) | One match engine for the web page and the native app | Accepted |
 
 ## Template

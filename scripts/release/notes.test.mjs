@@ -1,5 +1,6 @@
+import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { changeFromCommit, collectChanges, plain, releaseNotes } from './notes.mjs';
+import { NOTICES, changeFromCommit, collectChanges, plain, releaseNotes } from './notes.mjs';
 
 const metadata = {
   tag: 'v1.0.7', versionName: '1.0.7', versionCode: 7, commit: 'a'.repeat(40), minSdk: 28,
@@ -54,6 +55,8 @@ describe('releaseNotes', () => {
     expect(text).not.toContain('undefined');
     expect(text).toContain('updated in place');
     expect(text).not.toContain('Uninstall it first');
+    expect(text).toContain(`https://github.com/o/r/blob/${metadata.commit}/${NOTICES}`);
+    expect(existsSync(NOTICES)).toBe(true);
   });
 
   it('tells testers to uninstall first when the key changed', () => {
