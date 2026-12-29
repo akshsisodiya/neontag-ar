@@ -293,5 +293,5 @@ const styles = StyleSheet.create({
   toastArea: { position: 'absolute', top: 0, left: 0, right: 0, alignItems: 'center' },
   toast: { marginTop: 8, marginHorizontal: 16, maxWidth: 520, paddingHorizontal: 16, paddingVertical: 10, borderRadius: radius.md, borderWidth: 1, backgroundColor: color.raise },
   scrim: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0, 0, 0, 0.6)', alignItems: 'center', justifyContent: 'center', padding: 16 },
-  dialog: { width: '100%', maxWidth: 380 },
+  dialog: { width: '100%', maxWidth: 460 },
 });

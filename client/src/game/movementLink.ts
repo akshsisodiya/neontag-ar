@@ -6,7 +6,7 @@
 
 import type { ClockSync } from '../ar/clockSync';
 import { MovementEvidence } from '../ar/movement';
-import { Batcher, HealthCheck, PhoneMotion, type CompassEvents } from '../ar/phoneMotion';
+import { Batcher, HealthCheck, PhoneMotion, type AbsoluteRotations, type CompassEvents } from '../ar/phoneMotion';
 import type { DetectionFrame, MotionSensorApi, Track } from '../types';
 import type { PlayerMotion } from '../../../shared/protocol';
 import type { MotionBatch } from '../../../shared/motionWire';
@@ -37,7 +37,7 @@ export class MovementLink {
   }
 
   /** Listens for the compass; returns how to stop. */
-  listen(target: CompassEvents): () => void {
+  listen(target: CompassEvents | AbsoluteRotations): () => void {
     return this.phone.listen(target);
   }
 

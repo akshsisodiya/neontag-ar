@@ -56,11 +56,13 @@ handoff's docs.
   HUD, outfit scan, every canvas effect, the app icons and theme colour; Inter / Inter Tight are bundled and
   precached. Branch `claude/issue-57-ui-refresh`; E2E screenshots in `docs/screenshots/` are regenerated.
   The owner saw it on a phone and likes it; measurements on real phones stay with #8 / #20.
-- **#79 match in the native app: steps 1 to 3 of 10 built (2026-12-29), together on `claude/issue-79-match`** with the server limits (#5) and TestFlight (#89). The app cannot play a match yet.
+- **#79 match in the native app: steps 1 to 4 and 7 of 10 built (2026-12-29), 1 to 3 together on `claude/issue-79-match`** with the server limits (#5) and TestFlight (#89). The app cannot play a match yet.
   - Drawing library react-native-skia (ADR-0048). **Go or no-go:** the *Android* and *iOS* jobs of the pull request. The APK grows from 88.7 to 113.1 MB. On phones: AR check → *Drawing test*,
     note the numbers.
   - The match runs in `MatchEngine`, without a browser; `GameController` is the browser shell (ADR-0049). Nothing changes for players of the web app.
-  - Next: motion sensor, drawing, HUD and sound of the app behind `matchPorts.ts`, then practice, lobby and the match screen.
+  - Motion sensor for Android and iPhone, and in the lobby the place, the question about sharing movement and the server clock (`claude/issue-79-motion`, ADR-0050). The app does not send movement
+    before the match screen exists. **On phones:** AR check → does *Turn* rise when you turn to the right, holding the phone either way?
+  - Next: drawing, HUD and sound of the app behind `matchPorts.ts`, then practice and the match screen.
 - **#100 new name Light Ops: built (2026-12-29), waits for the owner's approval.** Every text players see, the app ID `com.lightops.app` on both
   platforms, and `lightops-<version>.apk`. Internal names stay (ADR-0045). For Android it is a new app: the next release tells people with v1.0.1 to
   install Light Ops, then remove the old app. Installed web apps go on at the same address with their data. To check on phones: v1.0.1 and Light Ops
@@ -73,7 +75,7 @@ handoff's docs.
   **Not proven:** signing and upload have never run. The Release archive for iPhones is built for the first time by the pull request.
   Still open in #89: Play internal testing, screenshots, app size, update notice in store builds.
 - **#91 who is a player: built for a beta (2026-12-24), ADR-0044.** The owner decided not to wait for Test A. New room setting *Place*: in a public place (default) a name needs the
-  movement of that player's phone or a tap on "Anna?"; "Only players here" is the old behaviour. Web app and server; players of the native app are confirmed by tap, and rooms it hosts are always public.
+  movement of that player's phone or a tap on "Anna?"; "Only players here" is the old behaviour. Web app and server; players of the native app are confirmed by tap until it has a match screen.
   **Nothing is proven on real phones**: the limits come from simulations, a two-phone try of the test page looked good by eye only. What beta players should know and report:
   README → "Beta: playing in a public place". To switch the default back: ADR-0044 → "Switching back".
   **Owner:** collect the reports. Open: may a name confirmed by tap survive a close crossing when the two wear clearly different outfits?

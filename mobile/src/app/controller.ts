@@ -4,6 +4,7 @@
 import {
   friendlyError,
   isValidRoomCode,
+  MOTION_WHY,
   leftMessage,
   loadSavedSignature,
   normalizeRoomCode,
@@ -42,6 +43,8 @@ export interface Dialog {
   okLabel: string;
   cancelLabel: string;
   onOk(): void;
+  /** The cancel button. The back button closes the dialog without an answer. */
+  onCancel?(): void;
 }
 
 /** A create / join that could not be sent for this long (no connection) is given up. The public server sleeps when nobody
@@ -201,6 +204,12 @@ export class AppController {
     d?.onOk();
   }
 
+  cancelDialog(): void {
+    const d = this.dialog;
+    this.closeDialog();
+    d?.onCancel?.();
+  }
+
   closeDialog(): void {
     this.dialog = null;
     this.changed();
@@ -272,6 +281,37 @@ export class AppController {
 
   saveName(name: string): void {
     this.services.saveSettings({ name });
+    this.changed();
+  }
+
+  /** The player's answer: may the others get the movement of this phone during a match in a public place? */
+  setMovement(shared: boolean): void {
+    this.services.motionAnswer.save(shared);
+    this.changed();
+  }
+
+  /**
+   * Public place and never answered: asks first, then goes on with either answer. The phone itself does not ask for these sensors, so
+   * nothing may be sent before this question got a yes (ADR-0050).
+   */
+  afterMovementQuestion(next: () => void): void {
+    const { store, motion } = this.services;
+    if (store.room?.settings.place !== 'public' || motion.permission !== 'unknown') {
+      next();
+      return;
+    }
+    const answer = (shared: boolean) => (): void => {
+      this.setMovement(shared);
+      next();
+    };
+    this.dialog = {
+      title: 'Share your movement?',
+      text: `${MOTION_WHY} Without it the others confirm you with a tap. You can change this in Settings.`,
+      okLabel: 'Allow',
+      cancelLabel: 'Don’t allow',
+      onOk: answer(true),
+      onCancel: answer(false),
+    };
     this.changed();
   }
 

@@ -114,6 +114,7 @@ TestFlight → **Test Information**:
 
 **What to Test** (per build)
 > 1. AR check: does the skeleton sit on the person, with the back and with the front camera? Try both ways of holding the phone sideways.
+>    Turn to the right: does the number after "Turn" go up, in both ways of holding the phone?
 > 2. Outfit scan: does it finish? Is the colour right?
 > 3. Lobby: create a room and join it from another phone. Are both players shown?
 > 4. Leave the app and come back. Turn the phone. Take a call.
@@ -140,14 +141,19 @@ the same; change both together.
 
 | Data type | Used for | Linked to the user | Tracking | Why |
 |---|---|---|---|---|
-| Gameplay Content | App Functionality | No | No | A room with player name, outfit colours and scores. Apple asks every app with multiplayer games to name it |
+| Gameplay Content | App Functionality | No | No | A room with player name, outfit colours, scores and, in a public place after a yes, the movement of the phone. Apple asks every app with multiplayer games to name it |
 | Performance Data | Analytics | No | No | MediaPipe, Google's library that finds people, tells Google how fast it runs |
 | Other Usage Data | Analytics | No | No | MediaPipe tells Google how often it is used, with its version and the app's |
 
 - **Apple's word "collect"** means: data leaves the phone and we *or the makers of libraries in the app* can read it for longer than the request
   needs. Our own server holds a room in memory and forgets it (page `/privacy`, checked in the code). By that rule alone our part would not count,
   but Apple's page also says: "Your app includes game saves, multiplayer matching, or gameplay logic: Declare Gameplay Content". So we do.
-- **Not collected:** photos or videos (the picture stays on the phone), location, contacts. *Movement* is only sent by the web app, not by this one.
+- **Not collected:** photos or videos (the picture stays on the phone), location, contacts.
+- **Movement of the phone** (turn, tilt, roll; no compass on iPhones): sent only in a match in a public place and only after the player said yes to the app's own question
+  (ADR-0050). It goes to the players in the room; the server passes it on and keeps nothing, so by Apple's rule it is not "collected". It is part of the
+  multiplayer game, which we declare as Gameplay Content anyway.
+- **`NSMotionUsageDescription`:** Apple's page about this text does not name the sensor we use (`CMMotionManager`), so iOS most likely shows no question. The text is in the app
+  in case Apple wants one.
 - **Player name:** a typed name is a screen name, which Apple lists under *User ID*. We do not declare that type: the server holds the name in memory while the
   room is open and forgets it with the room, so by Apple's rule it is not "collected". If you prefer the careful answer, declare *User ID* (App Functionality) in
   three places together: `PrivacyInfo.xcprivacy`, the table above, and `COLLECTED` in `scripts/testflight/verify.mjs`.

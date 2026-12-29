@@ -55,6 +55,7 @@ product owner's decision (see the open-decisions table in `docs/STATUS.md` and t
 | [0047](0047-testflight-builds-by-hand.md) | TestFlight builds started by hand, built unsigned and signed in Apple's cloud in a separate job; iPhone only; privacy and support pages | Accepted; signing not proven yet |
 | [0048](0048-drawing-with-react-native-skia.md) | Match graphics of the native app are drawn with react-native-skia, one picture per frame, without React | Accepted if both GitHub builds pass; speed not measured |
 | [0049](0049-one-match-engine-for-web-and-native.md) | One match engine for the web page and the native app | Accepted |
+| [0050](0050-the-app-asks-before-it-shares-movement.md) | The native app asks by itself before it shares movement | Accepted |
 
 ## Template
 ```markdown

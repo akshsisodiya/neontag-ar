@@ -46,7 +46,7 @@ function Shell() {
         importantForAccessibility={dialog ? 'no-hide-descendants' : 'auto'}>
         <CurrentScreen />
       </View>
-      {dialog ? <DialogView dialog={dialog} onOk={() => app.confirmDialog()} onCancel={() => app.closeDialog()} /> : null}
+      {dialog ? <DialogView dialog={dialog} onOk={() => app.confirmDialog()} onCancel={() => app.cancelDialog()} /> : null}
       {toast ? <ToastView toast={toast} /> : null}
     </>
   );

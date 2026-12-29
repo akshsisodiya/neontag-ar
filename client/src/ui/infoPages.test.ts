@@ -86,10 +86,17 @@ describe('what the privacy page says', () => {
     expect(pages.privacy).toContain('a short code instead of the address');
   });
 
-  it('is still true for movement: only a phone that has a question can say no', () => {
+  it('is still true for movement: the apps need a yes, in browsers only a phone that has a question can say no', () => {
     const refused = (permission: 'denied' | 'not_needed'): boolean =>
       motionRefused({ motion: { permission }, settings: { motionRefused: true } } as Parameters<typeof motionRefused>[0]);
     expect([refused('denied'), refused('not_needed')]).toEqual([true, false]);
+    const app = (permission: 'unknown' | 'denied' | 'granted'): boolean =>
+      motionRefused({ motion: { permission, askedByGame: true }, settings: { motionRefused: false } } as Parameters<typeof motionRefused>[0]);
+    expect([app('unknown'), app('denied'), app('granted')]).toEqual([true, true, false]);
+    expect(pages.privacy).toContain('The Android and iPhone apps ask you first: without a yes it is not sent');
+    // The iPhone side only ever adds readings without north. When it gets a compass, change the page.
+    expect(read('mobile/modules/neontag-native/ios/MotionController.swift')).not.toContain('.absolute');
+    expect(pages.privacy).toContain('The iPhone app sends no compass direction');
     expect(pages.privacy).toContain('if you say no, it is not sent');
     expect(pages.privacy).toContain('it is sent without a question');
     expect(pages.privacy).toContain(`sets <em>Place</em> to "${placeLabel('private')}"`);
