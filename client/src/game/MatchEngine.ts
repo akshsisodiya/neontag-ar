@@ -1304,7 +1304,7 @@ export class MatchEngine {
     } else if (now < this.goUntil) {
       text = 'GO';
     }
-    const motion = this.place === 'public' ? this.p.motion.state : null;
+    const motion = this.place === 'public' && !this.p.movementRefused() ? this.p.motion.state : null;
     this.hud.setCountdown(text, motion === 'active' || motion === 'pending');
   }
 

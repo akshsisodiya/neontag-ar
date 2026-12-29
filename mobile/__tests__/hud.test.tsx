@@ -23,20 +23,24 @@ const SCREENS = [
   [1180, 820, NONE],
 ] as const;
 
-const rects = (l: HudLayout): Array<[string, Rect]> => [...Object.entries(l.controls), ['weapon', l.weapon], ['status', l.status], ['clock', l.clock], ['notices', l.notices]];
+const rects = (l: HudLayout): Array<[string, Rect]> => [...Object.entries(l.controls), ['weapon', l.weapon], ['status', l.status], ['clock', l.clock], ['notices', l.notices], ['hint', l.hint], ['ping', l.ping], ['feed', l.feed], ['ask', l.ask]];
+/** Texts without a touch of their own. */
+const LOW: Record<string, number> = { clock: 32, hint: 24, ask: 28 };
 
 describe.each(SCREENS)('HUD on %i x %i', (w, h, safe) => {
   it.each([false, true])('fits with left-handed %s: inside the safe area, nothing on something else, the middle free', (left) => {
     const all = rects(hudLayout(w, h, safe, left));
     for (const [name, r] of all) {
       expect({ name, ok: r.x >= safe.left && r.x + r.w <= w - safe.right && r.y >= safe.top && r.y + r.h <= h - safe.bottom }).toEqual({ name, ok: true });
-      expect({ name, big: r.w > 40 && r.h >= (name === 'clock' ? 32 : 40) }).toEqual({ name, big: true });
+      expect({ name, big: r.w > 40 && r.h >= (LOW[name] ?? 40) }).toEqual({ name, big: true });
       // The crosshair with its caption: 160 wide, from 40 above to 55 below the middle.
       const off = r.x >= w / 2 + 60 || r.x + r.w <= w / 2 - 60 || r.y >= h / 2 + 55 || r.y + r.h <= h / 2 - 40;
       expect({ name, off }).toEqual({ name, off: true });
     }
     for (const [i, [a, p]] of all.entries()) {
       for (const [b, q] of all.slice(i + 1)) {
+        // The hint belongs to the countdown of a match: there are no kills yet, and the motion chip is for practice.
+        if ((a === 'hint' && b === 'feed') || (a === 'motion' && b === 'hint')) continue;
         const apart = p.x + p.w <= q.x || q.x + q.w <= p.x || p.y + p.h <= q.y || q.y + q.h <= p.y;
         expect({ a, b, apart }).toEqual({ a, b, apart: true });
       }

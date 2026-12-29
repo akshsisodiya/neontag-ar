@@ -78,7 +78,7 @@ export * from '../../../client/src/game/bonusStage';
 export * from '../../../client/src/game/matchPorts';
 export * from '../../../client/src/game/MatchEngine';
 
-// Drawing without a canvas: colours, curves, nameplate numbers, places on a body. And which vibration belongs to what.
+// Drawing without a canvas: colours, curves, nameplate numbers, places on a body. Names of the sounds. And which vibration belongs to what.
 export { palette };
 export { healthColorCss } from '../../../client/src/fx/color';
 export { clamp, clamp01, easeOutCubic, easeOutQuad, heartbeatPulse, lerp, springStep, type Spring } from '../../../client/src/fx/easing';
@@ -86,6 +86,7 @@ export { anchorToScreen, plateScale } from '../../../client/src/fx/anchor';
 export * from '../../../client/src/fx/plate';
 export * from '../../../client/src/fx/aimState';
 export * from '../../../client/src/audio/Haptics';
+export * from '../../../client/src/audio/names';
 
 // Texts and routing.
 export * from '../../../client/src/ui/errors';

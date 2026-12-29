@@ -19,4 +19,11 @@ export const NeonTagStorage = {
 /** The patterns that were asked for. */
 export const buzzes: number[][] = [];
 export const NeonTagHaptics = { vibrate: (pattern: number[]): void => void buzzes.push(pattern) };
+/** The sounds that were asked for; 'stopAll' for silence. */
+export const sounds: string[] = [];
+export const NeonTagSound = {
+  prepare: (): void => undefined,
+  play: (name: string): void => void sounds.push(name),
+  stopAll: (): void => void sounds.push('stopAll'),
+};
 export const NeonTagCameraPreview = 'NeonTagCameraPreview';

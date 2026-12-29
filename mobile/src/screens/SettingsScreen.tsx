@@ -16,6 +16,11 @@ const MOVEMENT: ReadonlyArray<{ value: 'granted' | 'denied'; label: string }> = 
   { value: 'denied', label: 'Don’t allow' },
 ];
 
+const ON_OFF = [
+  { value: 'on', label: 'On' },
+  { value: 'off', label: 'Off' },
+] as const;
+
 const ADDRESS_HINT = __DEV__
   ? 'Enter an address like https://game.example.com or http://192.168.1.20:8787'
   : 'Enter a secure address like https://game.example.com';
@@ -50,6 +55,12 @@ export function SettingsScreen() {
                 testID="settings-movement"
               />
               <T variant="note">{MOTION_WHY}</T>
+            </Card>
+            <Card>
+              <T variant="kicker">Sound</T>
+              <Segmented label="Sound" options={ON_OFF} value={settings.muted ? 'off' : 'on'} onChange={(v) => app.setMuted(v === 'off')} testID="settings-sound" />
+              <T variant="kicker">Vibration</T>
+              <Segmented label="Vibration" options={ON_OFF} value={settings.haptics ? 'on' : 'off'} onChange={(v) => app.setHaptics(v === 'on')} testID="settings-haptics" />
             </Card>
             <Card>
               {version ? (

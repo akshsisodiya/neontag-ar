@@ -11,6 +11,7 @@
     "postinstall": "node scripts/fetch-assets.mjs",
     "assets": "node scripts/fetch-assets.mjs",
     "icons": "node scripts/make-icons.mjs",
+    "sounds": "node scripts/render-sounds.mjs",
     "dev": "node scripts/dev.mjs",
     "dev:server": "tsx watch server/index.ts",
     "dev:client": "vite",

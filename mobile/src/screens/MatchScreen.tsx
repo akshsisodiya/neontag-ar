@@ -1,73 +1,80 @@
-// Stands in for the match until the native HUD exists. The player stays in the room and sends nothing, so the match of
-// the web players goes on undisturbed. A host can still bring everybody back to the lobby after it.
+// An online match: the running one, then its results.
 
-import { useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
+import { StyleSheet, View, useWindowDimensions } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApp } from '../app/AppContext';
-import { formatClock, winnerBanner } from '../logic';
+import { useArSession } from '../app/useArSession';
+import { useMatch } from '../app/useMatch';
+import { GameCanvas } from '../draw/GameCanvas';
 import { color } from '../theme/tokens';
-import { Button, Card, Page, T } from '../ui/components';
+import { Message, SessionMessage } from '../ui/ArStage';
+import { Button } from '../ui/components';
+import { MatchHudView } from './match/MatchHudView';
+import { MenuSheet } from './match/MenuSheet';
+import { Picture } from './match/Picture';
+import { Results } from './match/Results';
 
 export function MatchScreen() {
-  const app = useApp();
-  const { store, conn } = app.services;
-  const { room } = store;
-  const [, tick] = useState(0);
-  const running = room !== null && room.phase !== 'ended';
-  useEffect(() => {
-    if (!running) return;
-    const timer = setInterval(() => tick((n) => n + 1), 500);
-    return () => clearInterval(timer);
-  }, [running]);
-
+  const { room } = useApp().services.store;
   if (!room) return null;
-  const leave = { label: 'Leave', onPress: () => app.askLeave() };
+  return room.phase === 'ended' ? <Results room={room} /> : <LiveMatch />;
+}
 
-  if (room.phase === 'ended') {
-    const banner = room.results
-      ? winnerBanner(room.results, store.myId, store.me()?.team ?? null, (id) => room.results?.standings.find((s) => s.playerId === id)?.name ?? 'Player')
-      : null;
-    return (
-      <Page title="Match over" back={leave} testID="screen-match">
-        <View style={styles.center}>
-          <Card style={styles.card}>
-            <T variant="title" testID="match-result">
-              {banner?.title ?? 'Match over'}
-            </T>
-            {banner ? <T>{banner.subtitle}</T> : null}
-            {store.isHost() ? (
-              <Button label="Back to lobby" aside="For everyone" variant="primary" disabled={conn.status !== 'open'} onPress={() => app.send({ t: 'lobby' })} testID="match-lobby" />
-            ) : (
-              <T variant="note">The host brings everyone back to the lobby.</T>
-            )}
-          </Card>
-        </View>
-      </Page>
-    );
-  }
+/** The match goes on without this phone, so the game runs from the start: clock, hits and scores are there while the camera still loads. */
+function LiveMatch() {
+  const app = useApp();
+  const { services } = app;
+  const ar = useArSession(services, 'environment');
+  const [menu, setMenu] = useState(false);
+  const [broken, setBroken] = useState(false);
+  const { hud, session } = useMatch(services, 'online', ar.running && !broken, !menu && app.dialog === null);
+  const window = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const [size, setSize] = useState({ w: window.width, h: window.height });
 
-  const left = room.phaseEndsAt === null ? null : formatClock(room.phaseEndsAt - store.serverNow());
+  // Who joined a running match, or was not ready when the host started, has not been asked yet.
+  useEffect(() => app.afterMovementQuestion(() => undefined), [app]);
+
+  // A swipe from the edge happens easily while playing: back opens the menu, and leaving is asked there.
+  useEffect(() => {
+    app.onBack = () => setMenu((open) => !open);
+    return () => {
+      app.onBack = null;
+    };
+  }, [app]);
+  const openMenu = useCallback(() => setMenu(true), []);
+  const onDrawError = useCallback((e: unknown) => {
+    console.warn('Match drawing failed', e);
+    setBroken(true);
+  }, []);
+
   return (
-    <Page title={room.phase === 'countdown' ? 'Match starting' : 'Match running'} back={leave} testID="screen-match">
-      <View style={styles.center}>
-        <Card style={styles.card}>
-          {left ? (
-            <T variant="title" style={styles.clock} testID="match-clock">
-              {left}
-            </T>
-          ) : null}
-          <T variant="heading">Playing in the app comes next</T>
-          <T>
-            You are still in room {room.code}, and the others can tag you. To play in this match, leave here and join with the code in your phone’s browser.
-          </T>
-        </Card>
+    <View style={styles.root} onLayout={({ nativeEvent: { layout } }) => setSize({ w: layout.width, h: layout.height })} testID="screen-match">
+      <View style={StyleSheet.absoluteFill} accessibilityElementsHidden={menu} importantForAccessibility={menu ? 'no-hide-descendants' : 'auto'}>
+        <Picture hud={hud} />
+        {session && !broken ? (
+          <>
+            <GameCanvas createPainter={session.createPainter} onError={onDrawError} testID="match-drawing" />
+            <MatchHudView session={session} w={size.w} h={size.h} insets={insets} leftHanded={services.settings.leftHanded} onMenu={openMenu} />
+          </>
+        ) : null}
+        <SafeAreaView style={StyleSheet.absoluteFill} pointerEvents="box-none">
+          {broken ? (
+            <Message title="The match cannot be drawn" text="Try again. If it keeps failing, restart the app: you come back into this match.">
+              <Button label="Try again" variant="primary" onPress={() => setBroken(false)} testID="retry" />
+              <Button label="Menu" onPress={openMenu} testID="open-menu" />
+            </Message>
+          ) : (
+            <SessionMessage session={ar} />
+          )}
+        </SafeAreaView>
       </View>
-    </Page>
+      {menu ? <MenuSheet online title="Menu" leaveLabel="Leave match" onResume={() => setMenu(false)} onLeave={() => app.askLeave()} /> : null}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  card: { maxWidth: 460 },
-  clock: { color: color.accent, fontVariant: ['tabular-nums'] },
+  root: { flex: 1, backgroundColor: color.bg },
 });

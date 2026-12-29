@@ -13,6 +13,8 @@ export interface HudState {
   readonly feed: HudRows['feed'];
   readonly notices: HudRows['notices'];
   readonly countdown: string | null;
+  /** The others recognise this phone by a movement: ask for one. */
+  readonly tilt: boolean;
   readonly centerMessage: string | null;
   readonly death: Death;
   /** A finger is on FIRE and it counts. */
@@ -27,6 +29,7 @@ export class HudStore implements MatchHud {
     feed: [],
     notices: [],
     countdown: null,
+    tilt: false,
     centerMessage: null,
     death: null,
     fireHeld: false,
@@ -94,8 +97,9 @@ export class HudStore implements MatchHud {
     this.showRows();
   }
 
-  setCountdown(text: string | null): void {
+  setCountdown(text: string | null, tilt = false): void {
     this.set('countdown', text);
+    this.set('tilt', tilt && text !== null && text !== 'GO');
   }
 
   setCenterMessage(text: string | null): void {

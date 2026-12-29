@@ -207,6 +207,20 @@ export class AppController {
     this.changed();
   }
 
+  /** Host only: the server refuses it from anybody else. */
+  askEndMatch(): void {
+    this.dialog = {
+      title: 'End the match for everyone?',
+      text: 'The results show the scores so far.',
+      okLabel: 'End match',
+      cancelLabel: 'Play on',
+      onOk: () => {
+        this.send({ t: 'end' });
+      },
+    };
+    this.changed();
+  }
+
   confirmDialog(): void {
     const d = this.dialog;
     this.closeDialog();
@@ -290,6 +304,11 @@ export class AppController {
 
   saveName(name: string): void {
     this.services.saveSettings({ name });
+    this.changed();
+  }
+
+  setMuted(muted: boolean): void {
+    this.services.saveSettings({ muted });
     this.changed();
   }
 
@@ -384,6 +403,8 @@ export class AppController {
     const prev = this.lastPhase;
     const phase = store.room?.phase ?? null;
     this.lastPhase = phase;
+    // Every question of a running match is out of date with its end.
+    if (phase === 'ended' && prev !== phase) this.dialog = null;
     this.follow(phaseNavigation(prev, phase, toWebRoute(this.route, prev), false));
     this.changed();
   }

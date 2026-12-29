@@ -13,8 +13,10 @@ import {
   fireLabel,
   formatAccuracy,
   formatBonusPoints,
+  formatPing,
   healthColorCss,
   isLowAmmo,
+  pingLevel,
   scopeLabel,
   shieldText,
   specialBadge,
@@ -136,6 +138,8 @@ export function Clock({ hud, rect }: { hud: HudStore; rect: Rect }) {
   const time = useView(hud, '', (v) => timerText(v.timerMs, v.bonusTimer ?? null));
   const urgent = useView(hud, false, (v) => v.timerMs !== null && v.timerMs <= 30_000);
   const scores = useView(hud, '', (v) => (v.teamPoints ?? v.teamScores ?? []).join(':'));
+  const mine = useView(hud, null, (v) => v.myTeam);
+  const lost = useView(hud, false, (v) => v.connectionLost);
   const [a, b] = scores.split(':');
   return (
     <View style={[styles.clockColumn, { left: rect.x, top: rect.y, width: rect.w }]} pointerEvents="none">
@@ -146,8 +150,15 @@ export function Clock({ hud, rect }: { hud: HudStore; rect: Rect }) {
       ) : null}
       {scores ? (
         <View style={[styles.panel, styles.pill, styles.row]} accessible testID="hud-teams">
-          <H style={[styles.numbers, { color: TEAM_COLORS[0] }]}>{`${TEAM_NAMES[0].toUpperCase()} ${a}`}</H>
-          <H style={[styles.numbers, { color: TEAM_COLORS[1] }]}>{`${b} ${TEAM_NAMES[1].toUpperCase()}`}</H>
+          <H style={[styles.numbers, { color: TEAM_COLORS[0] }, mine === 0 && styles.mine]}>{`${TEAM_NAMES[0].toUpperCase()} ${a}`}</H>
+          <H style={[styles.numbers, { color: TEAM_COLORS[1] }, mine === 1 && styles.mine]}>{`${b} ${TEAM_NAMES[1].toUpperCase()}`}</H>
+        </View>
+      ) : null}
+      {lost ? (
+        <View style={[styles.panel, styles.pill]} testID="hud-lost">
+          <LiveText maxFontSizeMultiplier={MAX_SCALE} variant="kicker" style={{ color: color.warn }}>
+            Reconnecting…
+          </LiveText>
         </View>
       ) : null}
     </View>
@@ -245,6 +256,78 @@ export function MenuButton({ rect, onActivate }: { rect: Rect; onActivate(): voi
   );
 }
 
+const PING_INK = { none: color.text4, good: color.text3, ok: color.warn, bad: color.danger } as const;
+
+export function Ping({ hud, rect }: { hud: HudStore; rect: Rect }) {
+  const online = useView(hud, false, (v) => v.pingMs !== null);
+  const text = useView(hud, '', (v) => formatPing(v.pingMs ?? 0));
+  const level = useView(hud, 'none', (v) => pingLevel(v.pingMs ?? 0));
+  if (!online) return null;
+  return (
+    <View style={[at(rect), styles.ping]} pointerEvents="none" testID="hud-ping">
+      <H style={[styles.small, { color: PING_INK[level] }]}>{text}</H>
+    </View>
+  );
+}
+
+/** Who got whom, newest first. */
+export function Feed({ hud, rect }: { hud: HudStore; rect: Rect }) {
+  const feed = useHud(hud, (s) => s.feed);
+  return (
+    <View style={[at(rect), styles.feed]} pointerEvents="none" accessibilityLiveRegion="polite" testID="hud-feed">
+      {feed
+        .slice(-FEED_ROWS)
+        .reverse()
+        .map(({ id, entry: { killer, victim, weapon, headshot, involvesMe } }) => (
+          <View
+            key={id}
+            accessible
+            accessibilityLabel={`${killer.name} tagged ${victim.name}`}
+            style={[styles.panel, styles.feedRow, involvesMe && { borderColor: color.accentLine }]}>
+            <H style={[styles.feedName, { color: killer.color }]}>{killer.name}</H>
+            <H style={styles.small}>→</H>
+            <H style={[styles.feedName, { color: victim.color }]}>{victim.name}</H>
+            <H style={styles.small}>{`${weaponShortName(weapon)}${headshot ? ' ◎' : ''}`}</H>
+          </View>
+        ))}
+    </View>
+  );
+}
+const FEED_ROWS = 3;
+
+/** Public place, during the countdown: a movement by which the others recognise this phone. */
+export function TiltHint({ hud, rect }: { hud: HudStore; rect: Rect }) {
+  const tilt = useHud(hud, (s) => s.tilt);
+  if (!tilt) return null;
+  return (
+    <View style={[at(rect), styles.hint]} pointerEvents="none" testID="hud-tilt">
+      <LiveText maxFontSizeMultiplier={MAX_SCALE} numberOfLines={1} variant="note" style={styles.hintText}>
+        Hold your phone up and tilt it for 2 seconds
+      </LiveText>
+    </View>
+  );
+}
+
+/** Whose name is asked for, or could be taken back. */
+export const askedName = (v: HudView): string => v.confirmName ?? v.undoName ?? '';
+
+/** Public place: "Anna?" FIRE says yes, this button says no. After a yes it takes the name back. */
+export function Ask({ hud, rect, no, onNo }: { hud: HudStore; rect: Rect; no: Rect; onNo(): void }) {
+  const name = useView(hud, '', askedName);
+  const open = useView(hud, false, (v) => !!v.confirmName);
+  if (!name) return null;
+  return (
+    <>
+      <Panel rect={rect} style={styles.ask} accessibilityLabel={open ? `Is this ${name}?` : name} testID="hud-ask">
+        <H style={[styles.name, open && { color: color.accent }]}>{open ? `${name}?` : name}</H>
+      </Panel>
+      <Control rect={no} label={`Not ${name}`} onActivate={onNo} testID="hud-dismiss">
+        <H style={styles.action}>✕</H>
+      </Control>
+    </>
+  );
+}
+
 /** Practice: what the player can do about the targets' place (ADR-0031). */
 export function MotionChip({ hud, rect, onActivate }: { hud: HudStore; rect: Rect; onActivate(): void }) {
   const { chip, chipMuted } = useHud(hud, (s) => s.motion);
@@ -282,7 +365,7 @@ export function Banner({ hud }: { hud: HudStore }) {
   const killer = useHud(hud, (s) => s.death?.killerName ?? null);
   const back = useHud(hud, ({ death: d }) => (d && d.respawnInMs !== null ? Math.max(0, Math.ceil(d.respawnInMs / 1000)) : null));
   const dead = useHud(hud, (s) => s.death !== null);
-  const text = message ?? countdown;
+  const text = message ?? (countdown === 'GO' ? 'GO!' : countdown);
   if (!text && !dead) return null;
   return (
     <View style={styles.banner} pointerEvents="none" testID="hud-banner">
@@ -316,6 +399,14 @@ const styles = StyleSheet.create({
   ammo: { flex: 1 },
   bar: { height: '100%' },
   shieldBar: { position: 'absolute', left: 0, top: 0, backgroundColor: color.accent, opacity: 0.7 },
+  mine: { textDecorationLine: 'underline' },
+  ping: { alignItems: 'flex-end', justifyContent: 'center' },
+  feed: { alignItems: 'flex-end', gap: 1, overflow: 'hidden' },
+  feedRow: { flexDirection: 'row', alignItems: 'center', gap: 5, height: 20, maxWidth: '100%', borderRadius: 10, paddingHorizontal: 8 },
+  feedName: { fontSize: 11, lineHeight: 14, fontWeight: '600', flexShrink: 1 },
+  hint: { alignItems: 'center', justifyContent: 'center' },
+  hintText: { color: color.text, backgroundColor: color.hudPanel, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 2, overflow: 'hidden' },
+  ask: { alignItems: 'center', paddingHorizontal: 6 },
   clockColumn: { position: 'absolute', alignItems: 'center', gap: 4 },
   pill: { height: 32, borderRadius: 16 },
   control: { alignItems: 'center', justifyContent: 'center', borderRadius: 14, borderWidth: 1, borderColor: color.hudBorder, backgroundColor: color.hudPanel },
@@ -330,7 +421,7 @@ const styles = StyleSheet.create({
   notices: { justifyContent: 'flex-end', alignItems: 'flex-start', gap: 4, overflow: 'hidden' },
   noticesEnd: { alignItems: 'flex-end' },
   notice: { paddingVertical: 2 },
-  banner: { position: 'absolute', left: 0, right: 0, top: '56%', alignItems: 'center' },
+  banner: { position: 'absolute', left: 0, right: 0, top: '50%', marginTop: 22, alignItems: 'center' },
   bannerText: { textAlign: 'center' },
   death: { alignItems: 'center', paddingVertical: 6 },
 });

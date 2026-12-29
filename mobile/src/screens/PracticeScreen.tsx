@@ -4,16 +4,15 @@ import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApp } from '../app/AppContext';
-import { useHud, type HudStore } from '../app/hudStore';
 import { useCamera } from '../app/useCamera';
 import { useMatch } from '../app/useMatch';
 import { GameCanvas } from '../draw/GameCanvas';
 import { color } from '../theme/tokens';
 import { CameraFailed, CameraPaused, Message } from '../ui/ArStage';
 import { Button } from '../ui/components';
-import { CameraPreview } from '../vision';
 import { MatchHudView } from './match/MatchHudView';
 import { MenuSheet } from './match/MenuSheet';
+import { Picture } from './match/Picture';
 
 export function PracticeScreen() {
   const app = useApp();
@@ -22,7 +21,7 @@ export function PracticeScreen() {
   const [menu, setMenu] = useState(false);
   const [broken, setBroken] = useState(false);
   const playing = camera.state === 'running' && !broken;
-  const { hud, session } = useMatch(services, playing, !menu);
+  const { hud, session } = useMatch(services, 'practice', playing, !menu);
   const window = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const [size, setSize] = useState({ w: window.width, h: window.height });
@@ -99,12 +98,6 @@ export function PracticeScreen() {
       ) : null}
     </View>
   );
-}
-
-/** Follows the scope without the rest of the screen. */
-function Picture({ hud }: { hud: HudStore }) {
-  const zoom = useHud(hud, (s) => s.zoom);
-  return <CameraPreview style={StyleSheet.absoluteFill} zoom={zoom} />;
 }
 
 const styles = StyleSheet.create({

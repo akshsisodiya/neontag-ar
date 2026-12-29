@@ -34,6 +34,8 @@ android {
     sourceSets.main.assets.directories.add(modelAssets.get().asFile.path)
     // Licence texts of the drawing library, which every copy of the app has to contain (ADR-0048).
     sourceSets.main.assets.directories.add(file("../notices").path)
+    // assets/sounds/*.wav, made by scripts/render-sounds.mjs.
+    sourceSets.main.assets.directories.add(file("../media").path)
     packagingOptions { jniLibs { excludes += ["**/libc++_shared.so"] } }
 }
 

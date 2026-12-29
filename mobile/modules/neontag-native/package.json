@@ -18,7 +18,8 @@
         "NeonTagVision": "RCTNeonTagVision",
         "NeonTagStorage": "RCTNeonTagStorage",
         "NeonTagHaptics": "RCTNeonTagHaptics",
-        "NeonTagMotion": "RCTNeonTagMotion"
+        "NeonTagMotion": "RCTNeonTagMotion",
+        "NeonTagSound": "RCTNeonTagSound"
       },
       "componentProvider": {
         "NeonTagCameraPreview": "RCTNeonTagCameraPreview"

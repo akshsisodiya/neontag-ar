@@ -26,8 +26,10 @@ Pod::Spec.new do |s|
   # Swift sees this C header through the pod's module. The others are Objective-C++ and must stay out of it.
   s.public_header_files = 'cpp/neontag_frame.h'
   s.private_header_files = 'ios/*.h'
-  # Bundle "NeonTagModels" with pose_landmarker_{lite,full}.task, bundle "NeonTagNotices" with the licence texts of the drawing library.
-  s.resource_bundles = { 'NeonTagModels' => ['ios/models/*.task'], 'NeonTagNotices' => ['notices/*.txt'] }
+  # Bundle "NeonTagModels" with pose_landmarker_{lite,full}.task, bundle "NeonTagNotices" with the licence texts of the drawing library,
+  # bundle "NeonTagSounds" with the sounds that scripts/render-sounds.mjs makes.
+  s.resource_bundles = { 'NeonTagModels' => ['ios/models/*.task'], 'NeonTagNotices' => ['notices/*.txt'],
+                         'NeonTagSounds' => ['media/sounds/*.wav'] }
   s.frameworks = 'Accelerate', 'AVFoundation', 'CoreMedia', 'CoreMotion', 'CoreVideo', 'QuartzCore', 'UIKit'
   s.pod_target_xcconfig = {
     'DEFINES_MODULE' => 'YES',

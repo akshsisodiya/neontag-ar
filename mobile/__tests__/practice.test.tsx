@@ -1,119 +1,27 @@
 // Practice on the phone from Home to the way back, with a fake camera and a fake drawing library. The engine is the real one.
 
-import { AccessibilityInfo, AppState, BackHandler, Linking, Platform, StyleSheet, type ViewStyle } from 'react-native';
-import renderer, { act, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
+import { AccessibilityInfo, Linking, Platform } from 'react-native';
 
 jest.mock('react-native-safe-area-context', () => jest.requireActual('react-native-safe-area-context/jest/mock').default);
 jest.mock('../modules/neontag-native/src', () => jest.requireActual('./helpers/nativeModules'));
 jest.mock('../src/draw/skiaPackage', () => jest.requireActual('./helpers/fakeSkia'));
 
-import App from '../App';
 import { FakeSocket } from './helpers/fakeServer';
 import { fake as drawing } from './helpers/fakeSkia';
-import { NeonTagStorage, NeonTagVision as vision, buzzes } from './helpers/nativeModules';
-
-const W = 667;
-const H = 375;
-let tree: ReactTestRenderer;
-let hardwareBack: () => boolean | null | undefined;
-let appState: Array<(s: string) => void>;
-
-const flush = async (): Promise<void> => {
-  for (let i = 0; i < 10; i++) await Promise.resolve();
-};
-const run = async (fn: () => void): Promise<void> => {
-  await act(async () => {
-    fn();
-    await flush();
-  });
-};
-const find = (id: string): ReactTestInstance[] => tree.root.findAll((n) => n.props.testID === id && typeof n.type !== 'string');
-const has = (id: string): boolean => find(id).length > 0;
-const get = (id: string): ReactTestInstance => {
-  const all = find(id);
-  if (all.length === 0) throw new Error(`nothing with testID ${id} on screen: ${words()}`);
-  return all[0];
-};
-/** The native view of a HUD part. */
-const part = (id: string): ReactTestInstance => {
-  const all = tree.root.findAll((n) => n.props.testID === id && typeof n.type === 'string');
-  if (all.length !== 1) throw new Error(`${all.length} views with testID ${id}`);
-  return all[0];
-};
-function words(node: unknown = tree.toJSON()): string {
-  if (typeof node === 'string') return `${node} `;
-  if (Array.isArray(node)) return node.map(words).join('');
-  if (typeof node === 'object' && node !== null) return words((node as { children?: unknown }).children);
-  return '';
-}
-const press = (id: string): Promise<void> => run(() => (get(id).props.onPress as () => void)());
-const wait = (ms: number): Promise<void> => run(() => jest.advanceTimersByTime(ms));
-
-/** The middle of a HUD part. */
-const middle = (id: string): { pageX: number; pageY: number } => {
-  const s = StyleSheet.flatten<ViewStyle>(part(id).props.style as ViewStyle) as unknown as { left: number; top: number; width: number; height: number };
-  return { pageX: s.left + s.width / 2, pageY: s.top + s.height / 2 };
-};
-/** Fingers on the glass. As on Android, the events of every finger arrive at one view. */
-let down: Map<number, { identifier: number; pageX: number; pageY: number }>;
-const touch = (finger: number, id: string): Promise<void> => {
-  const t = { identifier: finger, ...middle(id) };
-  down.set(finger, t);
-  return run(() => (get('hud').props.onTouchStart as (e: unknown) => void)({ nativeEvent: { changedTouches: [t], touches: [...down.values()] } }));
-};
-const lift = (finger: number, how: 'onTouchEnd' | 'onTouchCancel' = 'onTouchEnd'): Promise<void> => {
-  const t = down.get(finger);
-  down.delete(finger);
-  return run(() => (get('hud').props[how] as (e: unknown) => void)({ nativeEvent: { changedTouches: [t], touches: [...down.values()] } }));
-};
+import { NeonTagStorage, NeonTagVision as vision, buzzes, sounds } from './helpers/nativeModules';
+import { W, appState, get, hardwareBack, has, held, layOut, lift, middle, part, press, run, setUp, startApp, tearDown, touch, tree, wait, words } from './helpers/phone';
 
 const ammo = (): number => Number(/(\d+) of/.exec(String(part('hud-weapon').props.accessibilityLabel))?.[1]);
-const held = (): boolean => String((StyleSheet.flatten(part('hud-fire').props.style as ViewStyle) as ViewStyle).backgroundColor).includes('0.32');
 const lastPicture = (): readonly string[] => drawing.shown[drawing.shown.length - 1].commands;
 
 const openPractice = async (): Promise<void> => {
-  await act(async () => {
-    tree = renderer.create(<App />);
-    await flush();
-  });
+  await startApp();
   await press('home-practice');
-  const layout = { nativeEvent: { layout: { x: 0, y: 0, width: W, height: H } } };
-  await run(() => (get('screen-practice').props.onLayout as (e: unknown) => void)(layout));
-  if (!has('match-drawing')) return;
-  const canvas = tree.root.findAll((n) => n.props.testID === 'match-drawing' && n.props.onLayout)[0];
-  await run(() => (canvas.props.onLayout as (e: unknown) => void)(layout));
-  await wait(200);
+  await layOut('screen-practice');
 };
 
-const realSocket = globalThis.WebSocket;
-beforeEach(() => {
-  jest.useFakeTimers();
-  NeonTagStorage.clear();
-  drawing.reset();
-  buzzes.length = 0;
-  down = new Map();
-  FakeSocket.all = [];
-  Object.assign(globalThis, { WebSocket: FakeSocket });
-  vision.permission = 'granted';
-  vision.answer = 'granted';
-  vision.calls.length = 0;
-  appState = [];
-  jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_, cb) => {
-    hardwareBack = () => cb({ timeStamp: 0 } as never);
-    return { remove: () => undefined };
-  });
-  jest.spyOn(AppState, 'addEventListener').mockImplementation((_, cb) => {
-    const listener = cb as (s: string) => void;
-    appState.push(listener);
-    return { remove: () => void (appState = appState.filter((l) => l !== listener)) } as never;
-  });
-});
-afterEach(async () => {
-  await act(async () => tree.unmount());
-  jest.restoreAllMocks();
-  jest.useRealTimers();
-  Object.assign(globalThis, { WebSocket: realSocket });
-});
+beforeEach(setUp);
+afterEach(tearDown);
 
 it('works without a connection, shows drones and never looks for people', async () => {
   await openPractice();
@@ -140,6 +48,7 @@ it('FIRE shoots while it is held and stops when it is let go', async () => {
   const after = ammo();
   expect(after).toBeLessThan(rifle - 3);
   expect(buzzes).toContainEqual([12]);
+  expect(sounds).toContain('shot_rifle');
   await lift(1);
   expect(held()).toBe(false);
   const rest = ammo();
@@ -243,17 +152,20 @@ it('left-handed: FIRE changes the side, and the choice is kept', async () => {
   expect(JSON.parse(NeonTagStorage.getItem('neontag.settings') ?? '{}')).toMatchObject({ leftHanded: true });
 });
 
-it('vibration can be switched off', async () => {
+it('vibration and sound can be switched off', async () => {
   await openPractice();
   await touch(1, 'hud-menu');
   await lift(1);
   await press('menu-haptics-off');
+  await press('menu-sound-off');
   await press('menu-resume');
   buzzes.length = 0;
+  expect(sounds).toContain('stopAll');
+  sounds.length = 0;
   await touch(1, 'hud-fire');
   await lift(1);
   await wait(300);
-  expect(buzzes).toEqual([]);
+  expect([buzzes, sounds]).toEqual([[], []]);
 });
 
 it('going to the background lets FIRE go and stands still', async () => {

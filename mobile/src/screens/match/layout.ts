@@ -9,7 +9,7 @@ export interface Rect {
   h: number;
 }
 
-export type ControlId = 'fire' | 'scope' | 'reload' | 'switch' | 'menu' | 'motion';
+export type ControlId = 'fire' | 'scope' | 'reload' | 'switch' | 'menu' | 'motion' | 'dismiss';
 
 /** What reacts to a press; FIRE is held. */
 export type ButtonId = Exclude<ControlId, 'fire'>;
@@ -20,6 +20,14 @@ export interface HudLayout {
   /** Health, or the practice numbers. */
   status: Rect;
   clock: Rect;
+  /** Countdown in a public place: what to do now. */
+  hint: Rect;
+  /** Milliseconds to the server. */
+  ping: Rect;
+  /** Who got whom. */
+  feed: Rect;
+  /** "Anna?" beside the button that says no (`dismiss`); FIRE says yes. */
+  ask: Rect;
   /** Filled from the bottom. */
   notices: Rect;
 }
@@ -53,6 +61,7 @@ export function hudLayout(w: number, h: number, safe: Insets, leftHanded: boolea
   const weaponH = low ? 74 : 80;
   const weaponTop = bottom - weaponH;
   const statusW = clamp(w * 0.3, 172, 220);
+  const feedW = Math.min(240, w / 2 - 84 - right);
   const noticesW = Math.min(300, w / 2 - 70 - weaponEdge);
   const noticesTop = top + 62 + 44 + 2 * GAP;
   return {
@@ -63,10 +72,15 @@ export function hudLayout(w: number, h: number, safe: Insets, leftHanded: boolea
       switch: fromWeapon(weaponW + GAP, bottom - ACTION, ACTION, ACTION),
       menu: { x: w - right - ACTION, y: top, w: ACTION, h: 44 },
       motion: { x: left, y: top + 62 + GAP, w: Math.min(300, w / 2 - left - 60), h: 44 },
+      dismiss: { x: w / 2 + (leftHanded ? -88 : 40), y: h / 2 + 55, w: 48, h: 44 },
     },
     weapon: fromWeapon(0, weaponTop, weaponW, weaponH),
     status: { x: left, y: top, w: statusW, h: 62 },
     clock: { x: w / 2 - 80, y: top, w: 160, h: 32 },
+    hint: { x: w / 2 - 140, y: top + 72, w: 280, h: 24 },
+    ping: { x: w - right - ACTION - GAP - 60, y: top, w: 60, h: 44 },
+    feed: { x: w - right - feedW, y: top + 44 + GAP, w: feedW, h: 62 },
+    ask: { x: w / 2 - (leftHanded ? 36 : 68), y: h / 2 + 63, w: 104, h: 28 },
     notices: fromWeapon(0, noticesTop, noticesW, Math.max(0, weaponTop - GAP - noticesTop)),
   };
 }

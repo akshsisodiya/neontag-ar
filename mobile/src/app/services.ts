@@ -1,7 +1,8 @@
 // Everything the screens share, created once (the native counterpart of client/src/main.ts).
 
 import { AppState } from 'react-native';
-import { NeonTagHaptics, NeonTagMotion, NeonTagStorage, NeonTagVision } from '../../modules/neontag-native/src';
+import { NeonTagHaptics, NeonTagMotion, NeonTagSound, NeonTagStorage, NeonTagVision } from '../../modules/neontag-native/src';
+import { NativeSfx } from '../audio/NativeSfx';
 import {
   ClockSync,
   Connection,
@@ -39,6 +40,7 @@ export interface Services {
   readonly conn: Connection;
   readonly store: RoomStore;
   readonly haptics: Haptics;
+  readonly sfx: NativeSfx;
   /** Server time of performance.now() readings, for comparing movement in a public place (ADR-0044). */
   readonly clock: ClockSync;
   /** The phone's rotation; also MatchPorts.compass. Whether it may be shared: motionRefused(services). */
@@ -76,12 +78,15 @@ export function createServices(version: AppVersion | null = null): Services {
     },
   });
   haptics.setEnabled(settings.haptics);
+  const sfx = new NativeSfx(NeonTagSound);
+  sfx.setMuted(settings.muted);
   const clock = new ClockSync();
   const clockFeed = feedServerClock(conn, clock);
   const saveSettings = (patch: Partial<LocalSettings>): void => {
     Object.assign(settings, sanitizeSettingsPatch(patch));
     storeSettings(settings, storage);
     haptics.setEnabled(settings.haptics);
+    sfx.setMuted(settings.muted);
   };
   const motionAnswer = new MotionAnswer({ settings, saveSettings, storage });
   const motion = new NativeMotionSensor(NeonTagMotion, () => NeonTagVision.nowMs(), () => motionAnswer.value);
@@ -93,6 +98,7 @@ export function createServices(version: AppVersion | null = null): Services {
         // While the phone slept its clocks may have stopped.
         clockFeed.restart();
         motion.resume();
+        sfx.setAway(false);
       }
       conn.nudge();
       return;
@@ -102,6 +108,7 @@ export function createServices(version: AppVersion | null = null): Services {
     if (state === 'background') {
       wasAway = true;
       motion.suspend();
+      sfx.setAway(true);
     }
   });
   return {
@@ -116,6 +123,7 @@ export function createServices(version: AppVersion | null = null): Services {
     motion,
     motionAnswer,
     haptics,
+    sfx,
     camera,
     vision,
     dispose() {

@@ -8,6 +8,7 @@ import com.facebook.react.module.model.ReactModuleInfoProvider
 import com.facebook.react.uimanager.ViewManager
 import com.neontag.nativemodules.haptics.HapticsModule
 import com.neontag.nativemodules.motion.MotionModule
+import com.neontag.nativemodules.sound.SoundModule
 import com.neontag.nativemodules.storage.StorageModule
 import com.neontag.nativemodules.vision.CameraPreviewManager
 import com.neontag.nativemodules.vision.VisionModule
@@ -21,11 +22,12 @@ class NeonTagNativePackage : BaseReactPackage() {
         StorageModule.NAME -> StorageModule(reactContext)
         HapticsModule.NAME -> HapticsModule(reactContext)
         MotionModule.NAME -> MotionModule(reactContext)
+        SoundModule.NAME -> SoundModule(reactContext)
         else -> null
       }
 
   override fun getReactModuleInfoProvider(): ReactModuleInfoProvider = ReactModuleInfoProvider {
-    listOf(VisionModule.NAME, StorageModule.NAME, HapticsModule.NAME, MotionModule.NAME).associateWith { name ->
+    listOf(VisionModule.NAME, StorageModule.NAME, HapticsModule.NAME, MotionModule.NAME, SoundModule.NAME).associateWith { name ->
       ReactModuleInfo(
           name,
           name,

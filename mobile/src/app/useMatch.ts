@@ -2,6 +2,7 @@
 
 import { useEffect, useLayoutEffect, useState } from 'react';
 import { AccessibilityInfo, AppState } from 'react-native';
+import type { PlayMode } from '../logic';
 import { HudStore } from './hudStore';
 import { MatchSession } from './matchSession';
 import type { Services } from './services';
@@ -13,7 +14,7 @@ export interface Match {
 }
 
 /** @param picture the camera delivers. @param open no menu covers the game. */
-export function useMatch(services: Services, picture: boolean, open: boolean): Match {
+export function useMatch(services: Services, mode: PlayMode, picture: boolean, open: boolean): Match {
   const [hud] = useState(() => new HudStore());
   const [session, setSession] = useState<MatchSession | null>(null);
 
@@ -22,7 +23,7 @@ export function useMatch(services: Services, picture: boolean, open: boolean): M
     let gone = false;
     const create = (reducedMotion: boolean): void => {
       if (gone) return;
-      created = new MatchSession(services, hud, { reducedMotion });
+      created = new MatchSession(services, hud, { mode, reducedMotion });
       setSession(created);
     };
     AccessibilityInfo.isReduceMotionEnabled().then(create, () => create(false));
@@ -30,7 +31,7 @@ export function useMatch(services: Services, picture: boolean, open: boolean): M
       gone = true;
       created?.stop();
     };
-  }, [services, hud]);
+  }, [services, hud, mode]);
 
   useEffect(() => {
     if (!session) return;

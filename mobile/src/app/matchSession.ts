@@ -1,21 +1,20 @@
-// One practice session on the phone: the shared MatchEngine with native ports. The drawing's frame loop drives it (GameCanvas); without a
-// picture nothing runs.
+// Practice or an online match on the phone: the shared MatchEngine with native ports. The drawing's frame loop drives it (GameCanvas).
 
 import { PixelRatio, Platform } from 'react-native';
 import type { Painter } from '../draw/GameCanvas';
 import { NativeMatchFx } from '../draw/NativeMatchFx';
 import type { SkiaModule } from '../draw/skia';
-import { ClockSync, FOV_DEFAULT_DEG, FOV_IPHONE_DEG, MatchEngine, type MatchOptions } from '../logic';
+import { FOV_DEFAULT_DEG, FOV_IPHONE_DEG, MatchEngine, motionRefused, type MatchOptions } from '../logic';
 import type { HudStore } from './hudStore';
 import type { Services } from './services';
 
-/** What has to be true for the game to run. */
+/** What has to be true for playing. */
 export interface RunConditions {
-  /** The camera delivers. */
+  /** The camera delivers, and online the detector too. */
   picture: boolean;
   /** The app is in front. */
   front: boolean;
-  /** No menu over the game. */
+  /** No menu and no question over the game. */
   open: boolean;
 }
 
@@ -31,46 +30,57 @@ export class MatchSession {
   private blocked = true;
   private readonly run: RunConditions = { picture: false, front: true, open: true };
   private broken = 0;
+  private readonly online: boolean;
+  private readonly cleanup: Array<() => void> = [];
 
-  constructor(services: Services, readonly hud: HudStore, options: Pick<MatchOptions, 'reducedMotion'>) {
-    const { store, conn, camera, motion, haptics, settings } = services;
+  constructor(services: Services, readonly hud: HudStore, options: Pick<MatchOptions, 'mode' | 'reducedMotion'>) {
+    const { store, conn, clock, camera, vision, motion, sfx, haptics, settings } = services;
+    this.online = options.mode === 'online';
     this.engine = new MatchEngine(
       {
         store,
         conn,
-        clock: new ClockSync(),
+        clock,
         motion,
+        compass: motion,
         camera,
-        // Practice in the app never marks people, so nobody needs to be found.
-        detector: { running: () => false, setCrop: () => undefined },
+        detector: { running: () => this.online && vision.running, setCrop: (crop) => vision.setCrop(crop) },
         fx: this.fx,
         hud: this.hud,
-        // The app has no sounds yet (#79, step 9).
-        sfx: { play: () => undefined, setHeartbeat: () => undefined },
+        sfx,
         haptics,
         settings,
         now: () => performance.now(),
         inputBlocked: () => this.blocked,
-        movementRefused: () => true,
+        movementRefused: () => motionRefused(services),
         releaseControls: () => this.releaseTouches(),
         showCamera: (zoom) => this.hud.set('zoom', zoom),
       },
       {
         ...options,
-        mode: 'practice',
+        // Practice in the app never marks people, so nobody needs to be found.
         practicePeople: false,
         touchDevice: true,
         fovDeg: Platform.OS === 'ios' ? FOV_IPHONE_DEG : FOV_DEFAULT_DEG,
       },
     );
+    if (!this.online) return;
+    this.cleanup.push(
+      vision.onFrame((frame) => this.engine.onDetection(frame)),
+      camera.onState((state) => {
+        // A new camera stream: the people in it have to be recognised again.
+        if (state === 'running') this.engine.forgetPeople();
+      }),
+    );
   }
 
-  /** Practice stands still as soon as one condition is missing, and goes on by itself. */
+  /** Practice stands still as soon as one condition is missing, and goes on by itself. A match goes on, only this player cannot act. */
   setRun(change: Partial<RunConditions>): void {
     const { picture, front, open } = Object.assign(this.run, change);
     this.blocked = !(picture && front && open);
-    if (this.blocked) this.engine.pause();
+    if (this.online ? !front : this.blocked) this.engine.pause();
     else this.engine.resume();
+    if (this.blocked) this.engine.releaseTriggers();
     this.hud.flush();
   }
 
@@ -82,17 +92,19 @@ export class MatchSession {
     this.hud.flush();
   }
 
-  press(button: 'reload' | 'switch' | 'scope' | 'motion' | 'recenter'): void {
+  press(button: 'reload' | 'switch' | 'scope' | 'motion' | 'recenter' | 'dismiss'): void {
     if (this.blocked) return;
     const { engine } = this;
     if (button === 'reload') engine.reload();
     else if (button === 'switch') engine.switchWeapon();
     else if (button === 'scope') engine.scope();
     else if (button === 'motion') engine.motionTapped();
+    else if (button === 'dismiss') engine.dismiss();
     else engine.recenter();
   }
 
   stop(): void {
+    for (const off of this.cleanup.splice(0)) off();
     this.engine.stop();
     this.releaseTouches();
   }

@@ -60,7 +60,7 @@ export function ArStage({ session, title, onBack, onSize, overlay, children, tes
 }
 
 /** What keeps the picture or the detection from running, else the screen's own panels. */
-function SessionMessage({ session, children }: { session: ArSession; children: ReactNode }) {
+export function SessionMessage({ session, children }: { session: ArSession; children?: ReactNode }) {
   if (session.camera === 'failed') return <CameraFailed error={session.cameraError} retry={session.retry} />;
   if (session.detector === 'failed') {
     return (

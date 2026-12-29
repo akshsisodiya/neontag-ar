@@ -406,33 +406,6 @@ it('notes the time when the app goes to the background, for the way back into th
   expect(stored()).toBe(Date.now());
 });
 
-it('stays in a match without sending anything, and the host brings everybody back', async () => {
-  await start();
-  await online();
-  const players = [player('me'), player('bob')];
-  await enter(room({ players }));
-  const before = FakeSocket.last.requests.length;
-  await update(room({ players, phase: 'countdown', phaseEndsAt: Date.now() + 3000 }));
-  await update(room({ players, phase: 'playing', phaseEndsAt: Date.now() + 90_000 }));
-  expect(has('screen-match')).toBe(true);
-  expect(words()).toContain('1:30');
-  expect(words()).toContain('Playing in the app comes next');
-  for (let i = 0; i < 10; i++) await run(() => jest.advanceTimersByTime(1000));
-  expect(words()).toContain('1:20');
-  expect(FakeSocket.last.requests).toHaveLength(before);
-
-  const results = {
-    endedAt: 0, reason: 'time' as const, winnerIds: ['bob'], winnerTeam: null, teamScores: null, bonuses: true, teamPoints: null,
-    standings: [{ playerId: 'bob', name: 'Bob', color: '#fff', team: null, kills: 1, deaths: 0, shots: 1, hits: 1, headshots: 0, bonusPoints: 0, bonusClaims: 0, score: 100, rank: 1 }],
-  };
-  await update(room({ players, phase: 'ended', results }));
-  expect(words()).toContain('Bob wins');
-  await press('match-lobby');
-  expect(FakeSocket.last.requests).toContainEqual({ t: 'lobby' });
-  await update(room({ players, results }));
-  expect(has('screen-lobby')).toBe(true);
-});
-
 it('asks before the back button leaves a room, and closes the app only from Home', async () => {
   await start();
   await online();

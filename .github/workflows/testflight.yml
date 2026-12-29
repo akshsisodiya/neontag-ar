@@ -23,6 +23,7 @@ on:
       - 'mobile/ios/**'
       - 'mobile/modules/neontag-native/ios/**'
       - 'mobile/modules/neontag-native/cpp/**'
+      - 'mobile/modules/neontag-native/media/**'
       - 'mobile/modules/neontag-native/notices/**'
       - 'mobile/modules/neontag-native/*.podspec'
       - 'mobile/package.json'

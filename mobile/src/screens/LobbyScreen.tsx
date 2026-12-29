@@ -153,9 +153,6 @@ function Lobby({ room }: { room: RoomSnapshot }) {
                 testID="lobby-ready"
               />
             )}
-            <T variant="note" style={styles.preview} testID="lobby-preview-note">
-              This app cannot play a match yet: when it starts you stay in the room and see the clock and the result. To play today, join from the browser.
-            </T>
             <T variant="note">{settingsSummary(settings).join(' · ')}</T>
           </>
         }
@@ -302,7 +299,6 @@ const styles = StyleSheet.create({
   between: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
   codeBox: { flex: 1, minHeight: TARGET },
   code: { color: color.text, fontSize: 32, lineHeight: 40, fontWeight: '600', letterSpacing: 5 },
-  preview: { color: color.warn },
   list: { padding: 0, gap: 0 },
   player: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12, paddingVertical: 8, minHeight: TARGET + 8 },
   divider: { borderTopWidth: 1, borderTopColor: color.line },
