@@ -80,7 +80,7 @@ function fromWebRoute(r: Route): AppRoute {
 
 /** The web texts speak of pages and tabs. */
 function errorText(code: ErrorCode): string {
-  return code === 'VERSION_MISMATCH' ? 'This version of NeonTag is too old — install the newest one' : friendlyError(code);
+  return code === 'VERSION_MISMATCH' ? 'This version of Light Ops is too old — install the newest one' : friendlyError(code);
 }
 
 function leftText(reason: LeftReason, code: string | null): { text: string; kind: ToastKind } {

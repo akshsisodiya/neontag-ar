@@ -71,7 +71,7 @@ function Lobby({ room }: { room: RoomSnapshot }) {
   };
   const share = (): void => {
     const link = inviteUrl(server, room.code);
-    Share.share({ title: 'NeonTag AR', message: `Join my NeonTag AR laser-tag room ${room.code}: ${link}` }).catch(() =>
+    Share.share({ title: 'Light Ops', message: `Join my Light Ops laser-tag room ${room.code}: ${link}` }).catch(() =>
       app.showToast(`Could not share — the code is ${room.code}`, 'error'),
     );
   };

@@ -4,7 +4,8 @@ Decisions: ADR-0040 (React Native) and ADR-0041 (own vision module, logic reuse)
 
 The base of the native app in `mobile/`: one bare React Native 0.89.1 project (new architecture, Hermes, TypeScript
 strict) that **reuses the tested game logic of the web app by importing it**, with native camera, preview and pose
-detection. Application id on both platforms: `com.neontag.ar`. Android 9 (API 28, required by MediaPipe) or
+detection. Application id on both platforms: `com.lightops.app`
+(Kotlin packages, modules and the Xcode project keep the old name, ADR-0045). Android 9 (API 28, required by MediaPipe) or
 newer, iOS 15.1 or newer. React Native was the owner's decision (issue #58, 2026-12-22).
 
 Not part of this base: match HUD, weapons and effects, sound, store setup (issues #79 to #90), update notice (#76). APK releases:

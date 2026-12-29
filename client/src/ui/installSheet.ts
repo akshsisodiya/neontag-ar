@@ -22,7 +22,7 @@ function stepsFor(guide: IosInstallGuide): Step[] {
       return [
         { icon: 'share', before: 'Tap ', strong: 'Share', after: ' (the square with an arrow). Don\u2019t see it? Tap ••• first.' },
         { icon: 'addbox', before: 'Tap ', strong: 'Add to Home Screen', after: ' (scroll down, or tap View More / Edit Actions if it is not listed).' },
-        { icon: 'check', before: 'Tap ', strong: 'Add', after: ' (if \u201cOpen as Web App\u201d is shown, leave it on), then open NeonTag from its icon on your Home Screen.' },
+        { icon: 'check', before: 'Tap ', strong: 'Add', after: ' (if \u201cOpen as Web App\u201d is shown, leave it on), then open Light Ops from its icon on your Home Screen.' },
       ];
     case 'share-menu':
       return [
@@ -33,7 +33,7 @@ function stepsFor(guide: IosInstallGuide): Step[] {
           after: guide.browser === 'Chrome' ? ' in the address bar.' : ` in ${guide.browser}'s menu (•••).`,
         },
         { icon: 'addbox', before: 'Tap ', strong: 'Add to Home Screen', after: ' (scroll down or tap "More" if you do not see it).' },
-        { icon: 'check', before: 'Tap ', strong: 'Add', after: ', then open NeonTag from its icon on your Home Screen.' },
+        { icon: 'check', before: 'Tap ', strong: 'Add', after: ', then open Light Ops from its icon on your Home Screen.' },
       ];
     case 'open-in-safari':
       return [
@@ -51,7 +51,7 @@ function stepsFor(guide: IosInstallGuide): Step[] {
 const SAFARI_LOOKALIKE_NOTE = 'No Add to Home Screen? You are in an app\u2019s browser: tap the Safari (compass) icon to open the page in Safari, or copy the link and paste it into Safari.';
 
 function leadFor(guide: IosInstallGuide): string {
-  if (guide.method !== 'open-in-safari') return 'Install NeonTag on this phone: it takes three taps.';
+  if (guide.method !== 'open-in-safari') return 'Install Light Ops on this phone: it takes three taps.';
   if (guide.browser === 'this app') return 'This in-app browser cannot add apps to your Home Screen. Open the game in Safari first.';
   return `${guide.browser} can add apps to the Home Screen only on iOS 16.4 or later. Open the game in Safari instead.`;
 }
@@ -81,7 +81,7 @@ export function openIosInstallSheet(guide: IosInstallGuide, opts: { onClose?: ()
   const art = h(
     'div',
     { class: 'install-art', attrs: { 'aria-hidden': 'true' } },
-    h('div', { class: 'install-art__phone' }, h('img', { class: 'install-art__icon', attrs: { src: '/icons/icon-192.png', alt: '', width: '44', height: '44' } }), h('span', { class: 'install-art__label', text: 'NeonTag' })),
+    h('div', { class: 'install-art__phone' }, h('img', { class: 'install-art__icon', attrs: { src: '/icons/icon-192.png', alt: '', width: '44', height: '44' } }), h('span', { class: 'install-art__label', text: 'Light Ops' })),
   );
   const done = button('Got it', { variant: 'primary', testid: 'ios-install-done' });
   const actions: HTMLElement[] = [done];

@@ -47,7 +47,7 @@ test('PWA: manifest, service worker and offline start', async () => {
     expect(res.status()).toBe(200);
     expect(res.headers()['content-type']).toContain('application/manifest+json');
     const manifest = (await res.json()) as WebManifest;
-    expect(manifest.name).toBe('NeonTag AR');
+    expect(manifest.name).toBe('Light Ops');
     expect(manifest.short_name).toBeTruthy();
     expect(['fullscreen', 'standalone']).toContain(manifest.display);
     expect(manifest.start_url).toBe('/');

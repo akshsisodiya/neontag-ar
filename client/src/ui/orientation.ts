@@ -181,7 +181,7 @@ export class OrientationGate implements OrientationApi {
       { class: 'rotate-prompt', testid: 'rotate-prompt', hidden: true, attrs: { role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'rotate-prompt-title' } },
       h('div', { class: 'rotate-prompt__art', attrs: { 'aria-hidden': 'true' } }, icon('phone', 'rotate-prompt__phone'), turnArrow(doc)),
       h('h2', { class: 'rotate-prompt__title', text: 'Turn your phone sideways', attrs: { id: 'rotate-prompt-title' } }),
-      h('p', { class: 'rotate-prompt__text', text: 'NeonTag is played in landscape.' }),
+      h('p', { class: 'rotate-prompt__text', text: 'Light Ops is played in landscape.' }),
       h('p', { class: 'rotate-prompt__hint', testid: 'rotate-ios-hint', hidden: true, text: 'Still upright? Turn off Portrait Orientation Lock in Control Center.' }),
       this.lockBtn,
     );

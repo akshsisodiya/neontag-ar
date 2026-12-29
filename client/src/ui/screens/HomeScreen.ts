@@ -46,10 +46,9 @@ export function createHomeScreen(ctx: ShellContext): Screen {
         { class: 'home-top' },
         h(
           'div',
-          { class: 'home-brand', attrs: { role: 'img', 'aria-label': 'NeonTag AR' } },
+          { class: 'home-brand', attrs: { role: 'img', 'aria-label': 'Light Ops' } },
           logoMark('home-brand__mark'),
-          h('span', { class: 'home-brand__name', text: 'NeonTag', attrs: { 'aria-hidden': 'true' } }),
-          h('span', { class: 'home-brand__ar', text: 'AR', attrs: { 'aria-hidden': 'true' } }),
+          h('span', { class: 'home-brand__name', text: 'Light Ops', attrs: { 'aria-hidden': 'true' } }),
         ),
         headerEnd,
       );
@@ -96,8 +95,8 @@ export function createHomeScreen(ctx: ShellContext): Screen {
       const hero = h(
         'section',
         { class: 'home-hero' },
-        h('span', { class: 'ui-kicker', text: 'Augmented-reality laser tag' }),
-        h('h1', { class: 'home-title' }, h('span', { text: 'Your room is' }), ' ', h('span', { text: 'the arena.' })),
+        h('span', { class: 'ui-kicker', text: 'Open World Laser Tag' }),
+        h('h1', { class: 'home-title' }, h('span', { text: 'The world is' }), ' ', h('span', { text: 'your arena.' })),
         h('p', { class: 'home-tagline', text: 'Point your phone at friends and tag them out. Two to eight players, one room code.' }),
         nameField,
       );
@@ -273,7 +272,7 @@ export function createHomeScreen(ctx: ShellContext): Screen {
       const installBtn = button('Install app', { variant: 'ghost', icon: 'download', sub: 'Full screen, starts instantly', testid: 'home-install' });
       installBtn.addEventListener('click', () => {
         void ctx.install.prompt().then((outcome) => {
-          if (outcome === 'accepted') ctx.toast('NeonTag installed — find it on your home screen', 'success');
+          if (outcome === 'accepted') ctx.toast('Light Ops installed — find it on your home screen', 'success');
         });
       });
       // iPhone / iPad: a permanent entry that opens the illustrated "Add to Home Screen" sheet (ADR-0029).
@@ -328,7 +327,7 @@ export function createHomeScreen(ctx: ShellContext): Screen {
         mainCard,
         installSection,
         howTo,
-        h('footer', { class: 'home-foot', text: 'NeonTag AR · the camera picture never leaves your phone.' }),
+        h('footer', { class: 'home-foot', text: 'Light Ops · the camera picture never leaves your phone.' }),
       );
       root.append(view);
 

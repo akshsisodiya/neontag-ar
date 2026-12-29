@@ -195,7 +195,7 @@ export function cameraHelp(code: CameraErrorCode, platform: Platform, detail = '
       const steps = platform === 'android' ? [ANDROID_ALLOW, IOS_ALLOW] : platform === 'ios' ? [IOS_ALLOW, ANDROID_ALLOW] : [IOS_ALLOW, ANDROID_ALLOW];
       return {
         title: 'Camera access is blocked',
-        lines: ['NeonTag needs your camera to see the other players.', ...steps, 'Then tap Retry.'],
+        lines: ['Light Ops needs your camera to see the other players.', ...steps, 'Then tap Retry.'],
       };
     }
     case 'insecure_context':

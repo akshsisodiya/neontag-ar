@@ -1,5 +1,7 @@
 # Deployment
 
+The game is called Light Ops. The Render service, its address and the names in `deploy/oci/` keep the old name `neontag` (ADR-0045).
+
 - Status: **platform chosen — Render, free plan, Singapore**, at `https://<name>.onrender.com` (decisions
   D2/D3/D4, [ADR-0026](decisions/0026-render-free-singapore.md), which supersedes ADR-0025). Config:
   [`render.yaml`](../render.yaml). The owner connects it once: [Render runbook](#render-runbook).

@@ -1,4 +1,4 @@
-# NeonTag AR — Technical Specification
+# Light Ops — Technical Specification
 
 Multiplayer augmented-reality laser tag for phones, played in a mobile browser (installable PWA).
 Players in the same physical space point their phones at each other. On-device ML pose detection
@@ -879,7 +879,7 @@ Front camera (toggle back), mirrored preview, guide skeleton (own small canvas d
 upright (recommended by the hint) or sideways, also when it is turned during a scan (ADR-0038).
 
 ### 7.5 PWA
-`manifest.webmanifest` (name "NeonTag AR", display fullscreen, orientation landscape (ADR-0033), theme `#0D0F11`, icons 192,
+`manifest.webmanifest` (name and short name "Light Ops" (ADR-0045), `id` `/`, display fullscreen, orientation landscape (ADR-0033), theme `#0D0F11`, icons 192,
 512, maskable 512, apple-touch-icon 180), `sw.js` (cache-first for `/models/`, `/mediapipe/`, `/assets/`, icons;
 navigations to app routes — extension-less paths and `/index.html`, but not `/motion-test` (§4.6) — answered from the worker's own shell cache
 `/`, see Updates below; versioned cache name — the production build stamps a hash of the build output and of `sw.js` itself into
@@ -1038,7 +1038,7 @@ title sized by min(10 % of the width, 12 % of the height)). Portrait rules remai
 
 ## 9. Native app (`mobile/**`, ADR-0040, ADR-0041)
 
-React Native app for Android (9 or newer) and iOS (15.1 or newer), application id `com.neontag.ar`, landscape only. The full design and the
+React Native app for Android (9 or newer) and iOS (15.1 or newer), application id `com.lightops.app` (ADR-0045), landscape only. The full design and the
 vision contract are in `docs/design/native-app.md`; setup is in `mobile/README.md`.
 
 - **Same server, same protocol** (`shared/protocol.ts`, unchanged). `Connection`, `RoomStore` and the relaunch session (§7.1) are the

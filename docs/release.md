@@ -165,13 +165,18 @@ Do not only roll back the deploy on Render: app and server would no longer fit, 
 - The tags are the only memory. **Never delete or create a tag `v<number>.<number>.<number>` by hand.**
 - Local builds are version code 1, `1.0.0-dev`. The app shows its version in Settings (Android).
 
+### The old app NeonTag AR
+v1.0.1 had the application ID `com.neontag.ar`; every later release has `com.lightops.app` (ADR-0045). For Android these are two apps, so the
+new one does not update the old one. The first release after v1.0.1 says so by itself: `publish.mjs` compares `package` with the newest
+release that was not taken back. So the text comes again if that first release was taken back; other later releases do not repeat it. The signing key and the version numbers go on as before, and a changed key is still refused.
+
 ### Contract
 The update notice in the app (#76) relies on this. Constants: `scripts/release/contract.mjs`.
 
 | What | Form | Example |
 |---|---|---|
 | Tag | `v<line>.<version code>` | `v1.0.7` |
-| APK | `neontag-<version name>.apk`, one for all phones | `neontag-1.0.7.apk` |
+| APK | `lightops-<version name>.apk`, one for all phones | `lightops-1.0.7.apk` |
 | Description | `neontag-release.json`, attached to every release | |
 
 The description of the newest release that was not taken back is at
@@ -184,15 +189,15 @@ The description of the newest release that was not taken back is at
   "versionName": "1.0.7",
   "versionCode": 7,
   "commit": "<40 digits>",
-  "package": "com.neontag.ar",
+  "package": "com.lightops.app",
   "minSdk": 28,
   "abis": ["arm64-v8a", "armeabi-v7a"],
-  "apk": { "name": "neontag-1.0.7.apk", "size": 0, "sha256": "<64 digits>" },
+  "apk": { "name": "lightops-1.0.7.apk", "size": 0, "sha256": "<64 digits>" },
   "certificateSha256": "<64 digits>"
 }
 ```
 
-Compare `versionCode` only. Fields may be added; a change that breaks readers raises `schema`. The APK is at
+An app can only update itself to a release with its own `package`. Among those, compare `versionCode` only. Fields may be added; a change that breaks readers raises `schema`. The APK is at
 `https://github.com/akshsisodiya/neontag-ar/releases/download/<tag>/<apk.name>`. In the app, `services.version` is the installed version.
 
 ## For developers

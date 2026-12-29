@@ -213,7 +213,7 @@ jobs:
           NEONTAG_KEYSTORE_PASSWORD: ${{ secrets.NEONTAG_KEYSTORE_PASSWORD }}
         run: |
           mkdir release
-          node scripts/release/sign-apk.mjs unsigned/app-release-unsigned.apk "release/neontag-$VERSION_NAME.apk"
+          node scripts/release/sign-apk.mjs unsigned/app-release-unsigned.apk "release/lightops-$VERSION_NAME.apk"
       - name: Rehearsal - sign with a throwaway key, made like the real one
         id: throwaway
         if: github.event_name == 'pull_request'
@@ -223,7 +223,7 @@ jobs:
           bash scripts/release/create-key.sh "$key"
           NEONTAG_KEYSTORE_BASE64="$(cat "$key/NEONTAG_KEYSTORE_BASE64.txt")" \
           NEONTAG_KEYSTORE_PASSWORD="$(cat "$key/NEONTAG_KEYSTORE_PASSWORD.txt")" \
-            node scripts/release/sign-apk.mjs unsigned/app-release-unsigned.apk "release/neontag-$VERSION_NAME.apk"
+            node scripts/release/sign-apk.mjs unsigned/app-release-unsigned.apk "release/lightops-$VERSION_NAME.apk"
           echo "cert=$(cat "$key/NEONTAG_CERT_SHA256.txt")" >> "$GITHUB_OUTPUT"
       - name: Remove every key file
         if: always()
@@ -232,7 +232,7 @@ jobs:
         env:
           CERT_SHA256: ${{ github.event_name == 'pull_request' && steps.throwaway.outputs.cert || vars.NEONTAG_CERT_SHA256 }}
         run: >-
-          node scripts/release/verify-apk.mjs --apk "release/neontag-$VERSION_NAME.apk" --version-name "$VERSION_NAME"
+          node scripts/release/verify-apk.mjs --apk "release/lightops-$VERSION_NAME.apk" --version-name "$VERSION_NAME"
           --version-code "$VERSION_CODE" --above "$LAST_VERSION_CODE" --cert "$CERT_SHA256" --commit "$COMMIT"
           --metadata release/neontag-release.json
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0

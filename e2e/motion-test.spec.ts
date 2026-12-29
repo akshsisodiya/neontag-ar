@@ -113,7 +113,7 @@ test('one phone films, two send: live table, marks, recording, saved file, evalu
     await expect(cam.page.getByTestId('film-rec-state')).toContainText('Recording ready');
     await expect(a.page.getByTestId('player-state')).toHaveText('Sending');
     const [download] = await Promise.all([cam.page.waitForEvent('download'), cam.page.getByTestId('film-save').click()]);
-    expect(download.suggestedFilename()).toMatch(/^neontag-motion-\d{8}-\d{4}\.json$/);
+    expect(download.suggestedFilename()).toMatch(/^lightops-motion-\d{8}-\d{4}\.json$/);
     const file = info.outputPath('recording.json');
     await download.saveAs(file);
     const text = readFileSync(file, 'utf8');

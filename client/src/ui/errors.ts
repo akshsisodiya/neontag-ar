@@ -22,7 +22,7 @@ export function friendlyError(code: ErrorCode): string {
     case 'SESSION_EXPIRED':
       return 'Your previous game session has expired';
     case 'VERSION_MISMATCH':
-      return 'A new version of NeonTag is available — reload the page';
+      return 'A new version of Light Ops is available — reload the page';
     case 'SERVER_FULL':
       return 'The server is full — try again in a minute';
   }

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Renders the NeonTag app icons (Graphite direction, issue #57) from one SVG
+// Renders the Light Ops app icons (Graphite direction, issue #57) from one SVG
 // source with headless Chromium. Reproducible: `npm run icons`.
 //
 // The brand mark is the crosshair-in-circle from

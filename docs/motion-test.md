@@ -93,7 +93,7 @@ the script. They say nothing about real phones.
 
 The file has no names, but how somebody moves can say who it is. So:
 
-- **Never put a recording into the repository, an issue or a pull request.** They are public. `neontag-motion-*.json` is in `.gitignore` as a safety net.
+- **Never put a recording into the repository, an issue or a pull request.** They are public. `lightops-motion-*.json` (older files: `neontag-motion-*.json`) is in `.gitignore` as a safety net.
 - Keep the files on your own computer or in a private folder. Share only the printed numbers.
 - Delete them when the decision is made, or at once when somebody who took part asks for it.
 

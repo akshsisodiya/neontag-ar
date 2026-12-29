@@ -1,4 +1,4 @@
-// NeonTag AR service worker (SPEC §7.5).
+// Light Ops service worker (SPEC §7.5).
 //
 // - Versioned caches. The app-shell cache (index.html, build assets, icons) is replaced when VERSION changes (every
 //   build stamps a new VERSION). The large pose model + MediaPipe WASM files live in their own cache, named after
@@ -44,11 +44,11 @@ const SHELL_URL = '/';
 const SHELL_EXTRAS = ['/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/apple-touch-icon.png', '/icons/favicon-32.png'];
 
 const OFFLINE_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>NeonTag AR — offline</title><style>html,body{margin:0;height:100%;background:#0d0f11;color:#f1f3f4;font:400 14px/1.45 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}
+<title>Light Ops — offline</title><style>html,body{margin:0;height:100%;background:#0d0f11;color:#f1f3f4;font:400 14px/1.45 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}
 main{min-height:100%;display:grid;place-items:center;text-align:center;padding:24px}small{font-weight:600;font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:#9aa3aa}
 h1{margin:8px 0 6px;font-size:22px;font-weight:600}p{margin:0;color:#9aa3aa}
 button{margin-top:18px;height:48px;padding:0 22px;border-radius:10px;border:0;background:#d8ece8;color:#0d1513;font:600 14px system-ui,sans-serif}</style></head>
-<body><main><div><small>NeonTag AR</small><h1>You are offline</h1><p>NeonTag AR needs a connection to the game server.</p><button onclick="location.reload()">Retry</button></div></main></body></html>`;
+<body><main><div><small>Light Ops</small><h1>You are offline</h1><p>Light Ops needs a connection to the game server.</p><button onclick="location.reload()">Retry</button></div></main></body></html>`;
 
 self.addEventListener('install', (event) => {
   event.waitUntil(precache());

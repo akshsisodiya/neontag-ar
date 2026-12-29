@@ -1,10 +1,13 @@
-# NeonTag AR
+# Light Ops
 
 Multiplayer **augmented-reality laser tag in the phone browser**. Players point their phones at each other:
 on-device pose detection finds people in the camera image, every opponent gets a **name and health bar
 floating above their head**, and shots are drawn as laser tracers, impacts and scorch marks **on their body**.
 Players join a match with a 4-character **room code** (or link / QR code). No app store: it is an installable
 Progressive Web App (PWA). This is the first proof of concept.
+
+Until 2026-12-29 the game was called NeonTag AR. The repository, the server address and internal names still say so
+([why](docs/decisions/0045-light-ops-name.md)).
 
 <p>
   <img src="docs/screenshots/game-host-aim.png" width="400" alt="Aiming at an opponent: nameplate and health bar above the head, crosshair locked">
@@ -353,6 +356,7 @@ Tested so far in headless Chromium with fake cameras only; real-device testing i
 
 An Android and iOS app is being built in [`mobile/`](mobile/README.md) with React Native. It joins the same rooms, but cannot play a match yet.
 Android testers get the APK from the [releases](https://github.com/akshsisodiya/neontag-ar/releases) ([how they are made](docs/release.md)).
+Light Ops is a separate app from the old app NeonTag AR (version 1.0.1): install Light Ops, then remove the old one.
 
 ## Project documentation
 - [`docs/STATUS.md`](docs/STATUS.md) — current state, next steps, open decisions, known issues.

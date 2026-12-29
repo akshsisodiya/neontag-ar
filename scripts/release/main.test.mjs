@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { relation } from './changes.mjs';
+import { PACKAGE_ID } from './contract.mjs';
 import { FakeGitHub } from './fake-github.mjs';
 
 const K1 = '11'.repeat(32);
@@ -94,6 +95,12 @@ describe('plan.mjs', () => {
     expect(await plan({ COMMIT: docs, CERT_SHA256: K2, NEW_KEY: 'true' })).toMatchObject({ status: 0, outputs: { release: 'true', version_code: '5' } });
   });
 
+  it('releases after a release with the old application ID, but still only with the same key', async () => {
+    fake.addRelease('v0.0.4', start, { certificateSha256: K1, package: 'com.neontag.ar' });
+    expect(await plan({ COMMIT: app })).toMatchObject({ status: 0, outputs: { release: 'true', version_code: '5' } });
+    expect(await plan({ COMMIT: app, CERT_SHA256: K2 })).toMatchObject({ status: 1, text: expect.stringContaining('differs from the certificate') });
+  });
+
   it('refuses to go on when no release tells its certificate', async () => {
     fake.tags.push({ name: 'v0.0.4', sha: start });
     expect(await plan({ COMMIT: app })).toMatchObject({ status: 1, text: expect.stringContaining('nobody can tell') });
@@ -106,9 +113,9 @@ describe('publish.mjs', () => {
   afterEach(() => rmSync(release, { recursive: true, force: true }));
 
   const publish = (sha, env = {}, certificateSha256 = K1) => {
-    const apk = { name: 'neontag-1.0.5.apk', size: 3, sha256: createHash('sha256').update('apk').digest('hex') };
+    const apk = { name: 'lightops-1.0.5.apk', size: 3, sha256: createHash('sha256').update('apk').digest('hex') };
     writeFileSync(join(release, apk.name), 'apk');
-    writeFileSync(join(release, 'neontag-release.json'), JSON.stringify({ tag: 'v1.0.5', versionName: '1.0.5', versionCode: 5, commit: sha, minSdk: 28, apk, certificateSha256 }));
+    writeFileSync(join(release, 'neontag-release.json'), JSON.stringify({ tag: 'v1.0.5', versionName: '1.0.5', versionCode: 5, commit: sha, package: PACKAGE_ID, minSdk: 28, apk, certificateSha256 }));
     return run('./publish.mjs', { COMMIT: sha, ...env }, [release]);
   };
   const made = () => fake.releases.find((r) => r.tag_name === 'v1.0.5');
@@ -119,6 +126,40 @@ describe('publish.mjs', () => {
     expect(await publish(app)).toMatchObject({ status: 0 });
     expect(made()).toMatchObject({ draft: false, target_commitish: app, body: expect.stringContaining('- A feature') });
     expect(made().body).toContain('updated in place');
+  });
+
+  it('explains the new application ID in the first release that has it, and in no later one', async () => {
+    fake.addRelease('v1.0.3', start, { certificateSha256: K1, package: 'com.neontag.ar' });
+    expect(await publish(app, { DRY_RUN: 'true' }, K2)).toMatchObject({ status: 0, text: expect.stringContaining('this is a separate app') });
+    expect(await publish(app, {}, K2)).toMatchObject({ status: 1, text: expect.stringContaining('differs from the certificate') });
+    expect(wrote()).toEqual([]);
+    expect(await publish(app)).toMatchObject({ status: 0 });
+    expect(made()).toMatchObject({ name: 'Light Ops 1.0.5', body: expect.stringContaining('remove the old app NeonTag AR') });
+
+    fake.releases = [];
+    fake.tags = [];
+    fake.addRelease('v1.0.4', start, { certificateSha256: K1, package: PACKAGE_ID });
+    expect(await publish(app)).toMatchObject({ status: 0 });
+    expect(made().body).toContain('updated in place');
+    expect(made().body).not.toContain('NeonTag');
+  });
+
+  it('repeats that explanation when the first release with the new ID was taken back, and still checks its key', async () => {
+    fake.addRelease('v1.0.3', start, { certificateSha256: K1, package: 'com.neontag.ar' });
+    fake.addRelease('v1.0.4', start, { certificateSha256: K1, package: PACKAGE_ID });
+    fake.releases[1].prerelease = true;
+    expect(await publish(app, {}, K2)).toMatchObject({ status: 1, text: expect.stringContaining('differs from the certificate of v1.0.4') });
+    expect(await publish(app)).toMatchObject({ status: 0 });
+    expect(made().body).toContain('this is a separate app');
+    expect(made().body).toContain('NeonTag AR (version 1.0.3)');
+    expect(made().body).not.toContain('updated in place');
+  });
+
+  it('explains the new ID also when the old app itself was taken back', async () => {
+    fake.addRelease('v1.0.4', start, { certificateSha256: K1, package: 'com.neontag.ar' });
+    fake.releases[0].prerelease = true;
+    expect(await publish(app)).toMatchObject({ status: 0 });
+    expect(made().body).toContain('this is a separate app');
   });
 
   it('checks the key again, because "Re-run failed jobs" does not plan again', async () => {

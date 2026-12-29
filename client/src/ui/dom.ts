@@ -184,7 +184,7 @@ export function icon(name: IconName, cls = ''): SVGSVGElement {
 }
 
 /**
- * The NeonTag brand mark (Graphite, #57): a crosshair in a circle — a quiet outer ring, an accent inner ring, four
+ * The Light Ops brand mark (Graphite, #57): a crosshair in a circle — a quiet outer ring, an accent inner ring, four
  * ticks and a centre dot. Inline SVG, coloured by CSS (.ui-logo__*).
  */
 export function logoMark(cls = ''): SVGSVGElement {
