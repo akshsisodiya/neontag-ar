@@ -44,6 +44,7 @@
 | R6 | Delivered as an installable PWA for Android Chrome and iOS Safari 16.4+ | `client/public/manifest.webmanifest`, `sw.js`, install UI |
 | R7 | Testable on real phones (needs trusted HTTPS) | README "Testing on phones", `docs/deployment.md` |
 | R13 | Bonus targets: each player gets private bonus targets; claiming one gives bonus points and, for a while, an exclusive weapon (Nova Cannon), a shield or health; a lobby toggle; the same rules in practice; a subtle visual style (issue #56, ADR-0034) | `shared/bonus.ts`, `server/Room.ts`; client: `client/src/game/bonusTarget.ts`, `GameController.ts`, `PracticeAuthority.ts`, `WeaponState.ts`, `Hud.ts`, `client/src/fx/bonus.ts`, Lobby / Results |
+| R14 | The game is called "Light Ops"; App Store name "Light Ops: AR Laser Tag", app ID `com.lightops.app` on both platforms (issue #100, ADR-0045) | Every text players see; guard: `client/src/ui/appName.test.ts` |
 
 ## Phase 2 — accounts and social (proposed, `docs/design/accounts-friends-invites.md`)
 | ID | Requirement |
@@ -60,5 +61,5 @@
 
 ## Reference
 Light Wars AR (lightwarsar.com) is a phone-only AR laser-tag app. The site could not be fetched from the
-development sandbox. NeonTag AR follows the written requirements above with its own design and assets; it
+development sandbox. Light Ops follows the written requirements above with its own design and assets; it
 does not copy the reference app's name, art or look.

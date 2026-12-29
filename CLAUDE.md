@@ -1,10 +1,12 @@
-# NeonTag AR — guide for Claude Code sessions
+# Light Ops — guide for Claude Code sessions
 
 Multiplayer augmented-reality laser tag for phones, delivered as an installable PWA (proof of concept).
 Phones run pose detection on the camera feed; every opponent gets a name + health bar above the head;
 shots are animated on their bodies; players join a match with a 4-character room code (or link / QR).
 One authoritative Node.js WebSocket server keeps rooms in memory.
 Native Android and iOS apps are being built in `mobile/` (React Native, ADR-0040); they reuse the web app's game logic.
+The game was called NeonTag AR until 2026-12-29. Players see only **Light Ops**; internal names (`neontag*`: storage keys, caches, modules,
+`NEONTAG_*`, repository, server address) keep the old name on purpose, so do not rename them: ADR-0045.
 Code: https://github.com/akshsisodiya/neontag-ar (default branch `main`; new work goes on a branch).
 
 ## Start here (every new session or account)

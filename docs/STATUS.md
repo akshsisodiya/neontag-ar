@@ -1,8 +1,10 @@
 # Project status
 
-_Last updated: 2026-12-24. Update this file at every milestone (see `CLAUDE.md` → Rules)._
+_Last updated: 2026-12-29. Update this file at every milestone (see `CLAUDE.md` → Rules)._
 
 ## Where we are
+The game is called **Light Ops** since 2026-12-29 (before: NeonTag AR; #100, ADR-0045).
+
 **Phase 1 — core proof of concept (PWA)** is functionally complete (see ADR-0009 for how it was built).
 All five modules are written, unit-tested and checked in a browser; integration is done (all four
 end-to-end specs pass repeatedly, Docker image verified, README and `render.yaml` written). The code is on
@@ -44,6 +46,7 @@ The tasks themselves are GitHub issues #2–#44 (ADR-0016); this is only the out
 | D6 ([#29](https://github.com/akshsisodiya/neontag-ar/issues/29)) | Database | PostgreSQL on the game VM · Oracle-managed MySQL HeatWave Always Free | PostgreSQL on the VM |
 | D7 ([#30](https://github.com/akshsisodiya/neontag-ar/issues/30)) | Push notifications for invites when the app is closed | Now · later | Now |
 | D8 ([#31](https://github.com/akshsisodiya/neontag-ar/issues/31)) | Profile data | Name/colour/friend code · plus match history and stats | — |
+| D9 ([#100](https://github.com/akshsisodiya/neontag-ar/issues/100)) | Name | **Decided 2026-12-29: Light Ops**, app ID `com.lightops.app` (ADR-0045). Open: a trade mark check. There was only a web search (for example Nerf "Laser Ops"), no legal check | Have it checked before the store release |
 
 ## Handoff (2026-12-20): where to continue
 The owner handed the project to another developer. Everything is on `main` up to pull request #60, plus this
@@ -54,16 +57,18 @@ handoff's docs.
   HUD, outfit scan, every canvas effect, the app icons and theme colour; Inter / Inter Tight are bundled and
   precached. Branch `claude/issue-57-ui-refresh`; E2E screenshots in `docs/screenshots/` are regenerated.
   The owner saw it on a phone and likes it; measurements on real phones stay with #8 / #20.
+- **#100 new name Light Ops: built (2026-12-29), waits for the owner's approval.** Every text players see, the app ID `com.lightops.app` on both
+  platforms, and `lightops-<version>.apk`. Internal names stay (ADR-0045). For Android it is a new app: the next release tells people with v1.0.1 to
+  install Light Ops, then remove the old app. Installed web apps go on at the same address with their data. To check on phones: v1.0.1 and Light Ops
+  side by side; whether the name under the icon of an installed web app changes. The invite links and the server address still say neontag.
 - **#91 who is a player: built for a beta (2026-12-24), ADR-0044.** The owner decided not to wait for Test A. New room setting *Place*: in a public place (default) a name needs the
   movement of that player's phone or a tap on "Anna?"; "Only players here" is the old behaviour. Web app and server; players of the native app are confirmed by tap, and rooms it hosts are always public.
   **Nothing is proven on real phones**: the limits come from simulations, a two-phone try of the test page looked good by eye only. What beta players should know and report:
   README → "Beta: playing in a public place". To switch the default back: ADR-0044 → "Switching back".
   **Owner:** collect the reports. Open: may a name confirmed by tap survive a close crossing when the two wear clearly different outfits?
   The test page (#94, `docs/motion-test.md`, ADR-0043) stays during the beta for tuning.
-- **#75 APK in GitHub releases: merged (2026-12-23, pull request #92); releases wait for the owner's signing key (#93).** Every feature on `main` publishes a signed
-  APK (ADR-0042, `docs/release.md`). **Owner, once:** create the key and save it on GitHub
-  (`docs/release.md` → "Create the signing key"). Until then the *Release* workflow fails in its first job and names what is missing. Never
-  run for real yet: publishing, waiting for Render, and updating the app on a phone.
+- **#75 APK in GitHub releases: merged (2026-12-23, pull request #92); v1.0.1 was published on 2026-12-24 (#93).** Every feature on `main` publishes a signed
+  APK (ADR-0042, `docs/release.md`). Not tried yet: updating the app on a phone from one release to the next.
 - **#67 base of the native Android and iOS app: merged (2026-12-23, pull request #78).** React Native app in `mobile/` (ADR-0040, ADR-0041,
   `docs/design/native-app.md`, setup in `mobile/README.md`). It creates and joins rooms and has lobby, outfit scan, AR check and settings; it cannot
   play a match yet. Android builds and was seen running on a slow emulator; pose detection has not run on any phone. The
@@ -73,7 +78,7 @@ handoff's docs.
   back within 60 s; a second window leaves a playing one alone (ADR-0039). Branch `claude/issue-4-resume-session`. To check on
   phones: swipe the installed app away during a match and open it again (Android and iPhone).
 - **New owner requests (2026-12-23):** #73 logo, #74 lobby redesign (both need the owner's pick of a direction first), #76 update notice in
-  the native app (P1; the version contract is in `docs/release.md`, it needs a first release from #75).
+  the native app (P1; the version contract is in `docs/release.md`).
 - **#68 polish of the game assets: merged (2026-12-23).** Rail Lance stock, Nova Cannon turbine, muzzle
   bursts, reloads, reward notices, bonus tag, shield frame and drone outline (ADR-0037, note of 2026-12-23). Branch
   `claude/issue-68-asset-polish`. Needs a look on a real phone, frame rate included.
@@ -86,7 +91,7 @@ handoff's docs.
   - #58 decided and closed (2026-12-22): React Native (ADR-0040);
   - #59 native iOS / Android apps: the base (#67) is merged, the rest are issues #79 to #90.
 - **Waiting for the owner:**
-  - the signing key for Android releases (#93, `docs/release.md`);
+  - approval of the new name's change (#100), and whether to have the name checked (D9);
   - Test A with real phones (#94, `docs/motion-test.md`), then the decision on #91;
   - #56's 13 balance questions (defaults are implemented);
   - real-phone checks #8 and #20: iPhone black borders (ADR-0030), drone field of view (ADR-0031), rotate prompt

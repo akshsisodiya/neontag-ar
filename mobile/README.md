@@ -1,4 +1,4 @@
-# NeonTag AR for Android and iOS
+# Light Ops for Android and iOS
 
 The native app: React Native 0.89.1, Hermes, new architecture, TypeScript strict. It imports the game logic of the web app
 (`../shared`, `../client/src`) and has its own native camera and pose detection in `modules/neontag-native`.
@@ -7,6 +7,10 @@ The native app: React Native 0.89.1, Hermes, new architecture, TypeScript strict
   [ADR-0040](../docs/decisions/0040-react-native-for-the-native-apps.md),
   [ADR-0041](../docs/decisions/0041-own-vision-module-and-logic-reuse.md).
 - What it can do today: name, create or join a room, lobby, outfit scan, AR check, settings. It cannot play a match yet.
+
+The app ID is `com.lightops.app`. The Xcode project, modules and Kotlin packages are still called `NeonTag` / `com.neontag.*`
+([ADR-0045](../docs/decisions/0045-light-ops-name.md)). A development build made before the rename (`com.neontag.ar`) stays on the phone as a
+second app: remove it by hand.
 
 ## What you need
 
