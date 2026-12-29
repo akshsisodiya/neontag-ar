@@ -95,8 +95,8 @@ export function createHomeScreen(ctx: ShellContext): Screen {
       const hero = h(
         'section',
         { class: 'home-hero' },
-        h('span', { class: 'ui-kicker', text: 'Augmented-reality laser tag' }),
-        h('h1', { class: 'home-title' }, h('span', { text: 'Your room is' }), ' ', h('span', { text: 'the arena.' })),
+        h('span', { class: 'ui-kicker', text: 'Open World Laser Tag' }),
+        h('h1', { class: 'home-title' }, h('span', { text: 'The world is' }), ' ', h('span', { text: 'your arena.' })),
         h('p', { class: 'home-tagline', text: 'Point your phone at friends and tag them out. Two to eight players, one room code.' }),
         nameField,
       );

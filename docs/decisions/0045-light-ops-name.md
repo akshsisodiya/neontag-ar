@@ -13,7 +13,7 @@ have to change apps now. Later it would be many.
 |---|---|
 | Name, also under the icon | Light Ops |
 | Name in the App Store | Light Ops: AR Laser Tag |
-| Descriptive line | Open World Laser Tag (today only in the title of the web page) |
+| Descriptive line | Open World Laser Tag (title of the web page and small line on the home screens, above "The world is your arena.") |
 | iOS bundle ID and Android application ID | `com.lightops.app` |
 | APK file | `lightops-<version>.apk` |
 

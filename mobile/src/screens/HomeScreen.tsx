@@ -24,8 +24,8 @@ export function HomeScreen() {
       <Columns
         left={
           <View style={styles.hero}>
-            <T variant="kicker">Augmented-reality laser tag</T>
-            <T variant="title">Your room is the arena.</T>
+            <T variant="kicker">Open World Laser Tag</T>
+            <T variant="title">The world is your arena.</T>
             <T>Point your phone at friends and tag them out. Two to eight players, one room code.</T>
             <View style={styles.field}>
               <T variant="kicker">Callsign</T>
