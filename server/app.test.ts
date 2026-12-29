@@ -335,20 +335,49 @@ describe('game server: client addresses behind a proxy (ADR-0046)', () => {
   const clientAddress = { trust: { kind: 'hops', hops: 1 }, header: null } as const;
   const from = (ip: string) => ({ headers: { 'X-Forwarded-For': ip } });
 
-  it('caps the sockets of one address over game and movement test, and frees them', async () => {
-    const env = await start({ clientAddress, addressLimits: { maxConnections: 2 } });
-    const first = await env.connect(from('198.51.100.7'));
-    const relay = await WsTestClient.connect(env.url.replace('/ws', '/motion-test/ws'), from('198.51.100.7'));
-    clients.push(relay);
-    // The part a client can invent does not help.
-    await expect(WsTestClient.connect(env.url, from('9.9.9.9, 198.51.100.7'))).rejects.toThrow(/429/);
-    await env.connect(from('198.51.100.8'));
+  it('an address full of idle sockets does not keep a player out of a running match', async () => {
+    const env = await start({ clientAddress, tickMs: 10, addressLimits: { maxWaiting: 5 } });
+    const A = '198.51.100.7';
+    const player = await env.connect(from(A));
+    player.send({ t: 'create', v, name: 'Player' });
+    const { room, playerId, token } = await player.next('welcome');
+    const guest = await env.connect(from('198.51.100.8'));
+    guest.send({ t: 'join', v, code: room.code, name: 'Guest' });
+    await guest.next('welcome');
+    player.send({ t: 'start' });
+    await guest.next('room', (m) => m.room.phase === 'countdown');
+    env.clock.advance(COUNTDOWN_MS);
+    await guest.next('room', (m) => m.room.phase === 'playing');
+
+    const idle: WsTestClient[] = [];
+    // The part of the header that a client can invent does not help it.
+    for (let i = 0; i < 12; i++) idle.push(await env.connect(from(`9.9.9.${i}, ${A}`)));
+    await Promise.all(idle.slice(0, 7).map((c) => c.closed)); // the oldest had to go
+    await player.close();
+    await guest.next('room', (m) => m.room.players[0]?.connected === false);
+    idle.push(await env.connect(from(A))); // takes the free place
+
+    const back = await env.connect(from(A));
+    back.send({ t: 'resume', v, code: room.code, playerId, token });
+    const welcome = await back.next('welcome');
+    expect(welcome.playerId).toBe(playerId);
+    expect(welcome.room.phase).toBe('playing');
+  });
+
+  it('caps the movement test sockets of one address apart from the game, and frees them', async () => {
+    const env = await start({ clientAddress, addressLimits: { maxTestSockets: 1 } });
+    const testUrl = env.url.replace('/ws', '/motion-test/ws');
+    const open = (ip: string) => WsTestClient.connect(testUrl, from(ip)).then((c) => (clients.push(c), c));
+    const first = await open('198.51.100.7');
+    await expect(open('198.51.100.7')).rejects.toThrow(/429/);
+    await open('198.51.100.8');
+    await env.connect(from('198.51.100.7'));
     await first.close();
-    await expect.poll(() => WsTestClient.connect(env.url, from('198.51.100.7')).then((c) => (clients.push(c), true), () => false)).toBe(true);
+    await expect.poll(() => open('198.51.100.7').then(() => true, () => false)).toBe(true);
   });
 
   it('without a usable address nobody is limited', async () => {
-    const env = await start({ clientAddress, addressLimits: { maxConnections: 1, createBurst: 1 } });
+    const env = await start({ clientAddress, addressLimits: { maxInRoom: 1, maxWaiting: 1, createBurst: 1 } });
     for (let i = 0; i < 4; i++) {
       const c = await env.connect(i % 2 ? undefined : from('10.0.0.1'));
       c.send({ t: 'create', v, name: 'x' });

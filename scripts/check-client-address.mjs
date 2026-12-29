@@ -31,6 +31,10 @@ export async function check(base, fetchImpl = fetch) {
   for (const name of HEADERS) {
     const value = name === 'Forwarded' ? `for=${FORGED}` : FORGED;
     const got = await ask({ [name]: value });
+    // Only a 4xx is a refusal of the header. 5xx (an instance is changing) and 429 say nothing about it.
+    if (got?.refused === 429 || got?.refused >= 500) {
+      return done(null, `Could not test forged ${name}: the server answered ${got.refused}. Run the check again.`);
+    }
     const refused = got?.refused !== undefined;
     const same = !refused && got?.group === first.group;
     if (!refused && !same) forged = true;

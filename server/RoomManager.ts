@@ -24,6 +24,8 @@ export interface ClientTransport {
   /** Send one serialized message (dropped if the socket is not open). */
   send(data: string): void;
   close(code: number, reason: string): void;
+  /** Cuts the socket at once, without a closing handshake (absent = close() is used). */
+  terminate?(): void;
   /** Bytes not sent yet (absent = unknown, treated as none). */
   readonly backlog?: number;
 }
@@ -54,6 +56,8 @@ export interface RoomManagerOptions {
 
 /** WebSocket close code sent to a connection whose player resumed elsewhere. */
 export const CLOSE_REPLACED = 4000;
+/** Standard code "try again later". */
+const CLOSE_TRY_AGAIN = 1013;
 
 /** Rooms that are not running are ticked at most this often (expiry of players / empty rooms). */
 const IDLE_TICK_MS = 1000;
@@ -83,6 +87,10 @@ export class ClientSession {
     readonly address: string | null = null,
   ) {
     this.lastRefill = now;
+  }
+
+  get inRoom(): boolean {
+    return this.entry !== null;
   }
 
   send(msg: ServerMessage): void {
@@ -210,6 +218,14 @@ export class RoomManager {
   connect(transport: ClientTransport, address: string | null = null): ClientSession {
     const session = new ClientSession(this.nextSessionId++, transport, this.clock(), address);
     this.sessions.add(session);
+    const surplus = this.addresses.connect(address, session, session.lastRefill);
+    if (surplus) {
+      this.warnAddress(address, 'too many connections outside a room, closing the oldest', session.lastRefill);
+      this.disconnect(surplus);
+      // No closing handshake: a client that does not answer it would keep the socket for half a minute.
+      if (surplus.transport.terminate) surplus.transport.terminate();
+      else surplus.transport.close(CLOSE_TRY_AGAIN, 'Too many connections');
+    }
     return session;
   }
 
@@ -218,6 +234,7 @@ export class RoomManager {
     if (session.closed) return;
     session.closed = true;
     this.sessions.delete(session);
+    this.addresses.disconnect(session.address, session);
     const entry = session.entry;
     const playerId = session.playerId;
     if (!entry || playerId === null) return;
@@ -327,6 +344,7 @@ export class RoomManager {
       session.sendError('SERVER_FULL', 'The server is full, please try again later');
       return;
     }
+    if (this.addressFull(session, now)) return;
     // Before the server-wide bucket: one address must not use it up for everybody.
     if (!this.addresses.takeCreate(session.address, now)) {
       this.warnAddress(session.address, 'too many new rooms', now);
@@ -380,6 +398,7 @@ export class RoomManager {
       session.sendError('RATE_LIMITED', 'Too many failed attempts from your network. Wait a moment and try again.');
       return;
     }
+    if (this.addressFull(session, now)) return;
     const code = normalizeRoomCode(rawCode);
     const entry = isValidRoomCode(code) ? this.rooms.get(code) : undefined;
     if (!entry) {
@@ -468,6 +487,14 @@ export class RoomManager {
     this.createRefilledAt = now;
     if (this.createTokens < 1) return false;
     this.createTokens -= 1;
+    return true;
+  }
+
+  /** Too many players in rooms from this address: says so and returns true. Not asked for `resume`. */
+  private addressFull(session: ClientSession, now: number): boolean {
+    if (!this.addresses.roomsFull(session.address)) return false;
+    this.warnAddress(session.address, 'too many players in rooms', now);
+    session.sendError('RATE_LIMITED', 'Too many players from your network, please try again later');
     return true;
   }
 

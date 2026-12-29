@@ -197,6 +197,7 @@ export function createGameServer(opts: GameServerOptions = {}): GameServer {
       close(code, reason) {
         if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) ws.close(code, reason);
       },
+      terminate: () => ws.terminate(),
       get backlog() {
         return ws.bufferedAmount;
       },
@@ -218,15 +219,19 @@ export function createGameServer(opts: GameServerOptions = {}): GameServer {
     }
     if (socket.destroyed) return;
     const address = addressOf(req).key;
-    const release = rooms.addresses.connect(address, clock());
+    if (path === '/ws') {
+      // Never refused here: a player coming back into a match must get through (RoomManager.connect makes room).
+      wss.handleUpgrade(req, socket, headBuf, (ws) => onConnection(ws, address));
+      return;
+    }
+    const release = rooms.addresses.connectTest(address, clock());
     if (!release) {
-      rooms.warnAddress(address, 'too many connections');
+      rooms.warnAddress(address, 'too many movement test connections');
       socket.end('HTTP/1.1 429 Too Many Requests\r\nRetry-After: 30\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
       return;
     }
     socket.once('close', release);
-    if (path === MOTION_TEST_WS_PATH) motionTest.upgrade(req, socket, headBuf);
-    else wss.handleUpgrade(req, socket, headBuf, (ws) => onConnection(ws, address));
+    motionTest.upgrade(req, socket, headBuf);
   });
 
   server.on('clientError', (_e, socket) => {

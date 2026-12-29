@@ -19,6 +19,12 @@ describe('check-client-address', () => {
     expect((await run(() => ({ source: 'unknown', group: null }))).ok).toBe(false);
   });
 
+  it.each([502, 503, 429])('cannot tell: %i on a forged request is not a refusal', async (status) => {
+    const r = await run((h) => (h['X-Forwarded-For'] ? status : { source: 'header', group: 'aaaa' }));
+    expect(r.ok).toBeNull();
+    expect(r.lines.join('\n')).toContain('Run the check again');
+  });
+
   it('cannot tell: an old server, an error, an address that changes by itself', async () => {
     expect((await run(() => undefined)).ok).toBeNull();
     expect((await run(() => 502)).ok).toBeNull();

@@ -175,8 +175,9 @@ and the outfit-scan screen provides `calibration()` (`{ status, fraction, done, 
   [`MIN_PROTOCOL_VERSION`, `PROTOCOL_VERSION`] (today 1–3) is accepted and stored per player
   (`PlayerState.protocol`; `addPlayer(name, protocol)`, `reconnect(id, protocol)` — a resume may change it);
   anything else → `VERSION_MISMATCH` (message unchanged). Protocol-1 clients play without bonus targets; clients below 3 send and get no movement (§4.7).
-  Too many failed joins per connection → `RATE_LIMITED`. Per client address (`server/addressLimits.ts`, ADR-0046; unknown = not limited): 400 open sockets (HTTP 429 at the
-  upgrade), 30 new rooms and 120 wrong `join` codes at once, refilled at 30 and 120 per minute (`RATE_LIMITED`); failed resumes do not count there. `create` also takes a token from one server-wide
+  Too many failed joins per connection → `RATE_LIMITED`. Per client address (`server/addressLimits.ts`, ADR-0046; unknown = not limited): 400 players in rooms
+  (`create` / `join` → `RATE_LIMITED`, `resume` always passes), 400 game sockets outside a room (over it the oldest of them is cut, a new socket is never refused), 30 movement test
+  sockets (HTTP 429), 30 new rooms and 120 wrong `join` codes at once, refilled at 30 and 120 per minute (`RATE_LIMITED`); failed resumes do not count there. `create` also takes a token from one server-wide
   bucket (`ROOM_CREATE_RATE_PER_SEC`, `ROOM_CREATE_BURST`): empty → `RATE_LIMITED` (ADR-0017). A connection
   whose player was kicked from a room cannot `join` that room again → `INVALID_STATE` ("The host removed you
   from this room").

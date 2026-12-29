@@ -6,8 +6,12 @@ import { createHmac, randomBytes } from 'node:crypto';
 import { TokenBucket } from './tokenBucket';
 
 export interface AddressLimitValues {
-  /** Open WebSockets (game and movement test together): 50 full rooms. */
-  maxConnections: number;
+  /** Game sockets in a room: 50 full rooms. Over it, `create` and `join` are refused, never `resume`. */
+  maxInRoom: number;
+  /** Game sockets not in a room (home screen, reconnecting). Over it, the oldest one is closed for the new one. */
+  maxWaiting: number;
+  /** Sockets of the hidden movement test: several full tests. */
+  maxTestSockets: number;
   /** New rooms: this many at once, then so many per second. */
   createBurst: number;
   createPerSec: number;
@@ -19,7 +23,9 @@ export interface AddressLimitValues {
 }
 
 export const DEFAULT_ADDRESS_LIMITS: AddressLimitValues = {
-  maxConnections: 400,
+  maxInRoom: 400,
+  maxWaiting: 400,
+  maxTestSockets: 30,
   createBurst: 30,
   createPerSec: 0.5,
   joinFailureBurst: 120,
@@ -29,8 +35,15 @@ export const DEFAULT_ADDRESS_LIMITS: AddressLimitValues = {
 
 const SWEEP_INTERVAL_MS = 10_000;
 
+/** What the limits need to know of a game socket. */
+export interface LimitedConnection {
+  readonly inRoom: boolean;
+}
+
 interface Entry {
-  connections: number;
+  /** Game sockets, oldest first. */
+  connections: Set<LimitedConnection>;
+  testSockets: number;
   creates: TokenBucket;
   joinFailures: TokenBucket;
 }
@@ -50,13 +63,46 @@ export class AddressLimits {
     return this.entries.size;
   }
 
-  /** Counts a new socket and returns what to call once when it is gone; null when the address has too many. */
-  connect(key: string | null, now: number): (() => void) | null {
+  /**
+   * Counts a new game socket. A new socket is never refused: it may be a player coming back into a running match, which is only
+   * known after its `resume`. When too many are waiting outside a room, returns the oldest of those, which the caller has to close.
+   */
+  connect<T extends LimitedConnection>(key: string | null, connection: T, now: number): T | null {
+    const e = this.entry(key, now);
+    if (!e) return null;
+    let waiting = 0;
+    let oldest: LimitedConnection | null = null;
+    for (const c of e.connections) {
+      if (c.inRoom) continue;
+      waiting++;
+      oldest ??= c;
+    }
+    e.connections.add(connection);
+    if (!oldest || waiting < this.limits.maxWaiting) return null;
+    e.connections.delete(oldest);
+    return oldest as T;
+  }
+
+  disconnect(key: string | null, connection: LimitedConnection): void {
+    if (key !== null) this.entries.get(key)?.connections.delete(connection);
+  }
+
+  /** The address already has all the players in rooms it may have. */
+  roomsFull(key: string | null): boolean {
+    const e = key === null ? undefined : this.entries.get(key);
+    if (!e || e.connections.size < this.limits.maxInRoom) return false;
+    let inRoom = 0;
+    for (const c of e.connections) if (c.inRoom) inRoom++;
+    return inRoom >= this.limits.maxInRoom;
+  }
+
+  /** Counts a new socket of the movement test and returns what to call once when it is gone; null when the address has too many. */
+  connectTest(key: string | null, now: number): (() => void) | null {
     const e = this.entry(key, now);
     if (!e) return () => undefined;
-    if (e.connections >= this.limits.maxConnections) return null;
-    e.connections++;
-    return () => void e.connections--;
+    if (e.testSockets >= this.limits.maxTestSockets) return null;
+    e.testSockets++;
+    return () => void e.testSockets--;
   }
 
   takeCreate(key: string | null, now: number): boolean {
@@ -76,7 +122,7 @@ export class AddressLimits {
     if (Math.abs(now - this.lastSweep) < SWEEP_INTERVAL_MS) return;
     this.lastSweep = now;
     for (const [key, e] of this.entries) {
-      if (e.connections === 0 && e.creates.isFull(now) && e.joinFailures.isFull(now)) this.entries.delete(key);
+      if (e.connections.size === 0 && e.testSockets === 0 && e.creates.isFull(now) && e.joinFailures.isFull(now)) this.entries.delete(key);
     }
   }
 
@@ -93,7 +139,8 @@ export class AddressLimits {
       if (this.entries.size >= this.limits.maxAddresses) return null;
       const l = this.limits;
       e = {
-        connections: 0,
+        connections: new Set(),
+        testSockets: 0,
         creates: new TokenBucket(l.createPerSec, l.createBurst, now),
         joinFailures: new TokenBucket(l.joinFailurePerSec, l.joinFailureBurst, now),
       };

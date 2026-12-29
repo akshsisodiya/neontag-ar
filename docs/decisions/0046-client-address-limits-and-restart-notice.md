@@ -29,10 +29,14 @@ What was found out about Render (2026-12-29):
 
 | Limit | Value | Over it |
 |---|---|---|
-| Open WebSockets (game and movement test) | 400 = 50 full rooms | HTTP 429 instead of the upgrade; the app keeps trying with its backoff |
+| Players in rooms | 400 = 50 full rooms | `RATE_LIMITED` for `create` and `join`; `resume` always passes |
+| Game sockets outside a room (home screen, reconnecting) | 400 | the oldest of them is cut and the new one accepted; an app that loses its socket this way reconnects by itself |
+| Sockets of the movement test | 30 = 4 full tests | HTTP 429; does not count against the game |
 | New rooms | 30 at once, then 30 per minute | `RATE_LIMITED`; does not use up the server-wide bucket |
 | Wrong room codes in `join` | 120 at once, then 120 per minute | `RATE_LIMITED` for joins; `resume` and running matches go on |
 
+- A game socket is never refused at the upgrade: whether it is a player coming back into a running match is known only after its `resume`. One cap for all sockets (the first
+  version) let one person with 400 idle sockets keep such players out for good.
 - A failed `resume` does not count per address: after a restart everybody on a Wi-Fi fails once.
 - At most 20,000 addresses are remembered, idle ones are dropped every 10 s; when it is full, new addresses are not limited.
 - Addresses are only in memory. Logs and `/healthz?client` show a short tag made with a secret that is new at every start.
@@ -48,14 +52,17 @@ updating; when the new server does not know the room, it goes Home and says that
 - **5 rooms per minute (as #5 proposed):** too few for a school or an operator address.
 - **Kick ban per address:** would remove the others on the same Wi-Fi. Stays per connection (#6).
 - **Stop at an invalid `TRUST_PROXY`:** safer for the limits, but a typing mistake would take the game offline.
-- **Accept the socket, send an error, then close:** a clearer message, but the flood keeps costing a socket each.
+- **Close idle sockets after a time:** people wait on the home screen, and their app would reconnect in a loop.
+- **Spare young sockets when cutting the oldest:** somebody who opens sockets quickly would have only young ones, and everybody else would be refused again.
+- **Movement test: accept the socket, send an error, then close:** a clearer message, but the flood keeps costing a socket each.
 - **A `restarting` message:** a protocol change for what a close code already says.
 - **Go Home at the close, without waiting for the `resume`:** the server decides whether a room still exists; this stays right if rooms survive restarts one day.
 
 ## Consequences
-- Somebody on the same operator address who floods can block new rooms and joins there for others, but not running matches.
+- Somebody on the same operator address who floods can block new rooms and joins there for others. Running matches go on and players can come back
+  into them, unless he keeps opening 400 sockets in the moment between a player's connect and `resume` (a fraction of a second).
 - An attacker with many addresses is held only by the server-wide limits, as before.
-- 13 addresses with 400 idle sockets each can still fill 5000 rooms; before, one was enough.
+- 13 addresses with 400 sockets in rooms of their own each can still fill 5000 rooms; before, one was enough.
 - If Render stops sending the header, the limits per address go off and nothing else happens. Run the check after changes to the hosting.
 - A CDN in front of Caddy on Oracle needs another `TRUST_PROXY`. IPv6 clients that Docker passes on with its own gateway address are unknown, so not limited.
 - Apps from before this change treat 1012 like any lost connection: they reconnect and say that the player was away too long.

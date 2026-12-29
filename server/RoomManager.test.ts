@@ -546,6 +546,36 @@ describe('limits per client address (ADR-0046)', () => {
     expect(warnings).toEqual([expect.stringMatching(/^client [0-9a-f]{8}: too many wrong room codes$/)]);
   });
 
+  it('players in rooms: over the limit create and join are refused, resume is not', () => {
+    const env = setup({ addressLimits: { maxInRoom: 2 } });
+    const enter = (address: string, msg: object): Client => {
+      const c = env.client(address);
+      c.send({ v, name: 'x', ...msg });
+      return c;
+    };
+    const host = enter(A, { t: 'create' });
+    const { playerId, token } = host.t.last('welcome');
+    env.mgr.disconnect(host.s); // lost the connection; others take the places meanwhile
+    const guest = enter(A, { t: 'join', code: 'ABCD' });
+    expect(enter(A, { t: 'join', code: 'ABCD' }).t.errors()).toEqual([]);
+    expect(enter(A, { t: 'join', code: 'ABCD' }).t.errors()).toEqual(['RATE_LIMITED']);
+    expect(enter(A, { t: 'create' }).t.errors()).toEqual(['RATE_LIMITED']);
+    expect(enter(B, { t: 'join', code: 'ABCD' }).t.errors()).toEqual([]);
+    expect(enter(A, { t: 'resume', code: 'ABCD', playerId, token }).t.last('welcome').playerId).toBe(playerId);
+    guest.send({ t: 'leave' });
+    expect(enter(A, { t: 'create' }).t.errors()).toEqual(['RATE_LIMITED']); // still two in rooms
+  });
+
+  it('a socket closed to make room gets nothing any more and cannot act', () => {
+    const env = setup({ addressLimits: { maxWaiting: 1 } });
+    const old = env.client(A);
+    env.client(A);
+    expect(old.t.closedWith?.code).toBe(1013);
+    old.send({ t: 'create', v, name: 'x' });
+    expect(old.t.inbox).toEqual([]);
+    expect(env.mgr.stats()).toMatchObject({ rooms: 0, connections: 1 });
+  });
+
   it('after a restart many players on one address fail to resume, and can still join', () => {
     const env = setup({ codes: ['ABCD'] });
     for (let i = 0; i < 300; i++) env.client(A).send({ t: 'resume', v, code: 'QQQQ', playerId: 'p', token: 't' });

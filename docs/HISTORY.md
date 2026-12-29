@@ -7,11 +7,13 @@ to ADRs / designs for details.
 - The beta stays on Render's free plan, so every deploy ends matches and all players come through a proxy. ADR-0046.
 - `TRUST_PROXY` / `CLIENT_IP_HEADER`, set in `render.yaml` and `deploy/oci/compose.yaml`. Render's documentation does not give the number of hops, so its Cloudflare header is used.
   Tried on the live server: Cloudflare refuses a request with a forged one. An address that is not clearly a player's is never limited.
-- Per address: 400 sockets, 30 new rooms, 120 wrong codes (values and reasons in the ADR). `/healthz?client` and `npm run check:client-address` test a live server without
+- Per address: 400 players in rooms, 400 sockets outside, 30 movement test sockets, 30 new rooms, 120 wrong codes (values and reasons in the ADR). `/healthz?client` and `npm run check:client-address` test a live server without
   showing addresses.
+- Review: one cap for all sockets let 400 idle ones keep players out of running matches. Now a new game socket is never refused; the oldest one outside a room makes place.
+  The check script no longer takes a 5xx or 429 for a refused forgery.
 - Close code 1012 at shutdown; web and native app say that the server is updating, then that the room has ended.
-- Checks: typecheck, 95 files / 1302 unit tests (one restarts a real server during a match with the real client connection), server bundle started and stopped with
-  SIGTERM, mobile typecheck and 45 Jest tests. Not run: E2E, Docker and the Oracle compose stack.
+- Checks: typecheck, 95 files / 1310 unit tests (one restarts a real server during a match with the real client connection), server bundle started and stopped with
+  SIGTERM, mobile typecheck and 45 Jest tests. E2E 32 of 32. Not run: Docker, the Oracle compose stack, a real phone.
 - Not proven: that Render passes the header to the server, and that its proxy passes close code 1012 on to phones. Both show after the deploy.
 - Next: after the merge run the check; #6 kick ban across reloads.
 

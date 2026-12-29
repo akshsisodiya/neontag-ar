@@ -4,7 +4,7 @@
 //
 // - Nothing is stored or logged: a batch is checked, written again from the checked numbers, sent on and forgotten.
 // - Transport-agnostic like RoomManager; createMotionTest() plugs in the WebSocket server.
-// - Limits hold for the whole server. Only the number of sockets is also limited per address, in app.ts (ADR-0046).
+// - Limits hold for the whole server. Only the number of sockets also has a limit per address, in app.ts (ADR-0046).
 
 import type { IncomingMessage } from 'node:http';
 import { randomBytes, randomInt } from 'node:crypto';
