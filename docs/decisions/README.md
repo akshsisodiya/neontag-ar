@@ -51,6 +51,7 @@ product owner's decision (see the open-decisions table in `docs/STATUS.md` and t
 | [0043](0043-hidden-movement-test-page.md) | Hidden movement test page on the live server: separate build, own relay without storage, removed after the decision in #91 | Accepted (temporary) |
 | [0044](0044-names-in-a-public-place.md) | In a public place a name needs the phone's movement or a tap | Accepted (beta) |
 | [0045](0045-light-ops-name.md) | The game is called Light Ops, app ID `com.lightops.app`; internal names keep `neontag` | Accepted |
+| [0047](0047-testflight-builds-by-hand.md) | TestFlight builds started by hand, built unsigned and signed in Apple's cloud in a separate job; iPhone only; privacy and support pages | Accepted; signing not proven yet |
 
 ## Template
 ```markdown

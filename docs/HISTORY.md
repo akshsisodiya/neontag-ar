@@ -3,6 +3,18 @@
 Newest first. One entry per working session: what was done, why, and what is next. Keep it short and link
 to ADRs / designs for details.
 
+## 2026-12-29 (#89 iPhone app to TestFlight, first half of the issue)
+- The owner has an Apple Developer account and wants to release. The server stays on Render's free plan during the beta and moves to Oracle Cloud later.
+- Workflow *TestFlight* and `scripts/testflight/`: checks the secrets and the key at Apple first, builds an unsigned Release archive, signs it in a job without
+  packages with Apple's cloud signing, checks the signed app, uploads it. Trial run without upload. Pull requests only build the archive. ADR-0047, `docs/testflight.md`.
+- The app: iPhone only (was also iPad, untested), answer to Apple's encryption question, `PrivacyInfo.xcprivacy` with what is collected and listed in the project's resources.
+- Pages `/privacy/` and `/support/`, linked on Home and in the native settings; not in the service worker.
+- Found: MediaPipe sends usage statistics to Google, on web, Android and iOS. Seen in the code of the libraries, not measured. Now in the privacy page.
+- Checks: typecheck, unit tests, build, mobile typecheck and Jest tests; Home, `/privacy/` and `/support/` looked at in 568x320 and 844x390 with an active
+  service worker. The scripts ran against stand-ins for Apple's API and `xcodebuild`.
+- Not proven: anything that needs a Mac or Apple. The Release archive (the pull request builds it), cloud signing of an unsigned archive, the upload, an iPhone.
+- Next: merge, the owner follows `docs/testflight.md`, then #80 on an iPhone; #79 before external testers.
+
 ## 2026-12-29 (#100 the game is called Light Ops)
 - The owner chose the name and created the App Store entry "Light Ops: AR Laser Tag" with the ID `com.lightops.app`. ADR-0045.
 - Changed: every text a player can read (web app, installed app name, offline page, native app, share texts, movement test page, server banner), the word

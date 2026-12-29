@@ -1,5 +1,7 @@
 # Releasing the Android app
 
+_The iPhone app goes to TestFlight by another way: [testflight.md](testflight.md). It shares the version line and the GitHub environment `release`._
+
 Every merge into `main` that reaches players publishes a signed APK as a
 [GitHub release](https://github.com/akshsisodiya/neontag-ar/releases), without manual steps. Why it works this way:
 [ADR-0042](decisions/0042-apk-releases-from-main.md). Workflow: `.github/workflows/release.yml`; its logic: `scripts/release/`.

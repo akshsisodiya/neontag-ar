@@ -61,6 +61,10 @@ handoff's docs.
   platforms, and `lightops-<version>.apk`. Internal names stay (ADR-0045). For Android it is a new app: the next release tells people with v1.0.1 to
   install Light Ops, then remove the old app. Installed web apps go on at the same address with their data. To check on phones: v1.0.1 and Light Ops
   side by side; whether the name under the icon of an installed web app changes. The invite links and the server address still say neontag.
+- **#89 iPhone app to TestFlight: built (2026-12-29), waits for the owner's key.** Workflow *TestFlight*, started by hand; steps for the owner in
+  `docs/testflight.md`; ADR-0047. Pages `/privacy/` and `/support/`. The app cannot play a match yet (#79): the first build is only for camera, lobby and scan (#80).
+  **Not proven:** signing and upload have never run. The Release archive for iPhones is built for the first time by the pull request.
+  Still open in #89: Play internal testing, screenshots, app size, update notice in store builds.
 - **#91 who is a player: built for a beta (2026-12-24), ADR-0044.** The owner decided not to wait for Test A. New room setting *Place*: in a public place (default) a name needs the
   movement of that player's phone or a tap on "Anna?"; "Only players here" is the old behaviour. Web app and server; players of the native app are confirmed by tap, and rooms it hosts are always public.
   **Nothing is proven on real phones**: the limits come from simulations, a two-phone try of the test page looked good by eye only. What beta players should know and report:
@@ -91,6 +95,10 @@ handoff's docs.
   - #58 decided and closed (2026-12-22): React Native (ADR-0040);
   - #59 native iOS / Android apps: the base (#67) is merged, the rest are issues #79 to #90.
 - **Waiting for the owner:**
+  - TestFlight (#89): key at Apple, four secrets on GitHub, start the workflow (`docs/testflight.md`, about 20 minutes once);
+  - MediaPipe sends usage statistics to Google on every platform (ADR-0047). The privacy page says so. Google asks app makers to get consent where the law
+    needs it: decide whether to ask players, best with legal advice, before external testers or a store release;
+  - a contact that is not a public GitHub issue, for privacy questions and as the feedback address in App Store Connect;
   - approval of the new name's change (#100), and whether to have the name checked (D9);
   - Test A with real phones (#94, `docs/motion-test.md`), then the decision on #91;
   - #56's 13 balance questions (defaults are implemented);
