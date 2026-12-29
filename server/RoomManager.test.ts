@@ -11,7 +11,7 @@ import {
 import type { ServerMessage } from '../shared/protocol';
 import type { IdSource } from './ids';
 import { Room } from './Room';
-import { CLOSE_REPLACED, RoomManager, type ClientSession, type ClientTransport } from './RoomManager';
+import { CLOSE_REPLACED, RoomManager, type ClientSession, type ClientTransport, type Logger, type RoomManagerOptions } from './RoomManager';
 
 type Msg<T extends ServerMessage['t']> = Extract<ServerMessage, { t: T }>;
 
@@ -47,7 +47,7 @@ interface Client {
   send(msg: unknown): void;
 }
 
-function setup(opts: { maxRooms?: number; codes?: string[] } = {}) {
+function setup(opts: { maxRooms?: number; codes?: string[]; addressLimits?: RoomManagerOptions['addressLimits']; logger?: Logger } = {}) {
   const clock = { now: 1_700_000_000_000 };
   const codes = [...(opts.codes ?? ['ABCD', 'EFGH', 'JKLM', 'NPQR', 'STUV'])];
   let p = 0;
@@ -57,10 +57,10 @@ function setup(opts: { maxRooms?: number; codes?: string[] } = {}) {
     token: () => `tok${++k}`,
     roomCode: () => codes.shift() ?? 'WXYZ',
   };
-  const mgr = new RoomManager({ clock: () => clock.now, ids, maxRooms: opts.maxRooms });
-  const client = (): Client => {
+  const mgr = new RoomManager({ clock: () => clock.now, ids, maxRooms: opts.maxRooms, addressLimits: opts.addressLimits, logger: opts.logger });
+  const client = (address: string | null = null): Client => {
     const t = new FakeTransport();
-    const s = mgr.connect(t);
+    const s = mgr.connect(t, address);
     return { t, s, send: (msg: unknown) => mgr.message(s, typeof msg === 'string' ? msg : JSON.stringify(msg)) };
   };
   return { mgr, clock, client };
@@ -501,5 +501,74 @@ describe('RoomManager: protocol versions and bonus relay (ADR-0034)', () => {
     expect(host.t.last('shot')).toMatchObject({ weapon: 'nova', hit: { damage: 70 } });
     expect(old.t.last('shot')).toMatchObject({ weapon: 'rail', hit: { damage: 70 } });
     expect(old.t.inbox.some((m) => m.t.startsWith('bonus') || m.t === 'reward_end')).toBe(false);
+  });
+});
+
+describe('limits per client address (ADR-0046)', () => {
+  const A = '198.51.100.7';
+  const B = '198.51.100.8';
+
+  it('new rooms: the address is refused, others are not, and it recovers', () => {
+    const env = setup({ addressLimits: { createBurst: 2, createPerSec: 0.5 } });
+    const create = (address: string | null): string => {
+      const c = env.client(address);
+      c.send({ t: 'create', v, name: 'x' });
+      return c.t.errors()[0] ?? 'ok';
+    };
+    expect([create(A), create(A), create(A)]).toEqual(['ok', 'ok', 'RATE_LIMITED']);
+    expect(create(B)).toBe('ok');
+    expect(create(null)).toBe('ok');
+    env.clock.now += 2000;
+    expect(create(A)).toBe('ok');
+  });
+
+  it('wrong codes: reconnecting does not reset the count, resume and other addresses go on', () => {
+    const warnings: string[] = [];
+    const env = setup({ addressLimits: { joinFailureBurst: 5, joinFailurePerSec: 1 }, logger: { info() {}, warn: (m) => void warnings.push(m), error() {} } });
+    const host = env.client(A);
+    host.send({ t: 'create', v, name: 'Host' });
+    const { playerId, token } = host.t.last('welcome');
+    const join = (address: string, code: string): string => {
+      const c = env.client(address);
+      c.send({ t: 'join', v, code, name: 'x' });
+      env.mgr.disconnect(c.s);
+      return c.t.errors()[0] ?? 'ok';
+    };
+    for (let i = 0; i < 5; i++) expect(join(A, 'QQQQ')).toBe('ROOM_NOT_FOUND');
+    expect(join(A, 'ABCD')).toBe('RATE_LIMITED');
+    expect(join(B, 'ABCD')).toBe('ok');
+    env.mgr.disconnect(host.s);
+    const back = env.client(A);
+    back.send({ t: 'resume', v, code: 'ABCD', playerId, token });
+    expect(back.t.last('welcome').playerId).toBe(playerId);
+    env.clock.now += 1000;
+    expect(join(A, 'ABCD')).toBe('ok');
+    expect(warnings).toEqual([expect.stringMatching(/^client [0-9a-f]{8}: too many wrong room codes$/)]);
+  });
+
+  it('after a restart many players on one address fail to resume, and can still join', () => {
+    const env = setup({ codes: ['ABCD'] });
+    for (let i = 0; i < 300; i++) env.client(A).send({ t: 'resume', v, code: 'QQQQ', playerId: 'p', token: 't' });
+    const host = env.client(A);
+    host.send({ t: 'create', v, name: 'Host' });
+    const guest = env.client(A);
+    guest.send({ t: 'join', v, code: 'ABCD', name: 'Guest' });
+    expect(guest.t.errors()).toEqual([]);
+  });
+
+  it('twenty full rooms on one address, with a wrong code from most players, are not limited', () => {
+    const codes = Array.from({ length: 20 }, (_, i) => `AB${ROOM_CODE_ALPHABET[i]}C`);
+    const env = setup({ codes: [...codes] });
+    for (const code of codes) {
+      env.client(A).send({ t: 'create', v, name: 'Host' });
+      for (let i = 1; i < 8; i++) {
+        const c = env.client(A);
+        // 100 wrong codes at the same moment.
+        if (i < 6) c.send({ t: 'join', v, code: 'ZZZZ', name: 'x' });
+        c.send({ t: 'join', v, code, name: 'x' });
+        expect(c.t.all('welcome')).toHaveLength(1);
+      }
+    }
+    expect(env.mgr.stats()).toMatchObject({ rooms: 20, players: 160 });
   });
 });

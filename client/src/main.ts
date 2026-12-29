@@ -20,7 +20,7 @@ import { RoomStore } from './state/RoomStore';
 import { defaultRelaunchStorage, defaultSlotLock } from './state/roomSession';
 import { loadSettings, sanitizeSettingsPatch, storeSettings } from './state/settings';
 import type { ConnectionApi, LocalSettings, Route, Screen, VisionPipelineApi } from './types';
-import { friendlyError, leftMessage } from './ui/errors';
+import { SERVER_RESTART_TEXT, friendlyError, leftMessage } from './ui/errors';
 import { fontsReady } from './ui/fonts';
 import { InstallManager, iosVersion, isIosDevice } from './ui/install';
 import { HistoryGuard } from './ui/historyGuard';
@@ -192,6 +192,9 @@ function boot(): void {
       return conn.rttMs;
     },
     serverNow: () => conn.serverNow(),
+    get lastCloseCode() {
+      return conn.lastCloseCode;
+    },
   };
 
   let router: Router | null = null;
@@ -304,12 +307,15 @@ function boot(): void {
 
   store.onLeft((reason) => {
     const msg = leftMessage(reason, lastCode);
-    // Easy way back in: Home pre-fills the code of the room just left (not after a kick: the server refuses it).
-    shell.joinCode = lastCode && reason !== 'kicked' ? lastCode : '';
+    // Easy way back in: Home pre-fills the code of the room just left (not after a kick: the server refuses it; not after a
+    // server restart: the room is gone).
+    shell.joinCode = lastCode && reason !== 'kicked' && reason !== 'restarted' ? lastCode : '';
     lastPhase = null;
     navigate({ name: 'home' });
-    toaster.show(msg.text, msg.kind);
+    toaster.show(msg.text, msg.kind, reason === 'restarted' ? 8_000 : undefined);
   });
+
+  store.onServerRestart(() => toaster.show(SERVER_RESTART_TEXT, 'info', 8_000));
 
   store.onSlotBusy((code) => {
     lastCode = null;

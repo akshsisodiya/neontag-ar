@@ -4,6 +4,7 @@
 
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  CLOSE_SERVER_RESTART,
   COUNTDOWN_MS,
   MAX_MESSAGE_BYTES,
   MSG_BURST,
@@ -322,11 +323,51 @@ describe('game server: WebSocket protocol', () => {
     await expect(WsTestClient.connect(`ws://127.0.0.1:${env.port}/other`)).rejects.toThrow(/404/);
   });
 
-  it('close() sends 1001 to every client', async () => {
+  it('close() tells every client that the server restarts', async () => {
     const env = await start();
     const c = await env.connect();
     await env.server.close();
-    expect((await c.closed).code).toBe(1001);
+    expect((await c.closed).code).toBe(CLOSE_SERVER_RESTART);
+  });
+});
+
+describe('game server: client addresses behind a proxy (ADR-0046)', () => {
+  const clientAddress = { trust: { kind: 'hops', hops: 1 }, header: null } as const;
+  const from = (ip: string) => ({ headers: { 'X-Forwarded-For': ip } });
+
+  it('caps the sockets of one address over game and movement test, and frees them', async () => {
+    const env = await start({ clientAddress, addressLimits: { maxConnections: 2 } });
+    const first = await env.connect(from('198.51.100.7'));
+    const relay = await WsTestClient.connect(env.url.replace('/ws', '/motion-test/ws'), from('198.51.100.7'));
+    clients.push(relay);
+    // The part a client can invent does not help.
+    await expect(WsTestClient.connect(env.url, from('9.9.9.9, 198.51.100.7'))).rejects.toThrow(/429/);
+    await env.connect(from('198.51.100.8'));
+    await first.close();
+    await expect.poll(() => WsTestClient.connect(env.url, from('198.51.100.7')).then((c) => (clients.push(c), true), () => false)).toBe(true);
+  });
+
+  it('without a usable address nobody is limited', async () => {
+    const env = await start({ clientAddress, addressLimits: { maxConnections: 1, createBurst: 1 } });
+    for (let i = 0; i < 4; i++) {
+      const c = await env.connect(i % 2 ? undefined : from('10.0.0.1'));
+      c.send({ t: 'create', v, name: 'x' });
+      await c.next('welcome');
+    }
+  });
+
+  it('/healthz?client names the group of the caller, never the address', async () => {
+    const env = await start({ clientAddress });
+    const ask = async (ip?: string) => {
+      const res = await rawRequest(env.port, '/healthz?client', ip === undefined ? {} : from(ip));
+      expect(res.body.toString()).not.toContain('198.51');
+      return (JSON.parse(res.body.toString()) as { client: { source: string; group: string | null } }).client;
+    };
+    const a = await ask('198.51.100.7');
+    expect(a).toEqual({ source: 'forwarded', group: expect.stringMatching(/^[0-9a-f]{8}$/) });
+    expect(await ask('1.2.3.4, 198.51.100.7')).toEqual(a);
+    expect((await ask('198.51.100.8')).group).not.toBe(a.group);
+    expect(await ask()).toEqual({ source: 'unknown', group: null });
   });
 });
 

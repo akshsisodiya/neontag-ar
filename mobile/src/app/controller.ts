@@ -10,11 +10,12 @@ import {
   phaseNavigation,
   sanitizeName,
   saveSignature,
+  SERVER_RESTART_TEXT,
   type ClientMessage,
   type ErrorCode,
-  type LeftReason,
   type ModelVariant,
   type Phase,
+  type RoomEndReason,
   type Route,
   type SignatureResult,
 } from '../logic';
@@ -49,6 +50,7 @@ export const REQUEST_TIMEOUT_MS = 75_000;
 /** After this long without a connection the player is told why it can take a while. */
 const SLOW_REQUEST_MS = 5_000;
 const TOAST_MS = 4000;
+const RESTART_TOAST_MS = 8000;
 const NOT_CONNECTED = 'Not connected — try again in a moment';
 
 /** The web app's routes, so its tested phase rules (ui/routing.ts) decide here too. */
@@ -83,7 +85,7 @@ function errorText(code: ErrorCode): string {
   return code === 'VERSION_MISMATCH' ? 'This version of Light Ops is too old — install the newest one' : friendlyError(code);
 }
 
-function leftText(reason: LeftReason, code: string | null): { text: string; kind: ToastKind } {
+function leftText(reason: RoomEndReason, code: string | null): { text: string; kind: ToastKind } {
   if (reason === 'replaced') return { text: 'You continued this game on another device', kind: 'info' };
   return leftMessage(reason, code);
 }
@@ -121,6 +123,7 @@ export class AppController {
       conn.onStatus(() => this.changed()),
       store.onWelcome(({ resumed }) => this.onWelcome(resumed)),
       store.onLeft((reason) => this.onLeft(reason)),
+      store.onServerRestart(() => this.showToast(SERVER_RESTART_TEXT, 'info', RESTART_TOAST_MS)),
       store.onError((code) => {
         // An expired session is reported by onLeft; NOT_IN_ROOM outside a room is a late echo.
         if (code === 'SESSION_EXPIRED' || (code === 'NOT_IN_ROOM' && !store.room)) return;
@@ -203,14 +206,14 @@ export class AppController {
     this.changed();
   }
 
-  showToast(text: string, kind: ToastKind = 'info'): void {
+  showToast(text: string, kind: ToastKind = 'info', ms = TOAST_MS): void {
     if (this.toastTimer) clearTimeout(this.toastTimer);
     this.toast = { id: ++this.toastId, text, kind };
     this.toastTimer = setTimeout(() => {
       this.toastTimer = null;
       this.toast = null;
       this.changed();
-    }, TOAST_MS);
+    }, ms);
     this.changed();
   }
 
@@ -338,15 +341,15 @@ export class AppController {
     if (saved && me && !me.signature) conn.send({ t: 'signature', signature: saved.signature, swatch: saved.swatch });
   }
 
-  private onLeft(reason: LeftReason): void {
+  private onLeft(reason: RoomEndReason): void {
     const msg = leftText(reason, this.lastCode);
-    // Not after being removed: the server refuses to let the player in again.
-    this.joinCode = this.lastCode && reason !== 'kicked' ? this.lastCode : '';
+    // Not after being removed (the server refuses to let the player in again) or after a server restart (the room is gone).
+    this.joinCode = this.lastCode && reason !== 'kicked' && reason !== 'restarted' ? this.lastCode : '';
     this.lastPhase = null;
     // Settings, AR check and a scan started from Home do not need the room.
     const r = this.route;
     if (r.name === 'lobby' || r.name === 'match' || (r.name === 'scan' && r.returnTo === 'lobby')) this.navigate({ name: 'home' });
-    this.showToast(msg.text, msg.kind);
+    this.showToast(msg.text, msg.kind, reason === 'restarted' ? RESTART_TOAST_MS : TOAST_MS);
   }
 
   private follow(target: Route | null): void {

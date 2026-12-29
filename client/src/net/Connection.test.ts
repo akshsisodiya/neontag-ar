@@ -377,6 +377,21 @@ describe('Connection', () => {
     expect(last().sentMessages().filter((m) => m.t === 'ping')).toHaveLength(2);
   });
 
+  it('keeps the close code while reconnecting and forgets it once connected', () => {
+    const { conn, last } = setup();
+    const seen: Array<number | null> = [];
+    conn.onStatus(() => seen.push(conn.lastCloseCode));
+    conn.connect();
+    last().open();
+    last().serverClose(1012);
+    expect(conn.status).toBe('reconnecting');
+    expect(conn.lastCloseCode).toBe(1012);
+    vi.advanceTimersByTime(500);
+    last().open();
+    expect(conn.lastCloseCode).toBeNull();
+    expect(seen).toEqual([null, null, 1012, null]);
+  });
+
   it('retries when the socket factory throws', () => {
     let calls = 0;
     const sockets: MockSocket[] = [];

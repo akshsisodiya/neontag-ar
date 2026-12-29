@@ -150,9 +150,13 @@ and the outfit-scan screen provides `calibration()` (`{ status, fraction, done, 
   relative to the project root), flag `--https` (or env `HTTPS=1`) → HTTPS using `TLS_CERT`/`TLS_KEY` files if set,
   otherwise an auto-generated self-signed cert (`selfsigned`, cached in `certs/`; SANs = localhost names,
   127.0.0.1, ::1 and the LAN **IPv4** addresses only — rotating IPv6 addresses would re-issue it), and print LAN URLs
-  (`https://<lan-ip>:<port>`). Graceful shutdown on SIGINT/SIGTERM.
+  (`https://<lan-ip>:<port>`). Graceful shutdown on SIGINT/SIGTERM: game sockets are closed with `CLOSE_SERVER_RESTART` (1012).
+- Client address (`server/clientAddress.ts`, ADR-0046): env `TRUST_PROXY` / flag `--trust-proxy` (off by default; hops, or addresses / CIDRs / `private`) and env
+  `CLIENT_IP_HEADER`. Counted from the right of `X-Forwarded-For`, or read from that header. IPv4-mapped addresses are normalised, IPv6 is grouped by /64. Private, missing,
+  invalid or (in `X-Forwarded-For`) Cloudflare addresses are "unknown". An invalid setting is logged and ignored.
 - Routes: `GET /healthz` → `{ ok: true, rooms, players, uptimeSec, commit }`; `commit` is the full git commit from
   `RENDER_GIT_COMMIT` (set by Render), `null` when it is missing or not a commit id. The release workflow waits for it (ADR-0042).
+  With `?client` also `client: { source: 'socket' | 'forwarded' | 'header' | 'unknown', group: string | null }`: how the caller is seen; `group` is a keyed hash, never the address.
   `/ws` → WebSocket upgrade (`ws` `noServer`, `maxPayload: MAX_MESSAGE_BYTES`); `/motion-test/ws` → relay of the movement test (§4.6); everything else → static files from `STATIC_DIR`:
   correct MIME (`.wasm` application/wasm, `.task` application/octet-stream, `.webmanifest`
   application/manifest+json, `.mjs/.js` text/javascript ...), serve precompressed `.br` / `.gz` siblings when the
@@ -171,7 +175,8 @@ and the outfit-scan screen provides `calibration()` (`{ status, fraction, done, 
   [`MIN_PROTOCOL_VERSION`, `PROTOCOL_VERSION`] (today 1–3) is accepted and stored per player
   (`PlayerState.protocol`; `addPlayer(name, protocol)`, `reconnect(id, protocol)` — a resume may change it);
   anything else → `VERSION_MISMATCH` (message unchanged). Protocol-1 clients play without bonus targets; clients below 3 send and get no movement (§4.7).
-  Too many failed joins per connection → `RATE_LIMITED`. `create` also takes a token from one server-wide
+  Too many failed joins per connection → `RATE_LIMITED`. Per client address (`server/addressLimits.ts`, ADR-0046; unknown = not limited): 400 open sockets (HTTP 429 at the
+  upgrade), 30 new rooms and 120 wrong `join` codes at once, refilled at 30 and 120 per minute (`RATE_LIMITED`); failed resumes do not count there. `create` also takes a token from one server-wide
   bucket (`ROOM_CREATE_RATE_PER_SEC`, `ROOM_CREATE_BURST`): empty → `RATE_LIMITED` (ADR-0017). A connection
   whose player was kicked from a room cannot `join` that room again → `INVALID_STATE` ("The host removed you
   from this room").
@@ -685,7 +690,8 @@ with buttons/auto-play; verified by Playwright screenshots.
 ### 7.1 Connection & store
 - `Connection`: ws URL `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`; reconnect with
   exponential backoff (0.5 s → 8 s, jittered) until `close()`; ping every `PING_INTERVAL_MS` → RTT EMA and clock
-  offset (`serverTime − (clientTime + rtt/2)`, median of last 5); `serverNow()`.
+  offset (`serverTime − (clientTime + rtt/2)`, median of last 5); `serverNow()`. `lastCloseCode`: why the last
+  socket was closed, `null` once a new one is open.
 - `RoomStore`: applies `welcome`/`room` (replace snapshot), `shot` (patch target health / alive, shooter
   shots/hits — and, for instant HUD feedback, kills / deaths / respawnAt / protectedUntil; the server's next
   snapshot replaces them), `respawn` (patch), `left` (clear room), emits events. Session persistence
@@ -693,6 +699,9 @@ with buttons/auto-play; verified by Playwright screenshots.
   with `lastConnectedAt`, in `localStorage['neontag.session.last']` (refreshed at most every 5 s with server messages and on
   `pagehide` / hidden); whenever the connection (re)opens and a session exists, send `resume`; on `left` /
   `SESSION_EXPIRED` clear both (`replaced` keeps the relaunch copy).
+- Server restart (#22, ADR-0046): a close with `CLOSE_SERVER_RESTART` while in a room → `onServerRestart` (toast "The server is updating…"), reconnect as usual; when the
+  resume is then refused, `onLeft('restarted')` instead of `'expired'`: Home, its own text, and the join field stays empty. `'restarted'` exists only in the client
+  (`RoomEndReason`), not in the protocol.
 - Relaunch: a window without a session of its own uses the relaunch copy at its first start (not after a reload,
   `sessionStorage['neontag.started']`) while it is younger than `RELAUNCH_MAX_AGE_MS` (grace + 60 s, because browsers store late;
   older: deleted; the server decides), unless it was opened with an invite link to another room. One window per slot: a window in a room holds a

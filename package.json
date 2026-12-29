@@ -24,6 +24,7 @@
     "test:watch": "vitest",
     "motion:evaluate": "tsx scripts/motion-test/evaluate.ts",
     "motion:example": "tsx scripts/motion-test/example.ts",
+    "check:client-address": "node scripts/check-client-address.mjs",
     "e2e:fixtures": "python3 scripts/make-test-video.py",
     "e2e": "npm run build && playwright test --trace off"
   },

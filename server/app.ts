@@ -7,10 +7,12 @@ import { createServer as createHttpsServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import type { Duplex } from 'node:stream';
 import { WebSocket, WebSocketServer, type RawData } from 'ws';
-import { MAX_MESSAGE_BYTES, SERVER_TICK_MS } from '../shared/constants';
+import { CLOSE_SERVER_RESTART, MAX_MESSAGE_BYTES, SERVER_TICK_MS } from '../shared/constants';
 import { MOTION_TEST_WS_PATH } from '../shared/motionTest';
 import type { Rng } from '../shared/bonus';
 import type { IdSource } from './ids';
+import { TRUST_NOBODY, resolveClientAddress, type ClientAddress, type ClientAddressConfig } from './clientAddress';
+import type { AddressLimitValues } from './addressLimits';
 import { createMotionTest, type MotionTestOptions } from './motionTest';
 import type { BonusConfig } from './Room';
 import { RoomManager, silentLogger, type Logger } from './RoomManager';
@@ -32,6 +34,9 @@ export interface GameServerOptions {
   /** Limits and timers of the movement test relay (tests; ADR-0043). */
   motionTest?: MotionTestOptions;
   maxRooms?: number;
+  /** How to find the client's address behind a proxy (default: the socket's address; ADR-0046). */
+  clientAddress?: ClientAddressConfig;
+  addressLimits?: Partial<AddressLimitValues>;
   /** A client whose unsent backlog exceeds this is too slow and gets terminated. */
   maxBufferedBytes?: number;
   /** Random source of bonus schedules / reward rolls (tests). */
@@ -45,7 +50,7 @@ export interface GameServerOptions {
 export interface GameServer {
   /** Starts listening; resolves with the bound address (port 0 = random free port). */
   listen(port: number, host?: string): Promise<AddressInfo>;
-  /** Closes all sockets (1001) and stops listening. Idempotent. */
+  /** Closes all sockets (CLOSE_SERVER_RESTART) and stops listening. Idempotent. */
   close(): Promise<void>;
   address(): AddressInfo | null;
   readonly rooms: RoomManager;
@@ -64,6 +69,12 @@ function pathOf(url: string | undefined): string {
   } catch {
     return '';
   }
+}
+
+/** `?client` anywhere in the query: /healthz then also describes how the caller's address is seen. */
+function asksForClient(url: string | undefined): boolean {
+  const query = (url ?? '').split('?')[1] ?? '';
+  return new URLSearchParams(query).has('client');
 }
 
 function rawToString(data: RawData): string {
@@ -94,11 +105,15 @@ export function createGameServer(opts: GameServerOptions = {}): GameServer {
     clock,
     ids: opts.ids,
     maxRooms: opts.maxRooms,
+    addressLimits: opts.addressLimits,
     logger: log,
     random: opts.random,
     bonusConfig: opts.bonusConfig ?? undefined,
   });
   const serveStatic = opts.staticDir ? createStaticHandler({ root: opts.staticDir }) : null;
+
+  const addressConfig = opts.clientAddress ?? { trust: TRUST_NOBODY, header: null };
+  const addressOf = (req: IncomingMessage): ClientAddress => resolveClientAddress(req.socket.remoteAddress, req.headers, addressConfig);
 
   const motionTest = createMotionTest({ clock, keepaliveMs, ...opts.motionTest });
 
@@ -117,12 +132,15 @@ export function createGameServer(opts: GameServerOptions = {}): GameServer {
         return;
       }
       const s = rooms.stats();
+      const client = asksForClient(req.url) ? addressOf(req) : null;
       const body = JSON.stringify({
         ok: true,
         rooms: s.rooms,
         players: s.players,
         uptimeSec: Math.max(0, Math.floor((clock() - startedAt) / 1000)),
         commit: opts.commit ?? null,
+        // For scripts/check-client-address.mjs. Only about the caller, and never the address itself.
+        ...(client && { client: { source: client.source, group: client.key === null ? null : rooms.addresses.tag(client.key) } }),
       });
       res.writeHead(200, {
         'Content-Type': 'application/json; charset=utf-8',
@@ -165,7 +183,7 @@ export function createGameServer(opts: GameServerOptions = {}): GameServer {
   /** Sockets that answered the last protocol ping. */
   const alive = new WeakSet<WebSocket>();
 
-  function onConnection(ws: WebSocket): void {
+  function onConnection(ws: WebSocket, address: string | null): void {
     const session = rooms.connect({
       send(data) {
         if (ws.readyState !== WebSocket.OPEN) return;
@@ -182,7 +200,7 @@ export function createGameServer(opts: GameServerOptions = {}): GameServer {
       get backlog() {
         return ws.bufferedAmount;
       },
-    });
+    }, address);
     alive.add(ws);
     ws.on('pong', () => alive.add(ws));
     ws.on('message', (data, isBinary) => rooms.message(session, isBinary ? null : rawToString(data)));
@@ -194,15 +212,21 @@ export function createGameServer(opts: GameServerOptions = {}): GameServer {
   server.on('upgrade', (req: IncomingMessage, socket: Duplex, headBuf: Buffer) => {
     socket.on('error', () => socket.destroy());
     const path = pathOf(req.url);
-    if (!closing && path === MOTION_TEST_WS_PATH) {
-      motionTest.upgrade(req, socket, headBuf);
-      return;
-    }
-    if (closing || path !== '/ws') {
+    if (closing || (path !== '/ws' && path !== MOTION_TEST_WS_PATH)) {
       socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
       return;
     }
-    wss.handleUpgrade(req, socket, headBuf, (ws) => onConnection(ws));
+    if (socket.destroyed) return;
+    const address = addressOf(req).key;
+    const release = rooms.addresses.connect(address, clock());
+    if (!release) {
+      rooms.warnAddress(address, 'too many connections');
+      socket.end('HTTP/1.1 429 Too Many Requests\r\nRetry-After: 30\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+      return;
+    }
+    socket.once('close', release);
+    if (path === MOTION_TEST_WS_PATH) motionTest.upgrade(req, socket, headBuf);
+    else wss.handleUpgrade(req, socket, headBuf, (ws) => onConnection(ws, address));
   });
 
   server.on('clientError', (_e, socket) => {
@@ -270,7 +294,7 @@ export function createGameServer(opts: GameServerOptions = {}): GameServer {
       closing = true;
       stopTimers();
       closePromise = new Promise<void>((resolve) => {
-        for (const ws of wss.clients) ws.close(1001, 'Server shutting down');
+        for (const ws of wss.clients) ws.close(CLOSE_SERVER_RESTART, 'Server is updating');
         motionTest.close();
         // Clients that do not complete the closing handshake in time are cut off.
         const force = setTimeout(() => {

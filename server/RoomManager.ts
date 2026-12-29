@@ -13,6 +13,7 @@ import {
 } from '../shared/constants';
 import type { ClientMessage, ErrorCode, LeftReason, ServerMessage } from '../shared/protocol';
 import { isValidRoomCode, normalizeRoomCode } from '../shared/rules';
+import { AddressLimits, type AddressLimitValues } from './addressLimits';
 import { cryptoIds, type IdSource } from './ids';
 import type { Rng } from '../shared/bonus';
 import { Room, type BonusConfig, type RoomCommand, type RoomError, type RoomSink } from './Room';
@@ -42,6 +43,8 @@ export interface RoomManagerOptions {
   /** Server-wide `create` token bucket (default ROOM_CREATE_RATE_PER_SEC / ROOM_CREATE_BURST). */
   createRatePerSec?: number;
   createBurst?: number;
+  /** Limits per client address (default DEFAULT_ADDRESS_LIMITS). */
+  addressLimits?: Partial<AddressLimitValues>;
   logger?: Logger;
   /** Random source of the rooms' bonus schedules / reward rolls (default Math.random). */
   random?: Rng;
@@ -76,6 +79,8 @@ export class ClientSession {
     readonly id: number,
     readonly transport: ClientTransport,
     now: number,
+    /** Groups the connections of one client address (clientAddress.ts); null = unknown. */
+    readonly address: string | null = null,
   ) {
     this.lastRefill = now;
   }
@@ -94,7 +99,7 @@ class RoomEntry implements RoomSink {
   readonly sessions = new Map<string, ClientSession>();
   /**
    * Connections whose player the host kicked: they may not join this room again. Only as strong as a
-   * connection (a reload gets a new one) until real client IPs are available (TRUST_PROXY).
+   * connection (a reload gets a new one). Not by address: the others on that Wi-Fi may play on.
    */
   readonly kicked = new WeakSet<ClientSession>();
   room!: Room;
@@ -145,6 +150,7 @@ export interface ManagerStats {
 export class RoomManager {
   private readonly rooms = new Map<string, RoomEntry>();
   private readonly sessions = new Set<ClientSession>();
+  readonly addresses: AddressLimits;
   private readonly clock: () => number;
   private readonly ids: IdSource;
   private readonly maxRooms: number;
@@ -154,6 +160,7 @@ export class RoomManager {
   private createTokens: number;
   private createRefilledAt: number;
   private lastCapacityWarn = Number.NEGATIVE_INFINITY;
+  private lastAddressWarn = Number.NEGATIVE_INFINITY;
   private readonly log: Logger;
   private readonly random: Rng | undefined;
   private readonly bonusConfig: BonusConfig | undefined;
@@ -168,6 +175,7 @@ export class RoomManager {
     this.createBurst = opts.createBurst ?? ROOM_CREATE_BURST;
     this.createTokens = this.createBurst;
     this.createRefilledAt = this.clock();
+    this.addresses = new AddressLimits(opts.addressLimits);
     this.log = opts.logger ?? silentLogger;
     this.random = opts.random;
     this.bonusConfig = opts.bonusConfig;
@@ -199,8 +207,8 @@ export class RoomManager {
   // Connection lifecycle
   // -------------------------------------------------------------------------
 
-  connect(transport: ClientTransport): ClientSession {
-    const session = new ClientSession(this.nextSessionId++, transport, this.clock());
+  connect(transport: ClientTransport, address: string | null = null): ClientSession {
+    const session = new ClientSession(this.nextSessionId++, transport, this.clock(), address);
     this.sessions.add(session);
     return session;
   }
@@ -250,6 +258,7 @@ export class RoomManager {
   tick(now: number = this.clock()): void {
     const idle = now - this.lastIdleTick >= IDLE_TICK_MS;
     if (idle) this.lastIdleTick = now;
+    this.addresses.sweep(now);
     for (const entry of [...this.rooms.values()]) {
       if (entry.room.running || entry.room.hasPendingBroadcast || idle) this.guard(() => entry.room.tick(now), `tick of room ${entry.room.code}`);
       this.deleteIfDone(entry, now);
@@ -318,6 +327,12 @@ export class RoomManager {
       session.sendError('SERVER_FULL', 'The server is full, please try again later');
       return;
     }
+    // Before the server-wide bucket: one address must not use it up for everybody.
+    if (!this.addresses.takeCreate(session.address, now)) {
+      this.warnAddress(session.address, 'too many new rooms', now);
+      session.sendError('RATE_LIMITED', 'Too many new rooms from your network, please try again in a moment');
+      return;
+    }
     if (!this.takeCreateToken(now)) {
       this.warnCapacity(now, 'room creation rate limit reached (possible create flood)');
       session.sendError('RATE_LIMITED', 'Too many new rooms right now, please try again in a moment');
@@ -359,10 +374,17 @@ export class RoomManager {
       session.sendError('RATE_LIMITED', 'Too many failed attempts. Wait a minute and try again.');
       return;
     }
+    // Counted per address too, so that reconnecting does not give new guesses.
+    if (this.addresses.joinBlocked(session.address, now)) {
+      this.warnAddress(session.address, 'too many wrong room codes', now);
+      session.sendError('RATE_LIMITED', 'Too many failed attempts from your network. Wait a moment and try again.');
+      return;
+    }
     const code = normalizeRoomCode(rawCode);
     const entry = isValidRoomCode(code) ? this.rooms.get(code) : undefined;
     if (!entry) {
       session.joinFailures.push(now);
+      this.addresses.joinFailed(session.address, now);
       session.sendError('ROOM_NOT_FOUND', `Room ${code || '?'} does not exist`);
       return;
     }
@@ -404,6 +426,7 @@ export class RoomManager {
     }
     const entry = isValidRoomCode(code) ? this.rooms.get(code) : undefined;
     if (!entry || !entry.room.checkToken(playerId, token)) {
+      // Not counted per address: after a restart every player on a Wi-Fi fails once, and the answer tells nothing about codes.
       session.joinFailures.push(now);
       session.sendError('SESSION_EXPIRED', 'Your session has expired');
       return;
@@ -452,6 +475,13 @@ export class RoomManager {
     if (now - this.lastCapacityWarn < CAPACITY_WARN_INTERVAL_MS) return;
     this.lastCapacityWarn = now;
     this.log.warn(msg);
+  }
+
+  /** An address reached one of its limits: logged without the address, at most once per interval. */
+  warnAddress(address: string | null, what: string, now: number = this.clock()): void {
+    if (address === null || now - this.lastAddressWarn < CAPACITY_WARN_INTERVAL_MS) return;
+    this.lastAddressWarn = now;
+    this.log.warn(`client ${this.addresses.tag(address)}: ${what}`);
   }
 
   private tooManyJoinFailures(session: ClientSession, now: number): boolean {

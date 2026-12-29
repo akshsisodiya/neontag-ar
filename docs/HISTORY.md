@@ -3,6 +3,18 @@
 Newest first. One entry per working session: what was done, why, and what is next. Keep it short and link
 to ADRs / designs for details.
 
+## 2026-12-29 (#3, #5, #22 limits per address, restart notice)
+- The beta stays on Render's free plan, so every deploy ends matches and all players come through a proxy. ADR-0046.
+- `TRUST_PROXY` / `CLIENT_IP_HEADER`, set in `render.yaml` and `deploy/oci/compose.yaml`. Render's documentation does not give the number of hops, so its Cloudflare header is used.
+  Tried on the live server: Cloudflare refuses a request with a forged one. An address that is not clearly a player's is never limited.
+- Per address: 400 sockets, 30 new rooms, 120 wrong codes (values and reasons in the ADR). `/healthz?client` and `npm run check:client-address` test a live server without
+  showing addresses.
+- Close code 1012 at shutdown; web and native app say that the server is updating, then that the room has ended.
+- Checks: typecheck, 95 files / 1302 unit tests (one restarts a real server during a match with the real client connection), server bundle started and stopped with
+  SIGTERM, mobile typecheck and 45 Jest tests. Not run: E2E, Docker and the Oracle compose stack.
+- Not proven: that Render passes the header to the server, and that its proxy passes close code 1012 on to phones. Both show after the deploy.
+- Next: after the merge run the check; #6 kick ban across reloads.
+
 ## 2026-12-29 (#100 the game is called Light Ops)
 - The owner chose the name and created the App Store entry "Light Ops: AR Laser Tag" with the ID `com.lightops.app`. ADR-0045.
 - Changed: every text a player can read (web app, installed app name, offline page, native app, share texts, movement test page, server banner), the word

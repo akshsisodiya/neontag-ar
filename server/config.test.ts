@@ -25,7 +25,27 @@ describe('parseConfig', () => {
       dev: false,
       bonusConfig: null,
       commit: null,
+      clientAddress: { trust: { kind: 'off' }, header: null },
+      warnings: [],
     });
+  });
+
+  it('TRUST_PROXY and CLIENT_IP_HEADER; the flag wins', () => {
+    const c = (argv: string[], env: NodeJS.ProcessEnv) => cfg(parseConfig(argv, env, root, cwd));
+    expect(c([], { TRUST_PROXY: '1', CLIENT_IP_HEADER: 'CF-Connecting-IP' })).toMatchObject({
+      clientAddress: { trust: { kind: 'hops', hops: 1 }, header: 'cf-connecting-ip' },
+      warnings: [],
+    });
+    expect(c(['--trust-proxy', '2'], { TRUST_PROXY: '1' }).clientAddress.trust).toEqual({ kind: 'hops', hops: 2 });
+    expect(parseConfig(['--trust-proxy'], {}, root, cwd).ok).toBe(false);
+  });
+
+  it('a mistake in them trusts nobody and warns, but the server starts', () => {
+    for (const env of [{ TRUST_PROXY: 'yes please' }, { CLIENT_IP_HEADER: 'x-real-ip' }, { TRUST_PROXY: '1', CLIENT_IP_HEADER: 'not a header' }]) {
+      const c = cfg(parseConfig([], env, root, cwd));
+      expect(c.clientAddress).toEqual({ trust: { kind: 'off' }, header: null });
+      expect(c.warnings).toHaveLength(1);
+    }
   });
 
   it('environment variables', () => {

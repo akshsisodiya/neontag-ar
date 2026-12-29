@@ -7,6 +7,7 @@ import type {
   BodyAnchor,
   BonusEndReason,
   ClientMessage,
+  LeftReason,
   PlayerState,
   RespawnEvent,
   Reward,
@@ -629,7 +630,12 @@ export interface ConnectionApi {
   readonly rttMs: number;
   /** Estimated current server time (epoch ms). */
   serverNow(): number;
+  /** Why the last connection ended: its close code. null while connected, or when the server did not close it. */
+  readonly lastCloseCode: number | null;
 }
+
+/** Why the player is no longer in the room: the server's reasons, or 'restarted' (the server was updated and lost its rooms). */
+export type RoomEndReason = LeftReason | 'restarted';
 
 /** Client mirror of the server room state. Applies server messages; emits changes. */
 export interface RoomStoreApi {

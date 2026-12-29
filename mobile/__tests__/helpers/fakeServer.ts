@@ -34,9 +34,9 @@ export class FakeSocket {
     this.readyState = 1;
     this.onopen?.();
   }
-  drop(): void {
+  drop(code = 1006): void {
     this.readyState = 3;
-    this.onclose?.({ code: 1006, reason: 'connection lost' });
+    this.onclose?.({ code, reason: 'connection lost' });
   }
   deliver(msg: ServerMessage): void {
     this.onmessage?.({ data: JSON.stringify(msg) });

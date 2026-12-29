@@ -166,7 +166,7 @@ export class Connection implements ConnectionApi {
     return this.offset;
   }
 
-  /** Close code of the last socket that closed (null before any close). */
+  /** Close code of the last socket that closed (null before any close, and again once a new one is open). */
   get lastCloseCode(): number | null {
     return this._lastCloseCode;
   }
@@ -263,6 +263,7 @@ export class Connection implements ConnectionApi {
     if (sock !== this.ws) return;
     this.clearConnectTimer();
     this.everOpened = true;
+    this._lastCloseCode = null;
     this.openedAt = Date.now();
     this.lastHeardAt = 0;
     this.awaitingSince = null;

@@ -1,5 +1,5 @@
 # ADR-0017: Room abuse limits that work without client IPs
-- Status: Accepted
+- Status: Accepted; the limits per address it left open are in ADR-0046
 - Date: 2026-12-18
 - Decided by: engineering
 

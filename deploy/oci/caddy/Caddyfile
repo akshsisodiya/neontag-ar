@@ -13,8 +13,8 @@
 	# The game server answers everything: the PWA (precompressed .br/.gz, its own Cache-Control and
 	# security headers, including Permissions-Policy: camera=(self)), /healthz and the WebSocket at /ws.
 	# reverse_proxy passes WebSocket upgrades through and sets X-Forwarded-For / -Proto / -Host to the real
-	# client (incoming X-Forwarded-* headers are replaced: no trusted proxies in front of Caddy), ready for
-	# TRUST_PROXY (issue #3). Matches survive a Caddy config reload for up to 10 minutes.
+	# client (incoming X-Forwarded-* headers are replaced: no trusted proxies in front of Caddy). The
+	# game server reads it: TRUST_PROXY in compose.yaml (ADR-0046). Matches survive a Caddy config reload for up to 10 minutes.
 	reverse_proxy game:8787 {
 		stream_close_delay 10m
 	}

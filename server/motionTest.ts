@@ -4,7 +4,7 @@
 //
 // - Nothing is stored or logged: a batch is checked, written again from the checked numbers, sent on and forgotten.
 // - Transport-agnostic like RoomManager; createMotionTest() plugs in the WebSocket server.
-// - Limits hold for the whole server, not per address, because the server does not know real client addresses (ADR-0017).
+// - Limits hold for the whole server. Only the number of sockets is also limited per address, in app.ts (ADR-0046).
 
 import type { IncomingMessage } from 'node:http';
 import { randomBytes, randomInt } from 'node:crypto';
@@ -34,6 +34,7 @@ import {
 import { parseMotionBatch } from '../shared/motionWire';
 import { sanitizeName } from '../shared/rules';
 import { safeEqual } from './ids';
+import { TokenBucket } from './tokenBucket';
 
 export interface RelayTransport {
   send(data: string): void;
@@ -67,22 +68,6 @@ const MAX_CLOCK_SKEW_MS = 60_000;
 /** Messages over the rate limit before the connection is closed. */
 const MAX_DROPPED = 500;
 
-class Bucket {
-  private tokens: number;
-  private last: number;
-  constructor(private readonly rate: number, private readonly burst: number, now: number) {
-    this.tokens = burst;
-    this.last = now;
-  }
-  take(now: number): boolean {
-    this.tokens = Math.min(this.burst, this.tokens + (Math.max(0, now - this.last) / 1000) * this.rate);
-    this.last = now;
-    if (this.tokens < 1) return false;
-    this.tokens--;
-    return true;
-  }
-}
-
 interface Session {
   code: string;
   key: string;
@@ -105,9 +90,9 @@ export class RelayClient {
   closed = false;
   /** Messages over the rate limit so far. */
   dropped = 0;
-  readonly bucket: Bucket;
+  readonly bucket: TokenBucket;
   constructor(readonly transport: RelayTransport, readonly connectedAt: number) {
-    this.bucket = new Bucket(MT_MSG_RATE, MT_MSG_BURST, connectedAt);
+    this.bucket = new TokenBucket(MT_MSG_RATE, MT_MSG_BURST, connectedAt);
   }
   send(msg: MtServerMessage): void {
     if (!this.closed) this.transport.send(JSON.stringify(msg));
@@ -170,7 +155,7 @@ export class MotionRelay {
   private readonly maxConnections: number;
   private readonly sessions = new Map<string, Session>();
   private readonly clients = new Set<RelayClient>();
-  private readonly failedJoins: Bucket;
+  private readonly failedJoins: TokenBucket;
 
   constructor(opts: RelayOptions = {}) {
     this.clock = opts.clock ?? Date.now;
@@ -178,7 +163,7 @@ export class MotionRelay {
     this.newKey = opts.key ?? newKey;
     this.maxSessions = opts.maxSessions ?? MT_MAX_SESSIONS;
     this.maxConnections = opts.maxConnections ?? MT_MAX_CONNECTIONS;
-    this.failedJoins = new Bucket(FAILED_JOIN_RATE, FAILED_JOIN_BURST, this.clock());
+    this.failedJoins = new TokenBucket(FAILED_JOIN_RATE, FAILED_JOIN_BURST, this.clock());
   }
 
   stats(): { sessions: number; connections: number } {
