@@ -124,11 +124,13 @@ runMain(import.meta.url, async () => {
   const previous = await previousMetadata(github);
   if (!dryRun) checkCertificate(metadata.certificateSha256, { last, previous, newKeyAllowed: process.env.NEW_KEY === 'true' });
   // Android sees a new application ID as another app: it is installed beside the old one, whatever key signed that.
-  const newApp = Boolean(previous?.packageId) && previous.packageId !== metadata.package;
+  // A release that was taken back does not count here: people may still have the one before it.
+  const installed = (await previousMetadata(github, { withdrawn: false })) ?? previous;
+  const newApp = Boolean(installed?.packageId) && installed.packageId !== metadata.package;
   // The rehearsal's key is always a new one.
   const keyChanged = !dryRun && previous !== null && previous.certificateSha256 !== metadata.certificateSha256;
   const changes = await collectChanges(mainCommits(last?.commit ?? null, commit), github);
-  const body = releaseNotes({ metadata, changes, previousTag: last?.tag ?? null, keyChanged, replacesTag: newApp ? previous.tag : null, repo: github.repo });
+  const body = releaseNotes({ metadata, changes, previousTag: last?.tag ?? null, keyChanged, replacesTag: newApp ? installed.tag : null, repo: github.repo });
   if (dryRun) {
     const list = assets.map((a) => `${a.name} (${a.bytes.length} bytes)`).join(', ');
     console.log(`Rehearsal: would create ${metadata.tag} on ${commit} with ${list} and this text:\n\n${body}`);

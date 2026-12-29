@@ -57,10 +57,13 @@ export function checkCertificate(expected, { last, previous, newKeyAllowed }) {
   }
 }
 
-/** Tag, certificate and application ID of the newest published release that has a description (also a withdrawn one, see docs/release.md); null when there is none. */
-export async function previousMetadata(github) {
+/**
+ * Tag, certificate and application ID of the newest published release that has a description; null when there is none.
+ * A release that was taken back is a pre-release (docs/release.md). It counts unless `withdrawn` is false.
+ */
+export async function previousMetadata(github, { withdrawn = true } = {}) {
   const published = (await github.releases())
-    .filter((r) => !r.draft)
+    .filter((r) => !r.draft && (withdrawn || !r.prerelease))
     .map((r) => ({ version: parseTag(r.tag_name), asset: r.assets.find((a) => a.name === METADATA_ASSET) }))
     .filter((r) => r.version && r.asset)
     .sort((a, b) => b.version.versionCode - a.version.versionCode)[0];

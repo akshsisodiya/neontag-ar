@@ -68,7 +68,7 @@ describe('releaseNotes', () => {
       const text = releaseNotes({ metadata, changes: [], previousTag: 'v1.0.6', replacesTag: 'v1.0.6', keyChanged, repo: 'o/r' });
       expect(text.indexOf('this is a separate app')).toBeGreaterThan(0);
       expect(text.indexOf('this is a separate app')).toBeLessThan(text.indexOf('## What is new'));
-      expect(text).toContain('Install Light Ops first, then remove the old NeonTag app');
+      expect(text).toContain('Install Light Ops first, then remove the old app NeonTag AR');
       expect(text).toContain('version 1.0.6');
       expect(text).not.toContain('updated in place');
       expect(text).not.toContain('Uninstall it first');

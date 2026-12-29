@@ -165,10 +165,10 @@ Do not only roll back the deploy on Render: app and server would no longer fit, 
 - The tags are the only memory. **Never delete or create a tag `v<number>.<number>.<number>` by hand.**
 - Local builds are version code 1, `1.0.0-dev`. The app shows its version in Settings (Android).
 
-### The old NeonTag app
+### The old app NeonTag AR
 v1.0.1 had the application ID `com.neontag.ar`; every later release has `com.lightops.app` (ADR-0045). For Android these are two apps, so the
-new one does not update the old one. The first release after v1.0.1 says so by itself: `publish.mjs` compares `package` with the release
-before. Later releases do not repeat it. The signing key and the version numbers go on as before, and a changed key is still refused.
+new one does not update the old one. The first release after v1.0.1 says so by itself: `publish.mjs` compares `package` with the newest
+release that was not taken back. So the text comes again if that first release was taken back; other later releases do not repeat it. The signing key and the version numbers go on as before, and a changed key is still refused.
 
 ### Contract
 The update notice in the app (#76) relies on this. Constants: `scripts/release/contract.mjs`.

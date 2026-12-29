@@ -33,7 +33,8 @@ have to change apps now. Later it would be many.
 | Old ADRs, history, briefs, mockups | They tell what was true then |
 
 **Android: a separate app.** Android sees `com.lightops.app` as a new app beside v1.0.1. The first release after v1.0.1 tells people to install Light
-Ops, then remove the old app. `publish.mjs` finds this out by comparing `package` with the release before, so it is said once.
+Ops, then remove the old app. `publish.mjs` finds this out by comparing `package` with the newest release that was not taken
+back, so it is said once, and again only if that first release is taken back.
 The signing key, the check of the certificate and the version numbers go on unchanged.
 
 **Web app: the same app.** Address and manifest `id` stay, so an installed app updates in place and its data stays.

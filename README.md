@@ -356,7 +356,7 @@ Tested so far in headless Chromium with fake cameras only; real-device testing i
 
 An Android and iOS app is being built in [`mobile/`](mobile/README.md) with React Native. It joins the same rooms, but cannot play a match yet.
 Android testers get the APK from the [releases](https://github.com/akshsisodiya/neontag-ar/releases) ([how they are made](docs/release.md)).
-Light Ops is a separate app from the old NeonTag app (version 1.0.1): install Light Ops, then remove the old one.
+Light Ops is a separate app from the old app NeonTag AR (version 1.0.1): install Light Ops, then remove the old one.
 
 ## Project documentation
 - [`docs/STATUS.md`](docs/STATUS.md) — current state, next steps, open decisions, known issues.

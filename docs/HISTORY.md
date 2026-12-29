@@ -8,10 +8,10 @@ to ADRs / designs for details.
 - Changed: every text a player can read (web app, installed app name, offline page, native app, share texts, movement test page, server banner), the word
   mark on Home (one text, the "AR" badge is gone), the ID on iOS and Android, `lightops-<version>.apk`, release titles and notes, current docs.
 - Kept on purpose: storage keys, caches, `NEONTAG_*`, module and project names, `neontag-release.json`, server address, repository. The table is in ADR-0045.
-- Release scripts: nothing compared the application ID of two releases, so the next one is not blocked; the certificate check is unchanged. New: when the
-  release before had another ID, the text says that this is a separate app and to remove the old one. Only the first release says it.
+- Release scripts: nothing compared the application ID of two releases, so the next one is not blocked; the certificate check is unchanged. New: when the newest
+  release that was not taken back had another ID, the text says that this is a separate app and to remove the old one. Only the first good release says it.
 - `client/src/ui/appName.test.ts` fails when the old name comes back into a player's text, or when a stored name changes.
-- Checks: typecheck, 91 files / 1267 unit tests (release scripts included), build, 32 E2E tests, mobile typecheck and 44 Jest tests; Home looked at in 568x320 and
+- Checks: typecheck, 91 files / 1269 unit tests (release scripts included), build, 32 E2E tests, mobile typecheck and 44 Jest tests; Home looked at in 568x320 and
   844x390; a rehearsal of `publish.mjs` against the real releases on GitHub shows the text for people with v1.0.1.
 - Not proven: the Android build with the new ID (this sandbox lacks React Native's libraries; the rehearsal of the pull request builds it), both Android apps side by side on a phone, the iOS build with the new ID, the name under the icon of an installed web app.
   No legal check of the name.

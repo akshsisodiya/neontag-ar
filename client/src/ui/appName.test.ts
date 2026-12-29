@@ -31,7 +31,9 @@ describe('the name Light Ops', () => {
     expect(read('mobile/android/app/src/main/res/values/strings.xml')).toContain('<string name="app_name">Light Ops</string>');
     const plist = read('mobile/ios/NeonTag/Info.plist');
     expect(plist).toMatch(/CFBundleDisplayName<\/key>\s*<string>Light Ops</);
-    expect(plist).not.toContain('NeonTag');
+    // PRODUCT_NAME is the Xcode name, which stays NeonTag.
+    expect(plist).toMatch(/CFBundleName<\/key>\s*<string>Light Ops</);
+    expect(plist).not.toMatch(/NeonTag|\$\(PRODUCT_NAME\)/);
     expect(read('mobile/ios/NeonTag/LaunchScreen.storyboard')).toContain('text="Light Ops"');
   });
 });

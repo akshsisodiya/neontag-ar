@@ -55,7 +55,7 @@ export async function collectChanges(commits, github, log = console.log) {
 const MAX_CHANGES = 30;
 
 /** `keyChanged`: signed with another key than the release before, so Android refuses it as an update.
- * `replacesTag`: the release before, when it had another application ID (ADR-0045); its app stays on the phone beside this one. */
+ * `replacesTag`: the release people have, when it has another application ID (ADR-0045); its app, NeonTag AR, stays on the phone beside this one. */
 export function releaseNotes({ metadata, changes, previousTag, keyChanged = false, replacesTag = null, repo }) {
   const github = `https://github.com/${repo}`;
   const list = changes.slice(0, MAX_CHANGES).map((c) => `- ${plain(c.title)}${c.number ? ` (#${c.number})` : ''}`);
@@ -63,11 +63,11 @@ export function releaseNotes({ metadata, changes, previousTag, keyChanged = fals
   if (list.length === 0) list.push('- The same app, built again');
   const compare = previousTag ? `\n\n[Every change since ${previousTag}](${github}/compare/${previousTag}...${metadata.tag})` : '';
   let warning = '';
-  let update = 'An older release is updated in place; your name and settings stay.';
+  let update = 'An older Light Ops release is updated in place; your name and settings stay.';
   if (replacesTag) {
     const old = replacesTag.slice(1);
-    warning = `\n\n**You have the NeonTag app (version ${old})? NeonTag is now Light Ops, and this is a separate app.** It does not update the old one. Install Light Ops first, then remove the old NeonTag app. Your name, settings and saved outfit scan do not move over: set them again in Light Ops.`;
-    update = `Open **Light Ops**. If you still have the old NeonTag app (version ${old}), uninstall that one now.`;
+    warning = `\n\n**You have the app NeonTag AR (version ${old})? The game is now called Light Ops, and this is a separate app.** It does not update the old one. Install Light Ops first, then remove the old app NeonTag AR. Your name, settings and saved outfit scan do not move over: set them again in Light Ops.`;
+    update = `Open **Light Ops**. If you still have the old app **NeonTag AR** (version ${old}), uninstall that one now.`;
   } else if (keyChanged) {
     warning =
       '\n\n**You have an older version? Uninstall it first.** This version has a new signing key, so Android cannot update the old app. Your name, settings and saved outfit scan on the phone are lost.';
