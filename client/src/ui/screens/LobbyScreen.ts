@@ -367,7 +367,7 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
         const code = store.room?.code;
         if (!code) return;
         const url = link();
-        const data: ShareData = { title: 'NeonTag AR', text: `Join my NeonTag AR laser-tag room ${code}`, url };
+        const data: ShareData = { title: 'Light Ops', text: `Join my Light Ops laser-tag room ${code}`, url };
         if (typeof navigator.share === 'function' && (typeof navigator.canShare !== 'function' || navigator.canShare(data))) {
           try {
             await navigator.share(data);

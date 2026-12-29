@@ -15,12 +15,12 @@ export function nativeCameraHelp(code: CameraErrorCode, blocked: boolean): Camer
       return blocked
         ? {
             title: 'Camera access is off',
-            text: 'NeonTag finds the other players in the camera picture. Allow the camera in the phone’s settings, then come back.',
+            text: 'Light Ops finds the other players in the camera picture. Allow the camera in the phone’s settings, then come back.',
             settings: true,
             retryLabel: 'Try again',
           }
         : {
-            title: 'NeonTag needs the camera',
+            title: 'Light Ops needs the camera',
             text: 'It finds the other players in the camera picture. The picture never leaves your phone.',
             settings: false,
             retryLabel: 'Allow camera',
@@ -30,7 +30,7 @@ export function nativeCameraHelp(code: CameraErrorCode, blocked: boolean): Camer
     case 'in_use':
       return { title: 'Camera is busy', text: 'Another app is using the camera. Close it and try again.', settings: false, retryLabel: 'Try again' };
     case 'unsupported':
-      return { title: 'Camera not supported', text: 'NeonTag cannot use this phone’s camera.', settings: false, retryLabel: 'Try again' };
+      return { title: 'Camera not supported', text: 'Light Ops cannot use this phone’s camera.', settings: false, retryLabel: 'Try again' };
     default:
       return { title: 'Camera problem', text: 'The camera could not be started. Try again, or restart the app.', settings: false, retryLabel: 'Try again' };
   }

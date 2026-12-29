@@ -14,7 +14,7 @@ function choose(): void {
     h(
       'main',
       { class: 'page', testid: 'choose' },
-      h('h1', { text: 'NeonTag movement test' }),
+      h('h1', { text: 'Light Ops movement test' }),
       h('p', { text: 'This page checks one question: do the hands that a camera sees move like the phone in them? One phone films, two or more others send how they move. It is not the game.' }),
       h(
         'div',

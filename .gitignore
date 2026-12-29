@@ -25,3 +25,4 @@ crash.log
 __pycache__/
 # Movement test recordings describe real people: never in this public repository (docs/motion-test.md)
 neontag-motion-*.json
+lightops-motion-*.json

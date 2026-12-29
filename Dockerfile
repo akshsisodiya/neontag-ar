@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 #
-# NeonTag AR: production image (game server + built PWA in one container).
+# Light Ops: production image (game server + built PWA in one container).
 #
 #   docker build -t neontag-ar .
 #   docker run --rm -p 8787:8787 neontag-ar        # then open http://localhost:8787

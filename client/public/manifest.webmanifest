@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "NeonTag AR",
-  "short_name": "NeonTag",
+  "name": "Light Ops",
+  "short_name": "Light Ops",
   "description": "Multiplayer augmented-reality laser tag: point your phone at friends, tag them, win.",
   "lang": "en",
   "start_url": "/",

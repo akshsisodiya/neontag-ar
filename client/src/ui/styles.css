@@ -1,4 +1,4 @@
-/* NeonTag AR — app shell styles (Home / Lobby / Results, toasts, sheets, rotate prompt).
+/* Light Ops — app shell styles (Home / Lobby / Results, toasts, sheets, rotate prompt).
    Direction A · Graphite (#57; mockups in docs/design/ui-refresh/): graphite surfaces, 1px hairlines, one ice-teal
    accent, no glow. Design tokens per SPEC §7.6 / docs/design/ui-refresh/graphite/tokens.css. The game & calibration
    screens are styled by game.css (scoped to .nt-game/.nt-cal); they read the shared tokens below. */
@@ -1214,17 +1214,8 @@ button {
 .home-brand__name {
   font: 700 19px/1 var(--font-d);
   letter-spacing: 0.02em;
+  white-space: nowrap;
   color: var(--text);
-}
-
-.home-brand__ar {
-  margin-left: -4px;
-  padding: 3px 6px;
-  border-radius: 4px;
-  border: 1px solid var(--accent-line);
-  font: 600 10.5px/1 var(--font);
-  letter-spacing: 0.16em;
-  color: var(--accent);
 }
 
 .home-top__end {

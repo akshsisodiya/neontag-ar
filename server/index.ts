@@ -1,4 +1,4 @@
-// NeonTag AR game server entry point / CLI (SPEC §4.1).
+// Light Ops game server entry point / CLI (SPEC §4.1).
 //
 //   PORT=8787 HOST=0.0.0.0 STATIC_DIR=dist/client node dist/server/index.mjs [--https]
 //
@@ -47,7 +47,7 @@ function printBanner(
   const wsProto = tls ? 'wss' : 'ws';
   const networkUrls = isWildcardHost(cfg.host) ? lanUrls(proto, port, lan) : [`${proto}://${cfg.host}:${port}`];
   const out: string[] = [''];
-  out.push(`  ${bold(cyan('NeonTag AR'))} game server ${dim(`(${proto.toUpperCase()})`)}`);
+  out.push(`  ${bold(cyan('Light Ops'))} game server ${dim(`(${proto.toUpperCase()})`)}`);
   out.push('');
   out.push(`  ${bold('Local:')}     ${cyan(`${proto}://localhost:${port}`)}`);
   for (const url of networkUrls) out.push(`  ${bold('Network:')}   ${cyan(url)}`);

@@ -105,7 +105,7 @@ export function consent(role: 'player' | 'film'): HTMLElement {
           'After you tap the button and while this page is open, your phone sends how it is turned and tilted, and its compass direction, about 16 times per second.',
           'It goes through our server to the filming phone. The server passes it on and does not keep it. This browser remembers the code of the test, so that this phone gets its letter back.',
           'The filming phone can save it in a file, together with the body points of the people it sees. The file has "Player A", the date and time and the version of your system and browser in it, not the name you type. No pictures, no sound, no location.',
-          'It is used only to find out whether NeonTag can recognise players by their movement.',
+          'It is used only to find out whether Light Ops can recognise players by their movement.',
           'You can stop at any time: close the page. Take part only if you are an adult and agree.',
         ]
       : [

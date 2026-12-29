@@ -490,7 +490,7 @@ function run(root: HTMLElement, camera: Camera, feed: ReturnType<typeof createSe
     const parts = await r.write(pause);
     const stamp = new Date(r.start).toISOString().slice(0, 16).replace(/[-:]/g, '').replace('T', '-');
     writing = false;
-    file = new File(parts, `neontag-motion-${stamp}.json`, { type: 'application/json' });
+    file = new File(parts, `lightops-motion-${stamp}.json`, { type: 'application/json' });
     busy = `${r.end === 'full' ? 'Stopped: the memory for one recording is full. ' : ''}Recording ready: ${clockText(r.ms)}, ${(file.size / 1e6).toFixed(1)} MB. Save it now.`;
     recordButton.disabled = false;
     if (ended && !key) {

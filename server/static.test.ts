@@ -15,7 +15,7 @@ let server: GameServer;
 let port: number;
 
 const APP_JS = `export const answer = 42;\n${'console.log("neontag");\n'.repeat(200)}`;
-const INDEX_HTML = '<!doctype html><html><head><title>NeonTag AR</title></head><body><div id="app"></div></body></html>';
+const INDEX_HTML = '<!doctype html><html><head><title>Light Ops</title></head><body><div id="app"></div></body></html>';
 const SECRET = 'top secret outside the static dir';
 const WASM = Buffer.concat([Buffer.from([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]), Buffer.alloc(4096, 7)]);
 const BIG = Buffer.alloc(3 * 1024 * 1024 + 17, 'neon');
@@ -39,7 +39,7 @@ beforeAll(async () => {
   await put('models/pose_landmarker_lite.task', Buffer.alloc(2048, 1));
   await put('mediapipe/wasm/vision_wasm_internal.wasm', WASM);
   await put('mediapipe/wasm/vision_wasm_internal.wasm.br', brotliCompressSync(WASM));
-  await put('manifest.webmanifest', JSON.stringify({ name: 'NeonTag AR' }));
+  await put('manifest.webmanifest', JSON.stringify({ name: 'Light Ops' }));
   await put('sw.js', 'self.addEventListener("fetch", () => {});');
   await put('icons/icon-192.png', Buffer.from([0x89, 0x50, 0x4e, 0x47]));
   await put('robots.txt', 'User-agent: *');

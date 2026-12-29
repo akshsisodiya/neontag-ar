@@ -78,7 +78,7 @@ export async function getSelfSignedCertificate(opts: SelfSignedOptions): Promise
   // Back-date by a day so phones with a slightly wrong clock still accept it.
   const notBeforeDate = new Date(now.getTime() - DAY_MS);
   const notAfterDate = new Date(now.getTime() + VALIDITY_DAYS * DAY_MS);
-  const pems = await generate([{ name: 'commonName', value: 'NeonTag AR (local)' }], {
+  const pems = await generate([{ name: 'commonName', value: 'Light Ops (local)' }], {
     keyType: 'rsa',
     keySize: 2048,
     algorithm: 'sha256',

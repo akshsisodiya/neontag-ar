@@ -18,7 +18,7 @@ export function HomeScreen() {
 
   return (
     <Page
-      title="NeonTag"
+      title="Light Ops"
       testID="screen-home"
       end={<Button label="Settings" onPress={() => app.navigate({ name: 'settings' })} testID="home-settings" />}>
       <Columns

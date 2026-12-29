@@ -38,5 +38,5 @@
   "engines": {
     "node": ">= 22.11.0"
   },
-  "description": "NeonTag AR for Android and iOS (React Native). See docs/design/native-app.md."
+  "description": "Light Ops for Android and iOS (React Native). See docs/design/native-app.md."
 }
