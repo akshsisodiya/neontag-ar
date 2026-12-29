@@ -1,0 +1,195 @@
+# The iPhone app in TestFlight
+
+TestFlight is Apple's app for test versions. A workflow on GitHub builds Light Ops for iPhones, signs it and sends it there. You start it by
+hand. Nobody needs a Mac.
+
+**What this first version can do.** The iPhone app **cannot play a match yet** (#79). It is only for testing the camera (AR check), the outfit
+scan and the lobby on a real iPhone (#80). To play, use the web app in Safari.
+
+Reasons for all of this: [ADR-0047](decisions/0047-testflight-builds-by-hand.md).
+
+---
+
+# For the owner: step by step
+
+You do steps 1 to 4 once, on a computer. Later you only need step 5.
+
+**Never send the key file or its text to anybody.** Not in a chat, an issue or a file in the project. It belongs only in the GitHub form in step 3.
+
+Apple changes its pages from time to time. If a button has another name, look for the closest one.
+
+## 1. Create the key at Apple
+1. Open <https://appstoreconnect.apple.com> and sign in.
+2. Click **Users and Access**, then **Integrations** at the top.
+3. If you see **Request Access**: click it, tick the box, click **Submit**. Apple may need some time. Come back later.
+4. Click **Team Keys** (not "Individual Keys"), then **Generate API Key** or the **+**.
+5. Name: `GitHub TestFlight`. Access: **Admin**. Click **Generate**.
+   *(It has to be Admin. With less, Apple does not let the workflow sign the app.)*
+6. Click **Download** next to the new key. You get a file like `AuthKey_AB12CD34EF.p8`. **Apple gives it to you only once.** Keep it in a safe
+   place, for example in your password manager.
+7. Leave this page open. You need two things from it: the **Issuer ID** (above the list) and the **Key ID** (in the row of the key).
+
+## 2. Find your Team ID
+1. Open <https://developer.apple.com/account> and sign in.
+2. Look for **Membership details**. The **Team ID** is there: 10 letters and digits.
+3. If a yellow or red box asks you to accept an agreement, accept it now.
+
+## 3. Save four secrets on GitHub
+1. Open <https://github.com/akshsisodiya/neontag-ar/settings/environments>.
+2. Click **release**. You made it for the Android app. Check that **Deployment branches and tags** shows only `main`. If not, set it as in
+   [release.md](release.md#2-save-it-on-github).
+3. Under **Environment secrets** click **Add environment secret**. Do this four times. Type the names exactly like this:
+
+| Name | Value |
+|---|---|
+| `APPLE_TEAM_ID` | the Team ID from step 2 |
+| `APP_STORE_CONNECT_KEY_ID` | the Key ID from step 1 |
+| `APP_STORE_CONNECT_ISSUER_ID` | the Issuer ID from step 1 |
+| `APP_STORE_CONNECT_PRIVATE_KEY` | the whole text of the `.p8` file |
+
+For the last one: open the `.p8` file with **TextEdit** (Mac) or **Notepad** (Windows). Select everything, copy, paste. The text starts with
+`-----BEGIN PRIVATE KEY-----` and ends with `-----END PRIVATE KEY-----`. Copy these two lines too.
+
+## 4. Add yourself as a tester
+1. Open <https://appstoreconnect.apple.com> → **Apps** → **Light Ops: AR Laser Tag** → **TestFlight**.
+2. In the list on the left, click the **+** next to **Internal Testing**.
+3. Name: `Team`. Leave **Enable automatic distribution** ticked. Click **Create**.
+4. Next to **Testers** click the **+**, tick your own name, click **Add**.
+
+Other people can be internal testers only if you add them under **Users and Access** first. They then see your App Store Connect account, so do
+this only for people you trust.
+
+## 5. Build and send
+1. Open <https://github.com/akshsisodiya/neontag-ar/actions/workflows/testflight.yml>.
+2. **The very first time, make a trial run:** click **Run workflow**, branch `main`, **remove** the tick at "Send the build to TestFlight", click the
+   green **Run workflow**. This builds, signs and checks the app, but sends nothing. It shows whether signing with your key works; nobody could try that before.
+3. Wait until the run has a green tick. If it has a red cross, open it: the reason is at the top. See [When it fails](#when-it-fails).
+4. Now the real run: click **Run workflow** again, branch `main`, and this time **leave** the tick. Wait for the green tick.
+5. Apple then prepares the build. That often takes some minutes, sometimes an hour. Apple sends you an email.
+
+*Later you do not need the trial run. Start with point 4.*
+
+## 6. Install it on your iPhone
+1. On the iPhone, open the **App Store**, search **TestFlight** (by Apple) and install it.
+2. Open TestFlight. Sign in with the same Apple Account as in App Store Connect, if it asks.
+3. Tap **Light Ops**, then **Install**.
+4. What to test is in issue [#80](https://github.com/akshsisodiya/neontag-ar/issues/80): AR check with both cameras, the outfit scan, a room
+   together with a phone that uses the web app. Write there what you see, with your iPhone model and iOS version. No photos of people.
+
+A test version stops working after 90 days. Then do step 5 again.
+
+## When it fails
+
+| Message | What to do |
+|---|---|
+| "Missing secrets: …" | Do step 3 for the names in the message |
+| "The secret … does not look right" | Save that secret again. Copy the whole value, without extra words |
+| "Apple does not accept the key" | Key ID, Issuer ID and file are not from the same key, or the key was revoked. Repeat steps 1 and 3 |
+| "access Admin" | The key has too few rights. Make a new one with **Admin** (step 1) and save it (step 3) |
+| "Apple waits for an agreement" | Sign in at both Apple pages (steps 1 and 2) and accept what is shown |
+| "no app with the bundle ID" | The key belongs to another Apple account than the app |
+| "Do not re-run an old run" | Start a new one with **Run workflow** |
+| "made from the branch main only", "not allowed to deploy to release" | Choose `main` when you start it |
+| "This build must not go to TestFlight" | Nothing was sent. A mistake in the app, the workflow or the signing, not yours. Write an issue with the message |
+| Green, but no build in TestFlight after some hours | Look for an email from Apple. It says what Apple did not like |
+
+**If somebody else saw the key:** App Store Connect → Users and Access → Integrations → Team Keys → **Edit** → select it → **Revoke Key**. Then do
+steps 1 and 3 again. Installed apps go on working.
+
+---
+
+# Texts for App Store Connect
+
+Internal testers do not need these. They are needed for **external** testers (anybody by link or email) and for the store.
+
+**Wait with external testers until a match can be played (#79).** Apple reviews the first build for them, and may refuse an app whose main
+function is missing.
+
+TestFlight → **Test Information**:
+
+**Beta App Description**
+> Light Ops is laser tag with your phone. Point the camera at the other players and tag them. This early test version for iPhone does not play
+> matches yet. You can check the camera, scan your outfit, and create or join a room. To play a full match today, open the web app in Safari:
+> https://neontag-ar.onrender.com
+
+**What to Test** (per build)
+> 1. AR check: does the skeleton sit on the person, with the back and with the front camera? Try both ways of holding the phone sideways.
+> 2. Outfit scan: does it finish? Is the colour right?
+> 3. Lobby: create a room and join it from another phone. Are both players shown?
+> 4. Leave the app and come back. Turn the phone. Take a call.
+> Matches cannot be played in this version. The first connection can take about a minute, because the test server sleeps when nobody plays.
+> Please send only screenshots without people who did not agree.
+
+| Field | Value |
+|---|---|
+| Feedback Email | an address of yours. Testers see it, so better not your private one |
+| Marketing URL | `https://neontag-ar.onrender.com` |
+| Privacy Policy URL | `https://neontag-ar.onrender.com/privacy/` |
+| Support URL (store page) | `https://neontag-ar.onrender.com/support/` |
+| Sign-in required | No |
+| Contact for the review | your name, phone and email. Only Apple sees them |
+
+**Review notes**
+> No account is needed. Type any name and tap Create room. Two devices are needed to see a second player; the second one can use
+> https://neontag-ar.onrender.com in a browser. The camera picture is processed on the device and is not sent. The server may need about a minute
+> to wake up for the first connection.
+
+## Privacy answers
+App Store Connect → the app → **App Privacy**. Answer **Yes, we collect data**, then choose these three. The app's `PrivacyInfo.xcprivacy` says
+the same; change both together.
+
+| Data type | Used for | Linked to the user | Tracking | Why |
+|---|---|---|---|---|
+| Gameplay Content | App Functionality | No | No | A room with player name, outfit colours and scores. Apple asks every app with multiplayer games to name it |
+| Performance Data | Analytics | No | No | MediaPipe, Google's library that finds people, tells Google how fast it runs |
+| Other Usage Data | Analytics | No | No | MediaPipe tells Google how often it is used, with its version and the app's |
+
+- **Apple's word "collect"** means: data leaves the phone and we *or the makers of libraries in the app* can read it for longer than the request
+  needs. Our own server holds a room in memory and forgets it (page `/privacy`, checked in the code). By that rule alone our part would not count,
+  but Apple's page also says: "Your app includes game saves, multiplayer matching, or gameplay logic: Declare Gameplay Content". So we do.
+- **Not collected:** photos or videos (the picture stays on the phone), location, contacts. *Movement* is only sent by the web app, not by this one.
+- **Player name:** a typed name is a screen name, which Apple lists under *User ID*. We do not declare that type: the server holds the name in memory while the
+  room is open and forgets it with the room, so by Apple's rule it is not "collected". If you prefer the careful answer, declare *User ID* (App Functionality) in
+  three places together: `PrivacyInfo.xcprivacy`, the table above, and `COLLECTED` in `scripts/testflight/verify.mjs`.
+- **MediaPipe:** its iPhone library 1.0.1 contains Google's client for usage statistics, and the class that runs the detection starts it. We read
+  this in the library's code; we have not watched the traffic of an iPhone. Google's notice about MediaPipe describes the statistics. That they are
+  not linked to a person is our reading of the notice. **Google says that the app's maker must inform the users and, where the law asks for it, get
+  their consent.** The privacy page informs. Whether the law asks for consent is an open question for the owner.
+
+## Encryption
+The app says `ITSAppUsesNonExemptEncryption = false`, so Apple does not ask for every build. The reason: the app has no encryption of its own. Its
+connections are HTTPS and WSS made by iOS, which Apple names as the usual case that needs no documents. One thing to know: Google's MediaPipe library
+contains the standard library BoringSSL; the app does not use it to encrypt anything. The declaration is made in the owner's name. Look at it again
+when the app gets encryption of its own.
+
+---
+
+# For developers
+
+`.github/workflows/testflight.yml`, scripts in `scripts/testflight/` (no npm packages; tests: `npm test`).
+
+| Job | Runs on | Secrets | Does |
+|---|---|---|---|
+| `version` | Linux | no | version and build number (`version.mjs`) |
+| `check` | Linux | yes | branch, secrets, key, app, build number, by asking Apple's API (`check.mjs`). Not on pull requests |
+| `archive` | macOS 26 | no | `xcodebuild archive` for arm64 iPhones, Release, unsigned; `verify.mjs` looks into the app |
+| `deliver` | macOS 26 | yes | `deliver.mjs`: `xcodebuild -exportArchive` with cloud signing, checks the signed app, then exports once more with `destination` = `upload`. Not on pull requests |
+
+- **Pull requests** that touch the iPhone app or the pipeline build the archive, without secrets and without upload.
+- **The key** is a file only while `deliver.mjs` runs, in a folder of its own that is deleted at the end; a last step deletes it again in any case.
+  `xcodebuild` gets the path, not the secrets.
+- **Do not rename `testflight.yml`**: GitHub would count the runs from 1 again, and `check` would refuse every build.
+- There is no `Podfile.lock` yet (#90), so two builds of one commit can contain different pods.
+
+## Versions
+
+| | iPhone (TestFlight) | Android (GitHub release) |
+|---|---|---|
+| Version people see | `1.0`: `NEONTAG_VERSION_LINE` in `mobile/android/gradle.properties` | `1.0.7`: the same line + version code |
+| Number that always goes up | build number = number of the workflow run, `12` | version code = highest tag + 1 |
+
+So **1.0 (12) on the iPhone and 1.0.12 on Android are not the same build**; only the version line is shared. The commit is on the run's page. The
+short version stays the same during the beta because Apple reviews the first build of each version for external testers. Once 1.0 is in the App
+Store, Apple takes no more builds for 1.0: raise the line, for both apps.
+
+Build numbers have gaps: pull requests and trial runs use one, too. That is fine for Apple.

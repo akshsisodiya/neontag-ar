@@ -327,7 +327,13 @@ export function createHomeScreen(ctx: ShellContext): Screen {
         mainCard,
         installSection,
         howTo,
-        h('footer', { class: 'home-foot', text: 'Light Ops · the camera picture never leaves your phone.' }),
+        h(
+          'footer',
+          { class: 'home-foot' },
+          h('span', { text: 'Light Ops · the camera picture never leaves your phone.' }),
+          h('a', { attrs: { href: '/privacy/' }, text: 'Privacy' }),
+          h('a', { attrs: { href: '/support/' }, text: 'Support' }),
+        ),
       );
       root.append(view);
 

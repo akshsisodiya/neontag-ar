@@ -15,6 +15,7 @@ export const SERVER_OFFSET = 1_000_000;
 export class FakeConn implements ConnectionApi {
   status: ConnectionStatus = 'open';
   rttMs = 42;
+  readonly lastCloseCode = null;
   readonly sent: ClientMessage[] = [];
   onSend: (msg: ClientMessage) => void = () => undefined;
   private readonly msgCbs = new Set<(m: ServerMessage) => void>();

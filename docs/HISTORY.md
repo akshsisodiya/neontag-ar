@@ -3,6 +3,13 @@
 Newest first. One entry per working session: what was done, why, and what is next. Keep it short and link
 to ADRs / designs for details.
 
+## 2026-12-29 (#79 drawing, match engine, server limits and TestFlight on one branch)
+- `claude/issue-79-match` holds the four branches of the entries below, because the match in the native app builds on all of them.
+- What only the combination needed: the privacy page now says that the server holds IP addresses in memory for its limits, with a test; the TestFlight check
+  refuses an app without the licence texts of the drawing library, as the Android check does.
+- Checks: typecheck, 101 files / 1378 unit tests, build, 32 E2E tests, mobile typecheck, 65 Jest tests, both JavaScript bundles.
+- Not run: the Android and iOS builds of the combination (GitHub), anything on a phone. Next: motion sensor and match drawing of the app.
+
 ## 2026-12-29 (#79 one match engine for the web page and the native app)
 - Steps 2 and 3 of the match screen. The match moved out of `GameController` into `game/MatchEngine.ts` with `game/matchPorts.ts` (ADR-0049, SPEC §7.3); before that the HUD data, drones and
   bonus target got their own files. `GameController` is the browser shell. The code was moved, not rewritten.
@@ -38,6 +45,20 @@ to ADRs / designs for details.
   SIGTERM, mobile typecheck and 45 Jest tests. E2E 32 of 32. Not run: Docker, the Oracle compose stack, a real phone.
 - Not proven: that Render passes the header to the server, and that its proxy passes close code 1012 on to phones. Both show after the deploy.
 - Next: after the merge run the check; #6 kick ban across reloads.
+
+## 2026-12-29 (#89 iPhone app to TestFlight, first half of the issue)
+- The owner has an Apple Developer account and wants to release. The server stays on Render's free plan during the beta and moves to Oracle Cloud later.
+- Workflow *TestFlight* and `scripts/testflight/`: checks the secrets and the key at Apple first, builds an unsigned Release archive, signs it in a job without
+  packages with Apple's cloud signing, checks the signed app, uploads it. Trial run without upload. Pull requests only build the archive. ADR-0047, `docs/testflight.md`.
+- The app: iPhone only (was also iPad, untested), answer to Apple's encryption question, `PrivacyInfo.xcprivacy` with what is collected and listed in the project's resources.
+- Pages `/privacy/` and `/support/`, linked on Home and in the native settings; not in the service worker.
+- Found: MediaPipe sends usage statistics to Google, on web, Android and iOS. Seen in the code of the libraries, not measured. Now in the privacy page.
+- A review found one false sentence on the privacy page: phones whose browser has no permission question send movement in a public place without asking. The page and
+  a test now say so; the game is unchanged (open question in STATUS). The owner's first run is a trial run, because it is also the first proof of the signing.
+- Checks: typecheck, unit tests, build, mobile typecheck and Jest tests; Home, `/privacy/` and `/support/` looked at in 568x320 and 844x390 with an active
+  service worker. The scripts ran against stand-ins for Apple's API and `xcodebuild`.
+- Not proven: anything that needs a Mac or Apple. The Release archive (the pull request builds it), cloud signing of an unsigned archive, the upload, an iPhone.
+- Next: merge, the owner follows `docs/testflight.md`, then #80 on an iPhone; #79 before external testers.
 
 ## 2026-12-29 (#100 the game is called Light Ops)
 - The owner chose the name and created the App Store entry "Light Ops: AR Laser Tag" with the ID `com.lightops.app`. ADR-0045.

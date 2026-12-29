@@ -56,8 +56,11 @@ handoff's docs.
   HUD, outfit scan, every canvas effect, the app icons and theme colour; Inter / Inter Tight are bundled and
   precached. Branch `claude/issue-57-ui-refresh`; E2E screenshots in `docs/screenshots/` are regenerated.
   The owner saw it on a phone and likes it; measurements on real phones stay with #8 / #20.
-- **#79 match screen of the native app, steps 2 and 3: built (2026-12-29), branch `claude/issue-79-engine`.** The match now runs in `MatchEngine`, without a browser; `GameController`
-  is the browser shell (ADR-0049). Nothing changes for players. The native app has the engine but no screen for it yet: next are drawing, HUD and sound behind `matchPorts.ts`.
+- **#79 match in the native app: steps 1 to 3 of 10 built (2026-12-29), together on `claude/issue-79-match`** with the server limits (#5) and TestFlight (#89). The app cannot play a match yet.
+  - Drawing library react-native-skia (ADR-0048). **Go or no-go:** the *Android* and *iOS* jobs of the pull request. The APK grows from 88.7 to 113.1 MB. On phones: AR check → *Drawing test*,
+    note the numbers.
+  - The match runs in `MatchEngine`, without a browser; `GameController` is the browser shell (ADR-0049). Nothing changes for players of the web app.
+  - Next: motion sensor, drawing, HUD and sound of the app behind `matchPorts.ts`, then practice, lobby and the match screen.
 - **#100 new name Light Ops: built (2026-12-29), waits for the owner's approval.** Every text players see, the app ID `com.lightops.app` on both
   platforms, and `lightops-<version>.apk`. Internal names stay (ADR-0045). For Android it is a new app: the next release tells people with v1.0.1 to
   install Light Ops, then remove the old app. Installed web apps go on at the same address with their data. To check on phones: v1.0.1 and Light Ops
@@ -65,6 +68,10 @@ handoff's docs.
 - **#3, #5, #22 server limits and restart notice: built (2026-12-29), ADR-0046.** The server knows the player's address behind Render or Caddy, limits connections, new
   rooms and wrong codes per address (generously, for mobile operators), and players read that the server is updating instead of "you were away too long".
   **After the deploy:** `npm run check:client-address -- https://neontag-ar.onrender.com` has to say "Good" (`docs/deployment.md` → "Client addresses behind a proxy").
+- **#89 iPhone app to TestFlight: built (2026-12-29), waits for the owner's key.** Workflow *TestFlight*, started by hand; steps for the owner in
+  `docs/testflight.md`; ADR-0047. Pages `/privacy/` and `/support/`. The app cannot play a match yet (#79): the first build is only for camera, lobby and scan (#80).
+  **Not proven:** signing and upload have never run. The Release archive for iPhones is built for the first time by the pull request.
+  Still open in #89: Play internal testing, screenshots, app size, update notice in store builds.
 - **#91 who is a player: built for a beta (2026-12-24), ADR-0044.** The owner decided not to wait for Test A. New room setting *Place*: in a public place (default) a name needs the
   movement of that player's phone or a tap on "Anna?"; "Only players here" is the old behaviour. Web app and server; players of the native app are confirmed by tap, and rooms it hosts are always public.
   **Nothing is proven on real phones**: the limits come from simulations, a two-phone try of the test page looked good by eye only. What beta players should know and report:
@@ -78,8 +85,6 @@ handoff's docs.
   play a match yet. Android builds and was seen running on a slow emulator; pose detection has not run on any phone. The
   *Mobile* workflow is green on GitHub, including the first Xcode build (simulator). The rest of the native work is issues #79 to #90 (#79 match
   screen, #90 `Podfile.lock`).
-- **#79 match in the native app: step 1 of 10 built (2026-12-29), the drawing library** (react-native-skia, ADR-0048), on `claude/issue-79-drawing`. A match cannot be
-  played yet. **Go or no-go:** the *Android* and *iOS* jobs of the pull request. The APK grows from 88.7 to 113.1 MB. On phones: AR check → *Drawing test*, note the numbers.
 - **#4 rejoin after a relaunch: merged (2026-12-23).** An installed app that was closed or killed takes its slot
   back within 60 s; a second window leaves a playing one alone (ADR-0039). Branch `claude/issue-4-resume-session`. To check on
   phones: swipe the installed app away during a match and open it again (Android and iPhone).
@@ -97,6 +102,12 @@ handoff's docs.
   - #58 decided and closed (2026-12-22): React Native (ADR-0040);
   - #59 native iOS / Android apps: the base (#67) is merged, the rest are issues #79 to #90.
 - **Waiting for the owner:**
+  - TestFlight (#89): key at Apple, four secrets on GitHub, start the workflow (`docs/testflight.md`, about 20 minutes once);
+  - MediaPipe sends usage statistics to Google on every platform (ADR-0047). The privacy page says so. Google asks app makers to get consent where the law
+    needs it: decide whether to ask players, best with legal advice, before external testers or a store release;
+  - browsers without a permission question for the motion sensors send movement in a public place without asking (ADR-0047; the privacy page says so): decide
+    whether the web app should ask itself or get a switch;
+  - a contact that is not a public GitHub issue, for privacy questions and as the feedback address in App Store Connect;
   - approval of the new name's change (#100), and whether to have the name checked (D9);
   - Test A with real phones (#94, `docs/motion-test.md`), then the decision on #91;
   - #56's 13 balance questions (defaults are implemented);

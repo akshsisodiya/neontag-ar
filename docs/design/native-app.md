@@ -34,7 +34,7 @@ Not part of this base: match HUD, weapons and effects, sound, store setup (issue
 - **Native code** is one local library, `modules/neontag-native`, autolinked through `react-native.config.js`. New native
   files are picked up by Gradle and CocoaPods; the Xcode project never has to be edited for them.
 - Landscape: `sensorLandscape` + `appCategory="game"` (Android ignores orientation locks on large screens except for
-  games), `UISupportedInterfaceOrientations` + `UIRequiresFullScreen` on iOS.
+  games), `UISupportedInterfaceOrientations` on iOS. iPhone only (`TARGETED_DEVICE_FAMILY = 1`, ADR-0047).
 
 ## App shell
 
@@ -192,6 +192,7 @@ Built and checked in a cloud session without a Mac, a phone or hardware emulatio
   and, after another start, a Home screen that did not react to two taps while the system reported pause and redraw timeouts.
 - **iOS:** the Swift logic passes 32 tests on Linux; the rest was only type-checked against hand-written stand-ins for Apple's frameworks. The first
   Xcode build, unsigned for the simulator, passed in CI on 2026-12-23 (pull request #78); the app has not run on an iPhone.
+  Release builds for TestFlight: `.github/workflows/testflight.yml`, [`docs/testflight.md`](../testflight.md).
 
 - **Drawing library (2026-12-29, ADR-0048):** the release APK with it builds here for both ARM types against React Native built from source, and `pod install` works.
   The iOS build and every run on a phone are open.

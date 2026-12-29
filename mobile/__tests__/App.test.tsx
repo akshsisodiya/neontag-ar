@@ -326,6 +326,16 @@ it('shows the version that the native side gives', async () => {
   expect(words()).toContain('App version 1.0.7');
 });
 
+it('opens the privacy and the support page in the browser', async () => {
+  const open = jest.spyOn(Linking, 'openURL').mockResolvedValueOnce(undefined as never).mockRejectedValueOnce(new Error('no browser'));
+  await start();
+  await press('home-settings');
+  await press('settings-privacy');
+  await press('settings-support');
+  expect(open.mock.calls).toEqual([['https://neontag-ar.onrender.com/privacy/'], ['https://neontag-ar.onrender.com/support/']]);
+  expect(words()).toContain('Open https://neontag-ar.onrender.com/support/ in your browser');
+});
+
 it('changes the server and stores it', async () => {
   await start();
   await press('home-settings');

@@ -52,6 +52,7 @@ product owner's decision (see the open-decisions table in `docs/STATUS.md` and t
 | [0044](0044-names-in-a-public-place.md) | In a public place a name needs the phone's movement or a tap | Accepted (beta) |
 | [0045](0045-light-ops-name.md) | The game is called Light Ops, app ID `com.lightops.app`; internal names keep `neontag` | Accepted |
 | [0046](0046-client-address-limits-and-restart-notice.md) | Client address behind a proxy, generous limits per address, close code 1012 for restarts | Accepted |
+| [0047](0047-testflight-builds-by-hand.md) | TestFlight builds started by hand, built unsigned and signed in Apple's cloud in a separate job; iPhone only; privacy and support pages | Accepted; signing not proven yet |
 | [0048](0048-drawing-with-react-native-skia.md) | Match graphics of the native app are drawn with react-native-skia, one picture per frame, without React | Accepted if both GitHub builds pass; speed not measured |
 | [0049](0049-one-match-engine-for-web-and-native.md) | One match engine for the web page and the native app | Accepted |
 

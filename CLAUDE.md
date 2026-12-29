@@ -16,7 +16,7 @@ Code: https://github.com/akshsisodiya/neontag-ar (default branch `main`; new wor
    owner action is an issue. Follow "Working from GitHub issues" below; if the owner named an issue, take it.
 3. Before changing behaviour, read the relevant section of **`SPEC.md`** (module contracts) and the ADRs in
    **`docs/decisions/`** (why things are the way they are). Proposals for upcoming work: **`docs/design/`**.
-   Product requirements: **`docs/REQUIREMENTS.md`**. Deployment: **`docs/deployment.md`**. Android releases: **`docs/release.md`**.
+   Product requirements: **`docs/REQUIREMENTS.md`**. Deployment: **`docs/deployment.md`**. Android releases: **`docs/release.md`**. iPhone (TestFlight): **`docs/testflight.md`**.
 4. Set up and check the baseline:
    ```bash
    npm install            # postinstall downloads the pose models + copies the MediaPipe WASM (needs internet)
@@ -116,6 +116,8 @@ Native app, in `mobile/` (after `npm ci` in the root **and** in `mobile/`; tools
 | `mobile/` | Native Android / iOS app (React Native): `src/` screens and app shell, `src/logic/index.ts` the reused web modules, `modules/neontag-native/` camera + pose detection in Kotlin, Swift and C++ |
 | `.github/workflows/mobile.yml` | CI of the native app: JS checks, Android build + tests, iOS simulator build |
 | `.github/workflows/release.yml`, `scripts/release/` | Android release after each merge that reaches players (below) |
+| `.github/workflows/testflight.yml`, `scripts/testflight/` | iPhone build for TestFlight, started by hand; unsigned archive on pull requests (`docs/testflight.md`, ADR-0047) |
+| `client/public/privacy/`, `client/public/support/` | Pages the stores link to. They state facts about the code: keep them true |
 | `e2e/` | Playwright specs and fixtures (the `.y4m` videos are generated and git-ignored) |
 | `scripts/` | Asset download, precompression, dev runner, test-video generator, Android releases (`release/`) |
 | `docs/` | Status, history, requirements, decisions (ADRs), designs, deployment, process records, screenshots |
@@ -128,6 +130,11 @@ Runbook and contract: `docs/release.md`; reasons: ADR-0042.
 - What counts as a change for players: `isAppChange` in `scripts/release/changes.mjs`. New folders that ship need to be added there.
 - A pull request that touches the pipeline or `mobile/android/` runs a rehearsal with a throwaway key: it has to be green before the merge.
 - The signing key belongs to the owner alone (secrets of the GitHub environment `release`, for `main` only). Never ask for it, print it or create a second one.
+
+## TestFlight builds of the iPhone app
+Steps for the owner, texts, privacy answers: `docs/testflight.md`; reasons: ADR-0047.
+- The owner starts the workflow *TestFlight* by hand on `main`. Never start it for them, never ask for the key. Do not rename `testflight.yml` (the run number is the build number).
+- What the app or the server sends, stores or logs is described in `client/public/privacy/index.html`, `PrivacyInfo.xcprivacy` and `docs/testflight.md`: change them with the code.
 
 ## Rules
 - **Documentation is part of "done".** Every change that alters behaviour, architecture or plans updates,

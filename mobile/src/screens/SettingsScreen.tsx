@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { StyleSheet, TextInput, View } from 'react-native';
+import { Linking, StyleSheet, TextInput, View } from 'react-native';
 import { useApp } from '../app/AppContext';
 import type { ModelVariant } from '../logic';
-import { DEFAULT_SERVER, parseServer } from '../platform/server';
+import { DEFAULT_SERVER, PRIVACY_URL, SUPPORT_URL, parseServer } from '../platform/server';
 import { color, radius } from '../theme/tokens';
 import { Button, Card, Columns, LiveText, Page, Segmented, T, TARGET } from '../ui/components';
 
@@ -20,6 +20,7 @@ export function SettingsScreen() {
   const { settings, server, version } = app.services;
   const [address, setAddress] = useState(server);
   const parsed = parseServer(address, __DEV__);
+  const open = (url: string) => void Linking.openURL(url).catch(() => app.showToast(`Open ${url} in your browser`));
   const invalid = address.trim() !== '' && !parsed;
 
   return (
@@ -35,6 +36,10 @@ export function SettingsScreen() {
                 {`App version ${version.versionName}`}
               </T>
             ) : null}
+            <View style={styles.row}>
+              <Button label="Privacy" onPress={() => open(PRIVACY_URL)} testID="settings-privacy" />
+              <Button label="Support" onPress={() => open(SUPPORT_URL)} testID="settings-support" />
+            </View>
           </Card>
         }
         right={

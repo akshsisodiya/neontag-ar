@@ -2,6 +2,9 @@ import { defaultSocketUrl } from '../logic';
 
 /** The public game server (docs/deployment.md). */
 export const DEFAULT_SERVER = 'https://neontag-ar.onrender.com';
+/** Pages of the web app (client/public). Always the public ones: a player's own server says nothing about our app. */
+export const PRIVACY_URL = `${DEFAULT_SERVER}/privacy/`;
+export const SUPPORT_URL = `${DEFAULT_SERVER}/support/`;
 
 const SERVER_RE = /^(https?):\/\/((?:[a-z0-9-]+\.)*[a-z0-9-]+|\[[0-9a-f:]+\])(:\d{1,5})?\/?$/i;
 

@@ -900,7 +900,7 @@ upright (recommended by the hint) or sideways, also when it is turned during a s
 ### 7.5 PWA
 `manifest.webmanifest` (name and short name "Light Ops" (ADR-0045), `id` `/`, display fullscreen, orientation landscape (ADR-0033), theme `#0D0F11`, icons 192,
 512, maskable 512, apple-touch-icon 180), `sw.js` (cache-first for `/models/`, `/mediapipe/`, `/assets/`, icons;
-navigations to app routes — extension-less paths and `/index.html`, but not `/motion-test` (§4.6) — answered from the worker's own shell cache
+navigations to app routes — extension-less paths and `/index.html`, but not `/motion-test` (§4.6), `/privacy` and `/support` (below) — answered from the worker's own shell cache
 `/`, see Updates below; versioned cache name — the production build stamps a hash of the build output and of `sw.js` itself into
 `VERSION`, so each release installs a new worker and drops the previous shell cache; skip `/ws`). The model cache
 is `neontag-models-${MODEL_VERSION}`, where the build stamps `MODEL_VERSION` = hash of the tasks-vision version and
@@ -910,6 +910,10 @@ lazily loaded vision chunks (ADR-0022; helpers in `client/src/ui/swBuild.ts`); i
 deleted) when `/`, a file it references or a `PRECACHE` file cannot be stored, so the browser retries at its next
 update check (icons and the manifest are optional). iOS meta tags (`apple-mobile-web-app-capable`,
 status bar style). Viewport meta `width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no`.
+
+**Pages for the stores (ADR-0047).** `/privacy/` and `/support/` are static files in `client/public`: no script, own inline style, nothing loaded
+from elsewhere. The service worker neither answers nor precaches them, so they need the network and are always the current text. Linked in Home's
+footer and in the native app's settings (always the public server's pages). A worker from before this rule answers them with the game until it is updated.
 
 **First-load AR data (ADR-0027, `ar/assetPrefetch.ts`, `ar/visionAssets.ts`).** As soon as a service worker
 controls the page (right away on later starts; after `clients.claim()` on the first visit), the page fetches every
@@ -1057,7 +1061,7 @@ title sized by min(10 % of the width, 12 % of the height)). Portrait rules remai
 
 ## 9. Native app (`mobile/**`, ADR-0040, ADR-0041)
 
-React Native app for Android (9 or newer) and iOS (15.1 or newer), application id `com.lightops.app` (ADR-0045), landscape only. The full design and the
+React Native app for Android (9 or newer) and iPhone (iOS 15.1 or newer; not made for iPad, ADR-0047), application id `com.lightops.app` (ADR-0045), landscape only. The full design and the
 vision contract are in `docs/design/native-app.md`; setup is in `mobile/README.md`.
 
 - **Same server, same protocol** (`shared/protocol.ts`, unchanged). `Connection`, `RoomStore` and the relaunch session (§7.1) are the
@@ -1068,11 +1072,12 @@ vision contract are in `docs/design/native-app.md`; setup is in `mobile/README.m
   Frames follow §5: un-mirrored full-frame landmarks, `v = min(visibility, presence)`, `captureTime` on the `performance.now()` clock.
   MediaPipe runs natively in VIDEO mode on its own thread; JS reads only the newest result.
 - **Outfit descriptor:** `neontag_frame.cpp` computes the values of `descriptor.ts` (§5.3), so web and native players can compare outfits.
-- **Screens so far:** Home, Settings (detection model, server, app version), Lobby (code, share, players, ready / start, match length, own team),
+- **Screens so far:** Home, Settings (detection model, server, app version, links to the privacy and support pages), Lobby (code, share, players, ready / start, match length, own team),
   outfit scan (landscape only), AR check, and a placeholder for the match: clock and result, no shooting. While a match runs, a native
   player is a target the others can tag.
 - **Look:** the colours of §7.6 in `mobile/src/theme/tokens.ts`; system fonts. User-provided strings go into React Native `Text` only.
 - **Not built yet:** match HUD, weapons, effects, sound, haptics, practice mode, store setup (issues #79 to #90), update notice (#76).
 - **Versions and releases** (Android, ADR-0042): version name `<line>.<version code>`, tag `v` + version name, both from the release workflow;
-  `services.version` is the installed version (`null` on iOS), Settings shows it. Names of the release's files and the contract of
+  `services.version` is the installed version (`null` on iOS), Settings shows it. iPhone (TestFlight, ADR-0047): short version `<line>`, build number =
+  number of the workflow run; `docs/testflight.md`. Names of the release's files and the contract of
   `neontag-release.json`: `docs/release.md`.

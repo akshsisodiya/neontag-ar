@@ -96,6 +96,16 @@ Version: local builds are version code 1, `1.0.0-dev`. The release workflow pass
 the first two numbers have to be `NEONTAG_VERSION_LINE` in `android/gradle.properties`. A phone that has the released app refuses a build with
 another key or a lower version code: uninstall the app first.
 
+### iPhone
+
+TestFlight builds are made on GitHub, by hand: [`docs/testflight.md`](../docs/testflight.md). The same archive on a Mac, unsigned, after `pod install`, in `ios/`:
+
+```bash
+xcodebuild archive -workspace NeonTag.xcworkspace -scheme NeonTag -configuration Release -destination 'generic/platform=iOS' \
+  -archivePath /tmp/LightOps.xcarchive MARKETING_VERSION=1.0 CURRENT_PROJECT_VERSION=1 CODE_SIGNING_ALLOWED=NO -quiet
+VERSION=1.0 BUILD=1 node ../../scripts/testflight/verify.mjs archive /tmp/LightOps.xcarchive
+```
+
 ## When something fails
 
 - **`Could not resolve com.facebook.react:react-android`, `repo.reactnative.dev` refused:** the network blocks React Native's
