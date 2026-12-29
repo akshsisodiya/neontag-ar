@@ -4,6 +4,9 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { loadRealSkia, type RealSkia } from './helpers/realSkia';
+import { NativeMatchFx } from '../src/draw/NativeMatchFx';
+import { buildDroneBody, createDroneBody } from '../src/logic';
+import { hudState, label, target } from './helpers/matchScene';
 import { TEST_NAMES, createTestLoad } from '../src/draw/testLoad';
 
 const W = 844;
@@ -75,4 +78,53 @@ it('covers a small part of the picture and leaves the rest transparent', () => {
 
   expect(real.texts()).toEqual([...TEST_NAMES]);
   painter.dispose();
+});
+
+it('draws a whole match: a plate, a drone, the scope and the edges, and leaves the rest of the picture free', () => {
+  const { module } = real;
+  const { Skia } = module;
+  let now = 5000;
+  const fx = new NativeMatchFx(() => now);
+  const detach = fx.attach(module);
+  fx.resize(W, H);
+  const surface = Skia.Surface.Make(W, H);
+  if (!surface) throw new Error('no surface');
+  const pixels = (hud: Parameters<typeof hudState>[0]): Uint8Array => {
+    const recorder = Skia.PictureRecorder();
+    fx.beginFrame(recorder.beginRecording());
+    fx.render(
+      now,
+      [
+        target({ aimed: true, label: label({ confidence: 0.4, shield: { frac: 0.5, timeFrac: 0.5 } }) }),
+        target({ trackId: 2, body: buildDroneBody(200, 180, 80, 0.2, createDroneBody()), drone: { warp: 1, bank: 0.2, damage: 0.5 }, label: label({ name: 'Drone', relation: 'dummy' }) }),
+      ],
+      hudState(hud),
+    );
+    fx.endFrame();
+    const canvas = surface.getCanvas();
+    canvas.clear(Skia.Color('transparent'));
+    canvas.drawPicture(recorder.finishRecordingAsPicture());
+    surface.flush();
+    return surface.makeImageSnapshot().readPixels() as Uint8Array;
+  };
+  const alpha = (p: Uint8Array, x: number, y: number): number => p[4 * (y * W + x) + 3];
+
+  const calm = pixels({ crosshair: 'enemy' });
+  let covered = 0;
+  for (let i = 3; i < calm.length; i += 4) if (calm[i] > 0) covered++;
+  expect(covered / (W * H)).toBeGreaterThan(0.01);
+  expect(covered / (W * H)).toBeLessThan(0.1);
+  expect(alpha(calm, 2, 2)).toBe(0);
+  // The core of the drone, and the dot in the middle of the crosshair.
+  expect(alpha(calm, 200, 180)).toBe(255);
+  expect(alpha(calm, W / 2, H / 2)).toBe(255);
+
+  fx.damageTaken(60);
+  now += 20;
+  expect(alpha(pixels({}), 2, 200)).toBeGreaterThan(80);
+  now += 5000;
+  const scoped = pixels({ zoom: 1.5 });
+  expect(alpha(scoped, 20, 20)).toBeGreaterThan(200);
+  expect(alpha(scoped, W / 2 + 60, H / 2 + 60)).toBe(0);
+  detach();
 });

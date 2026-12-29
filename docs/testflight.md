@@ -3,8 +3,8 @@
 TestFlight is Apple's app for test versions. A workflow on GitHub builds Light Ops for iPhones, signs it and sends it there. You start it by
 hand. Nobody needs a Mac.
 
-**What this first version can do.** The iPhone app **cannot play a match yet** (#79). It is only for testing the camera (AR check), the outfit
-scan and the lobby on a real iPhone (#80). To play, use the web app in Safari.
+**What this first version can do.** The iPhone app **cannot play a match with others yet** (#79). It has practice against drones; the rest is for testing the
+camera (AR check), the outfit scan and the lobby on a real iPhone (#80). To play with others, use the web app in Safari.
 
 Reasons for all of this: [ADR-0047](decisions/0047-testflight-builds-by-hand.md).
 

@@ -5,6 +5,7 @@ import type { AnyWeaponId } from '../../../shared/constants';
 import type { Reward } from '../../../shared/protocol';
 import { isBonusWeaponId, weaponDef } from '../../../shared/rules';
 import type { CalibrationStatus, CameraErrorCode } from '../types';
+import type { FireState } from './hudView';
 
 /** Match clock "m:ss" (seconds rounded up so 0:00 means time is up). */
 export function formatClock(ms: number): string {
@@ -85,6 +86,31 @@ export function ammoCells(ammo: number, magazine: number): { cells: number; fill
   const cells = Math.min(10, mag);
   const a = Math.max(0, Math.min(mag, Number.isFinite(ammo) ? ammo : 0));
   return { cells, filled: Math.max(0, Math.min(cells, Math.ceil((a / mag) * cells - 1e-9))) };
+}
+
+/** The magazine is nearly empty (a quarter, at least one round). */
+export function isLowAmmo(ammo: number, magazine: number): boolean {
+  return ammo <= Math.max(1, Math.floor(magazine * 0.25));
+}
+
+/** Text on the FIRE button. `confirm`: a press answers "Anna?" instead of shooting. */
+export function fireLabel(state: FireState, confirm: boolean): string {
+  if (confirm) return 'YES';
+  switch (state) {
+    case 'reloading':
+      return 'RELOAD';
+    case 'switching':
+      return 'SWITCH';
+    case 'dead':
+      return '—';
+    default:
+      return 'FIRE';
+  }
+}
+
+/** Text on the SCOPE button: the zoom that a press brings. */
+export function scopeLabel(zoom: number, scopeZoom: number): string {
+  return zoom > 1.001 ? '×1' : `×${scopeZoom}`;
 }
 
 // ---------------------------------------------------------------------------------------------------------

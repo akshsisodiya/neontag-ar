@@ -1,5 +1,7 @@
 export { default as NeonTagCameraPreview } from './specs/NeonTagCameraPreviewNativeComponent';
 export type { NativeProps as NeonTagCameraPreviewProps } from './specs/NeonTagCameraPreviewNativeComponent';
+export { default as NeonTagHaptics } from './specs/NativeNeonTagHaptics';
+export type { Spec as NeonTagHapticsSpec } from './specs/NativeNeonTagHaptics';
 export { default as NeonTagStorage } from './specs/NativeNeonTagStorage';
 export type { Spec as NeonTagStorageSpec } from './specs/NativeNeonTagStorage';
 export { default as NeonTagVision } from './specs/NativeNeonTagVision';

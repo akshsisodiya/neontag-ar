@@ -2,6 +2,8 @@
 // never by a path into ../client or ../shared, and never copy it. A module may only be added when it needs no browser API,
 // or gets it by injection (docs/design/native-app.md, "Reuse map").
 
+import * as palette from '../../../client/src/fx/palette';
+
 // Rules, constants and protocol shared with the server.
 export * from '../../../shared/constants';
 export * from '../../../shared/protocol';
@@ -68,11 +70,21 @@ export * from '../../../client/src/game/droneBody';
 export * from '../../../client/src/game/pointers';
 export * from '../../../client/src/game/hudFormat';
 export * from '../../../client/src/game/hudView';
+export * from '../../../client/src/game/hudRows';
 export * from '../../../client/src/game/arView';
 export * from '../../../client/src/game/droneStage';
 export * from '../../../client/src/game/bonusStage';
 export * from '../../../client/src/game/matchPorts';
 export * from '../../../client/src/game/MatchEngine';
+
+// Drawing without a canvas: colours, curves, nameplate numbers, places on a body. And which vibration belongs to what.
+export { palette };
+export { healthColorCss } from '../../../client/src/fx/color';
+export { clamp, clamp01, easeOutCubic, easeOutQuad, heartbeatPulse, lerp, springStep, type Spring } from '../../../client/src/fx/easing';
+export { anchorToScreen, plateScale } from '../../../client/src/fx/anchor';
+export * from '../../../client/src/fx/plate';
+export * from '../../../client/src/fx/aimState';
+export * from '../../../client/src/audio/Haptics';
 
 // Texts and routing.
 export * from '../../../client/src/ui/errors';

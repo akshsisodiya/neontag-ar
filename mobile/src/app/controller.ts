@@ -25,6 +25,7 @@ export type AppRoute =
   | { name: 'home' }
   | { name: 'settings' }
   | { name: 'archeck' }
+  | { name: 'practice' }
   | { name: 'scan'; returnTo: 'home' | 'lobby' }
   | { name: 'lobby' }
   | { name: 'match' };
@@ -60,6 +61,8 @@ function toWebRoute(r: AppRoute, phase: Phase | null): Route {
       return { name: 'lobby' };
     case 'scan':
       return { name: 'calibrate', returnTo: r.returnTo };
+    case 'practice':
+      return { name: 'game', mode: 'practice' };
     case 'match':
       // One screen shows the running match and its result.
       return phase === 'ended' ? { name: 'results' } : { name: 'game', mode: 'online' };
@@ -100,6 +103,8 @@ export class AppController {
   requestKind: 'create' | 'join' | null = null;
   /** The request has been waiting for a connection for a while: the server may be waking up. */
   requestSlow = false;
+  /** The screen's own answer to the back button (its menu). Set by the screen while it is shown. */
+  onBack: (() => void) | null = null;
 
   private version = 0;
   private readonly listeners = new Set<() => void>();
@@ -161,6 +166,10 @@ export class AppController {
   back(): boolean {
     if (this.dialog) {
       this.closeDialog();
+      return true;
+    }
+    if (this.onBack) {
+      this.onBack();
       return true;
     }
     switch (this.route.name) {
@@ -272,6 +281,16 @@ export class AppController {
 
   saveName(name: string): void {
     this.services.saveSettings({ name });
+    this.changed();
+  }
+
+  setHaptics(haptics: boolean): void {
+    this.services.saveSettings({ haptics });
+    this.changed();
+  }
+
+  setLeftHanded(leftHanded: boolean): void {
+    this.services.saveSettings({ leftHanded });
     this.changed();
   }
 

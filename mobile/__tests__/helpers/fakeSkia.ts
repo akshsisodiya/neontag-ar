@@ -18,9 +18,32 @@ class Native {
   }
 }
 
+/** Skia draws nothing at all, or everything, at NaN. */
+function finite(...numbers: number[]): void {
+  if (!numbers.every(Number.isFinite)) throw new Error(`not a number: ${numbers.join(' ')}`);
+}
+
+/** Four numbers like the real one, and where they came from. */
+type Color = number[] & { css: string };
+function toColor(css: string): Color {
+  const alpha = /rgba\([^)]*,\s*([\d.]+)\)/.exec(css);
+  return Object.assign([0, 0, 0, alpha ? Number(alpha[1]) : 1], { css });
+}
+
 class Paint extends Native {
   setAntiAlias(): void {}
-  setColor(): void {}
+  css = '';
+  alpha = 1;
+  setColor(css: Color): void {
+    this.use();
+    this.css = css.css;
+    this.alpha = css[3];
+  }
+  setAlphaf(a: number): void {
+    this.use();
+    if (!(a >= 0 && a <= 1)) throw new Error(`alpha ${a}`);
+    this.alpha = a;
+  }
   setStyle(): void {}
   setStrokeWidth(): void {}
 }
@@ -29,8 +52,17 @@ class Paragraph extends Native {
     super();
   }
   layout(): void {}
-  paint(canvas: Canvas): void {
+  getLongestLine(): number {
     this.use();
+    return 7 * this.text.length;
+  }
+  getHeight(): number {
+    this.use();
+    return 14;
+  }
+  paint(canvas: Canvas, x: number, y: number): void {
+    this.use();
+    finite(x, y);
     canvas.commands.push(`text ${this.text}`);
   }
 }
@@ -47,18 +79,37 @@ class ParagraphBuilder {
 }
 export class Canvas {
   readonly commands: string[] = [];
-  private draw(name: string, paint: Paint): void {
+  /** The same, with colour and opacity. */
+  readonly inks: string[] = [];
+  /** save / saveLayer without restore. */
+  depth = 0;
+  private draw(name: string, paint: Paint, ...numbers: number[]): void {
     paint.use();
+    finite(...numbers);
     this.commands.push(name);
+    this.inks.push(`${name} ${paint.css} ${paint.alpha.toFixed(2)}`);
   }
-  drawLine(_x0: number, _y0: number, _x1: number, _y1: number, p: Paint): void {
-    this.draw('line', p);
+  drawLine(x0: number, y0: number, x1: number, y1: number, p: Paint): void {
+    this.draw('line', p, x0, y0, x1, y1);
   }
   drawRRect(_r: unknown, p: Paint): void {
     this.draw('rrect', p);
   }
-  drawCircle(_x: number, _y: number, _r: number, p: Paint): void {
-    this.draw('circle', p);
+  drawRect(r: { x: number; y: number; width: number; height: number }, p: Paint): void {
+    this.draw('rect', p, r.x, r.y, r.width, r.height);
+  }
+  drawArc(r: { x: number; y: number }, from: number, sweep: number, _center: boolean, p: Paint): void {
+    this.draw('arc', p, r.x, r.y, from, sweep);
+  }
+  drawCircle(x: number, y: number, r: number, p: Paint): void {
+    this.draw('circle', p, x, y, r);
+  }
+  saveLayer(p: Paint): void {
+    p.use();
+    this.depth++;
+  }
+  restore(): void {
+    if (this.depth-- <= 0) throw new Error('restore without save');
   }
 }
 class Picture extends Native {
@@ -103,7 +154,7 @@ export const PaintStyle = { Fill: 0, Stroke: 1 };
 export const FontWeight = { SemiBold: 600 };
 export const Skia = {
   Paint: () => new Paint(),
-  Color: (css: string) => css,
+  Color: toColor,
   PictureRecorder: () => new PictureRecorder(),
   ParagraphBuilder: { Make: () => new ParagraphBuilder() },
 };

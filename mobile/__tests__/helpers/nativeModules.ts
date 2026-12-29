@@ -14,4 +14,7 @@ export const NeonTagStorage = {
   removeItem: (k: string): boolean => map.delete(k),
   clear: (): void => map.clear(),
 };
+/** The patterns that were asked for. */
+export const buzzes: number[][] = [];
+export const NeonTagHaptics = { vibrate: (pattern: number[]): void => void buzzes.push(pattern) };
 export const NeonTagCameraPreview = 'NeonTagCameraPreview';

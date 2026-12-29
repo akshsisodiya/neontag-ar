@@ -4,58 +4,23 @@
 
 import type { AnyWeaponId } from '../../../shared/constants';
 import type { CrosshairState, TargetLabel } from '../types';
+import { CROSSHAIR_COLORS, crosshairCaption, SPREAD_KICK } from './aimState';
 import { roundRectPath } from './canvas';
 import type { ColorEntry, ColorTable } from './color';
 import type { Spring } from './easing';
 import { clamp01, easeOutCubic, springStep } from './easing';
-import { ACCENT, BAR_TRACK, DANGER, OK, PANEL_BG, PANEL_LINE, TEXT, TEXT_2, TEXT_3, UNDERLAY, WARN } from './palette';
+import { ACCENT, BAR_TRACK, DANGER, PANEL_BG, PANEL_LINE, TEXT_2, UNDERLAY, WARN } from './palette';
 import type { TextCache, TextSprite, TextStyle } from './text';
 import { makeStyle } from './text';
 
-/** State colours (Graphite): the lock ring is the one accent; allies OK green; the bonus target sand. */
-export const CROSSHAIR_COLORS: Record<CrosshairState, string> = {
-  idle: TEXT,
-  enemy: ACCENT,
-  ally: OK,
-  unknown: TEXT_3,
-  /** Public place, a person without a name: a hollow ring instead of the cross. */
-  unnamed: TEXT_2,
-  /** Shields have one colour (ShieldShell); blue would read as team colour B. The arms turn teal too, unlike the lock. */
-  blocked: ACCENT,
-  /** The local player's bonus target (ADR-0034): sand. */
-  bonus: WARN,
-};
+export { CROSSHAIR_COLORS, crosshairCaption };
 
 /** Dash pattern of the lock ring (2 on, 4.28 off at r = 15: 15 dashes around). */
 const RING_DASH: number[] = [2, 4.28];
 const NO_DASH: number[] = [];
 
-const SPREAD_KICK: Record<AnyWeaponId, number> = { blaster: 9, rifle: 5.5, rail: 16, nova: 14 };
 const HIT_MS = 260;
 const KILL_MS = 520;
-
-/** Label text under the crosshair for a state (and the aimed target's label). */
-export function crosshairCaption(state: CrosshairState, label: TargetLabel | null): string {
-  switch (state) {
-    case 'enemy':
-      return label ? `LOCKED · ${label.name.toUpperCase()}` : 'LOCKED';
-    case 'ally':
-      return label ? `ALLY · ${label.name.toUpperCase()}` : 'ALLY';
-    case 'unknown':
-      return 'UNIDENTIFIED';
-    case 'unnamed':
-      // Nothing is said about strangers; "Anna?" is a button of the HUD.
-      return '';
-    case 'bonus':
-      // BonusRenderer draws the tag beside its ring, clear of the crystal.
-      return '';
-    case 'blocked':
-      if (label && !label.alive) return 'DOWN';
-      return label && label.protected ? 'SHIELDED' : 'BLOCKED';
-    default:
-      return '';
-  }
-}
 
 export class CrosshairRenderer {
   private readonly spread: Spring = { x: 0, v: 0 };

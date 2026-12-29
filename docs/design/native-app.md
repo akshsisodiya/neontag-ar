@@ -65,6 +65,24 @@ Decision and measurements: ADR-0048. `src/draw/` draws over the camera in every 
 - Licence texts of the library and of everything built into it: `modules/neontag-native/notices/`, packed into both apps. Check them with every new version.
 - Tests: `__tests__/helpers/fakeSkia.ts` counts native objects that nobody freed; `helpers/realSkia.ts` draws with the real Skia as WebAssembly, without fonts.
 
+## Match screen
+
+Decision: ADR-0051. So far practice; the online match will use the same parts.
+
+| File | Task |
+|---|---|
+| `src/screens/PracticeScreen.tsx` | Camera, drawing, HUD and menu together; messages when the camera or the drawing fails |
+| `src/app/useMatch.ts`, `matchSession.ts` | One `MatchEngine` with native ports for as long as the screen is shown. `setRun` holds it still without a picture, in the background and in the menu. `GameCanvas` drives the frames; a frame that throws is skipped, after 60 in a row the screen says so |
+| `src/app/hudStore.ts` | `MatchHud` for React. `flush()` after each frame; `useHud(hud, select)` renders a part only when its value changed. `select` must not make new objects |
+| `src/app/useCamera.ts` | Camera without the detector |
+| `src/draw/NativeMatchFx.ts`, `pen.ts` | The graphics. `pen.ts` is the only place that makes paints and texts, with fixed limits. No method may need the canvas outside `beginFrame()` / `endFrame()` |
+| `src/screens/match/layout.ts`, `TouchPad.ts` | Places of all HUD parts, and which button a finger is on. Do not give HUD buttons touch handlers of their own (second finger on Android) |
+| `src/screens/match/parts.tsx`, `MenuSheet.tsx` | The HUD parts and the menu |
+| `src/motion/noMotion.ts` | Stand-in for the motion sensor |
+
+Tests: `matchFx.test.ts` (what is drawn in which state, limits over 10 000 frames), `hud.test.tsx` (places on seven screens, fingers, parts), `practice.test.tsx` (whole screen with the real engine),
+`drawPixels.test.ts` (real Skia).
+
 ## Reuse map
 
 `mobile/src/logic/index.ts` is this map in code. App code imports game logic only from there.
@@ -78,14 +96,18 @@ Decision and measurements: ADR-0048. `src/draw/` draws over the camera in every 
 | `state/settings.ts`, `game/signatureStore.ts` | reused | `localStorage` → pass the storage argument **always** (the default is nothing here) |
 | `ar/descriptor.ts` | distance, average, blend, swatch reused; the per-pose computation runs in C++ | pixels stay native |
 | `ar/Tracker`, `IdentityResolver`, `Calibration`, `BodyModel`, `Viewport`, `frameMath`, `devicePose`, `OneEuro`, `poseGeometry` | reused | none (`Viewport` works in dp instead of CSS px) |
-| `game/MatchEngine`, `matchPorts` (the match itself, ADR-0049) | reused; no screen uses it yet | effects, HUD, sound, haptics, camera, detector, clock → `MatchPorts`; the app passes in its own |
+| `game/MatchEngine`, `matchPorts` (the match itself, ADR-0049) | reused by practice (`src/app/matchSession.ts`) | effects, HUD, sound, haptics, camera, detector, clock → `MatchPorts`; the app passes in its own |
 | `ar/movement`, `phoneMotion`, `clockSync`, `game/movementLink`, `confirmPrompt`, `ui/motionConsent` | reused | compass events → `MatchPorts.compass`, optional |
-| `game/WeaponState`, `targeting`, `PracticeAuthority`, `bonus*`, `drone*`, `arView`, `pointers`, `hudFormat`, `hudView` | reused | none (`cameraHelp` has browser texts: write native ones) |
+| `game/WeaponState`, `targeting`, `PracticeAuthority`, `bonus*`, `drone*`, `arView`, `pointers`, `hudFormat`, `hudView`, `hudRows` | reused | none (`cameraHelp` has browser texts: write native ones) |
 | `ui/errors`, `format`, `routing` | reused | none |
 | `ar/VisionPipeline`, `poseEngine`, `vision.worker` | rewritten: `src/vision/NativeVisionPipeline.ts` + native | WebAssembly, WebGL, workers |
 | `ar/Camera` | rewritten: `src/vision/NativeCamera.ts` + native | `getUserMedia`, `<video>` |
 | `ar/MotionSensor` | later (practice drones): class reusable with a native event source | `deviceorientation` |
-| `fx/*`, `audio/*`, `game/Hud`, `game/overlays` | later (HUD follow-ups), behind `MatchPorts`; `GameController` is the browser shell and is not needed; `fx/easing`, `rng`, `color`, `palette`, `anchor` are pure | canvas, WebAudio, DOM |
+| `fx/easing`, `color`, `palette`, `anchor`, `plate` (health bar, plates apart), `aimState` (crosshair colours and captions) | reused | none |
+| `audio/Haptics` | reused | `navigator.vibrate` → `NeonTagHaptics.vibrate` |
+| the other `fx/*`, `game/Hud` | rewritten: `src/draw/NativeMatchFx.ts`, `src/screens/match/` | canvas, DOM |
+| the other `audio/*` | later, behind `MatchPorts` | WebAudio |
+| `game/GameController`, `overlays` | not needed (browser shell) | DOM |
 | `ui/screens`, `main.ts`, PWA code | rewritten as React screens / not needed | DOM |
 
 The only web file changed: `net/Connection.ts` has defaults for the close code and reason, which are optional in React Native's type
@@ -160,7 +182,7 @@ not start it. It may be mounted before or after `startCamera`.
 | Path | Content |
 |---|---|
 | `src/specs/`, `cpp/neontag_frame.*` | The contract: module interfaces, result layout, outfit descriptor |
-| `android/` | Kotlin: `VisionModule` (JS face), `VisionController`, `CameraSession` + `CameraStatus` (CameraX), `PoseEngine` (detector thread), `FrameGeometry` + `resample.cpp` (rotate, crop, scale in one pass), `CameraPreviewView`, `storage/`; unit tests in `src/test` |
+| `android/` | Kotlin: `VisionModule` (JS face), `VisionController`, `CameraSession` + `CameraStatus` (CameraX), `PoseEngine` (detector thread), `FrameGeometry` + `resample.cpp` (rotate, crop, scale in one pass), `CameraPreviewView`, `storage/`, `haptics/`; unit tests in `src/test` |
 | `ios/*.swift`, `ios/*.mm` | Swift / Objective-C++ that needs Apple's frameworks: `VisionController`, `CameraSession`, `PoseDetector`, `PixelBuffers`, `CameraPreviewView`, module faces |
 | `ios/Logic/`, `ios/Tests/` | Swift without Apple frameworks and its XCTest tests, run by `swift test` (`Package.swift`) on macOS or Linux |
 

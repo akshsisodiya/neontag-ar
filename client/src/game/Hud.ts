@@ -20,11 +20,14 @@ import { Disposer, h, setHidden, setText, toggleClass } from './dom';
 import {
   ammoCells,
   chargePips,
+  fireLabel,
   formatAccuracy,
   formatBonusPoints,
   formatPing,
   healthLevel,
+  isLowAmmo,
   pingLevel,
+  scopeLabel,
   shieldText,
   specialBadge,
   timerText,
@@ -32,7 +35,8 @@ import {
   weaponShortName,
   weaponTitle,
 } from './hudFormat';
-import { hitAmountText, type HudView, type KillFeedEntry, type MotionHudView } from './hudView';
+import { HudRows, type NoticeRow } from './hudRows';
+import type { HudView, KillFeedEntry, MotionHudView } from './hudView';
 import { WEAPON_PICTURES, weaponPictureUrl } from './weaponPictures';
 
 export interface HudCallbacks {
@@ -51,28 +55,12 @@ export interface HudCallbacks {
   dismiss?(): void;
 }
 
-const KILL_FEED_MAX = 4;
-const KILL_FEED_MS = 5000;
-const NOTICE_MAX = 3;
-const NOTICE_MS = 1800;
-/** Hits by the same shooter within this window are merged into one notice. */
-const NOTICE_MERGE_MS = 900;
-
-interface Notice {
+/** A notice on the page and the row it shows. */
+interface NoticeEl {
   el: HTMLElement;
   amountEl: HTMLElement;
-  shooter: string;
-  amount: number;
-  /** Damage a bonus shield absorbed (shown as "◇N"). */
-  shielded: number;
-  createdAt: number;
-  updatedAt: number;
-  /** Reward confirmations stay REWARD_NOTICE_MS instead of NOTICE_MS. */
-  life: number;
+  row: NoticeRow;
 }
-
-/** Reward confirmation ("◆ NOVA CANNON · 15 s · +25") in the notices slot. */
-const REWARD_NOTICE_MS = 1400;
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -109,6 +97,15 @@ function feedArrow(): SVGSVGElement {
   svg.setAttribute('role', 'img');
   svg.setAttribute('aria-label', 'tagged');
   return svg;
+}
+
+/** Takes the elements of rows that no longer exist off the page. */
+function removeGone<T>(shown: Map<number, T>, rows: readonly { readonly id: number }[], el: (v: T) => HTMLElement): void {
+  for (const [id, v] of shown) {
+    if (rows.some((r) => r.id === id)) continue;
+    el(v).remove();
+    shown.delete(id);
+  }
 }
 
 export class Hud {
@@ -178,8 +175,11 @@ export class Hud {
   private readonly deathTimer: HTMLElement;
   private readonly deathFill: HTMLElement;
 
-  private feedRows: Array<{ el: HTMLElement; expiresAt: number }> = [];
-  private noticeRows: Notice[] = [];
+  private readonly rows = new HudRows();
+  private shownFeed: HudRows['feed'] = this.rows.feed;
+  private shownNotices: HudRows['notices'] = this.rows.notices;
+  private readonly feedEls = new Map<number, HTMLElement>();
+  private readonly noticeEls = new Map<number, NoticeEl>();
   private lastReloadId = -1;
   private countdownText: string | null = null;
 
@@ -473,7 +473,7 @@ export class Hud {
       const m = ammoCells(v.ammo, v.magazine);
       if (this.changed('cells', m.cells)) this.ammoBar.style.setProperty('--cells', String(m.cells));
       this.ammoFill.style.transform = `scaleX(${(m.filled / m.cells).toFixed(3)})`;
-      toggleClass(this.weaponBox, 'is-low', v.ammo <= Math.max(1, Math.floor(v.magazine * 0.25)));
+      toggleClass(this.weaponBox, 'is-low', isLowAmmo(v.ammo, v.magazine));
       toggleClass(this.weaponBox, 'is-empty', v.ammo === 0);
     }
     this.updateReload(v.reload);
@@ -487,7 +487,7 @@ export class Hud {
     const scoped = v.zoom > 1.001;
     if (this.changed('scope', `${scoped}/${v.scopeZoom}`)) {
       toggleClass(this.scopeBtn, 'is-active', scoped);
-      setText(this.scopeLabel, scoped ? '×1' : `×${v.scopeZoom}`);
+      setText(this.scopeLabel, scopeLabel(v.zoom, v.scopeZoom));
       this.scopeBtn.setAttribute('aria-pressed', String(scoped));
     }
 
@@ -509,9 +509,7 @@ export class Hud {
     if (this.changed('fire', `${v.fireState}/${yes}`)) {
       toggleClass(this.fireBtn, 'is-ask', yes);
       this.fireBtn.dataset.state = v.fireState;
-      const label =
-        yes ? 'YES' : v.fireState === 'reloading' ? 'RELOAD' : v.fireState === 'switching' ? 'SWITCH' : v.fireState === 'dead' ? '—' : 'FIRE';
-      setText(this.fireLabel, label);
+      setText(this.fireLabel, fireLabel(v.fireState, yes));
       toggleClass(this.reloadBtn, 'is-disabled', v.fireState === 'dead');
       toggleClass(this.switchBtn, 'is-disabled', v.fireState === 'dead');
       toggleClass(this.scopeBtn, 'is-disabled', v.fireState === 'dead');
@@ -546,35 +544,13 @@ export class Hud {
 
   /** Removes expired kill-feed rows and notices. `now` = performance.now(). */
   tick(now: number): void {
-    if (this.feedRows.length && this.feedRows[0].expiresAt <= now) {
-      this.feedRows = this.feedRows.filter((r) => {
-        if (r.expiresAt > now) return true;
-        r.el.remove();
-        return false;
-      });
-    }
-    if (this.noticeRows.length) {
-      this.noticeRows = this.noticeRows.filter((n) => {
-        if (now - n.updatedAt < n.life) return true;
-        n.el.remove();
-        return false;
-      });
-    }
+    this.rows.tick(now);
+    this.showRows();
   }
 
   addKill(entry: KillFeedEntry, now: number): void {
-    const row = h(
-      'div',
-      { class: `nt-feed__row${entry.involvesMe ? ' is-mine' : ''}` },
-      this.coloredName(entry.killer.name, entry.killer.color),
-      feedArrow(),
-      this.coloredName(entry.victim.name, entry.victim.color),
-      h('span', { class: 'nt-feed__weapon', text: entry.headshot ? `${weaponShortName(entry.weapon)} ◎` : weaponShortName(entry.weapon) }),
-    );
-    // Newest row on top; feedRows stays oldest-first so expiry / trimming look at index 0.
-    this.feed.prepend(row);
-    this.feedRows.push({ el: row, expiresAt: now + KILL_FEED_MS });
-    while (this.feedRows.length > KILL_FEED_MAX) this.feedRows.shift()?.el.remove();
+    this.rows.addKill(entry, now);
+    this.showRows();
   }
 
   /**
@@ -582,23 +558,8 @@ export class Hud {
    * shield absorbed: "HIT BY BOB ◇20" (pearl) or "−12 ◇20".
    */
   addHitNotice(shooter: string, color: string, amount: number, now: number, shielded = 0): void {
-    const lastNotice = this.noticeRows[this.noticeRows.length - 1];
-    if (lastNotice && lastNotice.shooter === shooter && now - lastNotice.updatedAt < NOTICE_MERGE_MS) {
-      lastNotice.amount += amount;
-      lastNotice.shielded += shielded;
-      lastNotice.updatedAt = now;
-      setText(lastNotice.amountEl, hitAmountText(lastNotice.amount, lastNotice.shielded));
-      toggleClass(lastNotice.el, 'is-shielded', lastNotice.shielded > 0);
-      lastNotice.el.classList.remove('is-bump');
-      void lastNotice.el.offsetWidth;
-      lastNotice.el.classList.add('is-bump');
-      return;
-    }
-    const amountEl = h('span', { class: 'nt-notice__amount', text: hitAmountText(amount, shielded) });
-    const el = h('div', { class: `nt-notice${shielded > 0 ? ' is-shielded' : ''}` }, 'HIT BY ', this.coloredName(shooter, color), ' ', amountEl);
-    this.notices.append(el);
-    this.noticeRows.push({ el, amountEl, shooter, amount, shielded, createdAt: now, updatedAt: now, life: NOTICE_MS });
-    while (this.noticeRows.length > NOTICE_MAX) this.noticeRows.shift()?.el.remove();
+    this.rows.addHit(shooter, color, amount, now, shielded);
+    this.showRows();
   }
 
   /**
@@ -606,18 +567,69 @@ export class Hud {
    * by screen readers (the slot is aria-live). `kind` styles it (gold reward / pearl shield / muted end).
    */
   addRewardNotice(text: string, kind: 'reward' | 'shield' | 'end', now: number): void {
-    const el = h('div', { class: `nt-notice nt-notice--${kind}`, text, attrs: { 'data-testid': 'hud-reward' } });
-    this.notices.append(el);
-    this.noticeRows.push({ el, amountEl: el, shooter: '', amount: 0, shielded: 0, createdAt: now, updatedAt: now, life: REWARD_NOTICE_MS });
-    while (this.noticeRows.length > NOTICE_MAX) this.noticeRows.shift()?.el.remove();
+    this.rows.addReward(text, kind, now);
+    this.showRows();
   }
 
   /** Removes every kill-feed row and hit notice (a new match starts). */
   clearTransient(): void {
-    for (const r of this.feedRows) r.el.remove();
-    for (const n of this.noticeRows) n.el.remove();
-    this.feedRows = [];
-    this.noticeRows = [];
+    this.rows.clear();
+    this.showRows();
+  }
+
+  /** Brings the page in line with `rows`. */
+  private showRows(): void {
+    const { feed, notices } = this.rows;
+    if (feed !== this.shownFeed) {
+      this.shownFeed = feed;
+      removeGone(this.feedEls, feed, (el) => el);
+      for (const r of feed) {
+        if (this.feedEls.has(r.id)) continue;
+        const el = this.feedRow(r.entry);
+        this.feedEls.set(r.id, el);
+        // Newest row on top.
+        this.feed.prepend(el);
+      }
+    }
+    if (notices === this.shownNotices) return;
+    this.shownNotices = notices;
+    removeGone(this.noticeEls, notices, (n) => n.el);
+    for (const row of notices) {
+      const shown = this.noticeEls.get(row.id);
+      if (!shown) {
+        const n = this.noticeRow(row);
+        this.noticeEls.set(row.id, n);
+        this.notices.append(n.el);
+      } else if (shown.row !== row) {
+        shown.row = row;
+        setText(shown.amountEl, row.text);
+        toggleClass(shown.el, 'is-shielded', row.shielded > 0);
+        shown.el.classList.remove('is-bump');
+        void shown.el.offsetWidth;
+        shown.el.classList.add('is-bump');
+      }
+    }
+  }
+
+  private feedRow(entry: KillFeedEntry): HTMLElement {
+    return h(
+      'div',
+      { class: `nt-feed__row${entry.involvesMe ? ' is-mine' : ''}` },
+      this.coloredName(entry.killer.name, entry.killer.color),
+      feedArrow(),
+      this.coloredName(entry.victim.name, entry.victim.color),
+      h('span', { class: 'nt-feed__weapon', text: entry.headshot ? `${weaponShortName(entry.weapon)} ◎` : weaponShortName(entry.weapon) }),
+    );
+  }
+
+  private noticeRow(row: NoticeRow): NoticeEl {
+    if (row.kind !== 'hit') {
+      const el = h('div', { class: `nt-notice nt-notice--${row.kind}`, text: row.text, attrs: { 'data-testid': 'hud-reward' } });
+      return { el, amountEl: el, row };
+    }
+    const amountEl = h('span', { class: 'nt-notice__amount', text: row.text });
+    const el = h('div', { class: `nt-notice${row.shielded > 0 ? ' is-shielded' : ''}` }, 'HIT BY ', this.coloredName(row.shooter, row.color), ' ', amountEl);
+    return { el, amountEl, row };
   }
 
   /** Countdown text ('3', '2', '1', 'GO') or null to hide. `tilt`: ask for the movement by which the others recognise this phone. */

@@ -97,6 +97,12 @@ export function HomeScreen() {
                 style={styles.fill}
               />
             </View>
+            <Button
+              label="Practice"
+              aside="No room needed"
+              onPress={() => app.navigate({ name: 'practice' })}
+              testID="home-practice"
+            />
             <View style={[styles.row, styles.wrap]}>
               <Button
                 label={scan ? 'Rescan outfit' : 'Scan outfit'}

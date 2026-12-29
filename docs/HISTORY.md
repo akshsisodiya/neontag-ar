@@ -3,6 +3,17 @@
 Newest first. One entry per working session: what was done, why, and what is next. Keep it short and link
 to ADRs / designs for details.
 
+## 2026-12-29 (#79 steps 5 and 6: match graphics, HUD and practice in the native app)
+- Home has *Practice*: drones and bonus targets over the camera picture, without a room or a connection. It never marks people. ADR-0051.
+- `NativeMatchFx` draws nameplates, crosshair, lock, tracer, hits, damage and scope as plain lines and panels; the HUD has FIRE, reload, switch, scope, vitals or practice numbers, clock, notices and a menu
+  with vibration and left-handed layout. Both are made for the online match too.
+- Found in React Native's source: on Android all fingers report to the view under the first one, so ordinary buttons would not hear RELOAD while FIRE is held. One view takes all fingers instead.
+- On the web only files were split (`fx/plate.ts`, `fx/aimState.ts`, `game/hudRows.ts`), nothing changes for players.
+- New native module for vibration on both platforms; Android gets the `VIBRATE` permission.
+- Checks: typecheck, 102 files / 1382 unit tests, build, 32 E2E tests, mobile typecheck, 121 Jest tests, both JavaScript bundles, React Native's code generator for both platforms, the Kotlin file
+  alone against Android's own classes.
+- Not proven: the Android and iOS builds (GitHub) and anything on a phone. Next: motion sensor, then the online match.
+
 ## 2026-12-29 (#79 drawing, match engine, server limits and TestFlight on one branch)
 - `claude/issue-79-match` holds the four branches of the entries below, because the match in the native app builds on all of them.
 - What only the combination needed: the privacy page now says that the server holds IP addresses in memory for its limits, with a test; the TestFlight check

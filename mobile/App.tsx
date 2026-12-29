@@ -8,6 +8,7 @@ import { ArCheckScreen } from './src/screens/ArCheckScreen';
 import { HomeScreen } from './src/screens/HomeScreen';
 import { LobbyScreen } from './src/screens/LobbyScreen';
 import { MatchScreen } from './src/screens/MatchScreen';
+import { PracticeScreen } from './src/screens/PracticeScreen';
 import { ScanScreen } from './src/screens/ScanScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 import { color } from './src/theme/tokens';
@@ -22,6 +23,8 @@ function CurrentScreen() {
       return <SettingsScreen />;
     case 'archeck':
       return <ArCheckScreen />;
+    case 'practice':
+      return <PracticeScreen />;
     case 'scan':
       return <ScanScreen />;
     case 'lobby':

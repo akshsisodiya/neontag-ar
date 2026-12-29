@@ -6,7 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import type { ArSession } from '../app/useArSession';
 import { nativeCameraHelp } from '../platform/cameraHelp';
 import { color, radius } from '../theme/tokens';
-import { CameraPreview } from '../vision';
+import { CameraPreview, type NativeCameraError } from '../vision';
 import { Button, Card, LiveText, T } from './components';
 
 interface ArStageProps {
@@ -61,17 +61,7 @@ export function ArStage({ session, title, onBack, onSize, overlay, children, tes
 
 /** What keeps the picture or the detection from running, else the screen's own panels. */
 function SessionMessage({ session, children }: { session: ArSession; children: ReactNode }) {
-  if (session.camera === 'failed') {
-    const help = nativeCameraHelp(session.cameraError?.code ?? 'unknown', session.cameraError?.blocked ?? false);
-    return (
-      <Message title={help.title} text={help.text}>
-        {help.settings ? (
-          <Button label="Open settings" variant="primary" onPress={() => void Linking.openSettings()} testID="open-settings" />
-        ) : null}
-        <Button label={help.retryLabel} variant={help.settings ? 'ghost' : 'primary'} onPress={session.retry} testID="retry" />
-      </Message>
-    );
-  }
+  if (session.camera === 'failed') return <CameraFailed error={session.cameraError} retry={session.retry} />;
   if (session.detector === 'failed') {
     return (
       <Message title="Person detection stopped" text="Try again. If it keeps failing, choose Lite in the settings or restart the app.">
@@ -79,7 +69,7 @@ function SessionMessage({ session, children }: { session: ArSession; children: R
       </Message>
     );
   }
-  if (session.camera === 'interrupted') return <Message title="Camera paused" text="It continues when the phone gives the camera back." />;
+  if (session.camera === 'interrupted') return <CameraPaused />;
   if (!session.running) {
     return (
       <Message title={session.detector === 'loading' ? 'Loading person detection…' : 'Starting the camera…'}>
@@ -90,7 +80,21 @@ function SessionMessage({ session, children }: { session: ArSession; children: R
   return <>{children}</>;
 }
 
-function Message({ title, text, children }: { title: string; text?: string; children?: ReactNode }) {
+export function CameraFailed({ error, retry }: { error: NativeCameraError | null; retry(): void }) {
+  const help = nativeCameraHelp(error?.code ?? 'unknown', error?.blocked ?? false);
+  return (
+    <Message title={help.title} text={help.text}>
+      {help.settings ? <Button label="Open settings" variant="primary" onPress={() => void Linking.openSettings()} testID="open-settings" /> : null}
+      <Button label={help.retryLabel} variant={help.settings ? 'ghost' : 'primary'} onPress={retry} testID="retry" />
+    </Message>
+  );
+}
+
+export function CameraPaused() {
+  return <Message title="Camera paused" text="It continues when the phone gives the camera back." />;
+}
+
+export function Message({ title, text, children }: { title: string; text?: string; children?: ReactNode }) {
   return (
     <View style={styles.center} pointerEvents="box-none">
       <Card style={styles.message} testID="ar-message">

@@ -1,16 +1,19 @@
 // Everything the screens share, created once (the native counterpart of client/src/main.ts).
 
 import { AppState } from 'react-native';
-import { NeonTagStorage, NeonTagVision } from '../../modules/neontag-native/src';
+import { NeonTagHaptics, NeonTagStorage, NeonTagVision } from '../../modules/neontag-native/src';
 import {
   Connection,
+  Haptics,
   RoomStore,
   loadSettings,
   sanitizeSettingsPatch,
   storeSettings,
   type KeyValueStorage,
   type LocalSettings,
+  type MotionSensorApi,
 } from '../logic';
+import { noMotion } from '../motion/noMotion';
 import { DEFAULT_SERVER, parseServer, socketUrl } from '../platform/server';
 import { singleWindowSlotLock } from '../platform/slotLock';
 import { nativeSocket } from '../platform/socket';
@@ -34,6 +37,8 @@ export interface Services {
   saveSettings(patch: Partial<LocalSettings>): void;
   readonly conn: Connection;
   readonly store: RoomStore;
+  readonly motion: MotionSensorApi;
+  readonly haptics: Haptics;
   readonly camera: NativeCamera;
   readonly vision: NativeVisionPipeline;
   dispose(): void;
@@ -58,6 +63,13 @@ export function createServices(version: AppVersion | null = null): Services {
   });
   const camera = new NativeCamera(NeonTagVision);
   const vision = new NativeVisionPipeline(NeonTagVision, camera, { model: settings.model });
+  const haptics = new Haptics({
+    vibrate: (pattern) => {
+      NeonTagHaptics.vibrate(typeof pattern === 'number' ? [pattern] : pattern);
+      return true;
+    },
+  });
+  haptics.setEnabled(settings.haptics);
   const appState = AppState.addEventListener('change', (state) => {
     if (state === 'active') conn.nudge();
     // The system may end the app in the background without another event.
@@ -71,9 +83,12 @@ export function createServices(version: AppVersion | null = null): Services {
     saveSettings(patch) {
       Object.assign(settings, sanitizeSettingsPatch(patch));
       storeSettings(settings, storage);
+      haptics.setEnabled(settings.haptics);
     },
     conn,
     store,
+    motion: noMotion,
+    haptics,
     camera,
     vision,
     dispose() {

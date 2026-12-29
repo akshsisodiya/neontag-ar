@@ -56,11 +56,14 @@ handoff's docs.
   HUD, outfit scan, every canvas effect, the app icons and theme colour; Inter / Inter Tight are bundled and
   precached. Branch `claude/issue-57-ui-refresh`; E2E screenshots in `docs/screenshots/` are regenerated.
   The owner saw it on a phone and likes it; measurements on real phones stay with #8 / #20.
-- **#79 match in the native app: steps 1 to 3 of 10 built (2026-12-29), together on `claude/issue-79-match`** with the server limits (#5) and TestFlight (#89). The app cannot play a match yet.
+- **#79 match in the native app: steps 1 to 3, 5 and 6 of 10 built (2026-12-29), together on `claude/issue-79-match`** with the server limits (#5) and TestFlight (#89). The app plays practice, not yet a match with others.
   - Drawing library react-native-skia (ADR-0048). **Go or no-go:** the *Android* and *iOS* jobs of the pull request. The APK grows from 88.7 to 113.1 MB. On phones: AR check → *Drawing test*,
     note the numbers.
   - The match runs in `MatchEngine`, without a browser; `GameController` is the browser shell (ADR-0049). Nothing changes for players of the web app.
-  - Next: motion sensor, drawing, HUD and sound of the app behind `matchPorts.ts`, then practice, lobby and the match screen.
+  - Practice in the app (ADR-0051): drones and bonus targets, simple line graphics, HUD, vibration, menu, left-handed layout. No room or connection needed. It never marks people.
+    **Not proven:** nothing has run on a phone; the vibration module is compiled for the first time by the *Android* and *iOS* jobs. To try on phones: hold FIRE and tap RELOAD with
+    the other hand; rotate between the two landscape directions; notch side; screen reader.
+  - Next: motion sensor (step 4, own branch), then the online match (step 7) and sound (step 9).
 - **#100 new name Light Ops: built (2026-12-29), waits for the owner's approval.** Every text players see, the app ID `com.lightops.app` on both
   platforms, and `lightops-<version>.apk`. Internal names stay (ADR-0045). For Android it is a new app: the next release tells people with v1.0.1 to
   install Light Ops, then remove the old app. Installed web apps go on at the same address with their data. To check on phones: v1.0.1 and Light Ops
@@ -69,7 +72,7 @@ handoff's docs.
   rooms and wrong codes per address (generously, for mobile operators), and players read that the server is updating instead of "you were away too long".
   **After the deploy:** `npm run check:client-address -- https://neontag-ar.onrender.com` has to say "Good" (`docs/deployment.md` → "Client addresses behind a proxy").
 - **#89 iPhone app to TestFlight: built (2026-12-29), waits for the owner's key.** Workflow *TestFlight*, started by hand; steps for the owner in
-  `docs/testflight.md`; ADR-0047. Pages `/privacy/` and `/support/`. The app cannot play a match yet (#79): the first build is only for camera, lobby and scan (#80).
+  `docs/testflight.md`; ADR-0047. Pages `/privacy/` and `/support/`. The app has practice but no match with others yet (#79); the first build is for practice, camera, lobby and scan (#80).
   **Not proven:** signing and upload have never run. The Release archive for iPhones is built for the first time by the pull request.
   Still open in #89: Play internal testing, screenshots, app size, update notice in store builds.
 - **#91 who is a player: built for a beta (2026-12-24), ADR-0044.** The owner decided not to wait for Test A. New room setting *Place*: in a public place (default) a name needs the

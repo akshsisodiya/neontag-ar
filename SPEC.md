@@ -100,7 +100,7 @@ client/src/ui/**         app agent      dom helpers, styles, Home/Lobby/Results 
 client/src/ui/screens/GameScreen.ts       game agent
 client/src/ui/screens/CalibrateScreen.ts  game agent
 client/src/game/**       game agent     GameController (browser shell), HUD, overlays; without DOM, shared with mobile/: MatchEngine (the match), matchPorts,
-                         WeaponState, PracticeAuthority, hudView (HUD data), arView (camera pose, projection), droneStage, bonusStage, cleanup
+                         WeaponState, PracticeAuthority, hudView (HUD data), hudRows (kill feed and notices as data), arView (camera pose, projection), droneStage, bonusStage, cleanup
 client/src/main.ts, client/index.html, client/public/(manifest, sw.js, icons)   app agent
 assets/blender/**        art            scripted models and effects behind the sprites in client/src/assets/ (offline, ADR-0037)
 client/dev/**            each agent its own harness page: vision.html, fx.html (dev only, not shipped)
@@ -1067,16 +1067,22 @@ vision contract are in `docs/design/native-app.md`; setup is in `mobile/README.m
 - **Same server, same protocol** (`shared/protocol.ts`, unchanged). `Connection`, `RoomStore` and the relaunch session (§7.1) are the
   web app's own files. The app has one window, so the slot lock is always granted.
 - **Reused modules** are exactly those exported by `mobile/src/logic/index.ts`. They get storage, socket address and clock from the
-  outside and are type-checked without the DOM library. `MatchEngine` (§7.3) is among them: the match itself is shared. No screen uses it yet.
+  outside and are type-checked without the DOM library. `MatchEngine` (§7.3) is among them: the match itself is shared. Practice uses it.
 - **Vision:** `NativeVisionPipeline` implements `VisionPipelineApi` (§5.2) and `NativeCamera` implements `CameraController` without `video`.
   Frames follow §5: un-mirrored full-frame landmarks, `v = min(visibility, presence)`, `captureTime` on the `performance.now()` clock.
   MediaPipe runs natively in VIDEO mode on its own thread; JS reads only the newest result.
 - **Outfit descriptor:** `neontag_frame.cpp` computes the values of `descriptor.ts` (§5.3), so web and native players can compare outfits.
 - **Screens so far:** Home, Settings (detection model, server, app version, links to the privacy and support pages), Lobby (code, share, players, ready / start, match length, own team),
-  outfit scan (landscape only), AR check, and a placeholder for the match: clock and result, no shooting. While a match runs, a native
+  outfit scan (landscape only), AR check, practice, and a placeholder for the online match: clock and result, no shooting. While a match runs, a native
   player is a target the others can tag.
 - **Look:** the colours of §7.6 in `mobile/src/theme/tokens.ts`; system fonts. User-provided strings go into React Native `Text` only.
-- **Not built yet:** match HUD, weapons, effects, sound, haptics, practice mode, store setup (issues #79 to #90), update notice (#76).
+- **Practice** (ADR-0051): three drones and bonus targets, no room or connection needed. `practicePeople: false`: people in the picture are nothing, the detector does not run. Stands still in the menu, in the
+  background and while the camera is away. Without a motion sensor the drones move on the screen. Menu: vibration, side of the FIRE button (`leftHanded`), leave; the back button opens and closes it.
+- **Match graphics** (`src/draw/NativeMatchFx.ts`): nameplate (name, health with damage ghost, shield, bonus weapon), crosshair with the states of §6 as lines, corners around the aimed enemy, tracer, hit marker,
+  damage number, damage and low-health edges, shield frame, scope, drones and bonus target as line art, pointers at the edge. Nothing on people without a name. At most 40 effects at once. With "reduce motion" nothing grows or pulses.
+- **HUD** (`src/screens/match/`): the layout of §7.6 from 568 × 320 dp upwards, inside the safe areas. FIRE is held; a second finger can use the other buttons meanwhile.
+- **Vibration:** the patterns of `audio/Haptics.ts` through `NeonTagHaptics.vibrate`.
+- **Not built yet:** online match, sound, motion sensor, gun and particles, store setup (issues #79 to #90), update notice (#76).
 - **Versions and releases** (Android, ADR-0042): version name `<line>.<version code>`, tag `v` + version name, both from the release workflow;
   `services.version` is the installed version (`null` on iOS), Settings shows it. iPhone (TestFlight, ADR-0047): short version `<line>`, build number =
   number of the workflow run; `docs/testflight.md`. Names of the release's files and the contract of
