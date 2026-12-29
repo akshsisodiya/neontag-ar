@@ -1,0 +1,3838 @@
+0 fx.clear()
+0 hud.new("online")
+0 motion.start()
+0 fx.fontsLoaded()
+1 fx.resize(844, 390, 2)
+1 fx.prepare("#00E5FF", null)
+1 pipeline.setCrop({"h":1,"w":1,"x":0,"y":0})
+1 fx.clear()
+1 hud.setCenterMessage(null)
+1 hud.clearTransient()
+1 sfx.play("countdown", undefined)
+1 hud.update({"alive":true,"ammo":12,"bonusPoints":0,"bonusTimer":null,"confirmName":null,"confirmReady":false,"connectionLost":false,"deaths":0,"fireState":"locked","health":100,"kills":0,"magazine":12,"maxHealth":100,"myTeam":null,"nextWeapon":"rifle","pingMs":42,"practice":null,"protectedMs":0,"reload":null,"scopeZoom":1.5,"shield":null,"special":null,"teamPoints":null,"teamScores":null,"timerMs":300000,"undoName":null,"weapon":"blaster","zoom":1})
+1 = 203c7ddf
+2 = 0252a34d
+3 = dfb9fde5
+4 = fa69d7d1
+5 = 4d8b2fe9
+6 = 7ef01d3b
+7 = 67d9f75a
+8 = 8ec17ba2
+9 = 22203208
+10 = f186b819
+11 = 0b182933
+12 = 43bb076e
+13 = 1ff64cc2
+14 = daff444a
+15 = 94d19cbb
+15 send({"clockErr":7,"compass":"none","s":[[0,887,0,0,null],[60,863,0,0,null],[120,846,0,0,null],[180,840,0,0,null]],"screen":90,"t":"motion","t0":1001035})
+16 = 83f85feb
+17 = 22b4d06b
+18 hud.update({"confirmName":"Anna"})
+18 = 7110d544
+19 = e59c5d2e
+20 = 49194570
+21 = 86780a2a
+22 = 5b118b37
+23 = 7840ab24
+24 = 368daad5
+25 = 1e4453d2
+26 = 85544f70
+27 = cf3e9a8b
+28 = 1f036142
+29 = 1cc095b1
+30 = 062b064f
+31 = ace99ba3
+31 send({"clockErr":7,"compass":"none","s":[[0,843,0,0,null],[60,857,0,0,null],[120,879,0,0,null],[180,898,0,0,null]],"screen":90,"t":"motion","t0":1001275})
+32 = c31f9886
+33 = 5fce2794
+34 = 8fef4225
+35 = ac4ee189
+36 = dbfb902b
+37 = cbb5b5bf
+38 = c0ea5219
+39 = f5a55d06
+40 = 70b392e2
+41 = fe640e33
+42 = 764fbe15
+43 hud.update({"confirmReady":true})
+43 = d2ccce50
+44 = bb2d3104
+45 = b2a40c5c
+46 = 853269c2
+46 send({"clockErr":7,"compass":"none","s":[[0,924,0,0,null],[60,945,0,0,null],[120,958,0,0,null],[180,960,0,0,null]],"screen":90,"t":"motion","t0":1001515})
+47 = c71776f7
+48 = e827964d
+49 = c14f5af6
+50 = 7535abf9
+51 = 899ddea0
+52 = 3ce6202c
+53 = 44482504
+54 = afac9511
+55 = 473ab185
+56 = 56e3721b
+57 = 1b1b6681
+58 = 31feac7c
+59 = a12e4528
+60 = 1d99c4be
+61 = e68b8fb3
+62 = c146e8cf
+62 send({"clockErr":7,"compass":"none","s":[[0,952,0,0,null],[60,935,0,0,null],[120,910,0,0,null],[180,890,0,0,null]],"screen":90,"t":"motion","t0":1001755})
+63 sfx.play("countdown", undefined)
+63 = 2acf6a40
+64 = 42691c9b
+65 = 9fb88210
+66 = cfe29fc4
+67 = 20518b70
+68 = 60522b67
+69 = 1e018f87
+70 = e29b92a7
+71 = 6ed4161b
+72 = 38dbc8a2
+73 = 3fc31476
+74 = 9459161a
+75 = 244c2c01
+76 = 920fa15b
+77 = 550e7f73
+78 = 67af8ac7
+78 send({"clockErr":7,"compass":"none","s":[[0,866,0,0,null],[60,848,0,0,null],[120,840,0,0,null],[180,842,0,0,null]],"screen":90,"t":"motion","t0":1001995})
+79 = 7592930f
+80 = 38d7fc7e
+81 = 8170ea68
+82 = db812715
+83 = fed9b5d0
+84 = cee3fd67
+85 = 60aba3d5
+86 = 11ca3bdc
+87 = 4f39da54
+88 = 61ac9745
+89 = 5942e0a1
+90 = ff46a544
+91 = c66345b4
+92 = 71347abd
+93 = 2ff65cb6
+93 send({"clockErr":7,"compass":"none","s":[[0,854,0,0,null],[60,875,0,0,null],[120,901,0,0,null],[180,921,0,0,null]],"screen":90,"t":"motion","t0":1002235})
+94 = 38a7363c
+95 = b45e5c3f
+96 = 617b8f45
+97 = 28bf2738
+98 = 954587a6
+99 = 7126d089
+100 = 562ec919
+101 = 7c1e624b
+102 = 1f3d2f69
+103 = 45d475f9
+104 = feeb1cae
+105 = 51d57639
+106 = e2683f1d
+107 = 33c5d82d
+108 = 90a50b37
+109 = c0db84cf
+109 send({"clockErr":7,"compass":"none","s":[[0,943,0,0,null],[60,957,0,0,null],[120,960,0,0,null],[180,954,0,0,null],[240,938,0,0,null]],"screen":90,"t":"motion","t0":1002475})
+110 = 016ccb3e
+111 = 1d163074
+112 = dd0d7894
+113 = 523c584f
+114 = 8e1ef739
+115 = dd87a0dd
+116 = a59fe974
+117 = fdd73bcb
+118 = f644e55e
+119 = 6124acd7
+120 = d1673ae3
+121 = bb447285
+122 = a9040110
+123 = d667da96
+124 = a0978864
+124 send({"clockErr":7,"compass":"none","s":[[0,914,0,0,null],[60,887,0,0,null],[120,869,0,0,null],[180,850,0,0,null]],"screen":90,"t":"motion","t0":1002775})
+125 sfx.play("countdown", undefined)
+125 = 89d3fcfb
+126 = c0435d5d
+127 = 0f7b7835
+128 = 75933463
+129 = c390370f
+130 = 7ed7978b
+131 = 49023c39
+132 = b3b4fd16
+133 = 4370cf5e
+134 = 3802a932
+135 = d0db2b8e
+136 = edd2c915
+137 = adfe0fa1
+138 = 6049c1b4
+139 = 9b1ff7bf
+140 = cf223504
+140 send({"clockErr":7,"compass":"none","s":[[0,841,0,0,null],[60,843,0,0,null],[120,852,0,0,null],[180,872,0,0,null]],"screen":90,"t":"motion","t0":1003015})
+141 = 99cc8a6d
+142 = 5dec2061
+143 = b5aae4a9
+144 = e1648836
+145 = 3cff8eb2
+146 = 1b5a4fac
+147 = a79f4390
+148 = bdb81cf5
+149 = 7900e33f
+150 = b249d1a7
+--- Anna? is asked: {"alive":true,"ammo":12,"bonus":null,"bonuses":true,"connection":"open","countdown":"1","crosshair":"unnamed","deaths":0,"delegate":"CPU","detections":25,"drawn":0,"drones":[],"errorKind":null,"firingAllowed":false,"focal":625.6,"fov":68,"frames":150,"heading":{"az":94.5,"el":0},"hitsConfirmed":0,"inWorker":true,"inferenceMs":20,"inputBlocked":false,"kills":0,"lastShotSeq":0,"magazine":12,"mode":"online","motionState":"active","movement":{"received":0,"sent":9},"myHealth":100,"myId":"p1","overlay":null,"pendingShots":0,"phase":"countdown","place":"public","practice":null,"practiceMotion":null,"prompt":{"playerId":"p2","trackId":2},"reloading":false,"renderErrors":0,"rewards":{"bonusClaims":0,"bonusPoints":0,"shield":null,"special":null,"weaponSpecial":null},"screen":{"h":390,"w":844},"shotsFired":0,"switching":false,"targets":[{"aimed":false,"alive":false,"confidence":0,"headTop":{"x":675.2,"y":67.9},"health":0,"maxHealth":0,"name":"","origin":{"x":675.2,"y":147.5},"playerId":"","protected":false,"relation":"unknown","shield":false,"special":null,"trackId":1},{"aimed":true,"alive":false,"confidence":0,"headTop":{"x":422,"y":67.9},"health":0,"maxHealth":0,"name":"","origin":{"x":422,"y":147.5},"playerId":"","protected":false,"relation":"unknown","shield":false,"special":null,"trackId":2}],"tracks":[{"aimed":false,"confidence":0,"id":1,"playerId":null,"x":675.2,"y":147.5},{"aimed":true,"confidence":0,"id":2,"playerId":null,"x":422,"y":147.5}],"undo":null,"visionFps":10,"weapon":"blaster","zoom":1}
+150 sfx.play("ui_tap", undefined)
+150 haptics.pulse("tap")
+151 hud.update({"confirmName":null,"confirmReady":false,"undoName":"Anna"})
+151 = d8a3fb58
+152 = c091a132
+153 = 0cf17968
+154 = 864ee2f3
+155 = 179cbb9d
+156 = 3d7f15ff
+156 send({"clockErr":7,"compass":"none","s":[[0,898,0,0,null],[60,924,0,0,null],[120,940,0,0,null],[180,945,0,0,null]],"screen":90,"t":"motion","t0":1003255})
+157 = 3c697b70
+158 = 8fb78f67
+159 = c1d28dfa
+160 = 2916b1d1
+161 = 9b8587ef
+162 = 9dec08a6
+163 = bab71aac
+164 = af87b7c8
+165 = 3d8ebbde
+166 = 47c31e0b
+167 = c134ca47
+168 = 5326348d
+169 = 3981d4f2
+170 = 7ec3b28a
+171 = d1c58198
+171 send({"clockErr":7,"compass":"none","s":[[0,945,0,0,null],[60,945,0,0,null],[120,945,0,0,null],[180,945,0,0,null]],"screen":90,"t":"motion","t0":1003495})
+172 = 62ac9d3b
+173 = fbbfc624
+174 = 63664a4d
+175 = ac699f00
+176 = c96df3ba
+177 = b1caa3b9
+178 = c50d27a8
+179 = e1c5b569
+180 = 7aa14229
+181 = 35e60217
+182 = 188c9550
+183 = d2c87d7a
+184 = fd72c863
+185 = 290dbc69
+186 = e0a9cb8f
+187 = e161e2df
+187 send({"clockErr":7,"compass":"none","s":[[0,945,0,0,null],[60,945,0,0,null],[120,945,0,0,null],[180,945,0,0,null]],"screen":90,"t":"motion","t0":1003735})
+188 sfx.play("go", undefined)
+188 = f8ee763f
+189 = 1a1b40fa
+190 = 868ffa36
+191 = 742db454
+192 = c69db88d
+193 = 23462053
+194 = 7f9d8cd3
+195 = 3265f364
+196 = 49803ecb
+--- confirmed: {"alive":true,"ammo":12,"bonus":null,"bonuses":true,"connection":"open","countdown":"GO","crosshair":"enemy","deaths":0,"delegate":"CPU","detections":32,"drawn":1,"drones":[],"errorKind":null,"firingAllowed":false,"focal":625.6,"fov":68,"frames":196,"heading":{"az":94.5,"el":0},"hitsConfirmed":0,"inWorker":true,"inferenceMs":20,"inputBlocked":false,"kills":0,"lastShotSeq":0,"magazine":12,"mode":"online","motionState":"active","movement":{"received":0,"sent":12},"myHealth":100,"myId":"p1","overlay":null,"pendingShots":0,"phase":"countdown","place":"public","practice":null,"practiceMotion":null,"prompt":null,"reloading":false,"renderErrors":0,"rewards":{"bonusClaims":0,"bonusPoints":0,"shield":null,"special":null,"weaponSpecial":null},"screen":{"h":390,"w":844},"shotsFired":0,"switching":false,"targets":[{"aimed":false,"alive":false,"confidence":0,"headTop":{"x":675.2,"y":67.9},"health":0,"maxHealth":0,"name":"","origin":{"x":675.2,"y":147.5},"playerId":"","protected":false,"relation":"unknown","shield":false,"special":null,"trackId":1},{"aimed":true,"alive":true,"confidence":1,"headTop":{"x":422,"y":67.9},"health":100,"maxHealth":100,"name":"Anna","origin":{"x":422,"y":147.5},"playerId":"p2","protected":false,"relation":"enemy","shield":false,"special":null,"trackId":2}],"tracks":[{"aimed":false,"confidence":0,"id":1,"playerId":null,"x":675.2,"y":147.5},{"aimed":true,"confidence":1,"id":2,"playerId":"p2","x":422,"y":147.5}],"undo":{"playerId":"p2","trackId":2},"visionFps":10,"weapon":"blaster","zoom":1}
+197 hud.setCenterMessage(null)
+197 hud.update({"fireState":"ready","timerMs":119984})
+197 = ca508794
+198 = 84afea9a
+199 = d2418cba
+200 = a95d93b3
+201 = 92efa5c7
+202 = 2f8555af
+203 = f7b88d06
+203 send({"clockErr":7,"compass":"none","s":[[0,945,0,0,null],[60,945,0,0,null],[120,945,0,0,null],[180,945,0,0,null],[240,945,0,0,null]],"screen":90,"t":"motion","t0":1003975})
+204 = 34c5c8c5
+205 = 57c83380
+206 = deccdd2c
+207 = 19c4fae0
+208 = bdb7b19b
+209 = 32c38c1b
+210 = fa00a4a2
+211 = 8a1fefa1
+212 = 07c3b23a
+213 = 1225ebfb
+214 = 24359c25
+215 = 197d017b
+216 = a2db0414
+217 = 36075b8c
+218 = 138df943
+218 send({"clockErr":7,"compass":"none","s":[[0,945,0,0,null],[60,945,0,0,null],[120,945,0,0,null],[180,945,0,0,null]],"screen":90,"t":"motion","t0":1004275})
+219 = e520a8eb
+220 = 59aca133
+221 = 4fe9847b
+222 = c3c69abe
+223 = a14326b2
+224 = f52235aa
+225 = b664751f
+226 = 7727f797
+227 = fca6db87
+228 = cc89d633
+229 = bad16203
+230 = 63d5e170
+231 = e182aefc
+232 = 69bd70a9
+233 = bcd1e0a6
+234 = d9820593
+234 send({"clockErr":7,"compass":"none","s":[[0,945,0,0,null],[60,945,0,0,null],[120,945,0,0,null],[180,945,0,0,null]],"screen":90,"t":"motion","t0":1004515})
+235 = 41c4dede
+236 = ee484baa
+237 = 87205f60
+238 = 4efda313
+239 = 41af6e3d
+240 = 726647fc
+241 = c441f4b4
+242 = 286830f4
+243 = 09dd62a0
+244 = ae915f1a
+245 = 12c8d3e3
+246 = 6d275e0d
+247 = 40a7750e
+248 = aacecea4
+249 = 9bb7fc8a
+249 send({"clockErr":7,"compass":"none","s":[[0,945,0,0,null],[60,945,0,0,null],[120,945,0,0,null],[180,945,0,0,null]],"screen":90,"t":"motion","t0":1004755})
+250 = 6a1e5cc2
+251 = ab8ebd66
+252 = bba303e2
+253 = 17cff2c5
+254 = a67a0801
+255 = 61523393
+256 = 6c19fd81
+257 = 2d9855ba
+258 = 36efa3ce
+259 = 7a419d9b
+260 = 2c823602
+261 = 96ded587
+262 = bfebfd8f
+263 = a5be0b11
+264 = 54d16f32
+265 = 2532feca
+265 send({"clockErr":7,"compass":"none","s":[[0,945,0,0,null],[60,945,0,0,null],[120,945,0,0,null],[180,945,0,0,null]],"screen":90,"t":"motion","t0":1004995})
+266 = bdd70419
+267 = e92b310c
+268 = 04d63b91
+269 = a87af296
+270 = 412021da
+271 = 0254255a
+271 send({"hit":{"anchor":{"u":0,"v":0.511364},"targetId":"p2","zone":"torso"},"seq":1,"t":"shot","weapon":"blaster"})
+271 fx.fire("blaster", {"x":422,"y":195}, {"anchor":{"u":0,"v":0.511364},"trackId":2,"zone":"torso"}, "#00E5FF")
+271 sfx.play("shot_blaster", undefined)
+271 haptics.pulse("shot")
+272 hud.update({"ammo":11,"timerMs":118784})
+272 = 9b4996f6
+273 = 5316566b
+273 fx.confirmHit({"anchor":{"u":0,"v":0.511364},"trackId":2,"zone":"torso"}, 20, false, 0)
+273 sfx.play("hit", undefined)
+273 haptics.pulse("hit")
+274 = 00e2767f
+275 = 990863dd
+276 = 3378611d
+277 = 3739467d
+278 = 5ee2672f
+279 = 3b8e20a0
+280 = 4e56a4c8
+281 = 50309844
+281 send({"clockErr":7,"compass":"none","s":[[0,945,0,0,null],[60,945,0,0,null],[120,945,0,0,null],[180,945,0,0,null]],"screen":90,"t":"motion","t0":1005235})
+282 = 305bbf71
+283 = 01102939
+284 = 128113d9
+285 = 0c04fddb
+286 = 39a7692e
+287 = d5643bf6
+288 = 5043d223
+289 = fd326ff2
+290 = b77962cd
+291 = 2eeb92b8
+292 = 49e93400
+293 = 33db34ec
+294 = cc42e371
+295 = c35ce95e
+296 = be5023e5
+296 send({"clockErr":7,"compass":"none","s":[[0,945,0,0,null],[60,945,0,0,null],[120,945,0,0,null],[180,945,0,0,null],[240,945,0,0,null]],"screen":90,"t":"motion","t0":1005475})
+297 = 64e6ea8f
+298 = 44b7abc2
+299 = 374c85ba
+300 = cdc21448
+301 = c042f8d3
+302 = eef0c968
+303 = 96bad043
+304 = 5ca9d70e
+305 = c9cbc5ba
+306 = 7618cff4
+307 = 3024bc8d
+308 = 35d7f1eb
+309 = 7d4c9625
+310 = 316c2392
+311 = 5855ce52
+312 = 88f094ff
+312 send({"clockErr":7,"compass":"none","s":[[0,945,0,0,null],[60,945,0,0,null],[120,945,0,0,null],[180,945,0,0,null]],"screen":90,"t":"motion","t0":1005775})
+313 = b3a6bb3e
+314 = e45e664e
+315 = 7989f285
+316 = 84cfd323
+317 = 2653f694
+318 = 6d477800
+319 = 505ab3c0
+320 = 9b16e919
+321 = 6dcecc55
+322 = 0266ccea
+323 = 382bd671
+324 = 0c23d788
+325 = 06ae8827
+326 = 6c296ddf
+327 = 6ab50399
+328 = 355130f7
+328 send({"clockErr":7,"compass":"none","s":[[0,945,0,0,null],[60,945,0,0,null],[120,945,0,0,null],[180,945,0,0,null]],"screen":90,"t":"motion","t0":1006015})
+329 = 47d2b536
+330 = e3757d33
+331 = 8e5bb6a4
+332 = 29079409
+333 = abb8ec39
+334 = 5880ec4d
+335 = 74bdc676
+336 = f6a4087d
+336 send({"hit":{"anchor":{"u":0,"v":-0.510814},"targetId":"p2","zone":"head"},"seq":2,"t":"shot","weapon":"blaster"})
+336 fx.fire("blaster", {"x":422,"y":195}, {"anchor":{"u":0,"v":-0.510814},"trackId":2,"zone":"head"}, "#00E5FF")
+336 sfx.play("shot_blaster", undefined)
+336 haptics.pulse("shot")
+337 hud.update({"ammo":10,"timerMs":117744})
+337 = be5b3a05
+338 = 8ef313a4
+338 fx.confirmHit({"anchor":{"u":0,"v":-0.510814},"trackId":2,"zone":"head"}, 40, false, 0)
+338 sfx.play("headshot", undefined)
+338 haptics.pulse("hit")
+339 = e9329a88
+340 = 56d97d0a
+341 = ae63df9b
+342 = eb0a8d2c
+343 = f667c605
+343 send({"clockErr":7,"compass":"none","s":[[0,945,0,0,null],[60,945,0,0,null],[120,945,0,0,null],[180,945,0,0,null]],"screen":90,"t":"motion","t0":1006255})
+344 = 5208e788
+345 = 7fc52fb7
+346 = da954092
+347 = 3e19bf0b
+348 = 54a566e8
+349 = 0d47ff02
+350 = 994a03ab
+351 = 4e611173
+352 = cb518747
+353 = c297e41e
+354 = 5f964af3
+355 = 9df2c277
+356 = 6afdc64f
+357 = 3fde3da1
+357 send({"hit":{"anchor":{"u":0,"v":-0.511235},"targetId":"p2","zone":"head"},"seq":3,"t":"shot","weapon":"blaster"})
+357 fx.fire("blaster", {"x":422,"y":195}, {"anchor":{"u":0,"v":-0.511235},"trackId":2,"zone":"head"}, "#00E5FF")
+357 sfx.play("shot_blaster", undefined)
+357 haptics.pulse("shot")
+358 hud.update({"ammo":9,"timerMs":117408})
+358 = 7bc850fb
+359 = b32957fe
+359 fx.blocked(2, {"u":0,"v":0.2})
+359 sfx.play("blocked", undefined)
+359 send({"clockErr":7,"compass":"none","s":[[0,945,0,0,null],[60,945,0,0,null],[120,945,0,0,null],[180,945,0,0,null]],"screen":90,"t":"motion","t0":1006495})
+360 = e5aec9f6
+361 = a9de7433
+362 = c5cd9127
+363 = 50ff4348
+364 = 490e7af0
+365 = f51cd7f0
+366 = 0beb359e
+367 = 532e16b3
+368 = eaa05f31
+369 = 202a4f33
+370 = 0397ce3f
+371 = 22ba7c3b
+372 = abc3dd0f
+373 = 08181bb5
+374 = db159c86
+374 send({"clockErr":7,"compass":"none","s":[[0,945,0,0,null],[60,945,0,0,null],[120,945,0,0,null],[180,945,0,0,null]],"screen":90,"t":"motion","t0":1006735})
+375 = d3f4e60d
+376 = 49f61109
+377 = e2ca8b5d
+378 = 00906c0f
+378 send({"hit":{"anchor":{"u":0,"v":-0.511339},"targetId":"p2","zone":"head"},"seq":4,"t":"shot","weapon":"blaster"})
+378 fx.fire("blaster", {"x":422,"y":195}, {"anchor":{"u":0,"v":-0.511339},"trackId":2,"zone":"head"}, "#00E5FF")
+378 sfx.play("shot_blaster", undefined)
+378 haptics.pulse("shot")
+379 hud.update({"ammo":8,"timerMs":117072})
+379 = cd0ad602
+380 = fae95047
+380 fx.confirmHit({"anchor":{"u":0,"v":-0.511339},"trackId":2,"zone":"torso"}, 5, false, 15)
+380 fx.shieldHit(2, {"u":0,"v":-0.511339}, 15, false)
+380 sfx.play("hit", undefined)
+380 haptics.pulse("hit")
+381 = 7c10d0dc
+382 = 359010a6
+383 = c382b572
+384 = 46322ad0
+385 = 8191c2eb
+386 = 09c6f47f
+387 = e8df0c02
+388 = e83fbe68
+389 = e72e7ff4
+390 = 6b8b4f3b
+390 send({"clockErr":7,"compass":"none","s":[[0,945,0,0,null],[60,945,0,0,null],[120,945,0,0,null],[180,945,0,0,null],[240,945,0,0,null]],"screen":90,"t":"motion","t0":1006975})
+391 = 338a4f28
+392 = 42f203b0
+393 = 93c5fffc
+393 fx.confirmHit({"anchor":{"u":0,"v":-0.511339},"trackId":2,"zone":"torso"}, 0, false, 5)
+393 fx.shieldHit(2, {"u":0,"v":-0.511339}, 5, true)
+393 sfx.play("shield_break", undefined)
+393 haptics.pulse("hit")
+394 = 9afb15b0
+395 = 075bdddd
+396 = 2b30e817
+397 = 11842c94
+398 = 2f816bed
+399 = 8932e6c0
+400 = 6c33d62b
+401 = 9148543e
+402 = 6cd7cfe0
+403 = 7df44ac3
+404 = 83ddc7fa
+405 = ddd1e6ee
+406 = a7dfd876
+406 send({"hit":{"anchor":{"u":0,"v":-0.511359},"targetId":"p2","zone":"head"},"seq":5,"t":"shot","weapon":"blaster"})
+406 fx.fire("blaster", {"x":422,"y":195}, {"anchor":{"u":0,"v":-0.511359},"trackId":2,"zone":"head"}, "#00E5FF")
+406 sfx.play("shot_blaster", undefined)
+406 haptics.pulse("shot")
+406 send({"clockErr":7,"compass":"none","s":[[0,945,0,0,null],[60,945,0,0,null],[120,945,0,0,null],[180,945,0,0,null]],"screen":90,"t":"motion","t0":1007275})
+407 hud.update({"ammo":7,"timerMs":116624})
+407 = 82c4659a
+408 = db954e41
+408 fx.confirmHit({"anchor":{"u":0,"v":-0.511359},"trackId":2,"zone":"torso"}, 20, true, 0)
+408 sfx.play("kill", undefined)
+408 haptics.pulse("kill")
+408 hud.addKill({"headshot":false,"involvesMe":true,"killer":{"color":"#00E5FF","name":"YOU"},"victim":{"color":"#FF4D8D","name":"Anna"},"weapon":"blaster"}, 7528)
+409 hud.update({"kills":1,"timerMs":116592})
+409 = 5e2c1973
+410 = 6d4cff4b
+411 = 195fb72c
+412 = 038355ee
+413 = ced1de4b
+414 = 32cdc8ec
+415 = 31ed8c49
+416 = 33f33a33
+417 = 2f3f9001
+418 = 7c4968b8
+419 = eab42beb
+420 = 6cb6ae7d
+421 = 21f7f66d
+421 send({"clockErr":7,"compass":"none","s":[[0,945,0,0,null],[60,945,0,0,null],[120,945,0,0,null],[180,945,0,0,null]],"screen":90,"t":"motion","t0":1007515})
+422 = d5cbb744
+423 = 92df7330
+424 = 8d8ac9f8
+425 = 566a6062
+426 = 31d2990c
+427 = ab8c47c5
+428 = d1e1aaf8
+429 = 71b38f4b
+430 = b1830fa7
+431 = 2b1e3576
+432 = fd6f8501
+433 = f32da9ba
+434 = efc157d5
+435 = e8a9eeb7
+436 = d6dce69b
+437 = 798fc051
+437 send({"clockErr":7,"compass":"none","s":[[0,945,0,0,null],[60,945,0,0,null],[120,945,0,0,null],[180,945,0,0,null]],"screen":90,"t":"motion","t0":1007755})
+438 = b7c7fbd7
+439 = bb0d3e7c
+--- Anna is out: {"alive":true,"ammo":7,"bonus":null,"bonuses":true,"connection":"open","countdown":null,"crosshair":"blocked","deaths":0,"delegate":"CPU","detections":73,"drawn":1,"drones":[],"errorKind":null,"firingAllowed":true,"focal":625.6,"fov":68,"frames":439,"heading":{"az":94.5,"el":0},"hitsConfirmed":5,"inWorker":true,"inferenceMs":20,"inputBlocked":false,"kills":1,"lastShotSeq":5,"magazine":12,"mode":"online","motionState":"active","movement":{"received":0,"sent":28},"myHealth":100,"myId":"p1","overlay":null,"pendingShots":0,"phase":"playing","place":"public","practice":null,"practiceMotion":null,"prompt":null,"reloading":false,"renderErrors":0,"rewards":{"bonusClaims":0,"bonusPoints":0,"shield":null,"special":null,"weaponSpecial":null},"screen":{"h":390,"w":844},"shotsFired":5,"switching":false,"targets":[{"aimed":false,"alive":false,"confidence":0,"headTop":{"x":675.2,"y":67.9},"health":0,"maxHealth":0,"name":"","origin":{"x":675.2,"y":147.5},"playerId":"","protected":false,"relation":"unknown","shield":false,"special":null,"trackId":1},{"aimed":true,"alive":false,"confidence":1,"headTop":{"x":422,"y":162.9},"health":0,"maxHealth":100,"name":"Anna","origin":{"x":422,"y":242.5},"playerId":"p2","protected":false,"relation":"enemy","shield":false,"special":null,"trackId":2}],"tracks":[{"aimed":false,"confidence":0,"id":1,"playerId":null,"x":675.2,"y":147.5},{"aimed":true,"confidence":1,"id":2,"playerId":"p2","x":422,"y":242.5}],"undo":{"playerId":"p2","trackId":2},"visionFps":10,"weapon":"blaster","zoom":1}
+440 = 002dd887
+441 = b2d08fe8
+442 = 35147498
+443 = f36df655
+444 = b510a023
+445 = bdd893e3
+446 = 4e94fb23
+447 = 8e5e7dba
+448 = e210c848
+449 = 05f24298
+450 = 38f66acd
+451 = 7c88a68f
+452 = b79b3297
+453 = 74a6549b
+453 send({"clockErr":7,"compass":"none","s":[[0,945,0,0,null],[60,945,0,0,null],[120,945,0,0,null],[180,945,0,0,null]],"screen":90,"t":"motion","t0":1007995})
+454 = a7e1643b
+455 = c0e3d34e
+456 = e95dcd19
+457 = 0ba52bd8
+458 = d7d12a3b
+459 = 8f2d6210
+460 = e81cbe13
+461 = b55c05a1
+462 = 15f8b228
+463 hud.update({"timerMs":115728,"undoName":null})
+463 = 53d6d94d
+464 = e7e8f9c1
+465 = 8e3da0d8
+466 = d8085ef8
+467 = e72187f8
+468 = 66ffaf63
+468 send({"clockErr":7,"compass":"none","s":[[0,945,0,0,null],[60,945,0,0,null],[120,945,0,0,null],[180,945,0,0,null]],"screen":90,"t":"motion","t0":1008235})
+469 = 0cd06bbd
+470 = 8d304f9a
+471 = d62a5542
+472 = 2c6038a9
+473 = 24088607
+474 = 1713edcb
+475 = aa3f9608
+476 = 0d4d30d4
+477 = afc1ed64
+478 = eb4c9198
+479 = 5b4caa85
+480 = 5d5927d0
+481 = 3c8cd307
+482 = b976df5a
+483 = f2a7a7ca
+484 = deb82503
+485 = de186e21
+486 = 46fb298b
+487 = cde239bb
+488 = b4418b48
+489 = 24fe6298
+490 = 7cc086d0
+491 = c1da52c0
+492 = 73f12ea4
+493 = 5728fa6f
+494 = becd80a2
+495 = c8d1eb3f
+496 = 77195e92
+497 = a84fde61
+498 = b6a39413
+499 = 7e65bbc3
+500 = ea516d63
+501 = baa1b4ff
+502 = d64f825f
+503 = aa25a865
+504 = c97fde54
+505 = 19dae66e
+506 = 55913fe8
+507 = 6d3a9bb1
+508 = ad7df835
+509 = 151fca11
+510 = 17aa8cb4
+511 = 6d08550d
+512 = 01b6da86
+513 = 380d3616
+514 = 103ef415
+515 = c4e09d36
+516 = 86e75c18
+517 = 3f56d60c
+518 = 9aacc29c
+519 = 8bb1ec5b
+520 = 4ea10759
+521 = 928ef1dd
+522 = cab4937c
+523 = fda74731
+524 = f20eba3d
+525 = 0a45feb9
+526 = 7464d660
+527 = e32d840e
+528 = d9294022
+529 = 30368243
+530 = 5dd3e2eb
+531 = 04036213
+532 = c6e47342
+533 = f9d7f5c5
+534 = 58425853
+535 = 47865bb8
+536 = e6e72d98
+537 = a662bc8f
+538 = 47d2c4b3
+539 = 3020cf6f
+540 = 5d4083c2
+541 = 44ffc702
+542 = 0a3a5b6e
+543 = 0caa06e2
+544 = dfc31569
+545 = 774db75f
+546 = 89948b4d
+547 = 174932e9
+548 = 5004d281
+549 = a7e51ad6
+550 = badfbe7d
+551 = 2ac63765
+552 = 31cb52bb
+553 = 14593f7a
+554 = 8a9f7886
+555 = 5ed88905
+556 = f43826db
+557 = 60d4a7a2
+558 = 95211a7c
+559 = b25c9677
+560 = a1de5ea3
+561 = 0fc50aa8
+562 = 4ec8884f
+563 = 8cb6f74b
+564 = 05124c23
+565 = 7df50e33
+566 = d25751a0
+567 = 378071fe
+568 = 7dcfb088
+569 = c2c2bb15
+570 = 26c59597
+571 = 1e31d909
+572 = 9d48843e
+573 = 6ac1c1b4
+574 = 731a99bf
+575 = 34d74578
+576 = 47136195
+577 = 16f190e9
+578 = 148e1449
+579 = 02c5cace
+580 = d22c86c2
+581 = 40162e88
+582 = b89035cd
+583 = 7bcd69dc
+584 = a90316f0
+585 = afaf37e4
+586 = f68f9edd
+587 = 0ec40551
+588 = 79118fc8
+589 = f7575d30
+590 = 5aec0018
+591 = 58e9e49b
+592 = c0646753
+593 = 71c36519
+594 = 19a912ce
+595 = 98833b72
+596 hud.update({"timerMs":113600,"undoName":"Anna"})
+596 = 6d0a32bf
+597 = b64dc694
+598 = a1887345
+599 = bec33f4d
+600 = 27577fdb
+601 = 4f7bf118
+602 = e71c89bc
+603 = 6830d93e
+604 = c46e5b63
+605 = 45b62c9b
+606 = 9a016fe9
+607 = 5c439dde
+608 = e35d30f2
+609 = 75ea68d4
+610 = 8eba9b0a
+611 = d0b16dc1
+612 = e0d1e270
+613 = b1a99d0a
+614 = 1765a44a
+615 = 00460e72
+616 = 5c7babc9
+617 = f67e80a6
+618 = 34ab9013
+619 = d230ae1e
+620 = 834d2d98
+621 = 5e3fd6c2
+622 = 661d58f9
+623 = 4877891a
+624 = afb0b182
+625 = 656896b3
+626 = 58cf848d
+627 = 0c3bc2a2
+628 = 365ba303
+629 = 68980803
+630 = 33fd0c8a
+631 = cf987f87
+632 = 8f107ffe
+633 = e3da5bc0
+634 = 39e2d25e
+635 = 119b966b
+636 = 9073a829
+637 = 27bbd00d
+638 = 6d164a79
+639 = 66dce10e
+640 = 453475f6
+641 = bbf17119
+642 = b72a1694
+643 = d7b4fb47
+644 = 3624d670
+645 = a095b77f
+646 = 7e9bb8de
+647 = 5f149fe1
+648 = d6e499ef
+649 = edf277c7
+650 = 00a1f33a
+651 = 4634ccc8
+652 = e74bc436
+--- the name can be taken back: {"alive":true,"ammo":7,"bonus":null,"bonuses":true,"connection":"open","countdown":null,"crosshair":"enemy","deaths":0,"delegate":"CPU","detections":108,"drawn":1,"drones":[],"errorKind":null,"firingAllowed":true,"focal":625.6,"fov":68,"frames":652,"heading":{"az":94.5,"el":0},"hitsConfirmed":5,"inWorker":true,"inferenceMs":20,"inputBlocked":false,"kills":1,"lastShotSeq":5,"magazine":12,"mode":"online","motionState":"active","movement":{"received":0,"sent":30},"myHealth":100,"myId":"p1","overlay":null,"pendingShots":0,"phase":"playing","place":"public","practice":null,"practiceMotion":null,"prompt":null,"reloading":false,"renderErrors":0,"rewards":{"bonusClaims":0,"bonusPoints":0,"shield":null,"special":null,"weaponSpecial":null},"screen":{"h":390,"w":844},"shotsFired":5,"switching":false,"targets":[{"aimed":false,"alive":false,"confidence":0,"headTop":{"x":675.2,"y":67.9},"health":0,"maxHealth":0,"name":"","origin":{"x":675.2,"y":147.5},"playerId":"","protected":false,"relation":"unknown","shield":false,"special":null,"trackId":1},{"aimed":true,"alive":true,"confidence":1,"headTop":{"x":422,"y":67.9},"health":100,"maxHealth":100,"name":"Anna","origin":{"x":422,"y":147.5},"playerId":"p2","protected":false,"relation":"enemy","shield":false,"special":null,"trackId":2}],"tracks":[{"aimed":false,"confidence":0,"id":1,"playerId":null,"x":675.2,"y":147.5},{"aimed":true,"confidence":1,"id":2,"playerId":"p2","x":422,"y":147.5}],"undo":{"playerId":"p2","trackId":2},"visionFps":10,"weapon":"blaster","zoom":1}
+652 fx.switchWeapon("rifle")
+652 sfx.play("switch", undefined)
+653 hud.update({"ammo":30,"fireState":"switching","magazine":30,"nextWeapon":"rail","scopeZoom":1.8,"timerMs":112688,"weapon":"rifle"})
+653 = 5ffe76ec
+654 = 54504a7c
+655 = 2f6a48e6
+656 = cf5284ce
+657 = bb3e01b6
+658 = 17913313
+659 = e623ec7d
+660 = 03ed7697
+661 = d1fefcd6
+662 = 1f0486b7
+663 = 174e42c5
+664 = fa91c0ae
+665 = 83634458
+666 = 9667b05b
+667 = 214c2726
+668 = 769a9e82
+669 = 95e76d7b
+670 = 28133040
+671 = fc8a17b3
+672 = da242e2f
+673 = 569b5fd4
+674 hud.update({"fireState":"ready","timerMs":112352})
+674 = eb52fd31
+675 = 717b04cb
+676 = 2eae2a53
+677 = 88210b63
+678 = 05647cd9
+679 = 2ab08c9f
+680 = b7896f50
+681 = 66f5413b
+682 = 1c963c21
+683 = 9133643e
+684 = 55dd95db
+685 = b4cfa5a4
+686 = ed84ba82
+687 = 2d019324
+688 = 8147996e
+689 = ca6fb816
+690 = be981018
+691 = 573bd52a
+692 = 26bd1b6e
+693 = 822b1464
+694 = e7d25fa3
+695 = 5de7c3e8
+696 = b3cab435
+696 send({"hit":{"anchor":{"u":0,"v":0.511364},"targetId":"p2","zone":"torso"},"seq":6,"t":"shot","weapon":"rifle"})
+696 fx.fire("rifle", {"x":422,"y":195}, {"anchor":{"u":0,"v":0.511364},"trackId":2,"zone":"torso"}, "#00E5FF")
+696 sfx.play("shot_rifle", undefined)
+696 haptics.pulse("shot")
+697 hud.update({"ammo":29,"timerMs":111984,"undoName":null})
+697 = 09922401
+698 = 0a5abb03
+699 = a6816444
+700 = d2a9b059
+701 = 77a432fb
+702 = 2ea34d5e
+703 send({"hit":{"anchor":{"u":0,"v":0.511364},"targetId":"p2","zone":"torso"},"seq":7,"t":"shot","weapon":"rifle"})
+703 fx.fire("rifle", {"x":422,"y":195}, {"anchor":{"u":0,"v":0.511364},"trackId":2,"zone":"torso"}, "#00E5FF")
+703 sfx.play("shot_rifle", undefined)
+703 haptics.pulse("shot")
+703 hud.update({"ammo":28,"timerMs":111888})
+703 = 56466b88
+704 = 22b0c978
+705 = b2eb1424
+706 = b999609a
+707 = 8882bed9
+708 = dc14f39b
+709 = 544bdea0
+710 send({"hit":{"anchor":{"u":0,"v":0.511364},"targetId":"p2","zone":"torso"},"seq":8,"t":"shot","weapon":"rifle"})
+710 fx.fire("rifle", {"x":422,"y":195}, {"anchor":{"u":0,"v":0.511364},"trackId":2,"zone":"torso"}, "#00E5FF")
+710 sfx.play("shot_rifle", undefined)
+710 haptics.pulse("shot")
+710 hud.update({"ammo":27,"timerMs":111776})
+710 = fad6b092
+711 = 2c6fe07a
+712 = db9fa65a
+713 = add14328
+714 = 0990ff65
+715 = 9947cf79
+716 = 8f21acaa
+717 send({"hit":{"anchor":{"u":0,"v":0.511364},"targetId":"p2","zone":"torso"},"seq":9,"t":"shot","weapon":"rifle"})
+717 fx.fire("rifle", {"x":422,"y":195}, {"anchor":{"u":0,"v":0.511364},"trackId":2,"zone":"torso"}, "#00E5FF")
+717 sfx.play("shot_rifle", undefined)
+717 haptics.pulse("shot")
+717 hud.update({"ammo":26,"timerMs":111664})
+717 = 35a1c30e
+718 = dd723bec
+719 = b04c7b07
+720 = 173dcb1d
+721 = 8622d285
+722 = 93289dca
+723 = b463fe60
+724 send({"hit":{"anchor":{"u":0,"v":0.511364},"targetId":"p2","zone":"torso"},"seq":10,"t":"shot","weapon":"rifle"})
+724 fx.fire("rifle", {"x":422,"y":195}, {"anchor":{"u":0,"v":0.511364},"trackId":2,"zone":"torso"}, "#00E5FF")
+724 sfx.play("shot_rifle", undefined)
+724 haptics.pulse("shot")
+724 hud.update({"ammo":25,"timerMs":111552})
+724 = 949b2d83
+725 = c5ef12b1
+726 = db736ac3
+727 = f7052ab3
+728 = b9074305
+729 = dbba3450
+730 = 92b9ff48
+731 send({"hit":{"anchor":{"u":0,"v":0.511364},"targetId":"p2","zone":"torso"},"seq":11,"t":"shot","weapon":"rifle"})
+731 fx.fire("rifle", {"x":422,"y":195}, {"anchor":{"u":0,"v":0.511364},"trackId":2,"zone":"torso"}, "#00E5FF")
+731 sfx.play("shot_rifle", undefined)
+731 haptics.pulse("shot")
+731 hud.update({"ammo":24,"timerMs":111440})
+731 = dd9bd972
+732 = c401fb07
+733 = 7d1dfd3b
+734 = 7384a683
+735 = b8f6ae11
+736 = f2ef9e32
+737 = 6640461a
+738 send({"hit":{"anchor":{"u":0,"v":0.511364},"targetId":"p2","zone":"torso"},"seq":12,"t":"shot","weapon":"rifle"})
+738 fx.fire("rifle", {"x":422,"y":195}, {"anchor":{"u":0,"v":0.511364},"trackId":2,"zone":"torso"}, "#00E5FF")
+738 sfx.play("shot_rifle", undefined)
+738 haptics.pulse("shot")
+738 hud.update({"ammo":23,"timerMs":111328})
+738 = 90f0ddae
+739 = 2355592a
+740 = bc029fc1
+741 = 9a9a3c9a
+742 = 94de45ee
+743 = b960995e
+744 = 68e96ae7
+745 send({"hit":{"anchor":{"u":0,"v":0.511364},"targetId":"p2","zone":"torso"},"seq":13,"t":"shot","weapon":"rifle"})
+745 fx.fire("rifle", {"x":422,"y":195}, {"anchor":{"u":0,"v":0.511364},"trackId":2,"zone":"torso"}, "#00E5FF")
+745 sfx.play("shot_rifle", undefined)
+745 haptics.pulse("shot")
+745 hud.update({"ammo":22,"timerMs":111216})
+745 = 2ed67ba7
+746 = 8e909a65
+747 = 6d49601b
+748 = e7eac6e8
+749 = 914094c4
+750 = a73742c7
+751 send({"hit":{"anchor":{"u":0,"v":0.511364},"targetId":"p2","zone":"torso"},"seq":14,"t":"shot","weapon":"rifle"})
+751 fx.fire("rifle", {"x":422,"y":195}, {"anchor":{"u":0,"v":0.511364},"trackId":2,"zone":"torso"}, "#00E5FF")
+751 sfx.play("shot_rifle", undefined)
+751 haptics.pulse("shot")
+751 hud.update({"ammo":21,"timerMs":111120})
+751 = ed67314f
+752 = 12a8823a
+752 sfx.play("ui_tap", {"volume":0.6})
+753 pipeline.setCrop({"h":0.456381,"w":0.555556,"x":0.222222,"y":0.27181})
+753 hud.update({"timerMs":111088,"zoom":1.8})
+753 = c4154709
+754 = bb410e76
+755 = b2d8bc15
+756 = dcfd769b
+757 = 7f50c002
+758 = 283a68d5
+759 = 921a0b58
+760 = 0f3cb11d
+761 = 5f2469d7
+762 = 4843f3db
+763 = f32603c6
+764 = e74b9132
+765 = 7b47b7c5
+766 = f787260f
+767 = c7837f41
+768 = d15c4a7d
+769 = c03be09d
+770 = ec3b4770
+771 = bca416da
+--- rifle, scoped: {"alive":true,"ammo":21,"bonus":null,"bonuses":true,"connection":"open","countdown":null,"crosshair":"enemy","deaths":0,"delegate":"CPU","detections":128,"drawn":1,"drones":[],"errorKind":null,"firingAllowed":true,"focal":1126.2,"fov":68,"frames":771,"heading":{"az":94.5,"el":0},"hitsConfirmed":5,"inWorker":true,"inferenceMs":20,"inputBlocked":false,"kills":1,"lastShotSeq":14,"magazine":30,"mode":"online","motionState":"active","movement":{"received":0,"sent":30},"myHealth":100,"myId":"p1","overlay":null,"pendingShots":9,"phase":"playing","place":"public","practice":null,"practiceMotion":null,"prompt":null,"reloading":false,"renderErrors":0,"rewards":{"bonusClaims":0,"bonusPoints":0,"shield":null,"special":null,"weaponSpecial":null},"screen":{"h":390,"w":844},"shotsFired":14,"switching":false,"targets":[{"aimed":false,"alive":false,"confidence":0,"headTop":{"x":877.8,"y":-33.7},"health":0,"maxHealth":0,"name":"","origin":{"x":877.8,"y":109.5},"playerId":"","protected":false,"relation":"unknown","shield":false,"special":null,"trackId":1},{"aimed":true,"alive":true,"confidence":1,"headTop":{"x":422,"y":-33.7},"health":100,"maxHealth":100,"name":"Anna","origin":{"x":422,"y":109.5},"playerId":"p2","protected":false,"relation":"enemy","shield":false,"special":null,"trackId":2}],"tracks":[{"aimed":false,"confidence":0,"id":1,"playerId":null,"x":877.8,"y":109.5},{"aimed":true,"confidence":1,"id":2,"playerId":"p2","x":422,"y":109.5}],"undo":null,"visionFps":10,"weapon":"rifle","zoom":1.8}
+771 fx.reload("rifle", 1700)
+771 sfx.play("reload", undefined)
+772 hud.update({"fireState":"reloading","reload":{"durationMs":1700,"elapsedMs":16,"id":1},"timerMs":110784})
+772 = af2c09fc
+773 = 3a23f92b
+774 = d3944f76
+775 = be8fbc68
+776 = c3b217ca
+777 = dfa58430
+778 = 895d4938
+779 hud.update({"reload":{"durationMs":1700,"elapsedMs":128,"id":1},"timerMs":110672})
+779 = 0aa43353
+780 = e8dc63e0
+781 = 9c028245
+782 = da8898b9
+783 = bf92fc43
+784 = 58edca1b
+785 = 722f4777
+786 hud.update({"reload":{"durationMs":1700,"elapsedMs":240,"id":1},"timerMs":110560})
+786 = ab59ee50
+787 = 7c7cdb0d
+788 = 6637d168
+789 = 21a4d1bc
+790 = 27aaf91b
+791 = c674e4fb
+792 = 5a2414b7
+793 hud.update({"reload":{"durationMs":1700,"elapsedMs":352,"id":1},"timerMs":110448})
+793 = 6817ba07
+794 = 98acaf44
+795 = 89ddf587
+796 = 961a1c08
+797 = 1f30e2c1
+798 = 24a50f0d
+799 = dfe1c3d5
+800 hud.update({"reload":{"durationMs":1700,"elapsedMs":464,"id":1},"timerMs":110336})
+800 = 3a09fbac
+801 = 9d561412
+802 = 83505693
+803 = 7cc0b49c
+804 = 9782ff21
+805 = 91b42d23
+806 = 869f5d13
+807 hud.update({"reload":{"durationMs":1700,"elapsedMs":576,"id":1},"timerMs":110224})
+807 = c6c970f6
+808 = 6f61e26e
+809 = f83c2783
+810 = 62e81dd0
+811 = e48d6370
+812 = 82fba2b0
+813 = de0ea892
+814 hud.update({"reload":{"durationMs":1700,"elapsedMs":688,"id":1},"timerMs":110112})
+814 = 334197fc
+815 = 7adf1c89
+816 = 9ce08d83
+817 = 0c6979ab
+818 = 0dbd60d1
+819 = eccda231
+820 = f534e67e
+821 hud.update({"reload":{"durationMs":1700,"elapsedMs":800,"id":1},"timerMs":110000})
+821 = 636b1d98
+822 = 87a833c5
+823 = 8f3599e8
+824 = 750acda7
+825 = d5f0c331
+826 = c982b391
+827 = 607e699d
+828 hud.update({"reload":{"durationMs":1700,"elapsedMs":912,"id":1},"timerMs":109888})
+828 = 56648620
+829 = c6956348
+830 = 8746890e
+831 = da6bd564
+832 = bf2b0323
+833 = ab74118d
+834 = 387e39e3
+835 hud.update({"reload":{"durationMs":1700,"elapsedMs":1024,"id":1},"timerMs":109776})
+835 = 7687386f
+836 = 7c3e8c40
+837 = 12c7d2dc
+838 = fa71eb2d
+839 = 14d44103
+840 = 566d4d01
+841 = 6b6809eb
+842 hud.update({"reload":{"durationMs":1700,"elapsedMs":1136,"id":1},"timerMs":109664})
+842 = be98b078
+843 = 4758d889
+844 = d1beb38a
+845 = 9f1ae94c
+846 = c240cb19
+847 = 32bc306e
+848 = ceab7a6f
+849 hud.update({"reload":{"durationMs":1700,"elapsedMs":1248,"id":1},"timerMs":109552})
+849 = 04172152
+850 = 54fc6333
+851 = b3ffa569
+852 = 0d2b7b30
+853 = 0a8f85b6
+854 = 571ceaae
+855 = 48e6dcfb
+856 hud.update({"reload":{"durationMs":1700,"elapsedMs":1360,"id":1},"timerMs":109440})
+856 = 8e7f655c
+857 = 70012fef
+858 = 1eccb6da
+859 = 012a6550
+860 = 4255c46f
+861 = 98bda189
+862 = 1e5afe0d
+863 hud.update({"reload":{"durationMs":1700,"elapsedMs":1472,"id":1},"timerMs":109328})
+863 = 1b557438
+864 = 0042a856
+865 = 13f9ab8e
+866 = 47d9443d
+867 = 04d0bb4a
+868 = 8e68f9fa
+869 = 53ee7fdf
+870 hud.update({"reload":{"durationMs":1700,"elapsedMs":1584,"id":1},"timerMs":109216})
+870 = 94e7a5b0
+871 = 00f3e2a3
+872 = af08b4c5
+873 = fa561a25
+874 = 12950c16
+875 = 83aa0864
+876 = dddc40a3
+877 hud.update({"reload":{"durationMs":1700,"elapsedMs":1696,"id":1},"timerMs":109104})
+877 = 27fbc7eb
+878 hud.update({"ammo":30,"fireState":"ready","reload":null,"timerMs":109088})
+878 = 2bef694c
+879 = ddad5c81
+880 = 75ebc011
+881 = 4a61bccf
+882 = 1e9caa83
+883 = c1ff623c
+884 = 00c96374
+885 = 7be1ab78
+886 = bc1a79c7
+887 = 11ddc9ff
+888 = 36ad3c8e
+889 = 269f1328
+890 = e0c08306
+891 = 95073ccb
+892 = cbc4b540
+893 = 908dd75c
+894 = c2035b74
+895 = 3bec128c
+896 = 84c6f9de
+897 = 897ab36b
+898 = 59706c0d
+899 = 19ff3164
+900 = 237cc93c
+901 = bb5f2388
+902 = 34be4120
+903 = 79b25e82
+904 = b78c4ed8
+905 = cc0dbc39
+906 = ea985fc4
+907 = 284ca92e
+908 = 1a9d9fe7
+909 = 56840a74
+910 = d83d78e5
+911 = 816e3977
+912 = 0954dd21
+913 = 76717281
+914 = 15ec3b02
+915 = f6213c6b
+916 = 2ffc891b
+917 = 5f500fe7
+918 = 00665031
+919 = 17cf1adf
+920 = 81a53216
+921 = 07236ebe
+922 = 3f3aee1b
+923 = 6a306877
+924 = 2bd794e9
+925 = 57f3028a
+926 = 09c07528
+927 = 5993d702
+928 = 6676e882
+929 = 4e74d711
+930 = 94699912
+931 = 298d7e3f
+932 = a9502686
+933 = 704265ac
+934 = b6cfc029
+934 sfx.play("ui_tap", {"volume":0.6})
+935 pipeline.setCrop({"h":1,"w":1,"x":0,"y":0})
+935 hud.update({"timerMs":108176,"zoom":1})
+935 = bc945255
+936 = d6d6912e
+937 = ededce46
+938 = c0bcdd52
+939 = e223f21a
+940 hud.update({"timerMs":108096,"undoName":"Anna"})
+940 = 90c18b25
+941 = 40f7efc6
+942 = 44c6a50c
+943 = 674fed86
+944 = 13f57c03
+945 = 26288951
+946 = 1409ba69
+947 = 85753ed4
+948 = eff90b6d
+949 = 1de8c92a
+950 = 4fab6072
+951 = c1746508
+952 = 12bfe9f8
+953 = 1d7aaa76
+954 = 5f2965dd
+955 = 3bfa86b5
+956 = 047a534b
+957 = 9843cb4a
+958 = 4e667e66
+959 = 733ba31e
+960 = b322e169
+961 = 2d828d28
+962 = 4d5a2384
+963 = 20c3dc59
+964 = 49278db4
+965 = 1733e4a1
+966 hud.update({"timerMs":107680,"undoName":null})
+966 = 7622bcd2
+967 = 38284f4c
+968 = 96fbe1ee
+969 = ee18c231
+970 = 6439d479
+971 = a8381eed
+972 = 04549b08
+973 = 633459dd
+974 = 9a06766b
+975 = 948bfa6b
+976 = d7a409c6
+977 = 0f79c4b6
+978 = 2881ca8b
+979 = 29be0a46
+980 = 6a28bdc3
+981 = 5dda1014
+982 = 0af055a7
+983 = 89d1ec5b
+984 = 2892aff5
+985 = 592f546c
+986 = 3412f58c
+987 = f709381e
+988 = 85d43929
+989 = ee8f3a49
+990 = 74837fef
+991 = a71101b2
+992 = 8d5d1eaa
+993 = fb412faa
+994 = 32691433
+995 = 72742de5
+996 hud.update({"confirmName":"Bo","timerMs":107200})
+996 = 8c0dc094
+997 = 80ec163e
+998 = d860c4ef
+999 = 4a1f43a0
+1000 = f060af1c
+1001 = 121f526a
+1002 = d782b1c3
+1003 = d0e31283
+1004 = 5dcc6464
+1005 = d60d743f
+1006 = 4551e9f6
+1007 = 6af708e1
+1008 = e70c36f6
+1009 = afe2084e
+1010 = b3dd7fc4
+1011 = 4709b99d
+1012 = f9347e49
+1013 = 3c604a2e
+1014 = 40746fbc
+1015 = 96d5811c
+1016 = 1999b4cf
+1017 = 8358b1bb
+1018 = 158fcaf5
+1019 = 19b1973a
+1020 = deefc02f
+1021 hud.update({"confirmReady":true,"timerMs":106800})
+1021 = 3a9db5cc
+1022 = 95b76b53
+1023 = d2585c0d
+1024 = 55c5d68f
+1025 = 2bf9f3e8
+1026 = 2ef6c558
+1027 = de1bc56c
+1028 = 9a374c6c
+1029 = ddaf544f
+1030 = 76f0e283
+1031 = 36a1aebd
+1032 = 7a5bcc36
+1033 = 8973120d
+1034 = 3904f4b1
+1035 = 517815de
+1036 = 4d001914
+1037 = 95f479d0
+1038 = efd1d7b9
+1039 = d750df01
+1040 = ff0d70d1
+1040 sfx.play("ui_tap", undefined)
+1040 haptics.pulse("tap")
+1041 hud.update({"confirmName":null,"confirmReady":false,"timerMs":106480,"undoName":"Bo"})
+1041 = 99e30ab0
+1042 = 5889eea3
+1043 = 8252f0f2
+1044 = ab6f622c
+1045 = ff52c67c
+1046 = 580cd68e
+1047 = e147e8cd
+1048 = 3780a1df
+1049 = d77ba33d
+1050 = e450a301
+1051 = f40be153
+1052 = 489a4243
+1053 = e3532dc5
+1054 = c6288245
+1055 = 2723dbe1
+1056 = 67e3b182
+1057 = 436973ab
+1058 = b4d337f4
+1059 = 1454dbcd
+1060 = de1af378
+1061 = b678c7f6
+1062 = 9074f8a7
+1063 = 31e4f9e6
+1064 = 1b870d32
+1065 = 571e238e
+1066 = 1e4b811e
+1067 = 299b214a
+1068 hud.update({"timerMs":106048,"undoName":null})
+1068 = 0eb9bd0b
+1069 = 7a6356a3
+1070 = dde4f251
+1071 = 37389ac1
+1072 = 32c3c22c
+1073 = 07cc36e3
+1074 = 51bba5ca
+1075 = b3abb121
+1076 = b6432923
+1077 = dedf7fb6
+1078 = f93a616f
+1079 = a00ca454
+1080 = 4ab029bc
+1081 = 63acddde
+1082 = 17f08a27
+1083 = e4f623a1
+1084 = f9d3a8e2
+1085 = 093b8fbc
+1086 = 3b4a7f5b
+1087 = c0560e33
+1088 = 05981093
+1089 = 583b95ae
+1090 = 1e7827c2
+1091 = 72781681
+1092 = 0fb9610f
+1093 = 2e536401
+1094 = a8e1ef96
+1095 = 7287512a
+1096 = 3a4d10d6
+1097 = 62564417
+1098 = 9b16619f
+1099 = 756ad0be
+1100 = 8701d7a8
+1101 = a5c58c7e
+1102 = d704db6e
+1103 = 627c419c
+1104 = 47475d21
+1105 = 335ddad9
+1106 = 79f6f2e7
+1107 = eea87f9a
+1108 = 677eec88
+1109 = 17ca6470
+1110 = f769b959
+1111 = eeb130b3
+1112 = 5037783b
+1113 = 8e2315e2
+1114 = 317fba21
+1115 = 07d97212
+1116 = 32b31f35
+1117 = e2d03794
+1118 = fcd0f1df
+1119 = ecd5e082
+1120 = 8db83b8a
+1121 = 5a37a284
+1122 = 54e9461a
+1123 = a6cebd99
+1124 = 08c7ed16
+1125 = 7ea9ab9a
+1126 = 15de15af
+1127 = 0380c6c7
+1128 = 39827c05
+1129 = aca161e8
+1130 = ec189a59
+1131 = fb78d13b
+1132 = 60c45f92
+1133 = 28b31297
+1134 = 1b81fa82
+1135 = 6899f03b
+1136 = 01b83be9
+1137 = 6148ad5b
+1138 = bfa7dec1
+1139 = bdc1b0a0
+1140 = e84077c4
+1141 = adda1088
+1142 = 8eae9fbc
+--- both have a name: {"alive":true,"ammo":30,"bonus":null,"bonuses":true,"connection":"open","countdown":null,"crosshair":"enemy","deaths":0,"delegate":"CPU","detections":190,"drawn":2,"drones":[],"errorKind":null,"firingAllowed":true,"focal":625.6,"fov":68,"frames":1142,"heading":{"az":94.5,"el":0},"hitsConfirmed":5,"inWorker":true,"inferenceMs":20,"inputBlocked":false,"kills":1,"lastShotSeq":14,"magazine":30,"mode":"online","motionState":"active","movement":{"received":0,"sent":30},"myHealth":100,"myId":"p1","overlay":null,"pendingShots":9,"phase":"playing","place":"public","practice":null,"practiceMotion":null,"prompt":null,"reloading":false,"renderErrors":0,"rewards":{"bonusClaims":0,"bonusPoints":0,"shield":null,"special":null,"weaponSpecial":null},"screen":{"h":390,"w":844},"shotsFired":14,"switching":false,"targets":[{"aimed":false,"alive":true,"confidence":1,"headTop":{"x":675,"y":67.9},"health":100,"maxHealth":100,"name":"Bo","origin":{"x":675,"y":147.5},"playerId":"p3","protected":false,"relation":"enemy","shield":false,"special":null,"trackId":1},{"aimed":true,"alive":true,"confidence":1,"headTop":{"x":421.8,"y":67.9},"health":100,"maxHealth":100,"name":"Anna","origin":{"x":421.8,"y":147.5},"playerId":"p2","protected":false,"relation":"enemy","shield":false,"special":null,"trackId":2}],"tracks":[{"aimed":false,"confidence":1,"id":1,"playerId":"p3","x":675,"y":147.5},{"aimed":true,"confidence":1,"id":2,"playerId":"p2","x":421.8,"y":147.5}],"undo":null,"visionFps":10,"weapon":"rifle","zoom":1}
+1142 fx.remoteFire(2, "#FF4D8D")
+1142 fx.damageTaken(20, "#FF4D8D")
+1142 hud.addHitNotice("Anna", "#FF4D8D", 20, 19272, 0)
+1142 sfx.play("hurt", undefined)
+1142 haptics.pulse("hurt")
+1142 sfx.play("remote_shot", {"volume":0.8})
+1142 fx.remoteFire(1, "#FFD24D")
+1142 fx.damageTaken(25, "#FFD24D")
+1142 hud.addHitNotice("Bo", "#FFD24D", 25, 19272, 0)
+1142 sfx.play("hurt", undefined)
+1142 haptics.pulse("hurt")
+1142 sfx.play("remote_shot", {"volume":0.8})
+1143 hud.update({"health":75,"timerMs":104848})
+1143 = bdc928a2
+1144 = 3cfadd78
+1145 = e32451f7
+1146 = 4f483c76
+1147 = 8b6ab13b
+1148 = 6aa8036b
+1148 fx.remoteFire(2, "#FF4D8D")
+1148 fx.remoteImpact(1, {"u":0.2,"v":0.5}, "torso", "#FF4D8D", false)
+1148 sfx.play("remote_shot", {"volume":0.8})
+1148 fx.remoteFire(1, "#FFD24D")
+1148 fx.shieldHit(2, {"u":0.2,"v":0.5}, 20, true)
+1148 sfx.play("remote_shot", {"volume":0.8})
+1148 fx.remoteFire(2, "#FF4D8D")
+1148 fx.remoteImpact(1, {"u":0.2,"v":0.5}, "torso", "#FF4D8D", true)
+1148 sfx.play("remote_shot", {"volume":0.8})
+1148 hud.addKill({"headshot":false,"involvesMe":false,"killer":{"color":"#FF4D8D","name":"Anna"},"victim":{"color":"#FFD24D","name":"Bo"},"weapon":"rifle"}, 19368)
+1148 fx.remoteFire(2, "#FF4D8D")
+1148 sfx.play("remote_shot", {"volume":0.8})
+1148 fx.remoteFire(2, "#FF4D8D")
+1148 fx.shieldTaken(20)
+1148 hud.addHitNotice("Anna", "#FF4D8D", 0, 19368, 20)
+1148 sfx.play("shield_hit", undefined)
+1148 haptics.pulse("shield")
+1148 sfx.play("remote_shot", {"volume":0.8})
+1148 fx.remoteFire(2, "#FF4D8D")
+1148 fx.damageTaken(3, "#FF4D8D")
+1148 fx.shieldTaken(30)
+1148 hud.addHitNotice("Anna", "#FF4D8D", 3, 19368, 30)
+1148 sfx.play("hurt", undefined)
+1148 haptics.pulse("hurt")
+1148 sfx.play("remote_shot", {"volume":0.8})
+1149 sfx.setHeartbeat(0.833333)
+1149 hud.update({"health":15,"timerMs":104752})
+1149 = a017d125
+1150 = 17b99c4b
+1151 = 3f4e6dae
+1152 = f164885c
+1153 = edb38b8f
+1154 = 9c8be122
+1155 = bb249502
+1156 = 47d7795a
+1157 = 1c8b9425
+1158 = cf22adce
+1159 = 7199bf8a
+1160 = 037d0f2b
+1161 = 728ed251
+1162 = 6240150b
+1163 = f78ad8d5
+1164 = 261a866b
+1165 = 5f7d4a71
+1166 = 97ee67c7
+1167 = c247c9ff
+1168 = 647a5d83
+1169 = f73d62f2
+1170 = ab714ed4
+1171 = fe115e05
+1172 = 6bd3712a
+1173 = bac8386d
+--- low health: {"alive":true,"ammo":30,"bonus":null,"bonuses":true,"connection":"open","countdown":null,"crosshair":"enemy","deaths":0,"delegate":"CPU","detections":195,"drawn":2,"drones":[],"errorKind":null,"firingAllowed":true,"focal":625.6,"fov":68,"frames":1173,"heading":{"az":94.5,"el":0},"hitsConfirmed":5,"inWorker":true,"inferenceMs":20,"inputBlocked":false,"kills":1,"lastShotSeq":14,"magazine":30,"mode":"online","motionState":"active","movement":{"received":0,"sent":30},"myHealth":15,"myId":"p1","overlay":null,"pendingShots":9,"phase":"playing","place":"public","practice":null,"practiceMotion":null,"prompt":null,"reloading":false,"renderErrors":0,"rewards":{"bonusClaims":0,"bonusPoints":0,"shield":null,"special":null,"weaponSpecial":null},"screen":{"h":390,"w":844},"shotsFired":14,"switching":false,"targets":[{"aimed":false,"alive":false,"confidence":1,"headTop":{"x":675.2,"y":67.9},"health":0,"maxHealth":100,"name":"Bo","origin":{"x":675.2,"y":147.5},"playerId":"p3","protected":false,"relation":"enemy","shield":false,"special":null,"trackId":1},{"aimed":true,"alive":true,"confidence":1,"headTop":{"x":422,"y":67.9},"health":100,"maxHealth":100,"name":"Anna","origin":{"x":422,"y":147.5},"playerId":"p2","protected":false,"relation":"enemy","shield":false,"special":null,"trackId":2}],"tracks":[{"aimed":false,"confidence":1,"id":1,"playerId":"p3","x":675.2,"y":147.5},{"aimed":true,"confidence":1,"id":2,"playerId":"p2","x":422,"y":147.5}],"undo":null,"visionFps":10,"weapon":"rifle","zoom":1}
+1173 send({"hit":{"anchor":{"u":0.000167,"v":0.511364},"targetId":"p2","zone":"torso"},"seq":15,"t":"shot","weapon":"rifle"})
+1173 fx.fire("rifle", {"x":422,"y":195}, {"anchor":{"u":0.000167,"v":0.511364},"trackId":2,"zone":"torso"}, "#00E5FF")
+1173 sfx.play("shot_rifle", undefined)
+1173 haptics.pulse("shot")
+1174 hud.update({"ammo":29,"timerMs":104352})
+1174 = 57e8f31d
+1175 = 15223bab
+1176 = 26108b92
+1177 = fbdc601c
+1178 = d2460d4c
+1179 = 6e1a5d5a
+1179 fx.remoteFire(2, "#FF4D8D")
+1179 fx.damageTaken(15, "#FF4D8D")
+1179 hud.addHitNotice("Anna", "#FF4D8D", 15, 19864, 0)
+1179 sfx.play("death", undefined)
+1179 haptics.pulse("death")
+1179 fx.death()
+1179 sfx.play("remote_shot", {"volume":0.8})
+1179 hud.addKill({"headshot":false,"involvesMe":true,"killer":{"color":"#FF4D8D","name":"Anna"},"victim":{"color":"#00E5FF","name":"YOU"},"weapon":"rifle"}, 19864)
+1180 sfx.setHeartbeat(0)
+1180 hud.update({"alive":false,"deaths":1,"fireState":"dead","health":0,"timerMs":104256})
+1180 = 8bbe0ed0
+1181 = 500587e8
+1182 = 44feaaae
+1183 = 133e0e96
+1184 = 975621c0
+1185 = 0eb78511
+1186 = 00579289
+1187 = f4dac5b5
+1188 = 7ed0c5b3
+1189 = cb2854ef
+1190 = 919d80af
+1191 = f59f4869
+1192 = dc5e76f4
+1193 = 58dc71be
+1194 = b51096a1
+1195 = 492f04ca
+1196 = aca5a207
+1197 = c5e1f6d8
+1198 = 65e26485
+1199 = 8d21858e
+1200 = 17346edb
+1201 = 56941773
+1202 = 7499aa3c
+1203 = 07d0d093
+1204 = c9988de9
+1205 = bed209b9
+1206 = 2c3abb60
+1207 = 921fcbc1
+1208 = 091fab0d
+1209 = 340080b6
+1210 = f53da323
+1211 = 1093b3d2
+1212 = b0cf4eb0
+1213 = b55ad070
+1214 = 6e30e8ee
+1215 = b0ee6899
+1216 = 769062b2
+1217 = 879f0415
+1218 = 1b862060
+1219 = 883c1126
+--- I am out: {"alive":false,"ammo":29,"bonus":null,"bonuses":true,"connection":"open","countdown":null,"crosshair":"idle","deaths":1,"delegate":"CPU","detections":203,"drawn":2,"drones":[],"errorKind":null,"firingAllowed":false,"focal":625.6,"fov":68,"frames":1219,"heading":{"az":94.5,"el":0},"hitsConfirmed":5,"inWorker":true,"inferenceMs":20,"inputBlocked":false,"kills":1,"lastShotSeq":15,"magazine":30,"mode":"online","motionState":"active","movement":{"received":0,"sent":30},"myHealth":0,"myId":"p1","overlay":null,"pendingShots":10,"phase":"playing","place":"public","practice":null,"practiceMotion":null,"prompt":null,"reloading":false,"renderErrors":0,"rewards":{"bonusClaims":0,"bonusPoints":0,"shield":null,"special":null,"weaponSpecial":null},"screen":{"h":390,"w":844},"shotsFired":15,"switching":false,"targets":[{"aimed":false,"alive":false,"confidence":1,"headTop":{"x":675.2,"y":67.9},"health":0,"maxHealth":100,"name":"Bo","origin":{"x":675.2,"y":147.5},"playerId":"p3","protected":false,"relation":"enemy","shield":false,"special":null,"trackId":1},{"aimed":true,"alive":true,"confidence":1,"headTop":{"x":422,"y":67.9},"health":100,"maxHealth":100,"name":"Anna","origin":{"x":422,"y":147.5},"playerId":"p2","protected":false,"relation":"enemy","shield":false,"special":null,"trackId":2}],"tracks":[{"aimed":false,"confidence":1,"id":1,"playerId":"p3","x":675.2,"y":147.5},{"aimed":true,"confidence":1,"id":2,"playerId":"p2","x":422,"y":147.5}],"undo":null,"visionFps":10,"weapon":"rifle","zoom":1}
+1219 fx.respawn()
+1219 sfx.play("respawn", undefined)
+1220 hud.update({"alive":true,"ammo":30,"fireState":"ready","health":100,"protectedMs":1484,"timerMs":103616})
+1220 = 4f1769d7
+1221 = 3e054cd6
+1222 = e330c6b5
+1223 = e0c4c3ba
+1224 = 5808789f
+1225 = fd1dbc7c
+1226 = 0d14a3a9
+1227 hud.update({"protectedMs":1372,"timerMs":103504})
+1227 = 98312c86
+1228 = 3cbcc0d8
+1229 = 74984f75
+1230 = 66136d8b
+1231 = a90aef6b
+1232 = 78573196
+1233 = b9d6c0a5
+1234 hud.update({"protectedMs":1260,"timerMs":103392})
+1234 = 1b7df6de
+1235 = d90b42a8
+1236 = d04e11c0
+1237 = 0422d43a
+1238 = 2c16ff12
+1239 = a8327da6
+1240 = c161a9cc
+1241 hud.update({"protectedMs":1148,"timerMs":103280})
+1241 = 2ccd35a1
+1242 = 2302ddce
+1243 = 85318874
+1244 = e99c8ea1
+1245 = 5ad8727c
+1246 = 7335374a
+1247 = 7136502d
+1248 hud.update({"protectedMs":1036,"timerMs":103168})
+1248 = 9690967f
+1249 = facfe43f
+1250 = 6d962d57
+1250 sfx.play("bonus_spawn", {"volume":0.8})
+1250 haptics.pulse("bonus")
+1251 hud.update({"protectedMs":988,"timerMs":103120})
+1251 = 277f0509
+1252 = 0c624d59
+1253 = 36354e9a
+1254 = 1c3c6e87
+1255 = 9e73a694
+1256 = f9304d26
+1257 = 731e90ec
+1258 hud.update({"protectedMs":876,"timerMs":103008})
+1258 = 21f6a9e7
+1259 = 78217e4c
+1260 = 5b91b3a5
+1261 = 715b1f4b
+1262 = d40f86c5
+1263 = 07f0a3e6
+1264 = ff53e954
+1265 hud.update({"protectedMs":764,"timerMs":102896})
+1265 = c10bb08c
+1265 send({"clockErr":7,"compass":"none","s":[[0,935,0,0,null],[60,915,0,0,null],[120,900,0,0,null],[180,880,0,0,null]],"screen":90,"t":"motion","t0":1021015})
+1266 = b6931f51
+1267 = 5c9e72c7
+1268 = ca2ef92a
+1269 = a9f33128
+1270 = 24e7dd09
+1271 = 92c64af6
+1272 hud.update({"bonusTimer":8,"protectedMs":652,"timerMs":102784})
+1272 = 635e6262
+1273 = babbe072
+1274 = 49a72165
+1275 = 326c31b2
+1276 = b9089b24
+1277 = ce4f9aa6
+1278 = bdc87faf
+1279 hud.update({"protectedMs":540,"timerMs":102672})
+1279 = 0e22432d
+1280 = 84ef699a
+1281 = c55b8bbb
+1281 send({"clockErr":7,"compass":"none","s":[[0,860,0,0,null],[60,840,0,0,null],[120,825,0,0,null],[180,805,0,0,null]],"screen":90,"t":"motion","t0":1021255})
+1282 = 35fd9999
+1283 = b09f5e5a
+1284 = 9e789e50
+1285 = 151ee57d
+1286 hud.update({"protectedMs":428,"timerMs":102560})
+1286 = 711c9908
+1287 = d746e18a
+1288 = 83ae7eda
+1289 = 88931367
+1290 = d85206d2
+1291 = ca12e9d9
+1292 = 0483c41e
+1293 hud.update({"protectedMs":316,"timerMs":102448})
+1293 = e1aeb4f1
+1294 = 23a6cf23
+1295 = fe48dcb6
+1296 = 17c8858d
+1296 send({"clockErr":7,"compass":"none","s":[[0,785,0,0,null],[60,765,0,0,null],[120,750,0,0,null],[180,730,0,0,null]],"screen":90,"t":"motion","t0":1021495})
+1297 = 6a7ef352
+1298 = 1f456667
+1299 = 3b111a65
+1300 hud.update({"protectedMs":204,"timerMs":102336})
+1300 = f488c008
+--- bonus target beside the view: {"alive":true,"ammo":30,"bonus":{"aimed":false,"hittable":true,"id":2,"onScreen":false,"state":"idle","world":true,"x":1180.8,"y":210.8},"bonuses":true,"connection":"open","countdown":null,"crosshair":"idle","deaths":1,"delegate":"CPU","detections":216,"drawn":1,"drones":[],"errorKind":null,"firingAllowed":true,"focal":625.6,"fov":68,"frames":1300,"heading":{"az":69.5,"el":0},"hitsConfirmed":5,"inWorker":true,"inferenceMs":20,"inputBlocked":false,"kills":1,"lastShotSeq":15,"magazine":30,"mode":"online","motionState":"active","movement":{"received":0,"sent":33},"myHealth":100,"myId":"p1","overlay":null,"pendingShots":10,"phase":"playing","place":"public","practice":null,"practiceMotion":null,"prompt":null,"reloading":false,"renderErrors":0,"rewards":{"bonusClaims":0,"bonusPoints":0,"shield":null,"special":null,"weaponSpecial":null},"screen":{"h":390,"w":844},"shotsFired":15,"switching":false,"targets":[{"aimed":false,"alive":false,"confidence":1,"headTop":{"x":717.3,"y":67.9},"health":0,"maxHealth":100,"name":"Bo","origin":{"x":717.3,"y":147.5},"playerId":"p3","protected":false,"relation":"enemy","shield":false,"special":null,"trackId":1}],"tracks":[{"aimed":false,"confidence":1,"id":1,"playerId":"p3","x":717.3,"y":147.5}],"undo":null,"visionFps":10,"weapon":"rifle","zoom":1}
+1301 = a3224bba
+1302 = d94e51e2
+1303 = 07ed914e
+1304 = 415e7be0
+1305 = a121cd82
+1306 = 3c21e862
+1307 hud.update({"bonusTimer":null,"protectedMs":92,"timerMs":102224})
+1307 = 11b6eeff
+1308 = 2bd6e990
+1309 = 5cb85275
+1310 = 997c77ce
+1311 = c4064af9
+1312 = 26c4e173
+1312 send({"clockErr":7,"compass":"none","s":[[0,710,0,0,null]],"screen":90,"t":"motion","t0":1021735})
+1313 = 0b0d3a37
+1314 hud.update({"protectedMs":0,"timerMs":102112})
+1314 = 05f323da
+1315 = 0655ea2e
+1316 = 73fd78c5
+1317 = a86a9131
+1318 = f3421c21
+1319 = bf10b5f8
+1320 = bc678e53
+1321 = a4419b13
+1322 = f9b3341b
+1323 = 30b2fb20
+1324 = 5b2c06c6
+1325 = 958b6818
+1326 = 299bc1fd
+1327 = c7dda745
+1328 = 1beb2bee
+1329 = aa43b5e5
+1330 = fe8238f5
+1331 = 9d408cc7
+1332 = 1047c9ac
+1333 = ac24f39e
+1334 = 92471716
+1335 = 8a43a900
+1336 = 8d015375
+1337 = 5ffd0e77
+1338 = acdd5d33
+1339 = b56306b1
+1340 = cd8a46b5
+1341 = 1dc84a8f
+1342 = 05df2a4c
+1343 = 870c809f
+1344 = e45f3c2c
+--- bonus target under the crosshair: {"alive":true,"ammo":30,"bonus":{"aimed":true,"hittable":true,"id":2,"onScreen":true,"state":"idle","world":false,"x":422,"y":195},"bonuses":true,"connection":"open","countdown":null,"crosshair":"bonus","deaths":1,"delegate":"CPU","detections":224,"drawn":1,"drones":[],"errorKind":null,"firingAllowed":true,"focal":625.6,"fov":68,"frames":1344,"heading":{"az":0,"el":0},"hitsConfirmed":5,"inWorker":true,"inferenceMs":20,"inputBlocked":false,"kills":1,"lastShotSeq":15,"magazine":30,"mode":"online","motionState":"unavailable","movement":{"received":0,"sent":34},"myHealth":100,"myId":"p1","overlay":null,"pendingShots":9,"phase":"playing","place":"public","practice":null,"practiceMotion":null,"prompt":null,"reloading":false,"renderErrors":0,"rewards":{"bonusClaims":0,"bonusPoints":0,"shield":null,"special":null,"weaponSpecial":null},"screen":{"h":390,"w":844},"shotsFired":15,"switching":false,"targets":[{"aimed":false,"alive":false,"confidence":1,"headTop":{"x":717.4,"y":67.9},"health":0,"maxHealth":100,"name":"Bo","origin":{"x":717.4,"y":147.5},"playerId":"p3","protected":false,"relation":"enemy","shield":false,"special":null,"trackId":1}],"tracks":[{"aimed":false,"confidence":1,"id":1,"playerId":"p3","x":717.4,"y":147.5}],"undo":null,"visionFps":10,"weapon":"rifle","zoom":1}
+1344 send({"bonus":2,"hit":null,"seq":16,"t":"shot","weapon":"rifle"})
+1344 fx.fire("rifle", {"x":422,"y":195}, null, "#00E5FF")
+1344 sfx.play("shot_rifle", undefined)
+1344 haptics.pulse("shot")
+1345 hud.update({"ammo":29,"timerMs":101616})
+1345 = ccf4695f
+1346 = b12d5ad9
+1347 = 51b76870
+1348 = 4d4e2194
+1349 = afab1b62
+1350 = ffa08eb8
+1351 = 410852a5
+1352 = 9f1f56f2
+1353 = db40da51
+1354 = c71ef78c
+1355 = a2475b07
+1356 = e1cb487e
+1357 = fef5bd35
+1358 = bc435cc7
+1359 = 8cc5a1fb
+1360 = b767a73f
+1361 = d52ea070
+1362 = b1777e3a
+1363 = d1ef1681
+1364 = 2d408d13
+1365 = d314dddb
+1366 = 1b14d215
+1367 = b5e90ffa
+1368 = 33d9580e
+1369 = c9afc986
+1370 = 91dca578
+1371 = f25e6fb3
+1372 = 1454a6fe
+1373 = c69ff23b
+1374 = 46209e4d
+1375 = d51c2003
+1376 = 0d598a43
+1377 = e6def288
+1378 = 71e2cbcf
+1379 = bca985d6
+1380 = 6d1349c9
+1381 = 75cb022d
+1382 = 89265f1d
+1383 = 043754ef
+1384 = 5b920b0e
+1385 = 06d78d63
+1386 = 4f7618d2
+1387 = f8573811
+1388 = 5437623d
+1389 = d3ea58d6
+1390 = f0b3d06a
+1391 = 3bfbc595
+1392 = 1c731830
+1393 = e2878eba
+1394 = f9f6bf0f
+1395 = f1c6ec59
+1396 = e50fadf8
+1396 send({"bonus":2,"hit":null,"seq":17,"t":"shot","weapon":"rifle"})
+1396 fx.fire("rifle", {"x":422,"y":195}, null, "#00E5FF")
+1396 sfx.play("shot_rifle", undefined)
+1396 haptics.pulse("shot")
+1397 hud.update({"ammo":28,"timerMs":100784})
+1397 = 3a706764
+1398 = 0dcecf53
+1398 fx.bonusClaimed(422, 195, 78)
+1398 hud.addRewardNotice("◆ NOVA CANNON · 4 s · +25", "reward", 23368)
+1398 sfx.play("bonus_claim", undefined)
+1398 haptics.pulse("bonus")
+1398 fx.switchWeapon("nova")
+1398 sfx.play("switch", undefined)
+1398 sfx.play("shot_nova", {"volume":0.35})
+1399 hud.update({"ammo":6,"bonusPoints":25,"fireState":"switching","magazine":6,"nextWeapon":"blaster","scopeZoom":2,"special":{"charges":6,"maxCharges":6,"msLeft":3984,"selected":true,"totalMs":15000,"weapon":"nova"},"timerMs":100752,"weapon":"nova"})
+1399 = 5b7b1bce
+1400 = 67f8299d
+1401 = a56a7cd9
+1402 = 82ed1ea3
+1403 = 443ebfb5
+1404 = 1fa39aa8
+1405 = 7e98cc8d
+1406 hud.update({"special":{"charges":6,"maxCharges":6,"msLeft":3872,"selected":true,"totalMs":15000,"weapon":"nova"},"timerMs":100640})
+1406 = 85083e5a
+1407 = c5c1e962
+1408 = 543ae89b
+1409 = 5136e75c
+1410 = b3c2c44a
+1411 = 1b2aee45
+1412 = 996cfb1d
+1413 hud.update({"special":{"charges":6,"maxCharges":6,"msLeft":3760,"selected":true,"totalMs":15000,"weapon":"nova"},"timerMs":100528})
+1413 = e08cb184
+1414 = ef69e982
+1415 = a30554d9
+1416 = 4f75016a
+1417 = e92d89ae
+1418 = 9ce946b9
+1419 = e3090b81
+1420 hud.update({"fireState":"ready","special":{"charges":6,"maxCharges":6,"msLeft":3648,"selected":true,"totalMs":15000,"weapon":"nova"},"timerMs":100416})
+1420 = 0dd3a90f
+1421 = 252371a3
+1422 = ae666332
+1423 = 63fd77d6
+1424 = 3465cd37
+1425 = 4e14ad0c
+1426 = 8ca650b8
+1427 hud.update({"special":{"charges":6,"maxCharges":6,"msLeft":3536,"selected":true,"totalMs":15000,"weapon":"nova"},"timerMs":100304})
+1427 = cb84ead4
+1428 = 6080f1cd
+1429 = a7cb1431
+--- nova: {"alive":true,"ammo":6,"bonus":null,"bonuses":true,"connection":"open","countdown":null,"crosshair":"idle","deaths":1,"delegate":"CPU","detections":238,"drawn":1,"drones":[],"errorKind":null,"firingAllowed":true,"focal":625.6,"fov":68,"frames":1429,"heading":{"az":0,"el":0},"hitsConfirmed":5,"inWorker":true,"inferenceMs":20,"inputBlocked":false,"kills":1,"lastShotSeq":17,"magazine":6,"mode":"online","motionState":"unavailable","movement":{"received":0,"sent":34},"myHealth":100,"myId":"p1","overlay":null,"pendingShots":3,"phase":"playing","place":"public","practice":null,"practiceMotion":null,"prompt":null,"reloading":false,"renderErrors":0,"rewards":{"bonusClaims":1,"bonusPoints":25,"shield":null,"special":{"charges":6,"until":1027368,"weapon":"nova"},"weaponSpecial":"nova"},"screen":{"h":390,"w":844},"shotsFired":17,"switching":false,"targets":[{"aimed":false,"alive":false,"confidence":1,"headTop":{"x":717.4,"y":67.9},"health":0,"maxHealth":100,"name":"Bo","origin":{"x":717.4,"y":147.5},"playerId":"p3","protected":false,"relation":"enemy","shield":false,"special":null,"trackId":1}],"tracks":[{"aimed":false,"confidence":1,"id":1,"playerId":"p3","x":717.4,"y":147.5}],"undo":null,"visionFps":10,"weapon":"nova","zoom":1}
+1430 = 9ec3f7c2
+1431 = 8d9e70c0
+1432 = 0bee7edb
+1433 = b995ac59
+1434 send({"hit":null,"seq":18,"t":"shot","weapon":"nova"})
+1434 fx.fire("nova", {"x":422,"y":195}, null, "#00E5FF")
+1434 sfx.play("shot_nova", undefined)
+1434 haptics.pulse("shot")
+1434 hud.update({"ammo":5,"special":{"charges":5,"maxCharges":6,"msLeft":3424,"selected":true,"totalMs":15000,"weapon":"nova"},"timerMs":100192})
+1434 = ced91d03
+1435 = adf2566d
+1436 = 5b092e3a
+1437 = 4b3c1b8e
+1438 = 6ef58066
+1439 = fac3609a
+1440 = 5c0896e0
+1441 hud.update({"special":{"charges":5,"maxCharges":6,"msLeft":3312,"selected":true,"totalMs":15000,"weapon":"nova"},"timerMs":100080})
+1441 = e19778bf
+1442 = 0e517777
+1443 = 9fb0c663
+1444 = 781dc22a
+1445 = 3911f6c2
+1446 = 4b09317d
+1447 = a69e5365
+1448 hud.update({"special":{"charges":5,"maxCharges":6,"msLeft":3200,"selected":true,"totalMs":15000,"weapon":"nova"},"timerMs":99968})
+1448 = 6fd747c8
+1449 = 8964bee0
+1450 = 80b89b2b
+1451 = fb30f103
+1452 = 78d5d96e
+1453 = 164b6938
+1454 = e6091cc4
+1455 hud.update({"special":{"charges":5,"maxCharges":6,"msLeft":3088,"selected":true,"totalMs":15000,"weapon":"nova"},"timerMs":99856})
+1455 = 0da99dd3
+1456 = 9f3315f7
+1457 = bb483f2e
+1458 = 57d18b51
+1459 = 02a10769
+1460 = f82dee15
+1461 = b8a45624
+1462 hud.update({"special":{"charges":5,"maxCharges":6,"msLeft":2976,"selected":true,"totalMs":15000,"weapon":"nova"},"timerMs":99744})
+1462 = c73b080a
+1463 = 72a87c1c
+1464 = 6ffb272e
+1465 = a5b4e178
+1466 = ca6b6bdd
+1467 = 8b71b473
+1468 = 843ce654
+1469 hud.update({"special":{"charges":5,"maxCharges":6,"msLeft":2864,"selected":true,"totalMs":15000,"weapon":"nova"},"timerMs":99632})
+1469 = 8b6db81a
+1470 = fc8b24f6
+1471 = 4b47537b
+1472 = 61660d65
+1473 = 303a5532
+1474 = 565bbc90
+1475 = f8d16d0f
+1475 send({"hit":null,"seq":19,"t":"shot","weapon":"nova"})
+1475 fx.fire("nova", {"x":422,"y":195}, null, "#00E5FF")
+1475 sfx.play("shot_nova", undefined)
+1475 haptics.pulse("shot")
+1476 hud.update({"ammo":4,"special":{"charges":4,"maxCharges":6,"msLeft":2752,"selected":true,"totalMs":15000,"weapon":"nova"},"timerMs":99520})
+1476 = 219425e7
+1477 = afd7f27c
+1478 = 31749501
+1479 = aaeb3d7b
+1480 = f4c4b835
+1481 = 8feb9866
+1482 = c6d07bf8
+1483 hud.update({"special":{"charges":4,"maxCharges":6,"msLeft":2640,"selected":true,"totalMs":15000,"weapon":"nova"},"timerMs":99408})
+1483 = f7b0cf82
+1484 = 7d5aac1b
+1485 = 8420d5e9
+1486 = b207edf6
+1487 = 45daea80
+1488 = 00b9af0e
+1489 = 6c6ae73c
+1490 hud.update({"special":{"charges":4,"maxCharges":6,"msLeft":2528,"selected":true,"totalMs":15000,"weapon":"nova"},"timerMs":99296})
+1490 = 82c21ed8
+1491 = ebcd05b1
+1492 = d07e2033
+1493 = 00425cf6
+1494 = bd15ba65
+1495 = 83d6a41f
+1496 = 64e66e98
+1497 hud.update({"special":{"charges":4,"maxCharges":6,"msLeft":2416,"selected":true,"totalMs":15000,"weapon":"nova"},"timerMs":99184})
+1497 = 1ef255ac
+1498 = ee387713
+1499 = 6543361d
+1500 = 9f96ec62
+1501 = 5896779d
+1502 = 952b282f
+1503 = c4db0fc6
+1504 hud.update({"special":{"charges":4,"maxCharges":6,"msLeft":2304,"selected":true,"totalMs":15000,"weapon":"nova"},"timerMs":99072})
+1504 = 170cf1c7
+1505 = 90dcb77a
+1506 = 804bc7b5
+1507 = 20b36366
+1508 = 097de697
+1509 = b98843b1
+1510 = 9bd62103
+1511 hud.update({"special":{"charges":4,"maxCharges":6,"msLeft":2192,"selected":true,"totalMs":15000,"weapon":"nova"},"timerMs":98960})
+1511 = 591b39bf
+1512 = 23e98ade
+1513 = a820da0c
+1514 = 4d04e28e
+1515 = 6b53c920
+1516 = 86e63cd7
+1517 = b9c36e9d
+1518 hud.update({"special":{"charges":4,"maxCharges":6,"msLeft":2080,"selected":true,"totalMs":15000,"weapon":"nova"},"timerMs":98848})
+1518 = 55095e6b
+1519 = 5375c45f
+1520 = 9377cb7d
+1521 = 1e37b596
+1522 = 108b99d8
+1523 = 8e100731
+1524 = e743bce7
+1525 hud.update({"special":{"charges":4,"maxCharges":6,"msLeft":1968,"selected":true,"totalMs":15000,"weapon":"nova"},"timerMs":98736})
+1525 = de5fec17
+1526 = 0ba229e9
+1527 = 9bf8d4f3
+1528 = 3b2f88c2
+1529 = 77ac51b8
+1530 = 2711795e
+1531 = 16cde291
+1532 hud.update({"special":{"charges":4,"maxCharges":6,"msLeft":1856,"selected":true,"totalMs":15000,"weapon":"nova"},"timerMs":98624})
+1532 = cdbd0923
+1533 = 3617916b
+1534 = 6062e265
+1535 = 77244d7f
+1536 = f7cb882c
+1537 = 82de9df2
+1538 = d78f8990
+1539 hud.update({"special":{"charges":4,"maxCharges":6,"msLeft":1744,"selected":true,"totalMs":15000,"weapon":"nova"},"timerMs":98512})
+1539 = 669716cb
+1540 = 668e270c
+1541 = 1573109b
+1542 = a078f239
+1543 = bc1e7f78
+1544 = 6c6efadb
+1545 = 4c7d5431
+1546 hud.update({"special":{"charges":4,"maxCharges":6,"msLeft":1632,"selected":true,"totalMs":15000,"weapon":"nova"},"timerMs":98400})
+1546 = 20202fcf
+1547 = 3bdc5644
+1548 = 51e5187d
+1549 = 95cb18d3
+1550 = a0652e8a
+1551 = 77768045
+1552 = 0816d037
+1553 hud.update({"special":{"charges":4,"maxCharges":6,"msLeft":1520,"selected":true,"totalMs":15000,"weapon":"nova"},"timerMs":98288})
+1553 = 6476b68f
+1554 = c7bb1e0c
+1555 = 12abbff2
+1556 = df7b962d
+1557 = 5e8cfeae
+1558 = fa8dde4f
+1559 = b0ef1299
+1560 hud.update({"special":{"charges":4,"maxCharges":6,"msLeft":1408,"selected":true,"totalMs":15000,"weapon":"nova"},"timerMs":98176})
+1560 = 57699499
+1561 = 8d78e500
+1562 = efd33876
+1563 = cbc7bf95
+1564 = 488acdff
+1565 = 3cac77d9
+1566 = b9a340ea
+1567 hud.update({"special":{"charges":4,"maxCharges":6,"msLeft":1296,"selected":true,"totalMs":15000,"weapon":"nova"},"timerMs":98064})
+1567 = 79faa05b
+1568 = 03a2d9cd
+1569 = f1c7d22a
+1570 = 6fd8e1a8
+1571 = f19fd03f
+1572 = dc918b09
+1573 = ca1e6764
+1574 hud.update({"special":{"charges":4,"maxCharges":6,"msLeft":1184,"selected":true,"totalMs":15000,"weapon":"nova"},"timerMs":97952})
+1574 = 9d3dc9a7
+1575 = a8257c87
+1576 = 6e6d2094
+1577 = b0e5193e
+1578 = 0031b203
+1579 = 277e5ae9
+1580 = 6ac767cf
+1581 hud.update({"special":{"charges":4,"maxCharges":6,"msLeft":1072,"selected":true,"totalMs":15000,"weapon":"nova"},"timerMs":97840})
+1581 = 1a9d7e37
+1582 = b9be4913
+1583 = c9713a8e
+1584 = 2c67cad8
+1585 = 037d7dda
+1586 = 3fbf5c15
+1587 = e6d9911b
+1588 hud.update({"special":{"charges":4,"maxCharges":6,"msLeft":960,"selected":true,"totalMs":15000,"weapon":"nova"},"timerMs":97728})
+1588 = 5b6d974d
+1589 = 47975553
+1590 = b890594d
+1591 = 6574b066
+1592 = 9dbcc7dc
+1593 = c63ccb39
+1594 = 018c919e
+1595 hud.update({"special":{"charges":4,"maxCharges":6,"msLeft":848,"selected":true,"totalMs":15000,"weapon":"nova"},"timerMs":97616})
+1595 = 9ed980eb
+1596 = 9a240513
+1597 = 012af0ed
+1598 = 6deabbf8
+1599 = c6719526
+1600 = ea8b3723
+1601 = b8606c78
+1602 hud.update({"special":{"charges":4,"maxCharges":6,"msLeft":736,"selected":true,"totalMs":15000,"weapon":"nova"},"timerMs":97504})
+1602 = bcaa9d27
+1603 = e88337b7
+1604 = 9c27f8b5
+1605 = 570c6f1b
+1606 = 7d9d2d50
+1607 = 0672824f
+1608 = 38c14bfa
+1609 hud.update({"special":{"charges":4,"maxCharges":6,"msLeft":624,"selected":true,"totalMs":15000,"weapon":"nova"},"timerMs":97392})
+1609 = 2f8419ff
+1610 = 4c9033be
+1611 = f1618af1
+1612 = 43d09707
+1613 = 49ca6bbd
+1614 = c8e8f3b7
+1615 = 45bee371
+1616 hud.update({"special":{"charges":4,"maxCharges":6,"msLeft":512,"selected":true,"totalMs":15000,"weapon":"nova"},"timerMs":97280})
+1616 = 1b7e638b
+1617 = 5e02e950
+1618 = 3121fe85
+1619 = b2901fe2
+1620 = 1d2005a0
+1621 = 38b27957
+1622 = b44bd001
+1623 hud.update({"special":{"charges":4,"maxCharges":6,"msLeft":400,"selected":true,"totalMs":15000,"weapon":"nova"},"timerMs":97168})
+1623 = ef4fbe8b
+1624 = 3297270a
+1625 = 9ce2b06c
+1626 = 07a97afb
+1627 = c9ddde99
+1628 = 09ef6df0
+1629 = 8b18bd3a
+1630 hud.update({"special":{"charges":4,"maxCharges":6,"msLeft":288,"selected":true,"totalMs":15000,"weapon":"nova"},"timerMs":97056})
+1630 = 9336cbdf
+1631 = 608a4873
+1632 = 1da2f924
+1633 = c812c2dd
+1634 = 4d792a3b
+1635 = 4f56f291
+1636 = c87d4562
+1637 hud.update({"special":{"charges":4,"maxCharges":6,"msLeft":176,"selected":true,"totalMs":15000,"weapon":"nova"},"timerMs":96944})
+1637 = 59e5cbef
+1638 = dfd33d22
+1639 = a32d8018
+1640 = e17c2c36
+1641 = 5eed0549
+1642 = f4115653
+1643 = 29f5ee7a
+1644 hud.update({"special":{"charges":4,"maxCharges":6,"msLeft":64,"selected":true,"totalMs":15000,"weapon":"nova"},"timerMs":96832})
+1644 = 37e82571
+1645 = 40b157c7
+1646 = 2c72f2d4
+1647 = 447b9dc2
+1648 sfx.play("reward_end", {"volume":0.7})
+1648 fx.switchWeapon("rifle")
+1648 sfx.play("switch", undefined)
+1648 hud.update({"ammo":28,"fireState":"switching","magazine":30,"nextWeapon":"rail","scopeZoom":1.8,"special":null,"timerMs":96768,"weapon":"rifle"})
+1648 = 554dbed4
+1649 = 41fca019
+1650 = 6fdafa66
+1651 = a42bd603
+1652 = 094ba543
+1653 = 6843b982
+1654 = 241c5804
+1655 = 7869688a
+1656 = 5a121ca8
+1657 = ceb32306
+1658 = 04fb1dd0
+1659 = f99d6829
+1660 = a3843570
+1661 = 6a0537e7
+1662 = a1564cf3
+1663 = f2178318
+1664 = 8dd0dbd1
+1665 = cd113abc
+1666 = 2c6bcd3a
+1667 = 8ff7f583
+1668 = 4e16a897
+1669 = 8b863200
+1670 hud.update({"fireState":"ready","timerMs":96416})
+1670 = 39767597
+1671 = 5b3af13e
+1672 = 060d95a0
+1673 = 5c0bf689
+1674 = c768697f
+1675 = 031811d6
+1676 = 3c4c01e9
+1677 = fbe659a3
+1678 = 6bd960c2
+1679 = a85629b8
+1680 = 57bb515e
+1681 = 4777ba91
+1682 = 59d6401a
+1683 = 66c1696b
+1684 = 14a98bc0
+1685 = a7ce257f
+1686 = 2875602c
+1687 = b38875f2
+1688 = 8a8af62d
+1689 = 3df5c467
+1690 = 859c76e1
+1691 = 79dc7974
+1692 = c490a880
+1693 = b04ad3f5
+1694 = 971dc752
+1695 = 199ffad0
+1696 = 53cb0107
+1697 = 015bf4f1
+1698 = 0aa36d2a
+1699 = 48bbb5fa
+1700 = dcd748af
+1701 = 36c3649c
+1702 = 3cb73526
+1703 = 3d84ed1b
+1704 = 4bd1a571
+1705 = eeda2f78
+1706 = 571c8874
+1707 = 99ca0efb
+1708 = c4e90486
+1709 = 2fdc6be0
+1710 = 4871e522
+1711 = e63bba5d
+1712 = 3a38d436
+1713 = 3d00fe99
+1714 = 4ca4adbb
+1715 = 1d9ca155
+1716 = 13e9c80e
+1717 = 1cce7ca4
+1718 = c72f29e1
+1719 = 7490ba30
+1720 = 9c0e33ec
+1721 = 06d4fe7b
+1722 = 914d5ff5
+1723 = 091af170
+1724 = 1487807e
+1725 = 8e483c2b
+1726 = b1b5ab96
+1727 = 27c6fa92
+1727 sfx.play("bonus_spawn", {"volume":0.8})
+1727 haptics.pulse("bonus")
+1728 = e0a06a74
+1729 = cd8ae795
+1730 = ebdb4971
+1731 = edcb8447
+1732 = 8ed4b0c9
+1733 = a309669e
+1734 = bd8eabe0
+1735 = 7c99020b
+1736 = 9b8c01f3
+1737 = 98324a5c
+1738 = c9c46f44
+1739 = 12ef2ec9
+1740 = e443e02a
+1741 = ebaaf0b1
+1742 = f911bc95
+1743 = 9d71da14
+1744 = 2ace0f97
+1745 = 6ab9a6ed
+1746 = 5a35c466
+1747 = 00df5b17
+1748 = 0e4a915a
+1749 = 7f0d01cd
+1750 = 2914146f
+1751 = ffc86c70
+1752 = 8df886cf
+1753 = 9e390b76
+1754 = c064a333
+1755 = 11e644c6
+1756 = 66482bb6
+1757 = 6d14baec
+1758 = d1bd23c2
+1759 = 30d5029d
+1760 = 474b5d6c
+1761 = e98f51d2
+1762 = 472f9274
+1763 = 0344bace
+1764 = 5bd42916
+1765 = adbad088
+1766 = 445a0819
+1767 = f9e4d60e
+1768 = d091d63c
+1769 = b857fba5
+1770 = ac1c7d81
+1771 = c58cbdaf
+1771 fx.bonusClaimed(422, 195, 78)
+1771 hud.addRewardNotice("◆ SHIELD · 5 s · +25", "shield", 29336)
+1771 sfx.play("bonus_claim", undefined)
+1771 haptics.pulse("bonus")
+1771 sfx.play("shield_up", undefined)
+1772 hud.update({"bonusPoints":50,"shield":{"hp":50,"max":50,"msLeft":4984},"timerMs":94784})
+1772 = ba63943a
+1773 = c2118fca
+1774 = d4a1072f
+1775 = cbedcd80
+1776 = 3eb76b6c
+1777 = 3bfd3ab2
+1778 = 39dff9ae
+1779 hud.update({"shield":{"hp":50,"max":50,"msLeft":4872},"timerMs":94672})
+1779 = 5d771104
+1780 = 7a72e11b
+1781 = 8910f8ad
+1782 = 0caf3f78
+1783 = 4bb88237
+1784 = db9454ef
+1785 = 12848067
+1786 hud.update({"shield":{"hp":50,"max":50,"msLeft":4760},"timerMs":94560})
+1786 = b20d9ba0
+1787 = d1de8279
+1788 = 047a2d11
+1789 = fbe98f3c
+1790 = ad76744b
+1790 sfx.play("reward_end", {"volume":0.7})
+1790 hud.addRewardNotice("◇ SHIELD BROKEN", "end", 29640)
+1790 hud.addRewardNotice("◆ +40 HEALTH · +25", "reward", 29640)
+1790 sfx.play("bonus_claim", undefined)
+1790 haptics.pulse("bonus")
+1790 sfx.play("heal", undefined)
+1790 sfx.play("bonus_spawn", {"volume":0.8})
+1790 haptics.pulse("bonus")
+1791 hud.update({"bonusPoints":75,"shield":null,"timerMs":94480})
+1791 = 9e64a1d7
+1792 = 25087c4c
+1793 = 2326dadd
+1794 = ca7684bf
+1795 = 2c9d4570
+1796 = 20a4e8c2
+1797 = 2f192afd
+1798 = 397fbcdf
+1799 = 0895fb9e
+1800 = cdd393be
+1801 = 8a96935a
+1802 = c649efbb
+1803 = 283e9045
+1804 = 05303af3
+1805 = e9cd4e9a
+1806 = 4fbf786d
+1807 = 9a4bd13b
+1808 = 926654f9
+1809 = d4dbc9aa
+1810 = 38239d39
+1811 = 40782950
+1812 = f79b0201
+1813 = a55a07dc
+1814 = 7a6b0fa0
+1815 = a1d5c9c8
+1816 = a8b31950
+1817 = 113185dd
+1818 = 83c27ee2
+1819 = ec0dad73
+1820 = 06cbfa1a
+1821 = 91285013
+1822 = 5c37790a
+1823 = 02d104b6
+1824 = 74b2e58b
+1825 = 4148d281
+1826 = 5c5c2564
+1827 = 1e45255a
+1828 = b2934090
+1828 sfx.play("bonus_fizzle", {"volume":0.8})
+1829 = 523b2931
+1830 = 86e278d9
+1831 = 07a0b4b8
+1832 = 83528f0b
+1833 = a78163f3
+1834 = ff7cd916
+1835 = 11ecff80
+1836 = feaf51ba
+1837 = f49463ec
+1838 = c3e46104
+1839 = fdec4782
+1840 = dac8b977
+1841 = 450feb83
+1842 = 6711281b
+1843 = a5ac7140
+1844 = dee2846d
+1845 = 048d1c74
+1846 = 1d480205
+1847 = 9f742fcc
+1848 = 2f4cd6b5
+1849 = df2c6a8b
+1850 = 2d0827f8
+1851 = 45a48691
+1852 = 71eeab7b
+1853 = 9cbdad9a
+1854 = 08010860
+1855 = 0144ddd6
+1856 = 3a78cde9
+1857 = 6df7027c
+1858 = 1ff2cc63
+1859 = c3dc89ad
+1859 sfx.play("bonus_spawn", {"volume":0.8})
+1859 haptics.pulse("bonus")
+1860 = 94b33993
+1861 = a271c067
+1862 = 38509820
+1863 = 83fd58a6
+1864 = b50da9c0
+1865 = 92c00452
+1866 = 643a3b66
+1867 = dd5b2387
+1868 = 7a95a402
+1869 = cbb42a92
+1870 = b03cd23a
+1871 = dbf131bc
+1872 = 8e4d5f16
+1873 = eafcec68
+1874 = eec04ac8
+1875 = 99505e3a
+1876 = 2265e9c2
+1877 = e1f850a1
+1878 = b1efc23f
+1879 = d70f6076
+1880 = 3d7ae168
+1881 = 85874441
+1882 = 0e4c5daf
+1883 = fda19f8d
+1884 = a590f8e2
+1885 = c7c81f24
+1886 = 6956a7c6
+1887 = 8cbe6676
+1888 = 993fa807
+1889 = 44987fad
+1890 = 80528b70
+1891 = 3bf87d37
+1892 = 31dd329c
+1893 = d7c48cdb
+1894 = f303bf74
+1895 = b6fa3b87
+1896 = 7b797bc3
+1897 = 4c1e269e
+1898 = 72908fdc
+1899 = 7c5ffb73
+1900 = 4ebf479a
+1901 = 24a10d16
+1902 = c0fdb28d
+1903 = 80580d0a
+1903 send({"bonus":5,"hit":null,"seq":20,"t":"shot","weapon":"rifle"})
+1903 fx.fire("rifle", {"x":422,"y":195}, null, "#00E5FF")
+1903 sfx.play("shot_rifle", undefined)
+1903 haptics.pulse("shot")
+1904 hud.update({"ammo":27,"timerMs":92672})
+1904 = 44d8fa11
+1905 = 5869c2dd
+1906 = 3266e143
+1907 = 928a569a
+1908 = c11b75a9
+1909 = dc209b9a
+1910 = 924bdaee
+1911 = 926901e0
+1912 = f4ba8d66
+1913 = 82644c68
+1914 = cc45b3f0
+1915 = 028a7639
+1916 = 1fa4a6c4
+1917 = 8a6e1092
+1918 = 14d414de
+1919 = 0dcb5fd6
+1920 = 0a09c73b
+1921 = f4ed3c38
+1922 = 6d080df1
+1923 = ac909d1f
+1924 = f35fd04b
+1925 = 787c6627
+1926 = 1d2834a4
+1927 = f5c9375f
+1928 = 204cde59
+1929 = 4e0a8ce2
+1930 = c5ea4eb8
+1931 = 0c3466b5
+1932 = 924a96fb
+1933 = 454304ef
+1934 = d1b11888
+1935 = aa126004
+1936 = dd9a5330
+1937 = 666bb114
+1938 = 90b304d0
+1939 = dd990fa6
+1940 = b2f72e19
+1941 = d413bb3e
+1942 = 8bb4a4bd
+1943 = e544b1d2
+1944 = 5a6c588b
+1945 = 8a5cf64d
+1946 = 9a2e5d90
+1947 = 15b52ca7
+1948 = 868c40c1
+1949 = 43fc477c
+1950 = d8c9c483
+1951 = dda2c1e7
+1952 = dbf34bba
+1953 = 9128bd99
+1954 = 0a49925d
+1955 = 8a8cef0b
+1955 send({"bonus":5,"hit":null,"seq":21,"t":"shot","weapon":"rifle"})
+1955 fx.fire("rifle", {"x":422,"y":195}, null, "#00E5FF")
+1955 sfx.play("shot_rifle", undefined)
+1955 haptics.pulse("shot")
+1956 hud.update({"ammo":26,"timerMs":91840})
+1956 = d880785b
+1957 = 75d28fd4
+1958 = a47e8cc3
+1959 = f52adc75
+1960 = dc102ac2
+1961 = 76088cec
+1962 = 9fc00b30
+1963 = 838730b7
+1964 = ac261910
+1965 = 63e708a9
+1966 = 8defcab9
+1967 = 3aafd61e
+1968 = bc2fb521
+1969 = 3a8d7ff4
+1970 = ab9abd93
+1971 = 8d8e0790
+1972 = 168aab31
+1973 = 58af8c52
+1974 = 55270ad7
+1975 = 417d3bf2
+1976 = 7ce420e6
+1977 = c4e7a1d3
+1978 = 24fa828f
+1979 = f260a0a2
+1980 = cb6be331
+1981 = 29fb297d
+1982 = 7ef2069c
+1983 = d9acf83b
+1984 = b69bf68f
+1985 = cecb4da2
+1986 = 726a308c
+1987 = 6148825d
+1988 = 7db0301f
+1989 = c019bbb3
+1990 = b99bfb7c
+1991 = 272ad2a4
+1992 = 28ca2e0a
+1993 = 0dfe44a5
+1994 = 9702a385
+1995 = d0891f5e
+1996 = 33a9580d
+1997 = 73f817f0
+1998 = 0ae46356
+1999 = b5a803af
+2000 = eb7cd6e6
+2001 = 5107f418
+2002 = 5487290f
+2003 = 7cd9cb5d
+2004 = e2b38bce
+2005 = 329fd90c
+2006 = c39471aa
+2007 = df9c4220
+2007 send({"bonus":5,"hit":null,"seq":22,"t":"shot","weapon":"rifle"})
+2007 fx.fire("rifle", {"x":422,"y":195}, null, "#00E5FF")
+2007 sfx.play("shot_rifle", undefined)
+2007 haptics.pulse("shot")
+2008 hud.update({"ammo":25,"timerMs":91008})
+2008 = 701866b8
+2009 = bb038c4e
+2010 = 89b97927
+2011 = 6d360db1
+2012 = 414188b9
+2013 = b581c25f
+2014 = fb3b016e
+2015 = 6bd7254f
+2016 = f0532a82
+2017 = 14dd4cc5
+2018 = cc11e1b6
+2019 = 169acf81
+2020 = 7d6bdf16
+2021 = 1c96415c
+2022 = 2264b323
+2023 = c2d1e16b
+2024 = 1a1b9cfc
+2025 = c965754f
+2026 = 5287189f
+2027 = 7a1f4a6c
+2028 = aac830ab
+2029 = 9ed1839e
+2030 = 077ff766
+2031 = 5f72d4b2
+2032 = 9003e1bb
+2033 = e2294cb4
+2034 = 323af6e7
+2035 = 092b85f0
+2036 = f8ad6928
+2037 = 1d62a4e0
+2038 = fdde1cbe
+2039 = eb9fd578
+2040 = 6f788695
+2041 = c7c54418
+2042 = 5e3f964e
+2043 = ae09c3d8
+2044 = e8220aac
+2045 = 0ea5b745
+2046 = d2776452
+2047 = 0a749a4f
+2048 = 396635dd
+2049 = 79974ed3
+2050 = 44e57d61
+2051 sfx.play("bonus_fizzle", {"volume":0.8})
+2051 = f462d37c
+2052 = d4cdb948
+2053 = b750eef1
+2054 = ae97f8cb
+2055 = f92129b3
+2056 = 67484288
+2057 = e96d5abc
+2058 = 55ce18ab
+2059 = 67bbb13d
+2059 send({"hit":null,"seq":23,"t":"shot","weapon":"rifle"})
+2059 fx.fire("rifle", {"x":422,"y":195}, null, "#00E5FF")
+2059 sfx.play("shot_rifle", undefined)
+2059 haptics.pulse("shot")
+2060 hud.update({"ammo":24,"timerMs":90176})
+2060 = 8c864f32
+2061 = 6acf2cc9
+2062 = b00a451b
+2063 = d11fe1a1
+2064 = 0f61f9a0
+2065 = d52d3536
+2066 = b613be11
+2067 = cf4b3833
+2068 = 8a81039d
+2069 = 520bf2f5
+2070 = fa541460
+2071 = 2dcf8517
+2072 = 8d62dfc1
+2073 = bca2a84c
+2074 = 07550276
+2075 = d13021bf
+2076 = 43f09d6c
+2077 = afcff176
+2078 = edab45ab
+2079 = d7d89041
+2080 = ea298477
+2081 = 6c222d2a
+2082 = 2b97de0b
+2083 = dd7d7356
+2084 = 506d33f0
+2085 = d2a878f2
+2086 = 9f784f2d
+2087 = 8a404843
+2088 = fc465a77
+2089 = 19eac04b
+2090 = 772caba5
+2091 = 7fefec1e
+2092 = 5f3a42f4
+2093 = 4e0cc031
+2094 = bde32f56
+2095 = 99c78695
+2096 = 0bfd9a0b
+2097 = 17d8f545
+2098 = b9e3bd80
+2099 = 0d019b8e
+2100 = d589a33b
+2101 = 05f78370
+2102 = c682ce9f
+2103 = 12c2d4bf
+2104 = 55029ead
+2105 = fa732643
+2106 = 75b3a998
+2107 = 4e838927
+2108 = fb2c41c2
+2109 = 18879dc8
+2110 = 926af2d6
+2111 = cb9ee2e9
+--- claims without an answer: {"alive":true,"ammo":24,"bonus":null,"bonuses":true,"connection":"open","countdown":null,"crosshair":"idle","deaths":1,"delegate":"CPU","detections":351,"drawn":1,"drones":[],"errorKind":null,"firingAllowed":true,"focal":625.6,"fov":68,"frames":2111,"heading":{"az":0,"el":0},"hitsConfirmed":5,"inWorker":true,"inferenceMs":20,"inputBlocked":false,"kills":1,"lastShotSeq":23,"magazine":30,"mode":"online","motionState":"unavailable","movement":{"received":0,"sent":34},"myHealth":100,"myId":"p1","overlay":null,"pendingShots":5,"phase":"playing","place":"public","practice":null,"practiceMotion":null,"prompt":null,"reloading":false,"renderErrors":0,"rewards":{"bonusClaims":3,"bonusPoints":75,"shield":null,"special":null,"weaponSpecial":null},"screen":{"h":390,"w":844},"shotsFired":23,"switching":false,"targets":[{"aimed":false,"alive":false,"confidence":1,"headTop":{"x":717.4,"y":67.9},"health":0,"maxHealth":100,"name":"Bo","origin":{"x":717.4,"y":147.5},"playerId":"p3","protected":false,"relation":"enemy","shield":false,"special":null,"trackId":1}],"tracks":[{"aimed":false,"confidence":1,"id":1,"playerId":"p3","x":717.4,"y":147.5}],"undo":null,"visionFps":10,"weapon":"rifle","zoom":1}
+2111 sfx.play("bonus_spawn", {"volume":0.8})
+2111 haptics.pulse("bonus")
+2112 = c7a0779a
+2113 = 9156cb7c
+2114 = 8554bb77
+2115 = 51f74643
+2116 = ffad7031
+2117 = f08e8ff9
+2118 = aab2435c
+2119 = 17ac55d6
+2120 = 4a5f14dd
+2121 = f54384b2
+2122 = 87c04e26
+2123 = a6e60b6a
+2124 = 48e107db
+2125 = 26726b7a
+2126 = 4f79ecd8
+2127 = 9071aaa4
+2128 = 7afa3766
+2129 = 2fd6ed75
+2130 = dcd9f7af
+2131 = 8a30b7e7
+2132 = fb77cae7
+2133 = 362520a9
+2134 = 48c0155a
+2135 = 825a9c84
+2136 = d4bb3c05
+2137 = 481d2686
+2138 = c2f5af02
+2139 = 1825f959
+2140 = 781382f6
+2141 = 49802f17
+2142 = 7d7608a9
+2143 = 1f9df97b
+2144 = 6aa00468
+2145 = 7ac93e4b
+2146 = 689eda39
+2147 = 526f8acd
+2148 = 6a7ccd82
+2149 = 4dbfe1f3
+2150 = c91dd790
+2151 = 9fe1bbb7
+2152 = 6599c03d
+2153 = 7f6b99ec
+2154 = 6e7e4184
+2155 = 4c6a4167
+2156 = 954412c1
+2157 = 94e033b6
+2158 = 2eb41c78
+2159 = b0917e68
+2160 = 598a04e0
+2161 = 7762f6b4
+2162 = 4f0990f2
+2163 = 0d6f1fc1
+2164 = 84fc863f
+2165 = 46f8ca8e
+2166 = 9b071d9b
+2167 = 2ea1d7b3
+2168 = 40d55876
+2169 = 706393e2
+2170 = 628c70b5
+2171 = a968219d
+2172 = 91e2654b
+2173 = 4624d2ab
+2174 = 19ee2da8
+2175 = 6ebc6f85
+2176 = ce644a9d
+2177 = 2f6b9cc6
+2178 = 444150a7
+2179 = d378f54f
+2180 = 0adb8a54
+2181 = bfd77ad9
+2182 = 7212eead
+2183 = f6a41f31
+2184 = 30a2f9a5
+2185 = 0c8c138d
+2186 = 5ed867e8
+2187 = 63c2cfc0
+2188 = 856b4cb5
+2189 = 9fef9888
+2190 = dd663225
+2191 = 0b4191e7
+2192 = 3dc32704
+2193 = 09d89694
+2194 = cd787f32
+2195 = 14dd8413
+2196 = bcc432dd
+2197 = 9b4e5457
+2198 = 4d6a18fa
+2199 = 7f37e424
+2200 = cfb6ce11
+2201 = dbf71ebf
+2202 = 8fb5439f
+2203 = dc863efd
+2204 = c37d73c7
+2205 = fa5f9d82
+2206 = 7524024a
+2207 = 330e967e
+2208 = 8c2cd49e
+2209 = 3f22904e
+2210 = 21b7ee23
+2211 = 559dc530
+2212 = fc6bfb44
+2213 = c484d428
+2214 = e2fdd216
+2215 = 5ddef74f
+2216 = f945c38b
+2217 = c0435baf
+2218 = 033231c2
+2219 = 40d34b26
+2220 = 09834054
+2221 = bf8091fc
+2222 = dfb658bf
+2223 = 054c1b49
+2224 = becb2945
+2225 = 047d4058
+2226 = 2cf2d0f7
+2227 = 9f9665cd
+2228 = 056867a5
+2229 = 3263a935
+2230 = 38239d24
+2231 = 89e63a57
+2232 = 764b4d2e
+2233 = 1a10e7f4
+2234 = f6b3fdce
+2235 = 31b33b98
+2236 = 1f06d298
+2237 = 26ecd208
+2238 = 6490861d
+2239 = 47443be1
+2240 = d10adbf2
+2241 = 2db37d41
+2242 = 07678dee
+2243 = c265ee24
+2244 = fb67378d
+2245 = 34bdb1c8
+2246 = 5e155d6d
+2247 = b9252965
+2248 = b5b922ae
+2249 = ec173219
+2250 = 4bce52ac
+2251 = 010f691b
+2252 = 92385a7c
+2253 = a5b8cec9
+2254 = 0ef5349b
+2255 = 0bd602b9
+2256 = 0fb84709
+2257 = aabb9f8a
+2258 = 989d1737
+2259 = 520e261c
+2260 = 97a730f4
+2261 = beac50a6
+2262 = c18bc3fa
+2263 = 85254d80
+2264 = f43ee692
+2265 = 7e4e2795
+2266 = 33a18bbf
+2267 = f411605e
+2268 = 1e5388cd
+2269 = 678e8532
+2270 = 2a844f53
+2271 = c65a06e4
+2272 = b53df8c3
+2273 = d7bf28c7
+2274 = 00bcb5f8
+2275 = fde5a98e
+2276 = 028cf85d
+2277 = d834c4fd
+2278 = 246e81d3
+2279 = da832c83
+2280 = f44fa909
+2281 = 949b3b56
+2282 = e66522d2
+2283 = a334553f
+2284 = 573eb5f8
+2285 = 5627f5ed
+2286 = 388d17f7
+2287 = 1160d16e
+2288 = b3c0385d
+2289 = fc5552d3
+2290 = c75a5517
+2291 = d6d30edf
+2292 = 6886e070
+2293 = e51cb67d
+2294 = 850190cd
+2295 = 7412d83e
+2296 = 0a7913a4
+2297 = c858cca9
+2298 = 86a87a79
+2299 = 508c55e6
+2300 = 2fb1fc9d
+2301 = 7a041f8a
+2302 = 80cbd226
+2303 = b4beb269
+2304 = 391e39be
+2305 = b5622e89
+2306 = a2e5d28f
+2307 = e7f7e813
+2308 = 6c68b1d7
+2309 = 9eee12d5
+2310 = aa49082e
+2311 = 342bbbf7
+2312 = 528374c1
+2313 = 73dee8c2
+2314 = a3d09bcd
+2315 = 975532ec
+2316 = 56ef32cd
+2317 = 7ff835fd
+2318 = 43e9ab4b
+2319 = a7b616de
+2320 = 84cf9ff0
+2321 = e961f7d8
+2322 = 9ace3504
+2323 = ed2cbad8
+2324 = 06eae6a1
+2325 = 1933dc94
+2326 = 9158ad75
+2327 = bf0fa0d0
+2328 = 857fba19
+2329 = 0356954a
+2330 = 550eef1a
+2331 = 0bcbdb63
+2332 = 4d58d56b
+2333 = 3edad961
+2334 = 0e1093d7
+2335 = 8041001f
+2336 = c287cbfe
+2337 = 4540ccfa
+2338 = 8b3ff4a3
+2339 = cf41ba96
+2340 = 962f0f11
+2341 = a20e6c2a
+2342 = 61467fc9
+2343 = 6bbc790e
+2344 = 4c82592e
+2345 = ad4bc290
+2346 = d429e91e
+2347 = 2a02a913
+2348 = a0cd710b
+2349 = c3d708ee
+2350 = 3627caca
+2351 = 99e4fce5
+2352 = ff026987
+2353 = eb9d23af
+2354 = 9aa3e824
+2355 = f68a953e
+2356 = 4c93f173
+2357 = 2d3cdfa1
+2358 = b8219d42
+2359 = 6bed4948
+2360 = d37c4e7f
+2361 = 62199f66
+2362 = 9fd09484
+2363 = 3ed23119
+2364 = 99fa7bb8
+2365 = dacdcdf9
+2366 = b33bf3c3
+2367 = a94d61ee
+2368 = 21a38389
+2369 = 4eedc8e4
+2370 = eaf1a4e8
+2371 = c40ecc9a
+2372 = 55ca3f56
+2373 = 21e47241
+2374 = d1679c75
+2375 = 59f42c89
+2376 = 3d48274b
+2377 = 698fb7fe
+2378 = 747470b8
+2379 = 21c0c706
+2380 = cb0e05d9
+2381 = 80921a3c
+2382 = 8e273d13
+2383 = 8e2fbb98
+2384 = ccc22d1e
+2385 = 8817b5cf
+2386 = b4ec4889
+2387 = bc5ecf30
+2388 = 1d151849
+2389 = 8c2e37d2
+2390 = 3844425d
+2391 = afd409bd
+2392 = 15403764
+2393 = db5cd6f8
+2394 = eba534dc
+2395 = 5e244ad1
+2396 = 862e4b5d
+2397 = 77fae130
+2398 = c1416ca9
+2399 = 4111a494
+2400 = 047ef895
+2401 = 1c74904b
+2402 = 0caa06bb
+2403 = 25632e2d
+2404 = 2ac29304
+2405 = 07c51b4d
+2406 = d92da754
+2407 = e8c38912
+2408 = 6b6b2046
+2409 = 2f9c611a
+2410 = b768ef73
+2411 = 7b18d5b8
+2412 = f5a0bb69
+2413 = dd6dba27
+2414 = 1529a9cf
+2415 = 5efef202
+2416 = b9d751ba
+2417 = a0a02cb8
+2418 = a8539f11
+2419 = 23810f11
+2420 = ef62542e
+2421 = a592eb8c
+2422 = 41a02499
+2423 = 65624a0f
+2424 = aab12ab6
+2425 = aabf8228
+2426 = f4f93b58
+2427 = c240b3cc
+2428 = 40f105f1
+2429 = 64a3b70a
+2430 = 9e31dd94
+2431 = 316d8205
+2432 = 54380a73
+2433 = b85e8662
+2434 = a01d9411
+2435 = 30874a0f
+2436 = 60154ab2
+2437 = 2b1057c1
+2438 = fea57868
+2439 = 316dfd68
+2440 = 97d49046
+2441 = eac112e0
+2442 = f718c81d
+2443 = 01ce59bb
+2444 = cbc8f3d7
+2445 = 033e5eea
+2446 = 213cc260
+2447 = f48cc3ec
+2448 = c838bb49
+2449 = ef8c9865
+2450 = 6ff75058
+2451 = 0ef9c04e
+2452 = ba764021
+2453 = 29c751d8
+2454 = 57082a02
+2455 = 45286a37
+2456 = 45d89d1f
+2457 = 338f1d66
+2458 = 64296006
+2459 = cb132322
+2460 = 789dd200
+2461 = e15493a8
+2462 = 2d9ba7a2
+2463 = 4f5056ce
+2464 = 6551eeb3
+2465 = 09223a92
+2466 = 5f18e56d
+2467 = 29b66c1b
+2468 = 8ccc1123
+2469 = ed852992
+2470 = 15b69d7c
+2471 = 18120bd6
+2472 = d1d717a5
+2473 = d6e0087a
+2474 = 5562d4ca
+2475 = 666ee423
+2476 = 66a59f91
+2477 = 2d7856fc
+2478 = b65532a5
+2479 = 58386ac9
+2480 = cd40fddb
+2481 = b9f9db95
+2482 = 411f4b8d
+2483 = c088cbd9
+2484 = 8ab16b6e
+2485 = 8c58f8ec
+2486 = 3cff0c1c
+2487 = 8a263349
+2488 = 00965104
+2489 = 5f8c165e
+2490 = d6f55c39
+2491 = d892e0cd
+2492 = b8f77280
+2493 = e844fd34
+2494 = 0d8c34c2
+2495 = 37d9eb84
+2496 = e75a9a87
+2497 = 32f77c35
+2498 = 98b8a5ff
+2499 = 166ef0c6
+2500 = 4612296d
+2501 = a14368f4
+2502 = ee4e19d1
+2503 = 78c72cab
+2504 = 3da9ea43
+2505 = ffc84608
+2506 = b1f4ffd4
+2507 = 0b3ca162
+2508 = cc8d8308
+2509 = b676efe1
+2510 = 6fe66237
+2511 = 9882e2c5
+2512 = 247ad0d5
+2513 = 5be4ea35
+2514 = 111c884a
+2515 = 008493d6
+2516 = 38ec119e
+2517 = 599259a2
+2518 = 62acbaee
+2519 = 3d462b0c
+2520 = 883b719d
+2521 = 4e72d2db
+2522 = ca22ddaf
+2523 = 432891e6
+2524 = 0e8651a2
+2525 = 3a730dbe
+2526 = 04ac23cd
+2527 = c83531e9
+2528 = 25571981
+2529 = aea5c831
+2530 = d6462ecc
+2531 = 63afebec
+2532 = bc7d0b94
+2533 = 8b29c665
+2534 = c66022b5
+2535 = a0f41bee
+2536 = dffec8a5
+2537 = d31384ff
+2538 = ac3a2499
+2539 = f3a7cf1f
+2540 = f01ca01d
+2541 = 5dae1aba
+2542 = 0fa881e0
+2543 = 2a3558a3
+2544 = cd08aa2d
+2545 = f473d1ed
+2546 = 9969378c
+2547 = 90f55694
+2548 = fa66d51f
+2549 = 4b8887d0
+2550 = 5bc48db8
+2551 = 314e3053
+2552 = ae82903c
+2553 = 0bb881c4
+2554 = f234b242
+2555 = f49f475f
+2556 = cee3e6d2
+2557 = 67077600
+2558 = 5532dd3c
+2559 = db9c3c73
+2560 = f93e347a
+2561 = c58c7e1f
+2562 = 8385db41
+2563 = 557187fb
+2564 = 3405d315
+2565 = 2549cc75
+2566 = 71564c33
+2567 = 21d04cc7
+2568 = 7947303e
+2569 = 5bee5cd2
+2570 = b6d91d84
+2571 = 6d43bff4
+2572 = 4719a82f
+2573 = 6eaf41ae
+2574 = dd1f660d
+2575 = 166e61a1
+2576 = 959dbd4c
+2577 = 162f3d84
+2578 = a395985c
+2579 = 476b1505
+2580 = eb666efa
+2581 = 3c957119
+2582 = 3f62428a
+2583 = 9524922f
+2584 = f55b335c
+2585 = 75614c11
+2586 = ed054fad
+2587 = 5e6958e7
+2588 = 2a5d0152
+2589 = 35da5c2b
+2590 = 5579193d
+2591 = a9bc97ca
+2592 = 55d985cb
+2593 = a2893b2e
+2594 = d2e688bd
+2595 = 7f7cdad3
+2596 = e85a57a1
+2597 = edfc07d7
+2598 = 970ecc63
+2599 = 30c1aabc
+2600 = 132c487d
+2601 = 5c1f9772
+2602 = 07346ba5
+2603 = 3a25bf39
+2604 = 45d503db
+2605 = 40cdbd99
+2606 = 22b429d0
+2607 = 92be34be
+2608 = b1f98414
+2609 = 4f2ba14d
+2610 = 7efd4769
+2611 sfx.play("bonus_fizzle", {"volume":0.8})
+2611 = 33a95aae
+2612 = 469af96d
+2613 = 6c59e526
+2614 = 56d3fc30
+2615 = 8b07c1a3
+2616 = 872167b3
+2617 = da20d666
+2618 = a6eebb86
+2619 = cceefcc0
+2620 = f8d5c70d
+2621 = 79d4e5f0
+2622 = 397fab00
+2623 = 1515f5b1
+2624 = 64275c02
+2625 = 0a74e444
+2626 = 84b86c89
+2627 = 68d1950f
+2628 = 1e92b2be
+2629 = 6e3ec979
+2630 = 023f41d0
+2631 = b14f2dbd
+2632 = 24c4167e
+2633 = b807b09f
+2634 = 00f4af29
+2635 = 12ee899b
+2636 = 397f47d0
+2637 = 009b2427
+2638 = a27411f4
+2639 = fd75e886
+2640 = 06eb3d38
+2641 = d108658f
+2642 = 5ccf5475
+2643 = aa9474bc
+2644 = 07edf1bd
+2645 = e91e95d5
+2646 = df6bbc8e
+2647 = 48948270
+2648 = 0882f319
+2649 = 5221becf
+2650 hud.update({"connectionLost":true,"fireState":"locked","timerMs":80736})
+2650 = 339cfbc2
+2651 = 758a1d63
+2652 = 419c3c32
+2653 = 1e5eee1f
+2654 = 73c90baa
+2655 = 5c755b52
+2656 = 8d5176d2
+2657 = f09e5cd5
+2658 = 18ee4ca7
+2659 = 2d7ad75c
+2660 = 5a3f7f50
+2661 = b1dd8be4
+2662 = 22dd7fa8
+2663 = d8267c1a
+2664 = ef2520e5
+2665 = b9623467
+2666 = 9659dd12
+2667 = bd36457e
+2668 = 56c5a4e6
+2669 = 0b3cefdb
+2670 = eaa17499
+2670 send({"code":"ABCD","playerId":"p1","t":"resume","token":"t","v":3})
+2671 hud.update({"connectionLost":false,"fireState":"ready","timerMs":80400})
+2671 = ce4af356
+2672 = b6987654
+2673 = ef6d9d24
+2674 = 025cb121
+2675 = 138cc3a7
+2676 = d6fb7a0b
+2677 = b8a5d312
+2678 = 6598dcd5
+2679 = 1a87de44
+2680 = 4041e46e
+2681 = 23c834b4
+2682 = 4723e03c
+2683 = 8667a5d5
+2684 = df198f9a
+2685 = 069c6535
+2686 = dfdeedb5
+2687 = 1853a035
+2687 send({"clockErr":7,"compass":"none","s":[[0,695,0,0,null],[60,695,0,0,null],[120,695,0,0,null],[180,695,0,0,null]],"screen":90,"t":"motion","t0":1043755})
+2688 = c5b14ab0
+2689 = ead69eb4
+2690 = a76e4192
+2691 = bfa70fa2
+2692 = 02d2bbbf
+2693 = 0b18140b
+2694 hud.update({"confirmName":"Anna","timerMs":80032})
+2694 = 9135e9d8
+2695 = ce77cd1f
+2696 = 900f6f4b
+2697 = 4fef9a5a
+2698 = 4d551814
+2699 = 62095cac
+2700 = d75fc959
+2701 = 4620ea55
+2702 = 3ca1e1c5
+2703 = 0c4439f7
+2703 send({"clockErr":7,"compass":"none","s":[[0,695,0,0,null],[60,695,0,0,null],[120,695,0,0,null],[180,695,0,0,null]],"screen":90,"t":"motion","t0":1043995})
+2704 = 75caecf5
+2705 = 94cd216c
+2706 = 092fa89e
+2707 = e299502b
+2708 = 1c058cd9
+2709 = a071ab5d
+2710 = 43481b60
+2711 = a7779ff6
+2712 = 253d0138
+2713 = b1ab6907
+2714 = d763a567
+2715 = 8c6753b3
+2716 = 3152450e
+2717 = b84636d6
+2718 = 246dc0e0
+2718 send({"clockErr":7,"compass":"none","s":[[0,695,0,0,null],[60,695,0,0,null],[120,695,0,0,null],[180,695,0,0,null]],"screen":90,"t":"motion","t0":1044235})
+2719 hud.update({"confirmReady":true,"timerMs":79632})
+2719 = d6c55cbf
+2720 = 72eda85d
+2721 = e629584b
+2722 = 4fc99852
+2723 = 2aa866ee
+2724 = 3cd2007c
+2725 = 4c87b6df
+2726 = 23cd5daa
+2727 = 0cc3b759
+2728 = 6d5f282f
+2729 = 757ad8d0
+2730 = 1b867d9b
+2731 = 8dd5ce0e
+2732 = 3a4d63c3
+2733 = f9f0e6ef
+2734 = f6e1c16b
+2734 send({"clockErr":7,"compass":"none","s":[[0,695,0,0,null],[60,695,0,0,null],[120,695,0,0,null],[180,695,0,0,null],[240,695,0,0,null]],"screen":90,"t":"motion","t0":1044475})
+2735 = c4178ab0
+2736 = 72bb961e
+2737 = 2ea91392
+2738 = b450736f
+2739 = 0d9b4157
+2740 = 506d8303
+2741 = a0d27cce
+2742 = 0fcaced5
+2743 = 5e93d458
+2744 = 13e4a609
+2745 = f359a240
+2746 = db11371b
+2747 = b7a73140
+2748 = faac92b4
+2749 = 85f866b0
+2749 send({"clockErr":7,"compass":"none","s":[[0,695,0,0,null],[60,695,0,0,null],[120,695,0,0,null],[180,695,0,0,null]],"screen":90,"t":"motion","t0":1044775})
+2750 = dc358c30
+2751 = 4f7c2386
+2752 = 07d39792
+2753 = f94eca82
+2754 = f0feb4d1
+2755 = 4f643f9c
+2756 = 3580161e
+2757 = abd53abf
+2758 = 739a49b9
+2759 = a834b5bd
+2760 = c1c41ca9
+2761 = dd038c24
+2762 = 8ff00ed6
+2763 = 2191c4f7
+2764 = f57ebecc
+2764 hud.setFirePressed(true)
+2764 sfx.play("ui_tap", undefined)
+2764 haptics.pulse("tap")
+2765 hud.update({"confirmName":null,"confirmReady":false,"timerMs":78896,"undoName":"Anna"})
+2765 = e25c2f85
+2765 send({"clockErr":7,"compass":"none","s":[[0,695,0,0,null],[60,695,0,0,null],[120,695,0,0,null],[180,695,0,0,null]],"screen":90,"t":"motion","t0":1045015})
+2766 = e81cac5f
+2767 = bb2b9dd3
+2768 = 460c8191
+2769 = 70591dd6
+2770 = 29f5c956
+2770 hud.setFirePressed(false)
+2771 hud.update({"fireState":"locked","timerMs":78800,"undoName":null})
+2771 = 3918ccdb
+2772 = b6529920
+2773 = f3e8ccf1
+2774 = 218923c5
+2775 = 60cc488d
+2776 = d6311232
+2777 = 1e03dc12
+2778 = caaa28ae
+2779 = 4dc0b4a5
+2780 = e2f73109
+2781 = 55f2230f
+2781 send({"clockErr":7,"compass":"none","s":[[0,695,0,0,null],[60,695,0,0,null],[120,695,0,0,null],[180,695,0,0,null]],"screen":90,"t":"motion","t0":1045255})
+2782 = 2f025e24
+2783 = 04a28b04
+2783 fx.switchWeapon("rail")
+2783 sfx.play("switch", undefined)
+2784 hud.update({"ammo":5,"fireState":"switching","magazine":5,"nextWeapon":"blaster","scopeZoom":3,"timerMs":78592,"undoName":"Anna","weapon":"rail"})
+2784 = 379de076
+2785 = 0c00c21b
+2786 = b12a0ff9
+2787 = 6bea66c4
+2788 = ad90161e
+2789 = 924a92d6
+2789 sfx.play("ui_tap", {"volume":0.6})
+2790 pipeline.setCrop({"h":0.273828,"w":0.333333,"x":0.333333,"y":0.363086})
+2790 hud.update({"timerMs":78496,"zoom":3})
+2790 = 1219394e
+2791 = d87d878f
+2792 = b48b79ee
+2793 = 1ebd8ab9
+2794 = 5aae050b
+2795 = 641a49aa
+2795 sfx.play("ui_tap", {"volume":0.6})
+2795 haptics.pulse("tap")
+2796 hud.update({"timerMs":78400,"undoName":null})
+2796 = 51915629
+2796 send({"clockErr":7,"compass":"none","s":[[0,695,0,0,null],[60,695,0,0,null],[120,695,0,0,null],[180,695,0,0,null]],"screen":90,"t":"motion","t0":1045495})
+2797 = e56ff809
+2798 = 1e4fec49
+2799 = 98fa2ab1
+2800 = d22ad7b3
+2801 = d2b843d8
+2802 = 62b1ba0e
+2803 = a601e160
+2804 = ff986636
+2805 hud.update({"fireState":"ready","timerMs":78256})
+2805 = 51c2920b
+2806 = 2202c01a
+2807 = 52218553
+2808 = a25ba8ef
+2809 = 0b4e3dae
+2810 = a4484990
+2811 = 82f50dbc
+2812 hud.update({"fireState":"locked","timerMs":78144})
+2812 = 5a5f6287
+2812 send({"clockErr":7,"compass":"none","s":[[0,695,0,0,null],[60,695,0,0,null],[120,695,0,0,null],[180,695,0,0,null]],"screen":90,"t":"motion","t0":1045735})
+2813 = 65cb489d
+2814 = 8bb8e602
+2815 = a0c57c66
+--- before the page is hidden: {"alive":true,"ammo":5,"bonus":null,"bonuses":true,"connection":"open","countdown":null,"crosshair":"unnamed","deaths":1,"delegate":"CPU","detections":469,"drawn":0,"drones":[],"errorKind":null,"firingAllowed":true,"focal":1876.9,"fov":68,"frames":2815,"heading":{"az":69.5,"el":0},"hitsConfirmed":5,"inWorker":true,"inferenceMs":20,"inputBlocked":false,"kills":1,"lastShotSeq":23,"magazine":5,"mode":"online","motionState":"active","movement":{"received":1,"sent":43},"myHealth":100,"myId":"p1","overlay":null,"pendingShots":0,"phase":"playing","place":"public","practice":null,"practiceMotion":null,"prompt":null,"reloading":false,"renderErrors":0,"rewards":{"bonusClaims":3,"bonusPoints":75,"shield":null,"special":null,"weaponSpecial":null},"screen":{"h":390,"w":844},"shotsFired":23,"switching":false,"targets":[{"aimed":true,"alive":false,"confidence":0,"headTop":{"x":422,"y":-186.2},"health":0,"maxHealth":0,"name":"","origin":{"x":422,"y":52.6},"playerId":"","protected":false,"relation":"unknown","shield":false,"special":null,"trackId":3}],"tracks":[{"aimed":true,"confidence":0,"id":3,"playerId":null,"x":422,"y":52.6}],"undo":null,"visionFps":10,"weapon":"rail","zoom":3}
+2815 hud.setFirePressed(true)
+2815 send({"hit":null,"seq":24,"t":"shot","weapon":"rail"})
+2815 fx.fire("rail", {"x":422,"y":195}, null, "#00E5FF")
+2815 sfx.play("shot_rail", undefined)
+2815 haptics.pulse("shot")
+2815 hud.setFirePressed(false)
+2815 sfx.setHeartbeat(0)
+2815 fx.damageTaken(20, "#FF4D8D")
+2815 hud.addHitNotice("Anna", "#FF4D8D", 20, 46040, 0)
+2846 motion.clearSamples()
+2846 fx.clear()
+2847 hud.update({"ammo":4,"fireState":"ready","health":80,"timerMs":77584})
+2847 = d275e586
+2848 pipeline.setCrop({"h":0.273828,"w":0.333333,"x":0.333333,"y":0.363086})
+2848 = 0ba27dc8
+2849 = 57f8e018
+2850 = e0ed8a85
+2851 = caf80dfd
+2852 = 9c454385
+2853 = 92a25c81
+2854 = 789bd169
+2855 = c47e0f30
+2856 = 3228d8e4
+2857 = b679e9e5
+2858 = e56c2dd2
+2859 = 4af14635
+2859 send({"clockErr":7,"compass":"none","s":[[0,695,0,0,null],[60,695,0,0,null],[120,695,0,0,null]],"screen":90,"t":"motion","t0":1046575})
+2860 = c6763a4a
+2861 = a36d0c0c
+2862 hud.update({"confirmName":"Anna","timerMs":77344})
+2862 = 9bc12aa2
+2863 = b86c7fe1
+2864 = d012c501
+2865 = 2654b0c4
+2866 = c3eec2fc
+2867 = fe4b5a6c
+2868 = 97a56af8
+2869 = 7735a742
+2870 = 920a976d
+2871 = 73dcd9bd
+2872 = 8a66a422
+2873 = 3ec556c2
+2874 = fb25535e
+2874 send({"clockErr":7,"compass":"none","s":[[0,695,0,0,null],[60,695,0,0,null],[120,695,0,0,null],[180,695,0,0,null]],"screen":90,"t":"motion","t0":1046755})
+2875 = 41c0f22e
+2876 = ba3d8a17
+2877 = 45259068
+2878 = 0dc1f93e
+2879 = 9c2c8132
+2880 = 3bd54cca
+2881 = fd28141e
+2882 = b1064307
+2883 = eaf9baa5
+2884 = 0a4a7654
+2885 = 21e77a48
+2886 = 6907e0e0
+2887 = 52b56884
+2888 = 17ffac2a
+2889 = b9208f77
+2890 = ff4148ba
+2890 send({"clockErr":7,"compass":"none","s":[[0,695,0,0,null],[60,695,0,0,null],[120,695,0,0,null],[180,695,0,0,null]],"screen":90,"t":"motion","t0":1046995})
+2891 = 364d56ee
+2892 = 5298e83a
+2893 = ab38f9fe
+2894 = 87d8c673
+2895 = b44f4d05
+2896 = d2e3e7ab
+2897 = befb4a6f
+2898 = 9d28d34c
+2899 = 32ee6f25
+2900 = 56aa96a3
+2901 = 12d6d603
+2902 = 4936baf7
+2903 = 467056a7
+2904 = 299621a7
+2905 = bcac21d6
+2906 = b461c266
+2906 send({"clockErr":7,"compass":"none","s":[[0,695,0,0,null],[60,695,0,0,null],[120,695,0,0,null],[180,695,0,0,null]],"screen":90,"t":"motion","t0":1047235})
+2907 = 6ae0f7e1
+2908 = 5aa0d2e7
+2909 = ab4eef23
+2910 = 15b57b11
+2911 = c81eaadf
+2912 = c4a474e4
+2913 = 3f873b53
+2914 = 6c8c0e9c
+2915 = 89452c43
+2916 = 990b0c26
+2917 = 851664f2
+2918 = 3e6b91d6
+2919 = 13e6ad1b
+2920 = 7f5e53e7
+2921 = 28b9e3f3
+2921 send({"clockErr":7,"compass":"none","s":[[0,695,0,0,null],[60,695,0,0,null],[120,695,0,0,null],[180,695,0,0,null],[240,695,0,0,null]],"screen":90,"t":"motion","t0":1047475})
+2922 = 7c6bf399
+2923 = 5eb6ed9c
+2924 = 56418340
+2925 = cb7b8ac8
+2926 = 56342783
+2927 = 56223327
+2928 = d083143b
+2929 = 3619a904
+2930 = 08450ffe
+2931 = 8dbc9c7e
+2932 = e174f09b
+2933 = 84ba6d47
+2934 = 09feab9b
+2935 = 4a9d9668
+2936 = 95c27a40
+2937 = 2076538b
+2937 send({"clockErr":7,"compass":"none","s":[[0,695,0,0,null],[60,695,0,0,null],[120,695,0,0,null],[180,695,0,0,null]],"screen":90,"t":"motion","t0":1047775})
+2938 = 525bb75a
+2939 = 3c8de2f5
+2940 = c4f643e9
+--- back on the page: {"alive":true,"ammo":4,"bonus":null,"bonuses":true,"connection":"open","countdown":null,"crosshair":"unnamed","deaths":1,"delegate":"CPU","detections":485,"drawn":0,"drones":[],"errorKind":null,"firingAllowed":true,"focal":1876.9,"fov":68,"frames":2909,"heading":{"az":69.5,"el":0},"hitsConfirmed":5,"inWorker":true,"inferenceMs":20,"inputBlocked":false,"kills":1,"lastShotSeq":24,"magazine":5,"mode":"online","motionState":"active","movement":{"received":1,"sent":49},"myHealth":80,"myId":"p1","overlay":null,"pendingShots":1,"phase":"playing","place":"public","practice":null,"practiceMotion":null,"prompt":{"playerId":"p2","trackId":4},"reloading":false,"renderErrors":0,"rewards":{"bonusClaims":3,"bonusPoints":75,"shield":null,"special":null,"weaponSpecial":null},"screen":{"h":390,"w":844},"shotsFired":24,"switching":false,"targets":[{"aimed":true,"alive":false,"confidence":0,"headTop":{"x":422,"y":-186.2},"health":0,"maxHealth":0,"name":"","origin":{"x":422,"y":52.6},"playerId":"","protected":false,"relation":"unknown","shield":false,"special":null,"trackId":4}],"tracks":[{"aimed":true,"confidence":0,"id":4,"playerId":null,"x":422,"y":52.6}],"undo":null,"visionFps":10,"weapon":"rail","zoom":3}
+2941 = 7f9c01ec
+2942 pipeline.setCrop({"h":0.273828,"w":0.333333,"x":0.333333,"y":0.363086})
+2942 = e0e87676
+2943 = 9297d0dc
+2944 = c5f63e9a
+2945 = 142b23f1
+2946 hud.update({"confirmName":null,"timerMs":76000})
+2946 = c388f50f
+2947 = 327e0eb2
+2948 = 21a78fa8
+2949 = b5c05de2
+2950 = 2a2a7e65
+2951 = 6ca802ad
+2952 = 4279cef1
+2953 = c60a8766
+2953 send({"clockErr":7,"compass":"none","s":[[0,695,0,0,null],[60,695,0,0,null],[120,695,0,0,null]],"screen":90,"t":"motion","t0":1048075})
+2954 = 6696aa94
+2955 = be550a49
+2956 = 7cfaa81c
+2957 = 7dd0e73d
+2958 hud.update({"confirmName":"Anna","timerMs":75808})
+2958 = 4f932d30
+2959 = 40baa9c3
+2960 = 11f6539e
+2961 = 1d466c86
+2962 = 6ad1ce4e
+2963 = 216ae755
+2964 = f47e8885
+2965 = fc80b20e
+2966 = bbfc8ddc
+2967 = f952f3e1
+2968 = 9f6aa80c
+2968 send({"clockErr":7,"compass":"none","s":[[0,695,0,0,null],[60,695,0,0,null],[120,695,0,0,null],[180,695,0,0,null]],"screen":90,"t":"motion","t0":1048255})
+2969 = 9df3b7d1
+2970 = 7ba9b75e
+2971 = 1afb2a0d
+2972 = 1ba2f1a7
+2973 = ea3f1f52
+2974 = 9134e306
+2975 = f024145d
+2976 = e30e9205
+2977 = c4d5c14d
+2978 = 20ba4bac
+2979 = 4a3b219b
+2980 = 712a744c
+2981 = 693fb29c
+2982 = dd9eb3b2
+2983 = dd3c6759
+2984 = 212707b1
+2984 send({"clockErr":7,"compass":"none","s":[[0,695,0,0,null],[60,695,0,0,null],[120,695,0,0,null],[180,695,0,0,null]],"screen":90,"t":"motion","t0":1048495})
+2985 = 2e3b2cf6
+2986 = 5a4b32e7
+2987 = 8ab17506
+2988 = a61e1c7d
+2989 = df35f627
+2990 = 89bf7dbd
+2991 = d1fe2dfc
+2992 = 951570b4
+2993 = a239f817
+2994 = 3597ef81
+2995 = 9fcaf209
+2996 = b2c260bd
+2997 = 21e0bbee
+2998 = b99e004a
+2999 = 54b00792
+2999 send({"clockErr":7,"compass":"none","s":[[0,695,0,0,null],[60,695,0,0,null],[120,695,0,0,null],[180,695,0,0,null]],"screen":90,"t":"motion","t0":1048735})
+3000 = 672d50cf
+3001 = b21f57fa
+3002 = 10a76dfa
+3003 = c33f8642
+3004 = 2be3a18e
+3005 = 4d1fcb86
+3006 = 642a66c2
+3007 = c0b71ba8
+3008 = 8f8d8119
+3009 = b782bb6b
+3010 = 8fc8bcb0
+3011 = 7b44d774
+3012 = bfd29115
+3013 = 037a42fb
+3014 = 476a327f
+3015 = e3072cd7
+3015 send({"clockErr":7,"compass":"none","s":[[0,695,0,0,null],[60,695,0,0,null],[120,695,0,0,null],[180,695,0,0,null],[240,695,0,0,null]],"screen":90,"t":"motion","t0":1048975})
+3016 = a71d9c8a
+3017 = 4c20d77e
+3018 = e0cfc8e6
+3019 = a28b6ac9
+3020 = 6f136b37
+3021 = 8b855edf
+3022 = 47ddd10c
+3023 = 60273b05
+3024 = bac995c0
+3025 = 877034c3
+3026 = d2f7216f
+3027 = 97d8f420
+3028 = ae6a5575
+3029 = cd4af12a
+3030 = 0f33e0bc
+3031 = 0e18dea2
+3031 send({"clockErr":7,"compass":"none","s":[[0,695,0,0,null],[60,695,0,0,null],[120,695,0,0,null],[180,695,0,0,null]],"screen":90,"t":"motion","t0":1049275})
+3032 = ededbae3
+3033 = 1ca8552f
+3034 = 77c10256
+3035 = 8ac3a351
+3036 = 04169a6c
+3037 = e22bb848
+3038 = 39ad7384
+3039 = 6fdb4797
+3040 = aee31cbb
+3041 = f636b8ba
+3042 = d8f15813
+3043 = 8c13d9de
+3044 = ac8929fb
+3045 = 36b14887
+3046 = f5181d7f
+3046 send({"clockErr":7,"compass":"none","s":[[0,695,0,0,null],[60,695,0,0,null],[120,695,0,0,null],[180,695,0,0,null]],"screen":90,"t":"motion","t0":1049515})
+3047 = 54310b5c
+3048 = a670da14
+3049 = 4c99c506
+3050 = 5002c0bb
+3051 = 3aa4d877
+3052 = 8f14cc3b
+3053 = f4cf5511
+3054 = 14b1e942
+3055 = 9309ad66
+3056 = a5615ffd
+3057 = 0ee7b16b
+3058 = d3626dd7
+3059 = cb49a16b
+3060 = 3fc32fb3
+3061 = 52a46254
+3062 = 3ec49620
+3062 send({"clockErr":7,"compass":"none","s":[[0,695,0,0,null],[60,695,0,0,null],[120,695,0,0,null],[180,695,0,0,null]],"screen":90,"t":"motion","t0":1049755})
+3063 = 8957c4f8
+3064 = e24ac0ba
+3065 = c4e3b607
+3066 = d6a39baa
+3067 = 2acca81a
+3068 = 489e9fca
+3069 = 242c5ed3
+3070 = a989f879
+3071 = 13227a2f
+3072 = 59521887
+3073 = 079896f4
+3074 = 245c05cc
+3075 = 0b24ab06
+3076 = ad4de05f
+3077 = 8e746850
+3078 = 6d075677
+3078 send({"clockErr":7,"compass":"none","s":[[0,695,0,0,null],[60,695,0,0,null],[120,695,0,0,null],[180,695,0,0,null]],"screen":90,"t":"motion","t0":1049995})
+3079 = 8b620f3a
+3080 = 38573da6
+3081 = 0126e8ae
+3082 = 3d97e603
+3083 = c44ed5c1
+3084 = 608c8303
+3085 = 75c716ec
+3086 = 061a2924
+3087 = 223a929d
+3088 = a4c6ab73
+3089 = 70be6efb
+3090 = b7b32733
+3091 = ceba4cdc
+3092 = 697f4942
+3093 = 90dbcbf2
+3093 send({"clockErr":7,"compass":"none","s":[[0,695,0,0,null],[60,695,0,0,null],[120,695,0,0,null],[180,695,0,0,null]],"screen":90,"t":"motion","t0":1050235})
+3094 = bfcc65bd
+3095 = 61330c93
+3096 = 97ba13ff
+3097 fx.resize(740, 390, 2)
+3097 fx.prepare("#00E5FF", null)
+3097 pipeline.setCrop({"h":0.312312,"w":0.333333,"x":0.333333,"y":0.343844})
+3097 = 94adc5de
+3098 = 4bab486d
+3099 = 4aebf534
+3100 = b6a1073f
+3101 = 8461ba97
+3102 = 7b35b1d4
+3103 fx.switchWeapon("nova")
+3103 sfx.play("switch", undefined)
+3103 hud.update({"ammo":3,"fireState":"switching","magazine":6,"scopeZoom":2,"special":{"charges":3,"maxCharges":6,"msLeft":8984,"selected":true,"totalMs":15000,"weapon":"nova"},"timerMs":73488,"weapon":"nova","zoom":1})
+3103 = 884c9787
+3104 pipeline.setCrop({"h":1,"w":1,"x":0,"y":0})
+3104 = 3899de68
+3105 = 28c71044
+3106 = 1432642c
+3107 = e065c91f
+3108 = b8945e37
+3109 = dd9ae6b2
+3109 send({"clockErr":7,"compass":"none","s":[[0,695,0,0,null],[60,695,0,0,null],[120,695,0,0,null],[180,695,0,0,null],[240,695,0,0,null]],"screen":90,"t":"motion","t0":1050475})
+3110 hud.update({"special":{"charges":3,"maxCharges":6,"msLeft":8872,"selected":true,"totalMs":15000,"weapon":"nova"},"timerMs":73376})
+3110 = ae17a946
+3111 = 044c579f
+3112 = 588e1760
+3113 = 7ed7c485
+3114 = 7ee13d2b
+3115 = bec2568e
+--- bonus weapon from the snapshot: {"alive":true,"ammo":3,"bonus":null,"bonuses":true,"connection":"open","countdown":null,"crosshair":"unnamed","deaths":1,"delegate":"CPU","detections":514,"drawn":0,"drones":[],"errorKind":null,"firingAllowed":true,"focal":548.5,"fov":68,"frames":3084,"heading":{"az":69.5,"el":0},"hitsConfirmed":5,"inWorker":true,"inferenceMs":20,"inputBlocked":false,"kills":1,"lastShotSeq":24,"magazine":6,"mode":"online","motionState":"active","movement":{"received":1,"sent":60},"myHealth":80,"myId":"p1","overlay":null,"pendingShots":1,"phase":"playing","place":"public","practice":null,"practiceMotion":null,"prompt":{"playerId":"p2","trackId":5},"reloading":false,"renderErrors":0,"rewards":{"bonusClaims":3,"bonusPoints":75,"shield":null,"special":{"charges":3,"until":1059632,"weapon":"nova"},"weaponSpecial":"nova"},"screen":{"h":390,"w":740},"shotsFired":24,"switching":true,"targets":[{"aimed":true,"alive":false,"confidence":0,"headTop":{"x":370,"y":83.6},"health":0,"maxHealth":0,"name":"","origin":{"x":370,"y":153.4},"playerId":"","protected":false,"relation":"unknown","shield":false,"special":null,"trackId":5}],"tracks":[{"aimed":true,"confidence":0,"id":5,"playerId":null,"x":370,"y":153.4}],"undo":null,"visionFps":10,"weapon":"nova","zoom":1}
+3116 fx.death()
+3116 hud.update({"alive":false,"ammo":4,"fireState":"dead","health":0,"magazine":5,"scopeZoom":3,"special":null,"timerMs":73280,"weapon":"rail"})
+3116 = 4ccf32bb
+3117 hud.update({"confirmName":null,"timerMs":73264})
+3117 = c7f2d6ff
+3118 = 83c3dd41
+3119 = e6b5fb4c
+3120 = 8da02fd4
+3121 = 1f0ee304
+3122 = 2a264a1f
+3123 = a8c1f09b
+3124 = 3069d4c9
+3124 send({"clockErr":7,"compass":"none","s":[[0,695,0,0,null],[60,695,0,0,null],[120,695,0,0,null],[180,695,0,0,null]],"screen":90,"t":"motion","t0":1050775})
+3125 = 7b6d4cd7
+3126 = af587bd7
+3127 = ec684f1b
+3128 = 2677205e
+3129 fx.respawn()
+3129 sfx.play("respawn", undefined)
+3129 hud.update({"alive":true,"ammo":5,"fireState":"ready","health":100,"timerMs":73072})
+3129 = e23eaddb
+3130 hud.update({"confirmName":"Anna","timerMs":73056})
+3130 = 596700e0
+3131 = 1b78d9ee
+3132 = 198c901c
+3133 = 3beb28b3
+3134 = 1893bce7
+3135 = 4095fe60
+3136 = ecedf0ec
+3137 = 049f851a
+3138 = 6ae12feb
+3139 = 11e723ad
+3140 = 052e0a33
+3140 send({"clockErr":7,"compass":"none","s":[[0,695,0,0,null],[60,695,0,0,null],[120,695,0,0,null],[180,695,0,0,null]],"screen":90,"t":"motion","t0":1051015})
+3141 = b3d6b712
+3142 hud.setCenterMessage("MATCH OVER")
+3142 hud.update({"confirmName":null,"fireState":"locked","timerMs":0})
+3142 = d2c38591
+3143 = 09cb8d31
+3144 = fbc02c8b
+3145 = bded9fdf
+3146 = cfb7e037
+3147 = 96654af0
+3148 = 77cbb8a0
+3149 = 314e2555
+3150 = 756a4b71
+3151 = db743363
+3152 = 29c1a16f
+3153 = 2624e91f
+3154 = 861f56cd
+3155 = d227a48a
+3156 = d88c5359
+3157 = cda8a4df
+3158 = 4c7c95d2
+3159 = 65de44ff
+3160 = 40af1d50
+3161 fx.clear()
+3161 hud.setCenterMessage(null)
+3161 hud.clearTransient()
+3161 sfx.play("countdown", undefined)
+3161 hud.update({"bonusPoints":null,"timerMs":300000})
+3161 = f09aa2e8
+3162 = 7dfc0916
+3163 = a14d3c4c
+3164 = 6dbd01ee
+3165 = 71d4c520
+3166 = 97058981
+3167 = b654a68f
+3168 = 51d83fa9
+3169 = 39f48130
+3170 = d464b902
+3171 = 5dcc4105
+3172 = 3b168d0b
+3173 = c17b7646
+3174 = 8919e988
+3175 = bf7dfe6d
+3176 = 1efe85fa
+3177 = 5578c778
+3178 = f1d2da5d
+3179 = 9731550f
+3180 = bd8ffac1
+3181 = 6bc5bf12
+3182 = 5922af71
+3183 = 92e8011c
+3184 = c1eeaf3a
+3185 = 022a2530
+3186 = 3cf2c257
+3187 = 64629119
+3188 = 9278289a
+3189 = e85a4b31
+3190 = 4ff518de
+3191 = 328992f9
+3192 sfx.play("countdown", undefined)
+3192 = 4ab2f9cc
+3193 = 68fb5af1
+3194 = ddfaac7e
+3195 = db70d22c
+3196 = 656f3a1c
+3197 = 89252bd5
+3198 = 531326c0
+3199 = 71a161a6
+3200 = 6d250e47
+3201 = 92ce1acc
+3202 = e0474d4e
+3203 = ab43b2d8
+3204 = c96e8311
+3205 = 953b90bf
+3206 = 913f73c4
+3207 = aaafff1b
+3208 = 1f484096
+3209 = a556af40
+3210 = d1652498
+3211 = db68b455
+3212 = 1143f6f3
+3213 = e73c42ad
+3214 = 75a5281f
+3215 = 57b1fd19
+3216 = c515ea8a
+3217 = d4e26db0
+3218 = e8e482f5
+3219 = 780179ca
+3220 = 6363ebc0
+3221 = 6d85cde7
+3222 = cd9caef1
+3223 = ebc1972c
+3224 = 5e3885f4
+3225 = 5ddb80cb
+3226 = 3f9fce78
+3227 = 474801c2
+3228 = 382347a7
+3229 = 73d52235
+3230 = eb366173
+3231 = 606269bc
+3232 = 223d0fdf
+3233 = b18662da
+3234 = da235074
+3235 = fd10e61e
+3236 = c1040139
+3237 = 02522a97
+3238 = 4ace2668
+3239 = dc203ceb
+3240 = 893abf25
+3241 = a25d055e
+3242 = 3ec4a474
+3243 = 25a55539
+3244 = ebca41c6
+3245 = 84293160
+3246 = 9be0c653
+3247 = 43eb98fd
+3248 = 113c1598
+3249 = c5468a1e
+3250 = 38176b34
+3251 = 606f17b3
+3252 = b587b3a8
+3253 = 302e40f8
+3254 sfx.play("go", undefined)
+3254 = 61879f97
+3255 = 14d449d9
+3256 = 297a774a
+3257 = bf6da9e9
+3258 = 2fb24c94
+3259 = d5a3304b
+3260 = d65cfed8
+3261 = d4da9d1f
+3262 = f68b77b1
+3263 = f3cd78ef
+3264 = 1421ea0d
+3265 = 2afe4a43
+3266 = 61c68a17
+3267 hud.setCenterMessage(null)
+3267 hud.update({"fireState":"ready","timerMs":59984})
+3267 = 38782bf3
+3268 = ca7bc4b7
+3269 = 88cc3934
+3270 = 43853dde
+3271 = 2619b7f9
+3272 = 271e259f
+3273 = 86084d9a
+3274 = ea3bf234
+3275 = 60bb42e5
+3276 = 6c97201e
+3277 = ed6d8d34
+3278 = b316e0d1
+3279 = d270e3ab
+3280 = 81de75dd
+3281 = 0f95514a
+3282 = 523100bd
+3283 = f0d62b58
+3284 = 46becd86
+3285 = 4a2b7914
+3286 = e2c66113
+3287 = 7832ad35
+3288 = 842b56fb
+3289 = ccb928d9
+3290 = 8daf454f
+3291 = 93469c94
+3292 = 65d15cf6
+3293 = b965620b
+3294 = f9a36420
+3295 = b0a192e7
+3296 = c04dce35
+3297 = 6ba874fb
+3298 = 92074ff6
+3299 = 8c187a78
+3300 = a5343879
+3301 = 754ba16a
+3302 = fa9b4893
+3303 = e78cf98d
+3304 = 2a0d237f
+3305 = d1fa39f1
+3306 = 028a6942
+3307 = 21e09c51
+3308 = 1bc6160c
+3309 = d9458ddb
+3310 = c1d90820
+3311 = ba3ebf47
+3312 = de6e8c89
+3313 = d3e8b516
+3314 = 286400a4
+3315 = 2ee801d2
+3316 = 24ec4113
+3317 = 1ae4a0cf
+3318 = a160959e
+3319 = 7e0ef791
+3320 = ec15b8b3
+3321 = 873f0f60
+3322 = 94e7c1ce
+3323 = 3e4e8ac1
+3324 = 4bd5bdda
+3325 = 89dfab53
+3326 = ec849100
+3327 = 80798b4a
+3328 = 8d03dfbf
+3329 = 398e659d
+3330 = 14cba317
+3331 = d3f02a58
+3332 = 4bd0c4a7
+3333 = 6eb59c92
+3334 = c0cb41fc
+3335 = 8344b506
+3336 = e4750101
+3337 = 47058237
+3338 = 41e050d1
+3339 = 613a53ab
+3340 = ef84b2e5
+3341 = fb60901e
+3342 = 7c36fd34
+3343 = 19847bf9
+3344 = 2b877a67
+3345 = d8f4e914
+3346 = 718fd113
+3347 = e0fa70bd
+3348 = 7f9f9b58
+3349 = 9a8451de
+3350 = 1c78b54f
+3351 = 6cdb7d2b
+3352 = f49accf6
+3353 = 798ee653
+3354 = 5b8298d9
+3355 = 81d56357
+3356 = 10df2ddc
+3357 = 4b9f03c3
+3358 = d5469900
+3359 = 10d0f928
+3360 = 119d9e7a
+--- new match, private place: {"alive":true,"ammo":5,"bonus":null,"bonuses":false,"connection":"open","countdown":null,"crosshair":"enemy","deaths":1,"delegate":"CPU","detections":555,"drawn":1,"drones":[],"errorKind":null,"firingAllowed":true,"focal":548.5,"fov":68,"frames":3329,"heading":{"az":69.5,"el":0},"hitsConfirmed":0,"inWorker":true,"inferenceMs":20,"inputBlocked":false,"kills":1,"lastShotSeq":24,"magazine":5,"mode":"online","motionState":null,"movement":{"received":1,"sent":62},"myHealth":100,"myId":"p1","overlay":null,"pendingShots":0,"phase":"playing","place":"private","practice":null,"practiceMotion":null,"prompt":null,"reloading":false,"renderErrors":0,"rewards":{"bonusClaims":3,"bonusPoints":75,"shield":null,"special":null,"weaponSpecial":null},"screen":{"h":390,"w":740},"shotsFired":24,"switching":false,"targets":[{"aimed":true,"alive":true,"confidence":1,"headTop":{"x":370,"y":83.6},"health":100,"maxHealth":100,"name":"Anna","origin":{"x":370,"y":153.4},"playerId":"p2","protected":false,"relation":"enemy","shield":false,"special":null,"trackId":5}],"tracks":[{"aimed":true,"confidence":1,"id":5,"playerId":"p2","x":370,"y":153.4}],"undo":null,"visionFps":10,"weapon":"rail","zoom":1}
+3360 send({"hit":{"anchor":{"u":0,"v":0.511364},"targetId":"p2","zone":"torso"},"seq":25,"t":"shot","weapon":"rail"})
+3360 fx.fire("rail", {"x":370,"y":195}, {"anchor":{"u":0,"v":0.511364},"trackId":5,"zone":"torso"}, "#00E5FF")
+3360 sfx.play("shot_rail", undefined)
+3360 haptics.pulse("shot")
+3361 hud.update({"ammo":4,"timerMs":58480})
+3361 = 187db780
+3362 = 350460ab
+3363 = 5a663e6d
+3364 = 103bf4df
+3365 = a39db9d9
+3366 = b843e74a
+3367 = dd6c4848
+3368 = 388170af
+3368 pipeline.setCrop({"h":1,"w":1,"x":0,"y":0})
+3368 sfx.setHeartbeat(0)
+3368 motion.stop()
+3368 fx.releaseSprites()
+=== camera, detector, page
+0 camera.start("environment")
+0 pipeline.start()
+2807 menu.open(["resume","sound","haptics","lefthand","skeleton","end","leave"])
+2815 pipeline.stop()
+2846 camera.start("environment")
+2847 pipeline.start()
+2941 camera.start("environment")
+2941 pipeline.start()
+3368 pipeline.stop()
+3368 camera.stop()

@@ -1,0 +1,112 @@
+// Helpers for the match tests: a fake connection, room snapshots and people in front of the camera (no DOM needed).
+// Only imported by *.test.ts files.
+
+import { DEFAULT_SETTINGS } from '../../../shared/constants';
+import type { ClientMessage, PlayerState, RoomSnapshot, ServerMessage } from '../../../shared/protocol';
+import { makeDetected, makeFrame, syntheticDescriptor, uprightPose } from '../ar/test-helpers';
+import type { ConnectionApi, ConnectionStatus, DetectedPose, DetectionFrame } from '../types';
+
+/** Server clock minus performance.now() in the match tests. */
+export const SERVER_OFFSET = 1_000_000;
+
+export class FakeConn implements ConnectionApi {
+  status: ConnectionStatus = 'open';
+  rttMs = 42;
+  readonly sent: ClientMessage[] = [];
+  onSend: (msg: ClientMessage) => void = () => undefined;
+  private readonly msgCbs = new Set<(m: ServerMessage) => void>();
+  private readonly statusCbs = new Set<(s: ConnectionStatus) => void>();
+  constructor(private readonly now: () => number) {}
+  connect(): void {}
+  close(): void {}
+  send(msg: ClientMessage): boolean {
+    if (this.status !== 'open') return false;
+    this.sent.push(msg);
+    this.onSend(msg);
+    return true;
+  }
+  onMessage(cb: (m: ServerMessage) => void): () => void {
+    this.msgCbs.add(cb);
+    return () => this.msgCbs.delete(cb);
+  }
+  onStatus(cb: (s: ConnectionStatus) => void): () => void {
+    this.statusCbs.add(cb);
+    return () => this.statusCbs.delete(cb);
+  }
+  serverNow(): number {
+    return this.now() + SERVER_OFFSET;
+  }
+  get listeners(): number {
+    return this.msgCbs.size + this.statusCbs.size;
+  }
+  setStatus(s: ConnectionStatus): void {
+    this.status = s;
+    for (const cb of [...this.statusCbs]) cb(s);
+  }
+  receive(m: ServerMessage): void {
+    for (const cb of [...this.msgCbs]) cb(m);
+  }
+}
+
+export function testPlayer(id: string, extra: Partial<PlayerState> = {}): PlayerState {
+  return {
+    id,
+    name: id.toUpperCase(),
+    color: '#00E5FF',
+    team: null,
+    connected: true,
+    ready: true,
+    health: 100,
+    alive: true,
+    respawnAt: null,
+    protectedUntil: null,
+    kills: 0,
+    deaths: 0,
+    shots: 0,
+    hits: 0,
+    headshots: 0,
+    signature: null,
+    swatch: null,
+    joinedAt: 1,
+    protocol: 3,
+    motion: 'ok',
+    bonusPoints: 0,
+    bonusClaims: 0,
+    shield: null,
+    special: null,
+    ...extra,
+  };
+}
+
+/** Outfits that are easy to tell apart. */
+export const OUTFIT = { me: syntheticDescriptor(20, 20), anna: syntheticDescriptor(3, 5), bo: syntheticDescriptor(14, 16) };
+
+/** p1 = me, p2 = Anna, p3 = Bo. */
+export function testRoom(extra: Partial<RoomSnapshot> = {}): RoomSnapshot {
+  return {
+    code: 'ABCD',
+    hostId: 'p1',
+    phase: 'playing',
+    phaseEndsAt: SERVER_OFFSET + 600_000,
+    settings: { ...DEFAULT_SETTINGS },
+    players: [
+      testPlayer('p1', { name: 'Me', signature: OUTFIT.me }),
+      testPlayer('p2', { name: 'Anna', color: '#FF4D8D', signature: OUTFIT.anna }),
+      testPlayer('p3', { name: 'Bo', color: '#FFD24D', signature: OUTFIT.bo }),
+    ],
+    teamScores: null,
+    results: null,
+    teamPoints: null,
+    serverNow: SERVER_OFFSET,
+    ...extra,
+  };
+}
+
+/** Somebody about 3 m away. `aim`: which part is at the centre of the picture's height. */
+export function person(cx: number, outfit: number[] | null, aim: 'torso' | 'head' = 'torso'): DetectedPose {
+  return makeDetected(uprightPose({ cx, shoulderY: aim === 'torso' ? 0.4 : 0.6, shoulderW: 0.11, torsoH: 0.22, thighH: 0.17 }), outfit);
+}
+
+export function picture(at: number, ...people: DetectedPose[]): DetectionFrame {
+  return makeFrame(people, at);
+}
