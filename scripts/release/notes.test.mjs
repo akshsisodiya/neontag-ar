@@ -3,7 +3,7 @@ import { changeFromCommit, collectChanges, plain, releaseNotes } from './notes.m
 
 const metadata = {
   tag: 'v1.0.7', versionName: '1.0.7', versionCode: 7, commit: 'a'.repeat(40), minSdk: 28,
-  apk: { name: 'neontag-1.0.7.apk', size: 88_000_000, sha256: 'b'.repeat(64) }, certificateSha256: 'c'.repeat(64),
+  apk: { name: 'lightops-1.0.7.apk', size: 88_000_000, sha256: 'b'.repeat(64) }, certificateSha256: 'c'.repeat(64),
 };
 const notes = (changes, previousTag = 'v1.0.6') => releaseNotes({ metadata, changes, previousTag, repo: 'o/r' });
 
@@ -50,7 +50,7 @@ it('prefers the title on GitHub, falls back to the commit, leaves out what playe
 describe('releaseNotes', () => {
   it('has the changes, the checksum and the install steps', () => {
     const text = notes([{ number: 78, title: 'Add the base' }]);
-    for (const part of ['- Add the base (#78)', 'neontag-1.0.7.apk', 'b'.repeat(64), 'c'.repeat(64), '88.0 MB', 'compare/v1.0.6...v1.0.7', 'Android 9 or newer']) expect(text).toContain(part);
+    for (const part of ['- Add the base (#78)', 'lightops-1.0.7.apk', 'b'.repeat(64), 'c'.repeat(64), '88.0 MB', 'compare/v1.0.6...v1.0.7', 'Android 9 or newer']) expect(text).toContain(part);
     expect(text).not.toContain('undefined');
     expect(text).toContain('updated in place');
     expect(text).not.toContain('Uninstall it first');
@@ -61,6 +61,19 @@ describe('releaseNotes', () => {
     expect(text.indexOf('Uninstall it first')).toBeLessThan(text.indexOf('## What is new'));
     expect(text).toContain('Uninstall it first');
     expect(text).not.toContain('updated in place');
+  });
+
+  it('tells people with the old app once that this is a separate one, also when the key changed', () => {
+    for (const keyChanged of [false, true]) {
+      const text = releaseNotes({ metadata, changes: [], previousTag: 'v1.0.6', replacesTag: 'v1.0.6', keyChanged, repo: 'o/r' });
+      expect(text.indexOf('this is a separate app')).toBeGreaterThan(0);
+      expect(text.indexOf('this is a separate app')).toBeLessThan(text.indexOf('## What is new'));
+      expect(text).toContain('Install Light Ops first, then remove the old NeonTag app');
+      expect(text).toContain('version 1.0.6');
+      expect(text).not.toContain('updated in place');
+      expect(text).not.toContain('Uninstall it first');
+    }
+    expect(notes([])).not.toContain('NeonTag');
   });
 
   it('copes with the first release, a rebuild and a very long list', () => {

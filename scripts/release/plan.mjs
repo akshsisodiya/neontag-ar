@@ -57,7 +57,7 @@ export function checkCertificate(expected, { last, previous, newKeyAllowed }) {
   }
 }
 
-/** Tag and certificate of the newest published release that has a description (also a withdrawn one, see docs/release.md); null when there is none. */
+/** Tag, certificate and application ID of the newest published release that has a description (also a withdrawn one, see docs/release.md); null when there is none. */
 export async function previousMetadata(github) {
   const published = (await github.releases())
     .filter((r) => !r.draft)
@@ -68,7 +68,7 @@ export async function previousMetadata(github) {
   const data = await github.get(published.asset.url, { headers: { Accept: 'application/octet-stream' } });
   const certificateSha256 = parseFingerprint(data?.certificateSha256);
   if (!certificateSha256) throw new Error(`${METADATA_ASSET} of ${published.version.tag} has no certificate fingerprint`);
-  return { tag: published.version.tag, certificateSha256 };
+  return { tag: published.version.tag, certificateSha256, packageId: data.package ?? null };
 }
 
 async function main() {

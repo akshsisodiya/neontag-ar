@@ -1,6 +1,6 @@
 // Names and versions of an Android release. The native app's update notice (#76) relies on them: docs/release.md, "Contract".
 
-export const PACKAGE_ID = 'com.neontag.ar';
+export const PACKAGE_ID = 'com.lightops.app';
 /** Machine-readable description of a release, attached to it beside the APK. */
 export const METADATA_ASSET = 'neontag-release.json';
 /** CPU types in the one APK: every phone with Android 9 or newer has one of them. */
@@ -17,7 +17,7 @@ export function parseTag(tag) {
   return { tag, versionName: tag.slice(1), versionCode: Number(m[3]), line: [Number(m[1]), Number(m[2])] };
 }
 
-export const apkAssetName = (versionName) => `neontag-${versionName}.apk`;
+export const apkAssetName = (versionName) => `lightops-${versionName}.apk`;
 
 /** The `NEONTAG_VERSION_LINE` of mobile/android/gradle.properties, for example '1.0'. */
 export function readVersionLine(gradleProperties) {

@@ -54,18 +54,26 @@ export async function collectChanges(commits, github, log = console.log) {
 
 const MAX_CHANGES = 30;
 
-/** `keyChanged`: signed with another key than the release before, so Android refuses it as an update. */
-export function releaseNotes({ metadata, changes, previousTag, keyChanged = false, repo }) {
+/** `keyChanged`: signed with another key than the release before, so Android refuses it as an update.
+ * `replacesTag`: the release before, when it had another application ID (ADR-0045); its app stays on the phone beside this one. */
+export function releaseNotes({ metadata, changes, previousTag, keyChanged = false, replacesTag = null, repo }) {
   const github = `https://github.com/${repo}`;
   const list = changes.slice(0, MAX_CHANGES).map((c) => `- ${plain(c.title)}${c.number ? ` (#${c.number})` : ''}`);
   if (changes.length > MAX_CHANGES) list.push(`- and ${changes.length - MAX_CHANGES} more`);
   if (list.length === 0) list.push('- The same app, built again');
   const compare = previousTag ? `\n\n[Every change since ${previousTag}](${github}/compare/${previousTag}...${metadata.tag})` : '';
-  const warning = keyChanged
-    ? '\n\n**You have an older version? Uninstall it first.** This version has a new signing key, so Android cannot update the old app. Your name, settings and saved outfit scan on the phone are lost.'
-    : '';
-  const update = keyChanged ? 'An older version has to be uninstalled before step 2, see above.' : 'An older release is updated in place; your name and settings stay.';
-  return `NeonTag AR for Android, version ${metadata.versionName}. Needs Android ${metadata.minSdk === 28 ? '9' : `API ${metadata.minSdk}`} or newer. On an iPhone, use the web app: ${SITE}${warning}
+  let warning = '';
+  let update = 'An older release is updated in place; your name and settings stay.';
+  if (replacesTag) {
+    const old = replacesTag.slice(1);
+    warning = `\n\n**You have the NeonTag app (version ${old})? NeonTag is now Light Ops, and this is a separate app.** It does not update the old one. Install Light Ops first, then remove the old NeonTag app. Your name, settings and saved outfit scan do not move over: set them again in Light Ops.`;
+    update = `Open **Light Ops**. If you still have the old NeonTag app (version ${old}), uninstall that one now.`;
+  } else if (keyChanged) {
+    warning =
+      '\n\n**You have an older version? Uninstall it first.** This version has a new signing key, so Android cannot update the old app. Your name, settings and saved outfit scan on the phone are lost.';
+    update = 'An older version has to be uninstalled before step 2, see above.';
+  }
+  return `Light Ops for Android, version ${metadata.versionName}. Needs Android ${metadata.minSdk === 28 ? '9' : `API ${metadata.minSdk}`} or newer. On an iPhone, use the web app: ${SITE}${warning}
 
 ## What is new
 ${previousTag ? '' : 'First release of the Android app.\n\n'}${list.join('\n')}${compare}

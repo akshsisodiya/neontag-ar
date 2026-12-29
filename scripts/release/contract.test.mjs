@@ -8,7 +8,7 @@ describe('version contract', () => {
   it('reads version tags and nothing else', () => {
     expect(parseTag('v1.0.7')).toEqual({ tag: 'v1.0.7', versionName: '1.0.7', versionCode: 7, line: [1, 0] });
     for (const bad of ['1.0.7', 'v1.0', 'v1.0.0', 'v1.0.07', 'v01.0.7', 'v1.0.7-beta', 'v1.0.7\n', 'v1.0.1234567890']) expect(parseTag(bad)).toBeNull();
-    expect(apkAssetName('1.0.7')).toBe('neontag-1.0.7.apk');
+    expect(apkAssetName('1.0.7')).toBe('lightops-1.0.7.apk');
   });
 
   it('counts up from the highest version code, whatever the order or the line of the tags', () => {
@@ -25,6 +25,9 @@ describe('version contract', () => {
     expect(readVersionLine(project('mobile/android/gradle.properties'))).toMatch(/^\d+\.\d+$/);
     expect(() => readVersionLine('NEONTAG_VERSION_LINE=1\n')).toThrow('must look like 1.0');
     expect(project('mobile/android/app/build.gradle')).toContain(`applicationId "${PACKAGE_ID}"`);
+    const ids = project('mobile/ios/NeonTag.xcodeproj/project.pbxproj').match(/PRODUCT_BUNDLE_IDENTIFIER = [^;]+/g);
+    expect(new Set(ids)).toEqual(new Set([`PRODUCT_BUNDLE_IDENTIFIER = ${PACKAGE_ID}`]));
+    expect(project('.github/workflows/release.yml')).toContain(`release/${apkAssetName('$VERSION_NAME')}`);
   });
 
   it('reads fingerprints in the forms that openssl, keytool and people write', () => {

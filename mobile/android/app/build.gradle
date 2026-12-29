@@ -39,9 +39,10 @@ android {
     buildToolsVersion rootProject.ext.buildToolsVersion
     compileSdk rootProject.ext.compileSdkVersion
 
+    // Kotlin package names; only applicationId is seen by phones (ADR-0045).
     namespace "com.neontag.ar"
     defaultConfig {
-        applicationId "com.neontag.ar"
+        applicationId "com.lightops.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode versionCodeProperty?.toInteger() ?: 1

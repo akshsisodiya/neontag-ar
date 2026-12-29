@@ -12,7 +12,7 @@ const older = 'b'.repeat(40);
 const sha256 = (b) => createHash('sha256').update(b).digest('hex');
 
 let fake, github, pkg;
-const metadata = { tag: 'v1.0.7', versionName: '1.0.7', versionCode: 7, commit, apk: { name: 'neontag-1.0.7.apk', size: 3, sha256: sha256('apk') } };
+const metadata = { tag: 'v1.0.7', versionName: '1.0.7', versionCode: 7, commit, apk: { name: 'lightops-1.0.7.apk', size: 3, sha256: sha256('apk') } };
 
 beforeEach(async () => {
   vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -23,7 +23,7 @@ beforeEach(async () => {
     metadata,
     body: 'text',
     assets: [
-      { name: 'neontag-1.0.7.apk', type: 'application/vnd.android.package-archive', bytes: Buffer.from('apk') },
+      { name: 'lightops-1.0.7.apk', type: 'application/vnd.android.package-archive', bytes: Buffer.from('apk') },
       { name: 'neontag-release.json', type: 'application/json', bytes: Buffer.from('{}') },
     ],
   };
@@ -122,14 +122,14 @@ describe('readPackage', () => {
   let dir;
   const write = (data = metadata, apk = 'apk') => {
     writeFileSync(join(dir, 'neontag-release.json'), JSON.stringify(data));
-    writeFileSync(join(dir, 'neontag-1.0.7.apk'), apk);
+    writeFileSync(join(dir, 'lightops-1.0.7.apk'), apk);
   };
   beforeEach(() => void (dir = mkdtempSync(join(tmpdir(), 'release-pkg-'))));
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
   it('takes only the APK that was checked, for this commit', () => {
     write();
-    expect(readPackage(dir, commit).assets.map((a) => a.name)).toEqual(['neontag-1.0.7.apk', 'neontag-release.json']);
+    expect(readPackage(dir, commit).assets.map((a) => a.name)).toEqual(['lightops-1.0.7.apk', 'neontag-release.json']);
     expect(() => readPackage(dir, older)).toThrow('built from');
     write(metadata, 'changed');
     expect(() => readPackage(dir, commit)).toThrow('SHA-256 differs');

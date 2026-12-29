@@ -59,7 +59,8 @@ describe('signing setup', () => {
     const github = (releases, data = { certificateSha256: good }) => ({ releases: async () => releases, get: async (url) => ({ ...data, url }) });
     expect(await previousMetadata(github([]))).toBeNull();
     const list = [release('v1.0.9', true), release('v1.0.2'), release('v1.0.10'), release('v1.0.11', false, 'x.apk'), release('nightly')];
-    expect(await previousMetadata(github(list))).toEqual({ tag: 'v1.0.10', certificateSha256: good });
+    expect(await previousMetadata(github(list))).toEqual({ tag: 'v1.0.10', certificateSha256: good, packageId: null });
+    expect(await previousMetadata(github(list, { certificateSha256: good, package: 'com.neontag.ar' }))).toMatchObject({ packageId: 'com.neontag.ar' });
     await expect(previousMetadata(github(list, {}))).rejects.toThrow('v1.0.10 has no certificate');
   });
 });
