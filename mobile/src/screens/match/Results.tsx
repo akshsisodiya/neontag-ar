@@ -1,9 +1,10 @@
 // The end of a match: who won, the standings, and the host's way back to the lobby (client/src/ui/screens/ResultsScreen.ts).
 
 import { useEffect, useState } from 'react';
-import { StyleSheet, View, useWindowDimensions } from 'react-native';
+import { PixelRatio, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApp } from '../../app/AppContext';
+import { warmLobbyPictures } from '../../draw/lobbyPictures';
 import {
   BONUS_POINTS,
   KILL_POINTS,
@@ -11,6 +12,8 @@ import {
   TEAM_NAMES,
   accuracyLabel,
   didIWin,
+  figureFor,
+  lookOf,
   ordinal,
   winnerBanner,
   type MatchResults,
@@ -55,7 +58,16 @@ export function Results({ room, last = false }: { room: RoomSnapshot; last?: boo
     // Once for every match, not when something else about it changes: `won` is left out on purpose.
   }, [endedAt, last, sfx]);
 
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
+  // The match took the pictures of the lobby; most groups go back there.
+  const { players } = room;
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const figures = players.map((p, i) => figureFor(lookOf(p, i), p.signature !== null, 'idle', p.swatch));
+      warmLobbyPictures(width, height, PixelRatio.get(), figures);
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [width, height, players]);
   const insets = useSafeAreaInsets();
   const scale = useTextScale();
   const wide = width - insets.left - insets.right - 32 >= WIDE + 200 * (scale - 1);

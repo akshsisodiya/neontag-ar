@@ -105,7 +105,7 @@ export function Button({ label, onPress, icon, iconEnd, aside, variant = 'ghost'
       style={[
         styles.button,
         buttonStyle[variant],
-        selected && styles.selected,
+        selected && (variant === 'panel' ? styles.selectedPanel : styles.selected),
         off ? styles.primaryOff : disabled && !primary && styles.disabled,
         pressed && (primary ? styles.primaryPressed : styles.pressed),
         style,
@@ -399,6 +399,8 @@ const styles = StyleSheet.create({
   buttonText: { flexShrink: 1 },
   /** On the narrowest phones the aside goes below the label. */
   withAside: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 12 },
+  // Over the camera the dark ground stays.
+  selectedPanel: { borderColor: color.accent },
   selected: { backgroundColor: color.accentSoft, borderColor: color.accentLine },
   disabled: { opacity: 0.45 },
   pressed: { backgroundColor: color.raise },

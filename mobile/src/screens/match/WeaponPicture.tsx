@@ -1,6 +1,5 @@
-import { useSyncExternalStore } from 'react';
 import { Image, View } from 'react-native';
-import { onGraphicsStatus, weaponPicture } from '../../draw/matchGraphics';
+import { HUD_PICTURES } from '../../draw/pictures';
 import type { AnyWeaponId } from '../../logic';
 
 export interface WeaponPictureProps {
@@ -10,12 +9,11 @@ export interface WeaponPictureProps {
   height: number;
 }
 
-/** The held weapon from the side, in the weapon panel. Empty while the picture is not loaded. */
+/** The held weapon from the side, in the weapon panel. */
 export function WeaponPicture({ weapon, width, height }: WeaponPictureProps) {
-  const uri = useSyncExternalStore(onGraphicsStatus, () => weaponPicture(weapon));
   return (
     <View style={{ width, height }} pointerEvents="none" testID="hud-weapon-picture">
-      {uri ? <Image source={{ uri }} style={{ width, height }} resizeMode="contain" fadeDuration={0} accessible={false} /> : null}
+      <Image source={HUD_PICTURES.get(weapon)} style={{ width, height }} resizeMode="contain" fadeDuration={0} accessible={false} />
     </View>
   );
 }

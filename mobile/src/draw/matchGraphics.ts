@@ -3,15 +3,19 @@
 // They are kept between matches, as on the web: guns are copied once for the size of the screen, and only what belongs to a match is freed
 // after it (FxEngine.releaseSprites). resetMatchGraphics() frees everything.
 
-import { FxEngine, GfxStore, type AnyWeaponId } from '../logic';
-import { HUD_PICTURES, MANIFESTS, PICTURES } from './pictures';
+import { FxEngine, GfxStore } from '../logic';
+import { MANIFESTS, PICTURES } from './pictures';
 import { readPicture } from './readPicture';
 import { loadSkia, type SkiaModule } from './skia';
 import { ScreenCanvas, SkiaGraphics, type SkiaPicture } from './skiaCanvas';
 
+/** Between two pictures. */
+const BREATH_MS = 8;
 /** The library starts a thread for each file. */
 const AT_ONCE = 4;
-const TOTAL = PICTURES.size + HUD_PICTURES.size;
+const TOTAL = PICTURES.size;
+/** Without these a match or a practice does not look like one: the first weapon, the shots and the drones. They are loaded first. */
+const FIRST = [...PICTURES.keys()].filter((file) => /^(blaster|fx|drone)\./.test(file));
 
 export class MatchGraphics {
   readonly skia: SkiaModule;
@@ -19,14 +23,17 @@ export class MatchGraphics {
   readonly screen: ScreenCanvas;
   readonly store: GfxStore;
   readonly engine: FxEngine;
-  /** The weapons from the side for the HUD, as PNG: React Native's <Image> on iPhones is not made for WebP. */
-  readonly weapons = new Map<AnyWeaponId, string>();
+  /** Read once, or given up. */
+  private readonly settled = new Set<string>();
   /** Why a picture is missing, by file name. An entry goes away once the picture is there. */
   readonly missing = new Map<string, string>();
   /** One load() went through: what is not in `missing` is there. */
   tried = false;
   private readonly waiting: Array<() => void> = [];
   private running = 0;
+  private decoding: Promise<void> = Promise.resolve();
+  /** Files that wait to be decoded. */
+  private readonly undecoded = new Set<{ dispose(): void }>();
 
   constructor(skia: SkiaModule) {
     this.skia = skia;
@@ -47,27 +54,19 @@ export class MatchGraphics {
     // The gun view gives back guns that failed: load() alone would leave them out.
     for (const id of new Set([...this.missing.keys()].filter((file) => PICTURES.has(file)).map((file) => file.split('.')[0]))) this.store.request(id);
     await this.store.load();
-    for (const [weapon, asset] of HUD_PICTURES) if (!this.weapons.has(weapon)) await this.readWeapon(weapon, asset);
     this.tried = true;
     changed();
   }
 
   dispose(): void {
+    for (const data of this.undecoded) data.dispose();
+    this.undecoded.clear();
     this.native.dispose();
   }
 
-  private async readWeapon(weapon: AnyWeaponId, asset: number): Promise<void> {
-    const file = `${weapon}.webp`;
-    try {
-      const picture = await this.decode(asset);
-      const png = picture.sk?.encodeToBase64(this.skia.ImageFormat.PNG, 100);
-      picture.close();
-      if (!png) throw new Error('cannot be converted');
-      this.weapons.set(weapon, `data:image/png;base64,${png}`);
-      this.missing.delete(file);
-    } catch (e) {
-      this.miss(file, e);
-    }
+  /** The pictures that a match needs from its first second are there, or will not come. */
+  get firstReady(): boolean {
+    return FIRST.every((file) => this.settled.has(file));
   }
 
   private miss(file: string, e: unknown): void {
@@ -75,6 +74,7 @@ export class MatchGraphics {
     if (this.native.disposed) return;
     if (this.missing.size === 0) console.warn(`Match picture ${file} cannot be loaded`, e);
     this.missing.set(file, reason(e));
+    this.settled.add(file);
     changed();
   }
 
@@ -83,7 +83,9 @@ export class MatchGraphics {
     this.running++;
     try {
       const picture = await this.decode(PICTURES.get(file) ?? 0);
-      if (this.missing.delete(file)) changed();
+      const news = this.missing.delete(file) || (!this.settled.has(file) && FIRST.includes(file));
+      this.settled.add(file);
+      if (news) changed();
       return picture;
     } catch (e) {
       this.miss(file, e);
@@ -94,16 +96,28 @@ export class MatchGraphics {
     }
   }
 
+  private needed(): void {
+    if (this.native.disposed) throw new Error('not needed any more');
+  }
+
   private async decode(asset: number): Promise<SkiaPicture> {
+    this.needed();
     const data = await readPicture(this.skia, asset);
+    this.undecoded.add(data);
     try {
-      if (this.native.disposed) throw new Error('not needed any more');
+      // Decoding stops this thread: one at a time, with room for a touch and a frame in between.
+      const turn = this.decoding.then(breathe);
+      this.decoding = turn;
+      if (!this.native.disposed) await turn;
+      this.needed();
       return this.native.decode(data);
     } finally {
-      data.dispose();
+      if (this.undecoded.delete(data)) data.dispose();
     }
   }
 }
+
+const breathe = (): Promise<void> => new Promise((go) => setTimeout(go, BREATH_MS));
 
 const reason = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
@@ -172,8 +186,8 @@ export function resetMatchGraphics(): void {
   changed();
 }
 
-/** Address of the weapon's side view, once it is there. */
-export const weaponPicture = (weapon: AnyWeaponId): string | undefined => shared?.weapons.get(weapon);
+/** A match can be shown: its first pictures are there, or it is clear that they will not come. */
+export const firstPicturesReady = (): boolean => broken !== null || shared?.firstReady === true;
 
 /** The same object until something changes (useSyncExternalStore). */
 export const graphicsStatus = (): GraphicsStatus => status;

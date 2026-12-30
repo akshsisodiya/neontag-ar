@@ -21,6 +21,10 @@ interface StageProps {
   onFree(): void;
 }
 
+/** The stage appears as one piece, once the arena and everybody on it are drawn; after this time (ms) with what is there. */
+const WAIT_MS = 2500;
+const FADE_MS = 240;
+
 export function useStageLayout(pictures: LobbyPictures | null, players: readonly StagePlayer[], area: StageArea): StageLayout {
   // A plain comparison by value: the screen renders with every message of the room.
   const key = JSON.stringify([players, area]);
@@ -30,23 +34,52 @@ export function useStageLayout(pictures: LobbyPictures | null, players: readonly
 
 export function Stage({ pictures, players, layout, screen, onPlayer, onFree }: StageProps) {
   const painter = useMemo(() => (pictures ? new StagePainter(pictures, lessMotion) : null), [pictures]);
+  useEffect(() => () => painter?.dispose(), [painter]);
+  // Names, marks and rings of players whose figure is not drawn yet would float on their own.
+  const [drawn, setDrawn] = useState('');
+  const [arena, setArena] = useState(false);
   const latest = useRef(players);
   latest.current = players;
   const looks = JSON.stringify(players);
   // A new function makes the canvas draw.
   const paint = useMemo(() => {
     painter?.set(latest.current, layout, screen, performance.now());
-    return (...args: Parameters<StagePainter['paint']>): boolean => painter?.paint(...args) ?? false;
+    return (...args: Parameters<StagePainter['paint']>): boolean => {
+      if (!painter) return false;
+      const again = painter.paint(...args);
+      setArena(painter.arena);
+      setDrawn([...painter.drawn].sort().join(' '));
+      return again;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `looks` stands for the players.
   }, [painter, layout, looks, screen]);
   const byId = new Map(layout.figures.map((f) => [f.id, f]));
   // Who was there when the lobby opened is there at once, words too.
   const [opened, setOpened] = useState(false);
-  useEffect(() => setOpened(true), []);
+  const there = new Set(drawn.split(' '));
+  const missing = pictures ? players.filter((p) => !there.has(p.id)).map((p) => p.id).join(' ') : '';
+  const [overdue, setOverdue] = useState('');
+  const awaited = missing !== '' ? missing : opened || arena || !pictures ? '' : 'arena';
+  useEffect(() => {
+    if (awaited === '') return;
+    const timer = setTimeout(() => setOverdue(awaited), WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [awaited]);
+  const late = awaited !== '' && overdue === awaited;
+  const shows = (id: string): boolean => !pictures || there.has(id) || late;
+  if (!opened && (late || awaited === '')) setOpened(true);
+  const [light] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    if (!opened) return;
+    if (lessMotion()) light.setValue(1);
+    else Animated.timing(light, { toValue: 1, duration: FADE_MS, useNativeDriver: true }).start();
+  }, [opened, light]);
 
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="box-none" testID="lobby-players">
-      <StillCanvas pictures={pictures} paint={paint} testID="lobby-stage" />
+      <Animated.View style={[StyleSheet.absoluteFill, { opacity: light }]} pointerEvents="none">
+        <StillCanvas pictures={pictures} paint={paint} testID="lobby-stage" />
+      </Animated.View>
       {layout.free.map((f) => (
         <Pressable
           key={`${f.x < layout.figures[0]?.x ? 'left' : 'right'}`}
@@ -61,16 +94,16 @@ export function Stage({ pictures, players, layout, screen, onPlayer, onFree }: S
         const f = byId.get(p.id);
         return f ? <PlayerButton key={p.id} p={p} f={f} onPress={onPlayer} /> : null;
       })}
-      <View style={StyleSheet.absoluteFill} pointerEvents="box-none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <Animated.View style={[StyleSheet.absoluteFill, { opacity: light }]} pointerEvents="box-none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
         {players.map((p) => {
           const f = byId.get(p.id);
-          return f?.scanMark ? <Mark key={p.id} f={f} small={layout.small} fresh={opened} /> : null;
+          return f?.scanMark && (!pictures || there.has(p.id)) ? <Mark key={p.id} f={f} small={layout.small} fresh={opened} /> : null;
         })}
         {players.map((p) => {
           const f = byId.get(p.id);
-          return f ? <Label key={p.id} p={p} f={f} small={layout.small} fresh={opened} onPress={onPlayer} /> : null;
+          return f && shows(p.id) ? <Label key={p.id} p={p} f={f} small={layout.small} fresh={opened} onPress={onPlayer} /> : null;
         })}
-      </View>
+      </Animated.View>
     </View>
   );
 }

@@ -4,7 +4,7 @@ import { PixelRatio, Platform } from 'react-native';
 import type { Painter } from '../draw/GameCanvas';
 import { NativeMatchFx } from '../draw/NativeMatchFx';
 import type { SkiaModule } from '../draw/skia';
-import { FOV_DEFAULT_DEG, FOV_IPHONE_DEG, MatchEngine, motionRefused, type MatchOptions } from '../logic';
+import { FOV_DEFAULT_DEG, FOV_IPHONE_DEG, MatchEngine, motionRefused, type MatchOptions, type PanelRect } from '../logic';
 import type { HudStore } from './hudStore';
 import type { Services } from './services';
 
@@ -82,6 +82,11 @@ export class MatchSession {
     else this.engine.resume();
     if (this.blocked) this.engine.releaseTriggers();
     this.hud.flush();
+  }
+
+  /** What the HUD covers at the top of the screen. */
+  setPanels(panels: readonly PanelRect[]): void {
+    this.fx.setPanels(panels);
   }
 
   fire(down: boolean): void {

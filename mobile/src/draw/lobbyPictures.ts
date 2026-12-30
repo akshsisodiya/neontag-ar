@@ -1,10 +1,10 @@
-// The pictures of the lobby on Skia (ADR-0056, ADR-0057): the arena and the characters, with the top in the player's colour. One object per
-// lobby; dispose() frees everything.
+// The pictures of the lobby on Skia (ADR-0056, ADR-0057): the arena and the characters, with the top in the player's colour. Home paints the
+// first ones, so that the lobby opens with its picture; a match frees everything.
 
 import { FIGURE_ASPECT, type Figure, type MeasureText } from '../logic';
 import { LOBBY_PICTURES } from './pictures';
 import { readPicture } from './readPicture';
-import type { SkiaModule } from './skia';
+import { loadSkia, type SkiaModule } from './skia';
 import { SkiaGraphics, SkiaPicture, type SkiaCanvas } from './skiaCanvas';
 
 export type Ctx = CanvasRenderingContext2D;
@@ -13,7 +13,9 @@ export type Drawn = CanvasImageSource;
 
 /** Figures are painted in one of these heights: large for the stage, small for the heads to pick from. */
 const HEIGHTS = [400, 800] as const;
-/** Painted figures are kept up to this many pixels (four bytes each): a full room in both poses. */
+/** Up to here the small one is enough: enlarged by a sixth it looks the same. */
+const SMALL_UP_TO = 460;
+/** Painted figures are kept up to this many pixels (four bytes each): a full room in both poses. Those on the stage always stay. */
 const MAX_PIXELS = 9e6;
 
 /** The CSS filters of lobby.css as colour matrices: a player who is offline, and a brighter grey one. */
@@ -28,7 +30,7 @@ const OFFLINE = ((): number[] => {
 
 export class LobbyPictures {
   readonly native: SkiaGraphics;
-  /** The files; null = cannot be read. */
+  /** The files that are read and not painted yet, and the grey tops; null = cannot be read. */
   private readonly files = new Map<string, SkiaPicture | null>();
   private readonly loading = new Set<string>();
   private readonly painted = new Map<string, { image: SkiaPicture; pixels: number }>();
@@ -41,6 +43,10 @@ export class LobbyPictures {
   private busy = false;
   /** A figure waits for the next frame. */
   deferred = false;
+  /** Drawing failed again and again: plain figures from now on. */
+  plain = false;
+  /** Who shows what: these figures are not freed. */
+  private readonly held = new Map<object, { now: Set<string>; before: Set<string> }>();
 
   constructor(skia: SkiaModule) {
     this.native = new SkiaGraphics(skia);
@@ -81,9 +87,56 @@ export class LobbyPictures {
     this.busy = this.deferred = false;
   }
 
+  /** A new frame of `owner`, who shows figures for longer than that: what it asks for in this frame and in the last one is kept. */
+  hold(owner: object): void {
+    this.held.set(owner, { now: new Set(), before: this.held.get(owner)?.now ?? new Set() });
+  }
+  letGo(owner: object): void {
+    this.held.delete(owner);
+  }
+
+  /** The app goes to the background, or the phone needs memory: only what is on the screen stays. */
+  trim(): void {
+    for (const [name, file] of this.files) {
+      if (!file) continue;
+      file.close();
+      this.files.delete(name);
+    }
+    this.tidy(0);
+  }
+
+  /** Paints the arena and these figures ahead of their first use, one per frame. */
+  warm(w: number, h: number, density: number, figures: readonly Figure[]): void {
+    let off = (): void => undefined;
+    let asked = false;
+    const step = (): void => {
+      asked = false;
+      if (this.disposed) return;
+      this.nextFrame();
+      let waits = false;
+      try {
+        waits = this.arena(w, h, density) === undefined;
+        for (const f of figures) if (this.figure(f, 0.6 * h * density) === undefined) waits = true;
+      } catch (e) {
+        // The lobby tries it itself.
+        console.warn('The lobby cannot be prepared', e);
+      }
+      if (!waits) off();
+      else if (this.deferred) ask();
+    };
+    const ask = (): void => {
+      if (asked) return;
+      asked = true;
+      requestAnimationFrame(step);
+    };
+    off = this.onChange(ask);
+    ask();
+  }
+
   /** The arena over the whole stage, darker behind the bars, in pixels of the screen. undefined = not yet, null = never. */
   arena(w: number, h: number, density: number): Drawn | null | undefined {
     const key = `${w}x${h}@${density}`;
+    if (this.plain) return null;
     if (this.stage?.key === key) return this.stage.image as unknown as Drawn;
     const file = this.file('lobby-arena');
     // After a change of the size the old one is stretched until the file is there again.
@@ -112,9 +165,11 @@ export class LobbyPictures {
   }
 
   /** A player's picture, `height` pixels high on the screen. undefined = not yet, null = never. */
-  figure(f: Figure, height: number, offline = false): Drawn | null | undefined {
-    const h = height <= HEIGHTS[0] ? HEIGHTS[0] : HEIGHTS[1];
+  figure(f: Figure, height: number, offline = false, owner?: object): Drawn | null | undefined {
+    if (this.plain) return null;
+    const h = height <= SMALL_UP_TO ? HEIGHTS[0] : HEIGHTS[1];
     const key = `${f.picture} ${f.topPicture ? f.topColor : ''} ${offline ? 'off' : ''} ${h}`;
+    if (owner) this.held.get(owner)?.now.add(key);
     const known = this.painted.get(key);
     if (known) {
       // The last one used is the last one to go.
@@ -134,6 +189,9 @@ export class LobbyPictures {
     const image = this.paint(f, file, top ?? null, h, offline);
     const pixels = h * h * FIGURE_ASPECT;
     this.painted.set(key, { image, pixels });
+    // Two megabytes each. Another pose or colour reads it again.
+    file.close();
+    this.files.delete(f.picture);
     this.tidy();
     return image as unknown as Drawn;
   }
@@ -198,11 +256,12 @@ export class LobbyPictures {
     return new SkiaPicture(this.native, w, h, image);
   }
 
-  private tidy(): void {
+  private tidy(limit = MAX_PIXELS): void {
     let pixels = 0;
     for (const p of this.painted.values()) pixels += p.pixels;
     for (const [key, p] of this.painted) {
-      if (pixels <= MAX_PIXELS) return;
+      if (pixels <= limit) return;
+      if ([...this.held.values()].some(({ now, before }) => now.has(key) || before.has(key))) continue;
       this.painted.delete(key);
       p.image.close();
       pixels -= p.pixels;
@@ -240,3 +299,29 @@ export class LobbyPictures {
 
 /** The font of words that lie on the ground. */
 export const GROUND_FONT = (px: number): string => `600 ${px}px 'Inter Tight'`;
+
+// --- the ones of the app -------------------------------------------------------------------------------------------------------------
+
+let shared: LobbyPictures | null = null;
+
+/** null: the drawing library does not start on this phone. The lobby then works without its pictures. */
+export function lobbyPictures(): LobbyPictures | null {
+  if (shared) return shared;
+  try {
+    shared = new LobbyPictures(loadSkia());
+  } catch (e) {
+    console.warn('The lobby pictures do not start', e);
+  }
+  return shared;
+}
+
+/** On Home and on the results: what the lobby shows first. */
+export const warmLobbyPictures = (w: number, h: number, density: number, figures: readonly Figure[]): void => lobbyPictures()?.warm(w, h, density, figures);
+
+export const trimLobbyPictures = (): void => shared?.trim();
+
+/** A match needs the memory. */
+export function closeLobbyPictures(): void {
+  shared?.dispose();
+  shared = null;
+}

@@ -4,7 +4,8 @@
 import { AppState, BackHandler, StyleSheet, type ViewStyle } from 'react-native';
 import renderer, { act, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import App from '../../App';
-import { resetMatchGraphics } from '../../src/draw/matchGraphics';
+import { closeLobbyPictures } from '../../src/draw/lobbyPictures';
+import { firstPicturesReady, preloadMatchGraphics, resetMatchGraphics } from '../../src/draw/matchGraphics';
 import { FakeSocket } from './fakeServer';
 import { fake as drawing } from './fakeSkia';
 import { NeonTagStorage, NeonTagVision as vision, buzzes, sounds } from './nativeModules';
@@ -72,11 +73,15 @@ export const lift = (finger: number, how: 'onTouchEnd' | 'onTouchCancel' = 'onTo
 
 
 export const held = (): boolean => String((StyleSheet.flatten(part('hud-fire').props.style as ViewStyle) as ViewStyle).backgroundColor).includes('0.32');
-export const startApp = (): Promise<void> =>
-  act(async () => {
+export const startApp = async (): Promise<void> => {
+  // As on a phone where the player looks at Home for a moment.
+  preloadMatchGraphics();
+  for (let i = 0; i < 100 && !firstPicturesReady(); i++) await wait(10);
+  await act(async () => {
     tree = renderer.create(<App />);
     await flush();
   });
+};
 /** Tells the screen and the canvas their size, as the first layout does. */
 export const layOut = async (screen: string): Promise<void> => {
   const layout = { nativeEvent: { layout: { x: 0, y: 0, width: W, height: H } } };
@@ -117,6 +122,7 @@ export async function tearDown(): Promise<void> {
   await act(async () => tree.unmount());
   // They live as long as the app.
   resetMatchGraphics();
+  closeLobbyPictures();
   jest.restoreAllMocks();
   jest.useRealTimers();
   Object.assign(globalThis, { WebSocket: realSocket });

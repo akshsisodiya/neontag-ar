@@ -73,9 +73,7 @@ export function SessionMessage({ session, children }: { session: ArSession; chil
   if (session.camera === 'interrupted') return <CameraPaused />;
   if (!session.running) {
     return (
-      <Message title={session.detector === 'loading' ? 'Loading person detection…' : 'Starting the camera…'}>
-        <ActivityIndicator color={color.accent} />
-      </Message>
+      <Waiting title={session.detector === 'loading' ? 'Loading person detection…' : 'Starting the camera…'} />
     );
   }
   return <>{children}</>;
@@ -93,6 +91,20 @@ export function CameraFailed({ error, retry }: { error: NativeCameraError | null
 
 export function CameraPaused() {
   return <Message title="Camera paused" text="It continues when the phone gives the camera back." />;
+}
+
+/** One line with a spinner. Its box has one size for every text, so that it stands still while the text changes. */
+export function Waiting({ title }: { title: string }) {
+  return (
+    <View style={styles.center} pointerEvents="box-none">
+      <Card style={styles.waiting} testID="ar-message">
+        <ActivityIndicator color={color.accent} />
+        <LiveText variant="heading" spoken={title} numberOfLines={1} adjustsFontSizeToFit style={styles.waitingText}>
+          {title}
+        </LiveText>
+      </Card>
+    </View>
+  );
 }
 
 export function Message({ title, text, children }: { title: string; text?: string; children?: ReactNode }) {
@@ -119,5 +131,7 @@ const styles = StyleSheet.create({
   titleText: { color: color.text2 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   message: { maxWidth: 400, borderRadius: radius.lg },
+  waiting: { flexDirection: 'row', alignItems: 'center', gap: 14, width: 316, borderRadius: radius.lg },
+  waitingText: { flex: 1 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
 });

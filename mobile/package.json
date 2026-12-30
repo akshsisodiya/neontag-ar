@@ -11,6 +11,7 @@
     "bundle:android": "mkdir -p build && react-native bundle --platform android --dev false --minify true --entry-file index.js --bundle-output build/index.android.bundle --assets-dest build/android-assets",
     "bundle:ios": "mkdir -p build && react-native bundle --platform ios --dev false --minify true --entry-file index.js --bundle-output build/main.ios.jsbundle --assets-dest build/ios-assets",
     "fonts": "node scripts/fonts/make-fonts.mjs",
+    "hud-pictures": "python3 scripts/hud-pictures.py",
     "preview:shots": "node preview/shots.mjs",
     "apk:debug": "cd android && ./gradlew :app:assembleDebug"
   },

@@ -35,6 +35,10 @@ export class StagePainter {
   private layout: StageLayout | null = null;
   private screen = '';
   private players = new Map<string, StagePlayer>();
+  /** The arena is drawn, or it will not come. */
+  arena = false;
+  /** Players whose figure is drawn (or cannot be): only then their name, ring and mark make sense. */
+  readonly drawn = new Set<string>();
 
   constructor(private readonly pictures: LobbyPictures, private readonly still: () => boolean) {}
 
@@ -57,17 +61,45 @@ export class StagePainter {
         a.movedAt = now;
       }
     }
-    for (const id of this.actors.keys()) if (!this.players.has(id)) this.actors.delete(id);
+    for (const id of this.actors.keys()) {
+      if (this.players.has(id)) continue;
+      this.actors.delete(id);
+      this.drawn.delete(id);
+    }
+  }
+
+  dispose(): void {
+    this.pictures.letGo(this);
   }
 
   readonly paint = (ctx: Ctx, w: number, h: number, now: number): boolean => {
     const { layout, pictures } = this;
     let again = false;
+    pictures.hold(this);
     const arena = pictures.arena(w, h, PixelRatio.get());
+    this.arena = arena !== undefined;
     if (arena) ctx.drawImage(arena, 0, 0, w, h);
     if (!layout) return false;
     this.ground(ctx, layout);
 
+    // First the pictures: a player's shadow and ring do not come before the figure.
+    for (const f of layout.figures) {
+      const p = this.players.get(f.id);
+      const a = this.actors.get(f.id);
+      if (!p || !a) continue;
+      const image = pictures.figure(f.figure, f.size * PixelRatio.get(), p.offline, this);
+      if (image === undefined) continue;
+      const key = f.figure.picture;
+      if (a.shown !== key) {
+        // Thumbs up comes with a small hop.
+        if (a.shown !== '' && f.figure.pose === 'ready' && !a.shown.endsWith('ready') && !this.still()) a.hopAt = now;
+        // Who came in later drops in when the picture is there.
+        if (a.shown === '' && a.cameAt !== -Infinity) a.cameAt = now;
+        a.shown = key;
+      }
+      a.image = image;
+      this.drawn.add(f.id);
+    }
     const places = layout.figures.map((f) => {
       const a = this.actors.get(f.id) as Actor;
       if (now - a.movedAt < GLIDE_MS) again = true;
@@ -76,12 +108,12 @@ export class StagePainter {
     layout.figures.forEach((f, i) => {
       const p = this.players.get(f.id);
       const a = this.actors.get(f.id);
-      if (p && a) this.feet(ctx, f, p, places[i], Math.min(1, Math.max(0, (now - a.cameAt - 120) / 300)));
+      if (p && a && a.image !== undefined) this.feet(ctx, f, p, places[i], Math.min(1, Math.max(0, (now - a.cameAt - 120) / 300)));
     });
     layout.figures.forEach((f, i) => {
       const p = this.players.get(f.id);
       const a = this.actors.get(f.id);
-      if (p && a && this.body(ctx, f, p, a, places[i], now)) again = true;
+      if (p && a && this.body(ctx, f, a, places[i], now)) again = true;
     });
     return again;
   };
@@ -150,17 +182,7 @@ export class StagePainter {
   }
 
   /** True: it moves. */
-  private body(ctx: Ctx, f: StageFigure, p: StagePlayer, a: Actor, { x, y, size: b }: Place, now: number): boolean {
-    const image = this.pictures.figure(f.figure, f.size * PixelRatio.get(), p.offline);
-    const key = f.figure.picture;
-    if (image !== undefined) {
-      if (a.shown !== key) {
-        // Thumbs up comes with a small hop.
-        if (a.shown !== '' && f.figure.pose === 'ready' && !a.shown.endsWith('ready') && !this.still()) a.hopAt = now;
-        a.shown = key;
-      }
-      a.image = image;
-    }
+  private body(ctx: Ctx, f: StageFigure, a: Actor, { x, y, size: b }: Place, now: number): boolean {
     const drop = (now - a.cameAt) / DROP_MS;
     const hop = (now - a.hopAt) / HOP_MS;
     let up = 0;

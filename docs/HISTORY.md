@@ -3,6 +3,20 @@
 Newest first. One entry per working session: what was done, why, and what is next. Keep it short and link
 to ADRs / designs for details.
 
+## 2026-12-30 (#79, #74: faults found by a review of every picture)
+- **Shots can be seen.** Bolts of the pistol and rifle start more than half way out, are thicker and live longer; four frames in a row show one (before: one or two). Web too.
+- **Names and health are not behind the match clock any more**, web too: the HUD tells the effects where its panels are, and a plate moves beside the head.
+- The HUD waits for the pictures of the gun ("Getting ready…", 4 s at most). The lobby is painted while Home is open and fades in as one piece. Pictures are decoded with pauses, sources of figures are freed at once,
+  nothing on the stage is freed, drawing that fails is tried again. ADR-0058.
+- "Anna?" stands clear of the gun (above the crosshair on low screens); buttons over the gun are darker, the gun is smaller there. Damage numbers start beside the crosshair. Names are not cut when their label has room.
+  "Scan needed" stays on the head. Removing a player takes a second tap again. The licence of the QR code library is in the notices.
+- Preview: a third size (780×360), five and six players, long names, slow storage in lobby and match, names in other scripts.
+- `docs/screenshots/native-*.png` are now pictures of the preview (home, lobby, match, fire, practice, results), not of a phone.
+- Not changed: the clipboard of React Native (ADR-0057). It works in the version we use; the type check fails when it goes, and only `platform/clipboard.ts` has to change.
+- Checks: typecheck of both, 106 files / 1435 unit tests, build, 228 Jest tests, both bundles, all preview pictures at three sizes looked at, and 6 E2E tests (lobby, multiplayer, public place) with their pictures. The rest of the E2E suite,
+  the Gradle build and the emulator were not run on this change.
+- Not proven: phones and iPhones. On Android no picture of a shot exists yet. Longest pause of the JavaScript thread and memory were not measured. Next: E2E suite, emulator, then the owner's phone with a screen recording.
+
 ## 2026-12-30 (#79 and #74 together: the lobby stage in the native app, faults from the emulator)
 - The branches with the look, the effects and the web's lobby are merged. The native lobby is new: the same stage, characters, words, QR code, sheets and host settings as on the web (ADR-0057). The last results can be opened again.
 - Faults seen on the emulator and fixed: the system's bars came back and left an empty strip; the HUD showed 0 HP and a lit FIRE button while the camera started; 10 s were too short for the first camera start; the keyboard

@@ -5,7 +5,7 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { loadRealSkia, type RealSkia } from './helpers/realSkia';
 import { NativeMatchFx } from '../src/draw/NativeMatchFx';
-import { graphicsStatus, matchGraphics, resetMatchGraphics, weaponPicture } from '../src/draw/matchGraphics';
+import { graphicsStatus, matchGraphics, resetMatchGraphics } from '../src/draw/matchGraphics';
 import { SkiaGraphics, type SkiaContext } from '../src/draw/skiaCanvas';
 import { buildDroneBody, createDroneBody, type HudRenderState, type RenderTarget } from '../src/logic';
 import { body, hudState, label, target } from './helpers/matchScene';
@@ -119,8 +119,7 @@ describe('a match', () => {
   afterAll(resetMatchGraphics);
 
   it('decodes every picture of the web app', () => {
-    expect(graphicsStatus()).toEqual({ state: 'ready', text: 'Match graphics are ready: 52 pictures.' });
-    expect(Buffer.from(weaponPicture('rail')?.split(',')[1] ?? '', 'base64').toString('latin1', 1, 4)).toBe('PNG');
+    expect(graphicsStatus()).toEqual({ state: 'ready', text: 'Match graphics are ready: 48 pictures.' });
   });
 
   it.each(['blaster', 'rifle', 'rail', 'nova'] as const)('%s: a gun at the lower edge, and nothing over the rest of the camera picture', (weapon) => {

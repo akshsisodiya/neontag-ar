@@ -1,13 +1,13 @@
 // All parts of the HUD in their places, and the one view that takes the fingers (TouchPad).
 
-import { memo, useEffect, useLayoutEffect, useMemo } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { memo, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { StyleSheet, View } from 'react-native';
 import { NeonTagEdges } from '../../../modules/neontag-native/src';
 import type { MatchSession } from '../../app/matchSession';
-import { color } from '../../theme/tokens';
-import { Message } from '../../ui/ArStage';
+import { firstPicturesReady, onGraphicsStatus } from '../../draw/matchGraphics';
+import { Waiting } from '../../ui/ArStage';
 import { useHud } from '../../app/hudStore';
-import { edgePlaces, hudLayout, isLow, type Insets } from './layout';
+import { edgePlaces, hudLayout, isLow, topPanels, type Insets } from './layout';
 import { ActionButtons, Ask, Banner, Clock, ExitButton, Feed, FireButton, MenuButton, MotionChip, Notices, Ping, Status, WeaponPanel, askedName, type Actions } from './parts';
 import { TouchPad } from './TouchPad';
 
@@ -24,6 +24,9 @@ interface MatchHudViewProps {
   /** Practice: straight back to Home. Must keep its identity. */
   onExit?: () => void;
 }
+
+/** Then a plain barrel stands in for a gun whose pictures are still not there. */
+const PICTURES_WAIT_MS = 4000;
 
 /** The screen renders anew with every message of the room, the parts only when their own text changes. */
 export const MatchHudView = memo(function MatchHudView({ session, w, h, insets, leftHanded, open, onMenu, onExit }: MatchHudViewProps) {
@@ -77,14 +80,26 @@ export const MatchHudView = memo(function MatchHudView({ session, w, h, insets, 
     [session],
   );
   const { controls } = layout;
-  // The first pictures take a while on slow phones: a message instead of an empty health bar.
+  const match = useHud(hud, (s) => s.view !== null && s.view.practice === null);
+  const timer = useHud(hud, (s) => s.view !== null && s.view.timerMs !== null);
+  const teams = useHud(hud, (s) => (s.view?.teamPoints ?? s.view?.teamScores ?? null) !== null);
+  useEffect(() => session.setPanels(topPanels(layout, match, timer, teams)), [session, layout, match, timer, teams]);
+
+  // Starting takes a while on slow phones: a message instead of an empty health bar and a FIRE button without a gun. Once shown, the HUD
+  // stays.
   const known = useHud(hud, (s) => s.view !== null);
-  if (!known) {
+  const pictures = useSyncExternalStore(onGraphicsStatus, firstPicturesReady);
+  const [late, setLate] = useState(false);
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setLate(true), PICTURES_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  if (known && (pictures || late) && !shown) setShown(true);
+  if (!shown) {
     return (
       <View style={StyleSheet.absoluteFill} pointerEvents="none">
-        <Message title="Getting ready…">
-          <ActivityIndicator color={color.accent} />
-        </Message>
+        <Waiting title="Getting ready…" />
       </View>
     );
   }
@@ -98,7 +113,7 @@ export const MatchHudView = memo(function MatchHudView({ session, w, h, insets, 
       <Notices hud={hud} rect={layout.notices} end={leftHanded} />
       <Ping hud={hud} rect={layout.ping} />
       <Feed hud={hud} rect={layout.feed} />
-      <Ask hud={hud} rect={layout.ask} no={controls.dismiss} end={leftHanded} onNo={() => session.press('dismiss')} />
+      <Ask hud={hud} rect={layout.ask} no={controls.dismiss} onNo={() => session.press('dismiss')} />
       <WeaponPanel hud={hud} rect={layout.weapon} low={isLow(h)} />
       <ActionButtons hud={hud} scope={controls.scope} reload={controls.reload} change={controls.switch} actions={actions} />
       <FireButton hud={hud} rect={controls.fire} actions={actions} />

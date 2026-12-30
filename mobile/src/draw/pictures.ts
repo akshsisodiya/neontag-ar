@@ -1,9 +1,9 @@
 // The pictures of the match (guns, shots, hits, drones, the bonus crystal, the weapon panel) and of the lobby: the files of the web app, from their one place in
 // client/src/assets. Metro needs a `require` per file, so they are listed here; __tests__/pictures.test.ts compares the list with the folder.
 //
-// Skia decodes them on both platforms. React Native's own <Image> on iOS is not made for WebP.
+// Skia decodes them on both platforms.
 
-import { Image } from 'react-native';
+import { Image, type ImageSourcePropType } from 'react-native';
 import type { AnyWeaponId, GfxManifest } from '../logic';
 
 /** The first ones are loaded first. */
@@ -12,10 +12,10 @@ export const MANIFESTS: ReadonlyMap<string, GfxManifest> = new Map(
     [
       require('../../../client/src/assets/gfx/blaster.json'),
       require('../../../client/src/assets/gfx/fx.json'),
+      require('../../../client/src/assets/gfx/drone.json'),
       require('../../../client/src/assets/gfx/rifle.json'),
       require('../../../client/src/assets/gfx/rail.json'),
       require('../../../client/src/assets/gfx/nova.json'),
-      require('../../../client/src/assets/gfx/drone.json'),
       require('../../../client/src/assets/gfx/crystal.json'),
     ] as GfxManifest[]
   ).map((m) => [m.id, m]),
@@ -73,12 +73,15 @@ export const PICTURES: ReadonlyMap<string, number> = new Map<string, number>([
   ['rifle.tail.webp', require('../../../client/src/assets/gfx/rifle.tail.webp')],
 ]);
 
-/** The weapons from the side, for the weapon panel. */
-export const HUD_PICTURES: ReadonlyMap<AnyWeaponId, number> = new Map<AnyWeaponId, number>([
-  ['blaster', require('../../../client/src/assets/hud/blaster.webp')],
-  ['rifle', require('../../../client/src/assets/hud/rifle.webp')],
-  ['rail', require('../../../client/src/assets/hud/rail.webp')],
-  ['nova', require('../../../client/src/assets/hud/nova.webp')],
+/**
+ * The weapons from the side, for the weapon panel: the web app's pictures as PNG, because React Native's own <Image> shows them, and on
+ * iPhones that is not made for WebP. After a change of client/src/assets/hud: `npm run hud-pictures`.
+ */
+export const HUD_PICTURES: ReadonlyMap<AnyWeaponId, ImageSourcePropType> = new Map<AnyWeaponId, ImageSourcePropType>([
+  ['blaster', require('../../assets/hud/blaster.png')],
+  ['rifle', require('../../assets/hud/rifle.png')],
+  ['rail', require('../../assets/hud/rail.png')],
+  ['nova', require('../../assets/hud/nova.png')],
 ]);
 
 /** The lobby (ADR-0056): the arena and the characters. */

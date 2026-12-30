@@ -1,14 +1,15 @@
 // Practice against drones and bonus targets, without a room and without a connection. It never marks people: the detector does not run.
 
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { StyleSheet, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApp } from '../app/AppContext';
 import { useCamera } from '../app/useCamera';
 import { useMatch } from '../app/useMatch';
 import { GameCanvas } from '../draw/GameCanvas';
+import { closeLobbyPictures } from '../draw/lobbyPictures';
 import { color } from '../theme/tokens';
-import { CameraFailed, CameraPaused, Message } from '../ui/ArStage';
+import { CameraFailed, CameraPaused, Message, Waiting } from '../ui/ArStage';
 import { Button, IconButton } from '../ui/components';
 import { MatchHudView } from './match/MatchHudView';
 import { MenuSheet } from './match/MenuSheet';
@@ -26,6 +27,7 @@ export function PracticeScreen() {
   const insets = useSafeAreaInsets();
   const [size, setSize] = useState({ w: window.width, h: window.height });
 
+  useEffect(closeLobbyPictures, []);
   const openMenu = useCallback(() => setMenu(true), []);
   const leave = useCallback(() => app.navigate({ name: 'home' }), [app]);
   const onDrawError = useCallback((e: unknown) => {
@@ -72,9 +74,7 @@ export function PracticeScreen() {
             ) : camera.state === 'interrupted' ? (
               <CameraPaused />
             ) : (
-              <Message title="Starting the camera…">
-                <ActivityIndicator color={color.accent} />
-              </Message>
+              <Waiting title="Starting the camera…" />
             )}
           </SafeAreaView>
         )}

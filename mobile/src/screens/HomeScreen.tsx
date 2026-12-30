@@ -1,13 +1,16 @@
 // Name, create a room, join one with a code, practice, outfit scan, how to play (client/src/ui/screens/HomeScreen.ts).
 
-import { useState } from 'react';
-import { Linking, Pressable, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Linking, PixelRatio, Pressable, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
 import { useApp } from '../app/AppContext';
-import { MAX_NAME_LENGTH, ROOM_CODE_LENGTH, clampName, isValidRoomCode, loadSavedSignature } from '../logic';
+import { warmLobbyPictures } from '../draw/lobbyPictures';
+import { MAX_NAME_LENGTH, ROOM_CODE_LENGTH, clampName, figureFor, isValidRoomCode, loadSavedSignature } from '../logic';
 import { PRIVACY_URL, SUPPORT_URL } from '../platform/server';
 import { color, font, radius } from '../theme/tokens';
 import { Button, Card, IconButton, LiveText, Page, T } from '../ui/components';
 import { Fold } from '../ui/Rows';
+
+const WARM_AFTER_MS = 300;
 
 export function HomeScreen() {
   const app = useApp();
@@ -15,6 +18,17 @@ export function HomeScreen() {
   const { store, conn, settings, storage } = app.services;
   const [name, setName] = useState(settings.name);
   const [scan] = useState(() => loadSavedSignature(storage));
+
+  // The lobby opens with its picture. Not at once: the first screen comes first.
+  const look = settings.look;
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const figures = [figureFor(look ?? 0, false, 'idle', null)];
+      if (scan) figures.push(figureFor(look ?? 0, true, 'idle', scan.swatch));
+      warmLobbyPictures(width, height, PixelRatio.get(), figures);
+    }, WARM_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [width, height, look, scan]);
 
   const [typing, setTyping] = useState(false);
   const open = (url: string) => void Linking.openURL(url).catch(() => app.showToast(`Open ${url} in your browser`));

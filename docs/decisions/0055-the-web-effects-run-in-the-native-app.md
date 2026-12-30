@@ -2,6 +2,7 @@
 - Status: Accepted; speed on phones not measured
 - Date: 2026-12-30
 - Decided by: engineering (#79)
+- Changed by: ADR-0058 (pictures of the weapon panel)
 - Changes: ADR-0051, first and third point of its decision (own simple drawing, its fixed limits)
 
 ## Context

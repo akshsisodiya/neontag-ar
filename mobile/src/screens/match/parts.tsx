@@ -320,11 +320,11 @@ export function ActionButtons({ hud, scope, reload, change, actions }: { hud: Hu
   const on = (active: boolean) => active && { color: color.accent };
   return (
     <>
-      <Control hud={hud} id="scope" rect={scope} label={scoped ? 'Scope off' : `Scope, ${scopeZoom} times`} selected={scoped} disabled={dead} onActivate={() => actions.press('scope')} testID="hud-scope">
+      <Control hud={hud} id="scope" rect={scope} label={scoped ? 'Scope off' : `Scope, ${scopeZoom} times`} selected={scoped} disabled={dead} onActivate={() => actions.press('scope')} style={styles.overGun} testID="hud-scope">
         <Icon name="hudScope" ink={scoped ? color.accent : ICON_INK} />
         <H style={[styles.action, on(scoped)]}>{scopeLabel(zoom, scopeZoom)}</H>
       </Control>
-      <Control hud={hud} id="reload" rect={reload} label="Reload" selected={reloading} disabled={dead} onActivate={() => actions.press('reload')} testID="hud-reload">
+      <Control hud={hud} id="reload" rect={reload} label="Reload" selected={reloading} disabled={dead} onActivate={() => actions.press('reload')} style={styles.overGun} testID="hud-reload">
         <Icon name="hudReload" ink={reloading ? color.accent : ICON_INK} />
         <H style={[styles.action, on(reloading)]}>RELOAD</H>
       </Control>
@@ -425,11 +425,13 @@ export function Feed({ hud, rect }: { hud: HudStore; rect: Rect }) {
 export const askedName = (v: HudView): string => v.confirmName ?? v.undoName ?? '';
 
 /** Public place: "Anna?" FIRE says yes, this button says no. After a yes it takes the name back. One box for both. */
-export function Ask({ hud, rect, no, end, onNo }: { hud: HudStore; rect: Rect; no: Rect; end: boolean; onNo(): void }) {
+export function Ask({ hud, rect, no, onNo }: { hud: HudStore; rect: Rect; no: Rect; onNo(): void }) {
   const name = useView(hud, '', askedName);
   const open = useView(hud, false, (v) => !!v.confirmName);
   if (!name) return null;
   const left = Math.min(rect.x, no.x);
+  /** The X stands at the left end. */
+  const end = no.x < rect.x;
   return (
     <>
       <View style={[at({ ...rect, x: left, w: rect.w + no.w }), styles.askPlace, end ? styles.askEnd : null]}>
@@ -626,6 +628,8 @@ const styles = StyleSheet.create({
   pips: { color: color.warn, fontFamily: font.regular, fontSize: 9, lineHeight: 11, letterSpacing: 0.36 },
 
   control: { alignItems: 'center', justifyContent: 'center', gap: 4, borderRadius: 14, borderWidth: 1, borderColor: STRONG, backgroundColor: color.hudPanel },
+  // Large guns reach under these two on small phones.
+  overGun: { backgroundColor: 'rgba(12, 14, 16, 0.84)' },
   controlOn: { borderColor: color.accent },
   pressed: { transform: [{ scale: 0.95 }] },
   off: { opacity: 0.4 },
@@ -657,7 +661,7 @@ const styles = StyleSheet.create({
 
   askPlace: { flexDirection: 'row', justifyContent: 'flex-end' },
   askEnd: { justifyContent: 'flex-start' },
-  ask: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-start', height: '100%', maxWidth: '100%', paddingHorizontal: 0, borderRadius: 6, borderColor: STRONG },
+  ask: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-start', height: '100%', maxWidth: '100%', paddingHorizontal: 0, borderRadius: 6, borderColor: STRONG, backgroundColor: 'rgba(12, 14, 16, 0.92)' },
   askName: { fontFamily: font.semibold, fontSize: 14.5, lineHeight: 20, flexShrink: 1 },
   askBefore: { marginLeft: 8 },
   askAfter: { marginRight: 8 },

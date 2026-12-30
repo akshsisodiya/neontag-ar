@@ -3,7 +3,7 @@
 // MatchEngine calls render() inside the frame of a GameCanvas: attach() connects the canvas, and a frame lies between beginFrame() and
 // endFrame(). What happens while no canvas is there (camera away) is told to FxEngine all the same.
 
-import type { FxEngine, MatchPorts } from '../logic';
+import type { FxEngine, MatchPorts, PanelRect } from '../logic';
 import { FrameStats } from './frameStats';
 import { matchGraphics, resetMatchGraphics, type MatchGraphics } from './matchGraphics';
 import type { SkCanvas, SkiaModule } from './skia';
@@ -34,6 +34,7 @@ export class NativeMatchFx implements PortFx {
   private slow = 0;
   private size: Args<'resize'> | null = null;
   private colors: Args<'prepare'> | null = null;
+  private panels: readonly PanelRect[] = [];
 
   constructor(private readonly now: () => number = () => performance.now()) {}
 
@@ -52,6 +53,7 @@ export class NativeMatchFx implements PortFx {
       if (this.size) this.resize(...this.size);
       if (this.colors) this.prepare(...this.colors);
     }
+    g.engine.setPanels(this.panels);
     // Tries again what failed before.
     void g.load();
     g.engine.plain = plainForGood;
@@ -115,6 +117,12 @@ export class NativeMatchFx implements PortFx {
     const density = Math.min(MAX_DENSITY, Math.max(1, dpr));
     this.graphics.screen.unit = 1 / density;
     this.graphics.engine.resize(w, h, density);
+  }
+
+  /** What the HUD covers at the top: names stay clear of it. */
+  setPanels(panels: readonly PanelRect[]): void {
+    this.panels = panels;
+    this.engine?.setPanels(panels);
   }
 
   prepare(...args: Args<'prepare'>): void {

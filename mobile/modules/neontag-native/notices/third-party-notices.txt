@@ -1,6 +1,7 @@
 Light Ops: notices for software by others
 
-The app draws with react-native-skia. This file has the licence texts of that library, of the libraries built into it, and of the fonts.
+The app draws with react-native-skia. This file has the licence texts of that library, of the libraries built into it, of the fonts and of
+the QR code library.
 It does not list the other software in the app yet.
 
 1. react-native-skia 2.15.7 (Android and iOS)
@@ -20,6 +21,7 @@ It does not list the other software in the app yet.
 15. libgrapheme (iOS)
 16. Inter (font, single weights made from the variable font) (Android and iOS)
 17. Inter Tight (font, single weight made from the variable font) (Android and iOS)
+18. qrcode-generator 2.0.4 (Android and iOS)
 
 ====================================================================================================
 1. react-native-skia 2.15.7
@@ -1307,3 +1309,28 @@ INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
 DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
+
+====================================================================================================
+18. qrcode-generator 2.0.4
+Used on: Android and iOS
+====================================================================================================
+
+Copyright (c) 2009 Kazuhiko Arase
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
-import { BackHandler, StatusBar, StyleSheet, View } from 'react-native';
+import { AppState, BackHandler, StatusBar, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AppContext, useApp } from './src/app/AppContext';
 import { AppController } from './src/app/controller';
 import { createServices, storeServer, type AppVersion } from './src/app/services';
+import { trimLobbyPictures } from './src/draw/lobbyPictures';
 import { preloadMatchGraphics } from './src/draw/matchGraphics';
 import { ArCheckScreen } from './src/screens/ArCheckScreen';
 import { HomeScreen } from './src/screens/HomeScreen';
@@ -69,6 +70,15 @@ export default function App({ versionName, versionCode }: Partial<AppVersion>) {
     // After the first screen: about 50 pictures are decoded on this thread.
     const timer = setTimeout(preloadMatchGraphics, 500);
     return () => clearTimeout(timer);
+  }, []);
+  useEffect(() => {
+    const subs = [
+      AppState.addEventListener('memoryWarning', trimLobbyPictures),
+      AppState.addEventListener('change', (state) => {
+        if (state === 'background') trimLobbyPictures();
+      }),
+    ];
+    return () => subs.forEach((s) => s.remove());
   }, []);
   const restart = useCallback(() => setRun((n) => n + 1), []);
   useEffect(() => {

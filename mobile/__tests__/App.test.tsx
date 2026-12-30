@@ -6,6 +6,7 @@ jest.mock('../modules/neontag-native/src', () => jest.requireActual('./helpers/n
 jest.mock('../src/draw/skiaPackage', () => jest.requireActual('./helpers/fakeSkia'));
 
 import { uprightPose } from '../../client/src/ar/test-helpers';
+import { closeLobbyPictures } from '../src/draw/lobbyPictures';
 import { resetMatchGraphics } from '../src/draw/matchGraphics';
 import App from '../App';
 import { CLOSE_SERVER_RESTART, DESCRIPTOR_LENGTH, RELAUNCH_STAMP_MS, loadSavedSignature, saveSignature, type RoomSnapshot } from '../src/logic';
@@ -80,6 +81,8 @@ const online = async (): Promise<void> => {
   while (FakeSocket.last.readyState !== 0) await run(() => jest.advanceTimersByTime(500));
   await run(() => FakeSocket.last.open());
 };
+/** Nothing is painted here, because no canvas gets a size: after a while the lobby shows the names all the same. */
+const names = (): Promise<void> => run(() => jest.advanceTimersByTime(2600));
 const enter = async (r: RoomSnapshot, id = 'me'): Promise<void> =>
   run(() => FakeSocket.last.deliver({ t: 'welcome', playerId: id, token: 'tok', room: r }));
 const update = async (r: RoomSnapshot): Promise<void> => run(() => FakeSocket.last.deliver({ t: 'room', room: r }));
@@ -111,6 +114,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => tree.unmount());
   resetMatchGraphics();
+  closeLobbyPictures();
   jest.restoreAllMocks();
   jest.useRealTimers();
   Object.assign(globalThis, { WebSocket: realSocket });
@@ -165,6 +169,7 @@ it('creates a room with the stored callsign, shares it and starts the match', as
 
   const players = [player('me'), player('bob', { name: '<b>Bob</b>', ready: true })];
   await update(room({ players }));
+  await names();
   // Names are plain text, whatever is in them.
   expect(words()).toContain('<b>Bob</b>');
   expect(words()).toContain('2/8');
@@ -224,6 +229,8 @@ describe('the lobby', () => {
     await enterLobby(room({ players: [player('me'), bob] }));
     await tapPlayer('Bob');
     await press('lobby-kick');
+    expect(requests('kick')).toEqual([]);
+    await press('lobby-kick');
     expect(requests('kick')).toEqual([{ t: 'kick', playerId: 'bob' }]);
     expect(has('lobby-player-sheet')).toBe(false);
     await update(room({ hostId: 'bob', players: [player('me'), bob] }));
@@ -253,6 +260,7 @@ describe('the lobby', () => {
     expect([has('lobby-invite-sheet'), has('dialog'), has('screen-lobby')]).toEqual([false, false, true]);
     // A full room has no place for the QR code on its stage.
     await update(room({ players: [player('me'), ...['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((id) => player(id))] }));
+    await names();
     expect([has('lobby-qr'), find('lobby-player-name').length > 0]).toEqual([false, true]);
   });
 });
@@ -673,6 +681,7 @@ it('runs the drawing test on request, measures it and frees everything when it e
   await press('ar-drawing-toggle');
   expect(has('ar-drawing')).toBe(false);
   resetMatchGraphics();
+  closeLobbyPictures();
   expect(drawing.alive.size).toBe(0);
 
   // The pause does not count as a slow frame, and leaving the screen ends the test too.
@@ -684,6 +693,7 @@ it('runs the drawing test on request, measures it and frees everything when it e
   expect(Number(/slowest (\d+) ms/.exec(words())?.[1])).toBeLessThan(200);
   await press('back');
   resetMatchGraphics();
+  closeLobbyPictures();
   expect(drawing.alive.size).toBe(0);
 });
 
@@ -701,6 +711,7 @@ it('says so when drawing does not work, and the rest of the screen goes on', asy
   expect(words()).toContain('Nobody in view');
   expect(warn).toHaveBeenCalledWith('Drawing test failed', expect.any(Error));
   resetMatchGraphics();
+  closeLobbyPictures();
   expect(drawing.alive.size).toBe(0);
 
   // The camera pauses and comes back: a new canvas, which works this time, so the message is gone.

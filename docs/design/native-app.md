@@ -246,8 +246,7 @@ Built and checked in a cloud session without a Mac, a phone or hardware emulatio
   without signing properties and is 67 MB; the debug APK is 94 MB with its JavaScript. All native libraries are 16 KB page aligned.
 - These builds compiled **React Native from source**, because `repo.reactnative.dev` was blocked. The normal build with prebuilt
   libraries passed in CI on 2026-12-23.
-- **Android 9 emulator in software mode (x86_64):** Home and Lobby work against a local server (`docs/screenshots/native-home.png`,
-  `native-lobby.png`; the lobby before ADR-0057). The camera permission dialog appears and the emulated camera shows in AR check. MediaPipe loaded both models on the CPU, but was too
+- **Android 9 emulator in software mode (x86_64):** Home and Lobby work against a local server (the look before ADR-0054). The camera permission dialog appears and the emulated camera shows in AR check. MediaPipe loaded both models on the CPU, but was too
   slow there to deliver a result before the 10 s watchdog stopped it. **No pose has been detected on a device yet.**
 - Two things seen on that very slow emulator are **not explained**: a white screen on AR check after tapping the developer warning bar,
   and, after another start, a Home screen that did not react to two taps while the system reported pause and redraw timeouts.

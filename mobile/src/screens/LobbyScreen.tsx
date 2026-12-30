@@ -5,8 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Share, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApp } from '../app/AppContext';
-import { LobbyPictures } from '../draw/lobbyPictures';
-import { loadSkia } from '../draw/skia';
+import { lobbyPictures } from '../draw/lobbyPictures';
 import {
   MAX_PLAYERS,
   durationLabel,
@@ -51,33 +50,13 @@ export function LobbyScreen() {
   return room ? <Lobby room={room} /> : null;
 }
 
-/** null: not yet, or the drawing library does not start on this phone. The lobby then works without its pictures. */
-function useLobbyPictures(): LobbyPictures | null {
-  const [pictures, setPictures] = useState<LobbyPictures | null>(null);
-  useEffect(() => {
-    let made: LobbyPictures;
-    try {
-      made = new LobbyPictures(loadSkia());
-    } catch (e) {
-      console.warn('The lobby pictures do not start', e);
-      return;
-    }
-    setPictures(made);
-    return () => {
-      setPictures(null);
-      made.dispose();
-    };
-  }, []);
-  return pictures;
-}
-
 function Lobby({ room }: { room: RoomSnapshot }) {
   const app = useApp();
   const { store, conn, server, motionAnswer } = app.services;
   const me = store.me() ?? null;
   const host = store.isHost();
   const online = conn.status === 'open';
-  const pictures = useLobbyPictures();
+  const [pictures] = useState(lobbyPictures);
 
   const [starting, setStarting] = useState(false);
   const [pending] = useState<PendingSettings>({});
@@ -354,7 +333,8 @@ function Lobby({ room }: { room: RoomSnapshot }) {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#0b0d0f', overflow: 'hidden' },
+  /** The middle colour of the arena, until it is drawn. */
+  root: { flex: 1, backgroundColor: '#32393d', overflow: 'hidden' },
   bar: { position: 'absolute', flexDirection: 'row', alignItems: 'center' },
   spoken: { position: 'absolute', width: 1, height: 1, opacity: 0 },
   space: { flex: 1 },

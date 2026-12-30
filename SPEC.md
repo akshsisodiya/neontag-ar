@@ -628,13 +628,13 @@ fractions of the reference size (`gunReferenceSize()` for guns); a manifest also
    hexagon outline); a white 4 px health bar (near-white → sand → coral as it drops) with 1 px segment cuts every
    25 HP and a coral "damage ghost" that drains ~400 ms after a hit; small identity-confidence dots; a 1 px leader
    tick down to the head; size scaled by `clamp(body.scale/90, 0.6, 1.35)`;
-   position smoothed. Dead: grey bar + "ELIMINATED · Ns". Unidentified: small grey "?" pill.
+   position smoothed. Parts of the HUD over the canvas (`setPanels()`, CSS px) push a plate beside the head, or below the panel when the head is behind it (`clearOfPanels` in `fx/plate.ts`, ADR-0058). Dead: grey bar + "ELIMINATED · Ns". Unidentified: small grey "?" pill.
    Aimed target: thin accent corner brackets (about 50 % alpha) around the body's bounding box. Allies and drones (their eye turns teal): no bracket. Dummies (practice): "DUMMY n";
    drones: "DRONE n". Bonus marks (ADR-0034): a thin teal shield bar under the health bar (shield HP share, dimming as
    its time runs out) plus a line shield glyph (`label.shield`), and a "NOVA" tag on a small sand panel
    (`label.special`; sprite cached per plate).
 4. Particles (matte, batched per colour: thin streaks, small squares and dots, thin rings), tracers (a rendered bolt in
-   the shooter colour, 90-160 ms; the rail draws a beam along the full line, violet like its muzzle burst at the gun and wholly in the
+   the shooter colour, 120-170 ms, already more than half of the way out in its first frame, drawn over the crosshair's caption; the rail draws a beam along the full line, violet like its muzzle burst at the gun and wholly in the
    shooter colour from half its length on), one impact burst per weapon that throws its
    spray back towards the shooter, floating damage numbers in Inter Tight 600
    (rise + fade 800 ms; headshot = bigger, sand, "HEADSHOT"), opponent muzzle bursts at `body.hands`; an eliminated
@@ -650,7 +650,7 @@ fractions of the reference size (`gunReferenceSize()` for guns); a manifest also
 6. First-person weapon in the bottom-right corner (mirrored to the bottom-left when `hud.leftHanded`, matching the
    mirrored HUD buttons; slightly smaller on landscape screens): four pre-rendered guns (pistol, rifle, rail, Nova
    Cannon), each a stack of layers scaled once for the screen (`fx/gun.ts`): matte graphite with one small detail in the
-   weapon accent colour; the manifest's tracks move the parts (slide kick, energy-cell swap on reload); recoil kick, a
+   weapon accent colour; a plain barrel while the pictures are missing for more than 0.6 s; the manifest's tracks move the parts (slide kick, energy-cell swap on reload); recoil kick, a
    short muzzle burst at the barrel tip that lights the gun for a moment (consecutive bursts lean to different sides of
    the shot, the rifle's most; the rail's follow the beam), reload dip (rifle and rail show the old and the new
    magazine whole beside the gun), switch lower/raise. Reduced motion:
@@ -742,6 +742,7 @@ calibrate → back to where it came from. On Home with nothing open, back leaves
   grey figure. Ready (not the host, not offline): `ready` pictures. `lobbyView.ts` (no DOM): `stagePlayers(room)`, `describePlayer` (accessible name), `playerFacts`, `mainButton`,
   `scanButton`, `motionButton`, `settingsLine`, `settingsFacts`. `stage.ts`, `figure.ts`: these numbers as DOM; `pictures.ts`: URLs of `client/src/assets/lobby/*.webp`.
 - Pictures: 640×800 (figures), 2552×1179 (arena), made by `assets/blender/lobby/`; not in the service worker's precache, cached when first shown.
+- The host removes a player with two taps within `KICK_SURE_MS` (ADR-0058). "Scan needed" stands on the blank heads; when one head is too small for the words, all have the icon and the words are in the label.
 - DOM order = join order; one button per player. Movement (gliding, dropping in, a hop on Ready) only without `prefers-reduced-motion`.
 Match length (issue #53): `lobby-length-picker` for the host at full size sends `{t:'settings', settings:{durationSec}}` on one tap, disabled while offline; in the compact form and for
 everybody in the settings sheet too. Host taps on any lobby setting show at once, rule note included (`withPendingSettings` in `ui/format.ts`): an older snapshot does not flip a newer tap
@@ -1081,13 +1082,13 @@ vision contract are in `docs/design/native-app.md`; setup is in `mobile/README.m
 - **Look:** the colours of §7.6 and the web app's fonts in `mobile/src/theme/tokens.ts`; its line icons (`client/src/ui/icons.ts`) as a font (ADR-0054). User-provided strings go into React Native `Text` only.
   Sizes, places and words of every screen follow the web app's CSS; short movements (`ui/motion.tsx`) stop when the phone asks for less motion.
 - **Lobby** (ADR-0057): the stage of §7.2 with the same places (`layoutStage`), words (`lobbyView.ts`), characters and pictures; the numbers of `lobby.css` are in `src/screens/lobby/`. The stage, the heads and the QR code
-  are drawn on Skia (`StillCanvas`, only when something changes; `LobbyPictures` paints the top in the player's colour and keeps 9 million pixels at most); buttons and words are React Native views. Without Skia or a picture the
+  are drawn on Skia (`StillCanvas`, only when something changes; `LobbyPictures` paints the top in the player's colour and keeps 9 million pixels plus what is on the stage; painted ahead on Home and the results, freed by a match, ADR-0058); buttons and words are React Native views. Without Skia or a picture the
   lobby works with plain figures. Sheets (`ui/Sheet.tsx`; X, *Done*, a tap beside it or back closes them): invitation, settings (all of them; facts for guests), player (host: *Remove from room*), own character
   (saved as `look`, sent again in the next room), movement. *Leave* and back ask first.
 - **Practice** (ADR-0051): three drones and bonus targets, no room or connection needed. `practicePeople: false`: people in the picture are nothing, the detector does not run. Stands still in the menu, in the
   background and while the camera is away. Without a motion sensor the drones move on the screen. Menu: sound, vibration, side of the FIRE button (`leftHanded`), leave; the back button opens and closes it.
-- **Online match** (ADR-0052): the engine runs from the countdown to the end, also while the camera or the detector still loads. HUD and drawing appear with the first analysed picture and then stay; until then there is the message and the menu button.
-  Clock, team scores, ping, kill feed (3 rows), "RECONNECTING…". Public place: "Anna?" below the crosshair, FIRE says YES, X says no and takes a name back; a hint to tilt the phone in the countdown, only for
+- **Online match** (ADR-0052): the engine runs from the countdown to the end, also while the camera or the detector still loads. HUD and drawing appear with the first analysed picture and then stay; until then there is the message and the menu button. The HUD also waits for the pictures of the first weapon, the shots and the drones, at most 4 s (ADR-0058).
+  Clock, team scores, ping, kill feed (3 rows), "RECONNECTING…". Public place: "Anna?" below the crosshair (above it on screens up to 360 high), FIRE says YES, X says no and takes a name back; a hint to tilt the phone in the countdown, only for
   players who share movement. Who has not answered the movement question yet is asked when the match begins. Menu: also sharing movement (public place), *End match* (host), leave after a question.
   In the background the engine rests, as on the web. Results as in §7.2, the jingle plays once.
 - **Sound:** the sounds of §6 as files, played by `NeonTagSound`; `settings.muted` switches them off. No heartbeat at low health: only the picture shows it.

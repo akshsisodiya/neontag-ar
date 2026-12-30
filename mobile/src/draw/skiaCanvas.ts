@@ -44,7 +44,7 @@ export class SkiaPicture implements Owned {
     this.owner.release(this);
   }
   free(): void {
-    this.sk?.dispose();
+    if (this.sk) this.owner.discard(this.sk);
     this.sk = null;
   }
 }
@@ -306,14 +306,21 @@ export class SkiaContext implements State {
     this.depth = 0;
     this.beginPath();
     this.batch.drop();
+    this.g.waiting.delete(this);
   }
 
   /** Draws what is still waiting. */
   flush(): void {
     if (!this.batch.image) return;
+    this.g.waiting.delete(this);
     const to = this.canvas.target;
     if (to) this.batch.draw(to, this.g);
     else this.batch.drop();
+  }
+
+  /** Is this picture still to be drawn here? */
+  waitsFor(image: SkImage): boolean {
+    return this.batch.image === image;
   }
 
   /** The end of a frame: also undoes clips that an exception left behind. */
@@ -706,6 +713,7 @@ export class SkiaContext implements State {
     if (plain && a * d - b * c > 0 && Math.abs(kx - ky) * Math.max(sw, sh) < 1 && this.even() && (!straight || this.batch.image === image)) {
       if (this.batch.image !== image) this.flush();
       if (!this.canvas.open()) return;
+      this.g.waiting.add(this);
       this.batch.add(image, sx, sy, sw, sh, a * k, b * k, a * x + c * y + this.e, b * x + d * y + this.f, alpha);
       return;
     }
@@ -887,7 +895,7 @@ export class SkiaCanvas implements Owned {
       if (this.image) this.drawing.drawImage(this.image, 0, 0);
     }
     if (this.image) {
-      this.image.dispose();
+      this.g.discard(this.image);
       this.image = null;
       this.busy = true;
     }
@@ -909,7 +917,7 @@ export class SkiaCanvas implements Owned {
   }
 
   free(): void {
-    this.image?.dispose();
+    if (this.image) this.g.discard(this.image);
     this.surface?.dispose();
     this.image = null;
     this.surface = null;
@@ -969,6 +977,8 @@ export class SkiaGraphics {
   /** Used again for every colour with an opacity. */
   readonly tone = new Float32Array(4);
   disposed = false;
+  /** Canvases that have collected pictures and not drawn them yet. */
+  readonly waiting = new Set<SkiaContext>();
   private readonly colors = new Map<string, Float32Array>();
   private readonly effects = new Map<string, SkPathEffect>();
   private readonly middles = new Map<string, number>();
@@ -1106,6 +1116,12 @@ export class SkiaGraphics {
     this.refs.delete(ref);
   }
 
+  /** Frees a picture. Where it was collected and not drawn yet, it is drawn first: the library must not see it afterwards. */
+  discard(image: SkImage): void {
+    if (!this.disposed) for (const ctx of this.waiting) if (ctx.waitsFor(image)) ctx.flush();
+    image.dispose();
+  }
+
   release(o: Owned): void {
     o.free();
     this.forget(o);
@@ -1114,6 +1130,7 @@ export class SkiaGraphics {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.waiting.clear();
     for (const r of this.refs) r.deref()?.free();
     this.refs.clear();
     for (const e of this.effects.values()) e.dispose();

@@ -1,6 +1,7 @@
 # ADR-0057: The native lobby draws the stage on Skia, with views over it
 - Status: Accepted; not yet seen on a phone
 - Date: 2026-12-30
+- Changed by: ADR-0058 (when the pictures are painted and freed)
 - Decided by: engineering, for the owner's request that the app looks like the web app (#79, #74)
 
 ## Context

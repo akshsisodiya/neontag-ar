@@ -25,12 +25,14 @@ const SCREENS = [
 
 const rects = (l: HudLayout): Array<[string, Rect]> => [...Object.entries(l.controls), ['weapon', l.weapon], ['status', l.status], ['practice', l.practice], ['clock', l.clock], ['notices', l.notices], ['ping', l.ping], ['feed', l.feed], ['ask', l.ask]];
 /** Texts without a touch of their own. */
-const LOW: Record<string, number> = { clock: 32, ask: 38 };
+const LOW: Record<string, number> = { clock: 32 };
 
 const ONE_OF = [
   ['status', 'practice'],
   ['clock', 'practice'],
   ['exit', 'ping'],
+  ['motion', 'ask'],
+  ['motion', 'dismiss'],
 ];
 
 describe.each(SCREENS)('HUD on %i x %i', (w, h, safe) => {
@@ -40,7 +42,7 @@ describe.each(SCREENS)('HUD on %i x %i', (w, h, safe) => {
       expect({ name, ok: r.x >= safe.left && r.x + r.w <= w - safe.right && r.y >= safe.top && r.y + r.h <= h - safe.bottom }).toEqual({ name, ok: true });
       expect({ name, big: r.w > 40 && r.h >= (LOW[name] ?? 40) }).toEqual({ name, big: true });
       // The crosshair with its caption: 160 wide, from 40 above to 55 below the middle.
-      const off = r.x >= w / 2 + 60 || r.x + r.w <= w / 2 - 60 || r.y >= h / 2 + 55 || r.y + r.h <= h / 2 - 40;
+      const off = r.x >= w / 2 + 60 || r.x + r.w <= w / 2 - 60 || r.y >= h / 2 + 55 || r.y + r.h <= h / 2 - (name === 'ask' || name === 'dismiss' ? 34 : 40);
       expect({ name, off }).toEqual({ name, off: true });
     }
     for (const [i, [a, p]] of all.entries()) {

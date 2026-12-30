@@ -14,7 +14,7 @@ const MOBILE = resolve(HERE, '..');
 const ROOT = resolve(MOBILE, '..');
 const MODULES = join(MOBILE, 'node_modules');
 const FONTS = join(MOBILE, 'modules/neontag-native/media/fonts');
-const SIZES = ['844x390', '568x320'];
+const SIZES = ['844x390', '780x360', '568x320'];
 const SCALE = 2;
 // Playwright belongs to the web app's end-to-end tests.
 const { chromium } = createRequire(join(ROOT, 'package.json'))('playwright');
@@ -92,11 +92,13 @@ const bundle = outputFiles[0].text;
 
 const fontFiles = existsSync(FONTS) ? readdirSync(FONTS).filter((f) => f.endsWith('.ttf')) : [];
 // On a phone the family of an app font is its file name (src/theme/tokens.ts).
+/** For scenes with `scripts`. Only what this computer has: the names are empty boxes without them. */
+const FALLBACK = ['freefont/FreeSansBold.ttf', 'dejavu/DejaVuSans-Bold.ttf', 'wqy/wqy-zenhei.ttc', 'noto/NotoColorEmoji.ttf'].map((f) => `/usr/share/fonts/truetype/${f}`).filter((f) => existsSync(f));
 const html = `<!doctype html><meta charset="utf-8"><style>
 ${fontFiles.map((f) => `@font-face{font-family:'${basename(f, '.ttf')}';src:url('/font/${f}')}`).join('\n')}
 html,body,#root{height:100%;margin:0;background:#000;overflow:hidden}#root{display:flex;flex-direction:column}
 *{caret-color:transparent!important}
-body{font-family:Roboto,sans-serif}</style><div id="root"></div>
+body{font-family:Roboto,sans-serif}</style><div id="root"></div><script>window.fallbackFonts=${JSON.stringify(FALLBACK)}</script>
 <script src="/canvaskit/canvaskit.js"></script><script src="/app.js"></script>`;
 const TYPES = { '.js': 'text/javascript', '.wasm': 'application/wasm', '.png': 'image/png', '.webp': 'image/webp', '.ttf': 'font/ttf', '.html': 'text/html' };
 const kit = join(MODULES, 'canvaskit-wasm/bin/full');
@@ -106,6 +108,7 @@ const server = createServer((req, res) => {
   if (path === '/') return send(html, 'text/html');
   if (path === '/app.js') return send(bundle, 'text/javascript');
   const [, kind, ...rest] = path.split('/');
+  if (kind === 'fallback' && FALLBACK[Number(rest[0])]) return send(readFileSync(FALLBACK[Number(rest[0])]), 'font/ttf');
   const base = { canvaskit: kit, photo: join(ROOT, 'e2e/fixtures'), font: FONTS, file: '/' }[kind];
   const file = base && resolve(base, rest.join('/'));
   if (!file || !existsSync(file) || (kind === 'file' && !file.startsWith(ROOT))) return res.writeHead(404).end();

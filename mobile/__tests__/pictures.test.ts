@@ -1,6 +1,6 @@
 // The pictures of the match in the app are the web app's: all of them, from their one place.
 
-import { readdirSync } from 'fs';
+import { readFileSync, readdirSync } from 'fs';
 import { Image } from 'react-native';
 import { basename, join } from 'path';
 import { HUD_PICTURES, LOBBY_PICTURES, MANIFESTS, PICTURES, pictureUri } from '../src/draw/pictures';
@@ -14,9 +14,11 @@ it('has every picture of the match under its own name', () => {
   expect([...MANIFESTS.keys()].sort()).toEqual(files('gfx', '.json').map((f) => f.replace('.json', '')));
 });
 
-it('has the weapon of the HUD', () => {
+it('has the weapon of the HUD as PNG, one for each of the web app', () => {
   expect([...HUD_PICTURES.keys()].map((w) => `${w}.webp`).sort()).toEqual(files('hud', '.webp'));
-  for (const [weapon, asset] of HUD_PICTURES) expect(basename(pictureUri(asset))).toBe(`${weapon}.webp`);
+  const folder = join(__dirname, '../assets/hud');
+  expect(readdirSync(folder).sort()).toEqual([...HUD_PICTURES.keys()].map((w) => `${w}.png`).sort());
+  for (const file of readdirSync(folder)) expect(readFileSync(join(folder, file)).toString('latin1', 1, 4)).toBe('PNG');
 });
 
 it('gives addresses that iPhones accept: the bundler puts the files into a folder with brackets in its name', () => {

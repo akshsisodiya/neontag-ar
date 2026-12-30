@@ -30,7 +30,7 @@ export interface RoomOptions {
   /** This phone's outfit is scanned. */
   scanned?: boolean;
   /** One entry per other player, in order. Default: scanned and ready. */
-  others?: Array<{ scanned?: boolean; ready?: boolean; offline?: boolean; name?: string }>;
+  others?: Array<{ scanned?: boolean; ready?: boolean; offline?: boolean; name?: string; /** Which of the people in the photo it is. */ outfit?: number }>;
 }
 
 export class Phone {
@@ -118,7 +118,7 @@ export class Phone {
     if (scanned) sendAsMe({ t: 'signature', signature: outfit(1), swatch: '#5d6a72' });
     this.bots.forEach((b, i) => {
       const o = { scanned: true, ready: true, offline: false, ...others[i] };
-      if (o.scanned) b.send({ t: 'signature', signature: outfit(i === 0 ? 0 : i + 1), swatch: SWATCHES[i] });
+      if (o.scanned) b.send({ t: 'signature', signature: outfit(o.outfit ?? (i === 0 ? 0 : i + 1)), swatch: SWATCHES[i] });
       if (o.ready) b.send({ t: 'ready', ready: true, motion: i % 3 !== 1 });
       if (o.offline) b.offline();
     });

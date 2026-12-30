@@ -7,6 +7,8 @@ export interface Scene {
   name: string;
   /** Pictures of the web app to compare with (docs/screenshots): name of the shot → file. '' is the shot without a name. */
   web?: Record<string, string>;
+  /** Names in other scripts: phones have fonts for them, the page needs some of this computer (see shots.mjs). */
+  scripts?: boolean;
   /** Default: all of SIZES in shots.mjs. */
   sizes?: string[];
   run(p: Phone): Promise<void>;
@@ -25,7 +27,7 @@ const lobby = (name: string, options: RoomOptions, web?: string): Scene => ({
 const MIXED: RoomOptions['others'] = [{}, { ready: false }, { scanned: false, ready: false }, { offline: true }, {}, { scanned: false }, {}];
 
 /** Milliseconds after the shot. */
-const FIRE_MOMENTS = [0, 33, 66, 100, 150, 250, 400];
+const FIRE_MOMENTS = [0, 17, 33, 50, 66, 100, 150, 250, 400];
 /** How often SWITCH has to be pressed from the weapon of the start. */
 const WEAPONS: Record<WeaponId, number> = { blaster: 0, rifle: 1, rail: 2 };
 
@@ -43,7 +45,7 @@ const fire = (weapon: WeaponId): Scene => ({
     p.fire();
     let at = 0;
     for (const t of FIRE_MOMENTS) {
-      await p.wait(t - at + (t === 0 ? 17 : 0));
+      if (t > at) await p.wait(t - at);
       at = t;
       await p.shot(String(t).padStart(3, '0'));
     }
@@ -104,6 +106,58 @@ export const SCENES: Scene[] = [
   lobby('guest-2', { players: 2, host: false, scanned: false }, 'lobby-guest.png'),
   lobby('guest-4', { players: 4, host: false, settings: { place: 'private' }, others: MIXED }),
   lobby('guest-8', { players: 8, host: false, others: MIXED }),
+  lobby('host-3', { players: 3, others: [{}, { scanned: false }] }),
+  lobby('five', { players: 5, scanned: false, settings: { place: 'public' }, others: [{ scanned: false }, { scanned: false, name: 'Maximilian' }, { scanned: false, ready: false }, { scanned: false }] }),
+  lobby('six', { players: 6, others: MIXED }),
+  // The longest names, with every word that a label can have.
+  lobby('long-names', {
+    players: 8,
+    others: ['Maximilian Weber', 'Wolfgang-Amadeus', 'WWWWWWWWWWWWWWWW', 'Anna-Lena Müller', 'Christopher Mill', 'iiiiiiiiiiiiiiii', 'Bartholomew King'].map((name, i) => ({ name, scanned: i % 2 === 1, ready: i !== 3, offline: i === 5 })),
+  }),
+  {
+    // Slow storage: the lobby waits and then comes as one picture.
+    name: 'lobby-slow',
+    sizes: ['844x390'],
+    async run(p) {
+      const { fetch } = window;
+      let arrive = (): void => undefined;
+      const later = new Promise<void>((go) => {
+        arrive = go;
+      });
+      window.fetch = async (...args) => {
+        if (/lobby-/.test(String(args[0]))) await later;
+        return fetch(...args);
+      };
+      await p.start();
+      void p.room({ players: 4, others: MIXED });
+      await p.wait(1500);
+      await p.shot('waiting');
+      await p.wait(5500);
+      await p.shot('overdue');
+      arrive();
+      await p.shot('arrived');
+      for (const t of ['100', '200', '700']) {
+        await p.wait(t === '700' ? 500 : 100);
+        await p.shot(t);
+      }
+    },
+  },
+  {
+    // The match waits for the first pictures of the gun and the shots.
+    name: 'match-slow',
+    sizes: ['844x390'],
+    async run(p) {
+      const { fetch } = window;
+      window.fetch = (...args) => (/\/gfx\//.test(String(args[0])) ? new Promise(() => undefined) : fetch(...args));
+      await p.start();
+      await p.room({ settings: { place: 'private' } });
+      p.startMatch();
+      await p.wait(600);
+      await p.shot('waiting');
+      await p.wait(6000);
+      await p.shot('late');
+    },
+  },
   {
     name: 'lobby-notch',
     async run(p) {
@@ -219,6 +273,16 @@ export const SCENES: Scene[] = [
       p.device.photo = 'duo_landscape';
       await p.start();
       await p.match({ players: 4, settings: { mode: 'teams', durationSec: 600 } });
+      await p.shot();
+    },
+  },
+  {
+    name: 'aim-names',
+    scripts: true,
+    async run(p) {
+      p.device.photo = 'duo_landscape';
+      await p.start();
+      await p.match({ players: 3, scanned: false, others: [{ name: 'Wolfgang-Amadeus' }, { name: '小林 सारा', outfit: 1 }] });
       await p.shot();
     },
   },
@@ -341,6 +405,7 @@ export const SCENES: Scene[] = [
   {
     // Every weapon with a reload, shields, texts in several scripts.
     name: 'drawing-test',
+    scripts: true,
     async run(p) {
       await p.start();
       await p.press('home-settings');

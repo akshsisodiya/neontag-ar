@@ -74,17 +74,17 @@ export function hudLayout(w: number, h: number, safe: Insets, leftHanded: boolea
   const statusW = clamp(w * 0.26, 148, 188);
   const feedW = Math.min(240, w / 2 - 84 - right);
   const noticesW = Math.min(300, w / 2 - 70 - weaponEdge);
-  const noticesTop = top + STATUS_H + 44 + 2 * GAP;
   // The question and its X: in the middle, but between the weapon and the scope. From the weapon's side, as the offsets of fromWeapon().
-  const askTop = h / 2 + 55;
-  // On the lowest phones SWITCH begins right below.
-  const askH = low ? 38 : 44;
+  // On the lowest phones the gun and SWITCH begin right below the crosshair: there it stands above it, where the whole middle is free.
+  const askTop = low ? h / 2 - 34 - DISMISS : h / 2 + 55;
   const askEnd = w - fireEdge - FIRE - ACTION - 2 * GAP - weaponEdge;
-  const askW = clamp(askEnd - DISMISS - (weaponW + 4), ASK_MIN, ASK_MAX);
-  // The X just beside the middle: with a name of usual length the box is centred.
-  const askX = Math.max(weaponW + 4, w / 2 + 8 - askW - weaponEdge);
+  const askW = low ? ASK_MIN : clamp(askEnd - DISMISS - (weaponW + 4), ASK_MIN, ASK_MAX);
+  // The X just beside the middle: with a name of usual length the box is centred, and it ends before the gun.
+  const askX = Math.max(weaponW + 4, w / 2 - askW - weaponEdge);
+  const place = (offset: number, rw: number): Rect => (low ? { x: w / 2 - askW + offset, y: askTop, w: rw, h: DISMISS } : fromWeapon(askX + offset, askTop, rw, DISMISS));
   // On most phones the question reaches into the notices' column.
-  const noticesBottom = noticesW > askX - 4 ? Math.min(weaponTop - GAP, askTop - 4) : weaponTop - GAP;
+  const noticesTop = Math.max(low ? askTop + DISMISS + 4 : 0, top + STATUS_H + 44 + 2 * GAP);
+  const noticesBottom = !low && noticesW > askX - 4 ? Math.min(weaponTop - GAP, askTop - 4) : weaponTop - GAP;
   return {
     controls: {
       fire: fromFire(0, bottom - FIRE, FIRE, FIRE),
@@ -94,7 +94,7 @@ export function hudLayout(w: number, h: number, safe: Insets, leftHanded: boolea
       menu: { x: w - right - TOP_BUTTON, y: top, w: TOP_BUTTON, h: TOP_BUTTON },
       exit: { x: w - right - TOP_BUTTON - GAP - 60, y: top, w: 60, h: TOP_BUTTON },
       motion: { x: left, y: top + STATUS_H + GAP, w: Math.min(300, w / 2 - left - 60), h: 44 },
-      dismiss: fromWeapon(askX + askW, askTop, DISMISS, low ? 40 : 44),
+      dismiss: place(askW, DISMISS),
     },
     weapon: fromWeapon(0, weaponTop, weaponW, weaponH),
     status: { x: left, y: top, w: statusW, h: STATUS_H },
@@ -103,9 +103,18 @@ export function hudLayout(w: number, h: number, safe: Insets, leftHanded: boolea
     clock: { x: w / 2 - 80, y: top, w: 160, h: 32 },
     ping: { x: w - right - TOP_BUTTON - GAP - 86, y: top, w: 86, h: TOP_BUTTON },
     feed: { x: w - right - feedW, y: top + TOP_BUTTON + GAP, w: feedW, h: FEED.rows * FEED.h + (FEED.rows - 1) * FEED.gap },
-    ask: fromWeapon(askX, askTop, askW, askH),
+    ask: place(0, askW),
     notices: fromWeapon(0, noticesTop, noticesW, Math.max(0, noticesBottom - noticesTop)),
   };
+}
+
+/** What covers the picture at the top: names over people's heads stay clear of it. The boxes as they are drawn, not their columns. */
+export function topPanels({ clock, status, practice, ping, controls: { menu } }: HudLayout, match: boolean, timer: boolean, teams: boolean): Rect[] {
+  const side = [match ? status : practice, match ? { ...ping, w: menu.x + menu.w - ping.x } : menu];
+  const pill = (width: number, top: number, height: number): Rect => ({ x: clock.x + (clock.w - width) / 2, y: clock.y + top, w: width, h: height });
+  if (timer) side.push(pill(92, 0, clock.h));
+  if (teams) side.push(pill(164, timer ? clock.h + 4 : 0, 28));
+  return side;
 }
 
 /** What NeonTagEdges.protect() gets: the thumbs' places (FIRE, weapon, menu), out to the edge of the screen. */

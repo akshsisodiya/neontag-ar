@@ -1,10 +1,11 @@
 // What the lobby shows in sheets: settings or rules, invitation, one player, own character, movement of this phone.
 
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { LobbyPictures } from '../../draw/lobbyPictures';
 import {
+  KICK_SURE_MS,
   MAX_PLAYERS,
   MOTION_WHY,
   SETTINGS_OPTIONS,
@@ -199,8 +200,30 @@ export function PlayerSheet({ pictures, p, canKick, online, onKick, onClose }: P
           </T>
         ))}
       </View>
-      {canKick ? <Button label="Remove from room" accessibilityLabel={`Remove ${p.name} from the room`} icon="kick" variant="danger" disabled={!online} onPress={onKick} testID="lobby-kick" style={styles.kick} /> : null}
+      {canKick ? <KickButton name={p.name} online={online} onKick={onKick} /> : null}
     </Sheet>
+  );
+}
+
+/** Who was removed cannot come back into the room: it takes a second tap. */
+function KickButton({ name, online, onKick }: { name: string; online: boolean; onKick(): void }) {
+  const [sure, setSure] = useState(false);
+  useEffect(() => {
+    if (!sure) return;
+    const timer = setTimeout(() => setSure(false), KICK_SURE_MS);
+    return () => clearTimeout(timer);
+  }, [sure]);
+  return (
+    <Button
+      label={sure ? 'Tap again to remove' : 'Remove from room'}
+      accessibilityLabel={sure ? `Tap again to remove ${name} from the room` : `Remove ${name} from the room`}
+      icon="kick"
+      variant="danger"
+      disabled={!online}
+      onPress={() => (sure ? onKick() : setSure(true))}
+      testID="lobby-kick"
+      style={[styles.kick, sure && styles.kickSure]}
+    />
   );
 }
 
@@ -276,6 +299,7 @@ const styles = StyleSheet.create({
   personFacts: { gap: 10 },
   personFact: { fontSize: 14, lineHeight: 21 },
   personTitle: { color: color.text, fontFamily: font.semibold },
+  kickSure: { backgroundColor: 'rgba(229, 134, 122, 0.16)' },
   kick: { marginTop: 14, alignSelf: 'flex-start', minWidth: 220, minHeight: 48 },
   look: { flexDirection: 'row', gap: 18 },
   lookNarrow: { gap: 12 },

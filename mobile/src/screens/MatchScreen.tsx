@@ -7,6 +7,7 @@ import { useApp } from '../app/AppContext';
 import { useArSession } from '../app/useArSession';
 import { useMatch } from '../app/useMatch';
 import { GameCanvas } from '../draw/GameCanvas';
+import { closeLobbyPictures } from '../draw/lobbyPictures';
 import { color } from '../theme/tokens';
 import { Message, SessionMessage } from '../ui/ArStage';
 import { Button, IconButton } from '../ui/components';
@@ -42,6 +43,8 @@ function LiveMatch() {
   const window = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const [size, setSize] = useState({ w: window.width, h: window.height });
+
+  useEffect(closeLobbyPictures, []);
 
   // Who joined a running match, or was not ready when the host started, has not been asked yet.
   useEffect(() => app.afterMovementQuestion(() => undefined), [app]);

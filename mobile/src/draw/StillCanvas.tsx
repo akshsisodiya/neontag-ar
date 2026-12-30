@@ -6,6 +6,9 @@ import type { Ctx, LobbyPictures } from './lobbyPictures';
 import { showPicture } from './skia';
 import { ScreenCanvas } from './skiaCanvas';
 
+/** After an error it tries again after these times (ms); then without pictures. */
+const AGAIN_MS = [300, 1000, 3000];
+
 interface StillCanvasProps {
   pictures: LobbyPictures | null;
   /** In dp. A new function is drawn at once. True: another frame, please. */
@@ -23,6 +26,8 @@ export function StillCanvas({ pictures, paint, testID }: StillCanvasProps) {
   useEffect(() => {
     if (!pictures || !screen || size.w <= 0 || size.h <= 0) return;
     let request = 0;
+    let errors = 0;
+    let retry: ReturnType<typeof setTimeout> | undefined;
     const draw = (): void => {
       request = 0;
       if (!view.current || pictures.disposed) return;
@@ -36,10 +41,18 @@ export function StillCanvas({ pictures, paint, testID }: StillCanvasProps) {
         const picture = recorder.finishRecordingAsPicture();
         showPicture(view.current.nativeId, picture);
         picture.dispose();
+        errors = 0;
       } catch (e) {
         // The words and buttons around it work without the picture.
         console.warn('The lobby cannot be drawn', e);
         again = false;
+        if (errors <= AGAIN_MS.length && !pictures.disposed) {
+          // The last time without pictures.
+          if (errors === AGAIN_MS.length) pictures.plain = true;
+          clearTimeout(retry);
+          retry = setTimeout(ask, AGAIN_MS[Math.min(errors, AGAIN_MS.length - 1)]);
+          errors++;
+        }
       } finally {
         recorder.dispose();
       }
@@ -57,6 +70,7 @@ export function StillCanvas({ pictures, paint, testID }: StillCanvasProps) {
     return () => {
       off();
       app.remove();
+      clearTimeout(retry);
       if (request !== 0) cancelAnimationFrame(request);
     };
   }, [pictures, screen, paint, size]);

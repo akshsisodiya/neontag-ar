@@ -4,7 +4,7 @@
 jest.mock('../src/draw/skiaPackage', () => jest.requireActual('./helpers/fakeSkia'));
 
 import { NativeMatchFx, forgetSlowPhone } from '../src/draw/NativeMatchFx';
-import { graphicsStatus, matchGraphics, onGraphicsStatus, preloadMatchGraphics, resetMatchGraphics, weaponPicture } from '../src/draw/matchGraphics';
+import { graphicsStatus, matchGraphics, onGraphicsStatus, preloadMatchGraphics, resetMatchGraphics } from '../src/draw/matchGraphics';
 import { loadSkia } from '../src/draw/skia';
 import type { HudRenderState, RenderTarget } from '../src/logic';
 import { Canvas, Skia, fake } from './helpers/fakeSkia';
@@ -64,7 +64,7 @@ it('draws the gun from its pictures once they are there, and the name over the h
   expect(count(ready, 'atlas')).toBeGreaterThan(2);
   expect(texts(ready)).toContain('ANNA');
   expect(count(draw([target()], { showWeapon: false }), 'atlas')).toBeLessThan(count(ready, 'atlas'));
-  expect(graphicsStatus()).toEqual({ state: 'ready', text: 'Match graphics are ready: 52 pictures.' });
+  expect(graphicsStatus()).toEqual({ state: 'ready', text: 'Match graphics are ready: 48 pictures.' });
 });
 
 it('a picture that cannot be read: says which, keeps drawing, and tries again', async () => {
@@ -74,7 +74,7 @@ it('a picture that cannot be read: says which, keeps drawing, and tries again', 
   start();
   await loaded();
   expect(graphicsStatus().state).toBe('incomplete');
-  expect(graphicsStatus().text).toMatch(/^\d+ of 52 match pictures are missing \([\w.-]*rifle[\w.-]*: no such file\)\. Simple marks are drawn instead\.$/);
+  expect(graphicsStatus().text).toMatch(/^\d+ of 48 match pictures are missing \([\w.-]*rifle[\w.-]*: no such file\)\. Simple marks are drawn instead\.$/);
   expect(heard).toHaveBeenCalled();
   expect(warn).toHaveBeenCalledTimes(1);
   frames(60);
@@ -83,8 +83,6 @@ it('a picture that cannot be read: says which, keeps drawing, and tries again', 
   expect(count(draw(), 'path')).toBe(without + 2);
   fx.fire('rifle', { x: 400, y: 200 }, HIT, '#00ff00');
   expect(() => frames(60, [target()])).not.toThrow();
-  expect(weaponPicture('rifle')).toBeUndefined();
-  expect(weaponPicture('rail')).toMatch(/^data:image\/png;base64,/);
 
   // The next match finds them.
   fake.missing = null;
@@ -94,7 +92,6 @@ it('a picture that cannot be read: says which, keeps drawing, and tries again', 
   await loaded();
   await new Promise((r) => setTimeout(r, 0));
   expect(graphicsStatus().state).toBe('ready');
-  expect(weaponPicture('rifle')).toBeDefined();
   frames(60);
   expect(count(draw(), 'atlas')).toBeGreaterThan(2);
   stop();

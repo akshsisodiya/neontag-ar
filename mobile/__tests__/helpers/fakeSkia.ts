@@ -49,6 +49,9 @@ interface Rect {
 
 class Paint extends Native {
   setAntiAlias(): void {}
+  setColorFilter(filter: Native): void {
+    filter.use();
+  }
   css = '';
   alpha = 1;
   setColor(css: Color): void {
@@ -332,6 +335,7 @@ export const Skia = {
   },
   Path: { MakeFromCmds: (cmds: number[][]) => new Path(cmds.flat()) },
   PathBuilder: { MakeFromPath: (p: Path) => new PathBuilder(p) },
+  ColorFilter: { MakeMatrix: () => new Native() },
   PathEffect: { MakeDash: () => new Native() },
   Point: (x: number, y: number) => ({ x, y }),
   Shader: { MakeLinearGradient: () => new Native(), MakeRadialGradient: () => new Native() },

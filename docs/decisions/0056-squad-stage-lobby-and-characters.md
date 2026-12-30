@@ -1,6 +1,7 @@
 # ADR-0056: The lobby is a stage with everybody on it; every player has a character
 - Status: Accepted
 - Date: 2026-12-30
+- Changed by: ADR-0058 (removing a player takes a second tap)
 - Decided by: product owner (squad stage, bobbleheads, wanted in the app now); details by engineering (#74). Pictures: `docs/design/lobby/stage-1.png`, `stage-2.png`
 
 ## Context
