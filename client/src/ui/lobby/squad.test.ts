@@ -169,3 +169,33 @@ describe('fitName', () => {
     expect(fitName('WWWWWWWWWWWWWWWW', 60, 14, [])).toMatch(/^W+…$/);
   });
 });
+
+describe('names and marks', () => {
+  const sizes = [
+    [780, 360],
+    [844, 390],
+  ] as const;
+
+  it.each(sizes)('%i x %i: a name is not cut while the line below it needs more room', (w, h) => {
+    const names = ['Alice', 'Bob', 'Maximilian', 'Dana', 'Echo'];
+    const players = names.map((name, i) => player(i, { name, tap: true, ready: i > 0 }));
+    const { figures } = layoutStage(players, area(w, h));
+    for (const f of figures) {
+      const own = names[Number(f.id.slice(1))];
+      if (f.label.name !== own) expect(f.label.width).toBeLessThan(own.length * 14 * 0.5 + 8);
+    }
+    expect(figures.find((f) => f.id === 'p2')?.label.name).toBe('Maximilian');
+  });
+
+  it('everybody without a scan has the same mark as soon as one head is too small for the words', () => {
+    for (const [, plain, withTeams] of SCREENS) {
+      for (let n = 1; n <= 8; n++) {
+        for (const teams of [false, true]) {
+          const players = Array.from({ length: n }, (_, i) => player(i, { scanned: i % 3 === 0, team: teams ? ((i % 2) as 0 | 1) : null }));
+          const marks = layoutStage(players, teams ? withTeams : plain).figures.map((f) => f.scanMark).filter((m) => m !== null);
+          expect(marks.includes('icon') && marks.some((m) => m !== 'icon')).toBe(false);
+        }
+      }
+    }
+  });
+});

@@ -162,6 +162,7 @@ export class GameController {
       motion: () => this.engine.motionTapped(),
       recenter: () => this.engine.recenter(),
       dismiss: () => this.engine.dismiss(),
+      panels: (rects) => this.fx.setPanels(rects),
     });
     this.engine = this.createEngine();
     const exitLabel = this.mode === 'practice' ? 'Exit practice' : 'Leave match';
@@ -481,6 +482,7 @@ export class GameController {
     if (w !== this.width || hgt !== this.height) {
       this.width = w;
       this.height = hgt;
+      this.hud.measurePanels();
     }
     this.syncScreen();
   }

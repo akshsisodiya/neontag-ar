@@ -575,6 +575,10 @@ button {
   font-weight: 600;
 }
 
+.ui-btn--danger.is-sure {
+  background: rgba(229, 134, 122, 0.16);
+}
+
 .ui-btn--danger .ui-icon {
   color: var(--danger);
 }

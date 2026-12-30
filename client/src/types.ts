@@ -509,6 +509,14 @@ export interface HudRenderState {
   reducedMotion?: boolean;
 }
 
+/** A part of the HUD that lies over the canvas, in CSS px of the canvas. */
+export interface PanelRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
 export interface LocalHitInfo {
   trackId: number;
   anchor: BodyAnchor;
@@ -532,6 +540,8 @@ export interface FxEngineApi {
   prepare(color: string, droneColor?: string | null): void;
   /** The match is over: frees every picture tinted for its players. The next match starts the preparation again. */
   releaseSprites(): void;
+  /** Parts of the HUD that lie over the canvas (clock, scores, health): nameplates stay clear of them. */
+  setPanels(panels: readonly PanelRect[]): void;
   /** Draw one frame. `now` = performance.now(). */
   render(now: number, targets: RenderTarget[], hud: HudRenderState): void;
 

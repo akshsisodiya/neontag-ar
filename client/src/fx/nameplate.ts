@@ -4,14 +4,14 @@
 // dummy / protected / dead / unidentified variants. Bonus rewards (ADR-0034): the shield bar with a shield glyph,
 // and a sand "NOVA" tag beside the panel.
 
-import type { RenderTarget, TargetLabel } from '../types';
+import type { PanelRect, RenderTarget, TargetLabel } from '../types';
 import { plateScale } from './anchor';
 import { roundRectPath } from './canvas';
 import type { ColorEntry, ColorTable } from './color';
 import { healthColorCss } from './color';
 import { clamp, clamp01, damp, easeOutCubic } from './easing';
 import { ACCENT, ACCENT_TEXT, BAR_TRACK, BAR_TRACK_THIN, DANGER, LEADER, OK, PANEL_BG, PANEL_LINE, TEXT, TEXT_3, UNDERLAY, WARN } from './palette';
-import { confidenceAlpha, confidenceDots, HealthMeter, healthTicks, type PlateBox } from './plate';
+import { clearOfPanels, confidenceAlpha, confidenceDots, HealthMeter, healthTicks, type ClearPlace, type PlateBox } from './plate';
 import type { TextCache, TextSprite, TextStyle } from './text';
 import { makeStyle } from './text';
 
@@ -25,6 +25,10 @@ export class PlateState {
   readonly meter = new HealthMeter();
   playerId: string | null = null;
   readonly box: PlateBox = { cx: 0, bottom: 0, w: 0, h: 0, dy: 0, active: false };
+  /** Its place when the HUD covers the one over the head, and how far it has got there (CSS px from its own place). */
+  readonly clear: ClearPlace = { cx: 0, bottom: 0, side: 0, floor: -Infinity };
+  offX = 0;
+  offY = 0;
   // Cached text sprites (refreshed when text / scale bucket / cache generation change).
   nameSprite: TextSprite | null = null;
   rawName = '';
@@ -44,6 +48,8 @@ export class PlateState {
   tagGen = -1;
 }
 
+
+const NO_PANELS: readonly PanelRect[] = [];
 
 /** Bonus weapon tag colour (sand, ADR-0034 / #57). */
 export const BONUS_TAG = WARN;
@@ -115,14 +121,15 @@ export class NameplateRenderer {
 
   /**
    * Updates smoothing + health state and computes the plate box (before decluttering).
-   * screenW/H clamp the plate inside the screen.
+   * screenW/H clamp the plate inside the screen; `panels` = what the HUD covers.
    */
-  layout(st: PlateState, target: RenderTarget, now: number, dt: number, screenW: number, screenH: number): void {
+  layout(st: PlateState, target: RenderTarget, now: number, dt: number, screenW: number, screenH: number, panels: readonly PanelRect[] = NO_PANELS): void {
     const body = target.body;
     const s = plateScale(body.scale);
     const tx = body.headTop.x;
     const ty = body.headTop.y - 3 * s;
-    if (!st.initialized || Math.hypot(tx - st.x, ty - st.y) > 140) {
+    const fresh = !st.initialized;
+    if (fresh || Math.hypot(tx - st.x, ty - st.y) > 140) {
       st.x = tx;
       st.y = ty;
       st.initialized = true;
@@ -158,8 +165,16 @@ export class NameplateRenderer {
       box.h = this.panelHeight(label, m) + m.leader;
     }
     const halfW = box.w / 2;
-    box.cx = clamp(st.x, halfW + 4, Math.max(halfW + 4, screenW - halfW - 4));
-    box.bottom = clamp(st.y, box.h + 6, Math.max(box.h + 6, screenH - 4));
+    const cx = clamp(st.x, halfW + 4, Math.max(halfW + 4, screenW - halfW - 4));
+    const bottom = clamp(st.y, box.h + 6, Math.max(box.h + 6, screenH - 4));
+    const c = st.clear;
+    clearOfPanels(c, cx, bottom, box.w, box.h, body.head.c.x, body.head.c.y, body.head.r, panels, screenW);
+    // Slides there; a new plate appears in its place.
+    st.offX = fresh ? c.cx - cx : damp(st.offX, c.cx - cx, 16, dt);
+    st.offY = fresh ? c.bottom - bottom : damp(st.offY, c.bottom - bottom, 16, dt);
+    box.cx = cx + st.offX;
+    box.bottom = bottom + st.offY;
+    box.floor = c.floor;
     box.dy = 0;
     box.active = true;
   }
@@ -197,8 +212,10 @@ export class NameplateRenderer {
     const panelBottom = top + h;
 
     // Leader tick from the panel down towards the head.
-    ctx.fillStyle = LEADER;
-    ctx.fillRect(Math.round(x) - 0.5, panelBottom, 1, m.leader);
+    if (st.clear.side === 0) {
+      ctx.fillStyle = LEADER;
+      ctx.fillRect(Math.round(x) - 0.5, panelBottom, 1, m.leader);
+    }
 
     // Panel.
     ctx.beginPath();
@@ -231,7 +248,7 @@ export class NameplateRenderer {
     } else {
       this.drawBar(ctx, innerL, barTop, barW, m.barH, label, st, now);
       if (label.shield) this.drawShieldBar(ctx, innerL, barTop + m.barH + m.shieldGap, barW, m.shieldH, label.shield.frac, label.shield.timeFrac);
-      if (label.special) this.drawSpecialTag(ctx, st, label.special, left + w + 4 * s, top + h / 2, s);
+      if (label.special) this.drawSpecialTag(ctx, st, label.special, left, w, top + h / 2, s);
     }
     ctx.globalAlpha = 1;
   }
@@ -271,8 +288,8 @@ export class NameplateRenderer {
     ctx.stroke();
   }
 
-  /** Sand weapon tag ("NOVA") right of the panel; the sprite is cached per plate. */
-  private drawSpecialTag(ctx: CanvasRenderingContext2D, st: PlateState, weapon: string, left: number, cy: number, s: number): void {
+  /** Sand weapon tag ("NOVA") right of the panel, or left of it when the head is on the right; the sprite is cached per plate. */
+  private drawSpecialTag(ctx: CanvasRenderingContext2D, st: PlateState, weapon: string, panelLeft: number, panelW: number, cy: number, s: number): void {
     const bucket = scaleBucket(s);
     const gen = this.text.generation;
     if (!st.tagSprite || st.tagWeapon !== weapon || st.tagScale !== bucket || st.tagGen !== gen) {
@@ -287,6 +304,7 @@ export class NameplateRenderer {
     const sp = st.tagSprite;
     const pw = sp.w + 2 * s;
     const ph = Math.max(12, 15 * s);
+    const left = st.clear.side === -1 ? panelLeft - 4 * s - pw : panelLeft + panelW + 4 * s;
     ctx.beginPath();
     roundRectPath(ctx, left, cy - ph / 2, pw, ph, 4 * s);
     ctx.fillStyle = PANEL_BG;
@@ -468,7 +486,7 @@ export class NameplateRenderer {
     // Keep the top brackets clear of the nameplate's leader tick.
     const left = Math.round(x0 - pad) + 0.5;
     const right = Math.round(x1 + pad) - 0.5;
-    const top = Math.round(Math.max(y0 - pad, st.box.bottom + st.box.dy + 2)) + 0.5;
+    const top = Math.round(st.clear.side === 0 ? Math.max(y0 - pad, st.box.bottom + st.box.dy + 2) : y0 - pad) + 0.5;
     const bot = Math.round(y1 + pad) - 0.5;
     if (bot - top < 8) return;
     const arm = Math.min(10 * s, (right - left) / 3, (bot - top) / 3);

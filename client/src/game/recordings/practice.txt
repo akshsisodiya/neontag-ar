@@ -1,5 +1,6 @@
 0 fx.clear()
 0 hud.new("practice")
+0 hud.measurePanels()
 0 motion.start()
 0 fx.fontsLoaded()
 1 fx.resize(844, 390, 2)

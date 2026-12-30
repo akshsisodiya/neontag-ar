@@ -1,5 +1,6 @@
 0 fx.clear()
 0 hud.new("online")
+0 hud.measurePanels()
 0 fx.fontsLoaded()
 1 fx.resize(844, 390, 2)
 1 fx.prepare("#E5867A", null)

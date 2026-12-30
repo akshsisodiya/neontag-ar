@@ -1,5 +1,6 @@
 0 fx.clear()
 0 hud.new("online")
+0 hud.measurePanels()
 0 motion.start()
 0 fx.fontsLoaded()
 1 fx.resize(844, 390, 2)
@@ -3513,6 +3514,7 @@
 3094 = bfcc65bd
 3095 = 61330c93
 3096 = 97ba13ff
+3096 hud.measurePanels()
 3097 fx.resize(740, 390, 2)
 3097 fx.prepare("#00E5FF", null)
 3097 pipeline.setCrop({"h":0.312312,"w":0.333333,"x":0.333333,"y":0.343844})

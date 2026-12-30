@@ -444,23 +444,35 @@ function layoutLabels(places: readonly Place[], o: { small: boolean; beside: boo
     }
     d.lines = [first, ...rest.filter((l) => l.length > 0)];
     const beside = first.reduce((sum, w) => sum + wordWidth(w) + 5, 0);
-    d.name = fitName(p.name, Math.min(d.nameMax, Math.max(small ? 44 : 52, d.cap - 2 * pad - beside)), px, everybody, measure);
-    d.width = Math.max(measure(d.name, px) + beside, ...d.lines.slice(1).map(lineWidth)) + 2 * pad;
+    // A name is never shorter than the lines below it allow.
+    const below = Math.max(0, ...d.lines.slice(1).map(lineWidth));
+    d.name = fitName(p.name, Math.max(below - beside, Math.min(d.nameMax, Math.max(small ? 44 : 52, d.cap - 2 * pad - beside))), px, everybody, measure);
+    d.width = Math.max(measure(d.name, px) + beside, below) + 2 * pad;
     d.height = (small ? 16 + 14 * (d.lines.length - 1) : 17 + 15 * (d.lines.length - 1)) + 2;
     d.labelY = d.headY - 2 + Math.max(0, o.top + 2 - (d.headY - d.height - 2));
   };
 
+  const longest = measure('needed', 12);
+  const line = measure('Scan needed', 12);
   for (const d of drafts) {
     const near = drafts.filter((q) => q !== d);
-    const dist = (q: Draft): number => Math.abs(q.x - d.x);
     if (!d.p.scanned && !d.p.offline) {
       // The part of the blank head that nobody covers decides whether the words fit on it.
       const front = near.filter((q) => q.y > d.y);
-      const l = Math.max(d.x - d.v * 0.235, ...front.filter((q) => q.x < d.x).map((q) => q.x + q.v * 0.28));
-      const r = Math.min(d.x + d.v * 0.235, ...front.filter((q) => q.x > d.x).map((q) => q.x - q.v * 0.255));
+      // The words stand below the middle, where the head is narrower than at its widest (0.47 of the figure).
+      const l = Math.max(d.x - d.v * 0.2, ...front.filter((q) => q.x < d.x).map((q) => q.x + q.v * 0.28));
+      const r = Math.min(d.x + d.v * 0.2, ...front.filter((q) => q.x > d.x).map((q) => q.x - q.v * 0.255));
       d.scanMarkX = Math.max(-8, Math.min(8, (l + r) / 2 - d.x));
-      d.scanMark = r - l < 47 ? 'icon' : d.size * 0.4 < 100 || r - l < 84 ? 'two-lines' : 'line';
+      const room = r - l - 2;
+      d.scanMark = room < longest ? 'icon' : d.size * 0.4 < 100 || room < line ? 'two-lines' : 'line';
     }
+  }
+  // One state has one look: when one head is too small for the words, all have the icon.
+  const icons = drafts.some((d) => d.scanMark === 'icon');
+  for (const d of drafts) {
+    if (icons && d.scanMark) d.scanMark = 'icon';
+    const near = drafts.filter((q) => q !== d);
+    const dist = (q: Draft): number => Math.abs(q.x - d.x);
     d.cap =
       d.row === 'arc'
         ? Math.min(...near.map(dist), 170) * (small ? 1.02 : 1.06)
@@ -494,9 +506,14 @@ function layoutLabels(places: readonly Place[], o: { small: boolean; beside: boo
         }
         const name = measure(d.name, px);
         if (name <= step.name) return false;
+        const max = d.nameMax;
         d.nameMax = Math.max(step.name, name - 6);
         write(d);
-        return d.width < was - 0.5;
+        if (d.width < was - 0.5) return true;
+        // Another line decides the width: a shorter name would be for nothing.
+        d.nameMax = max;
+        write(d);
+        return false;
       };
       // The own label has the least room to move and is the shortest already: the others first.
       if (!found.stuck.sort((a, b) => Number(a.p.me) - Number(b.p.me) || b.width - a.width).some(narrower)) break;

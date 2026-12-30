@@ -9,6 +9,7 @@ import {
   healthTicks,
 } from './nameplate';
 import type { PlateBox } from './nameplate';
+import { clearOfPanels, type ClearPlace } from './plate';
 
 describe('HealthMeter (damage ghost)', () => {
   it('starts at the first value without a ghost', () => {
@@ -121,5 +122,54 @@ describe('declutterPlates', () => {
     declutterPlates(boxes, 2);
     const spans = boxes.map((b) => [b.bottom + b.dy - b.h, b.bottom + b.dy]).sort((p, q) => p[0] - q[0]);
     for (let i = 1; i < spans.length; i++) expect(spans[i][0]).toBeGreaterThanOrEqual(spans[i - 1][1] + 2 - 1e-9);
+  });
+});
+
+describe('clearOfPanels', () => {
+  // A phone in landscape, 844 wide, with the match clock in the middle.
+  const clock = { x: 376, y: 14, w: 92, h: 32 };
+  const place = (): ClearPlace => ({ cx: 0, bottom: 0, side: 0, floor: -Infinity });
+  const over = (o: ClearPlace, w: number, h: number, p = clock): boolean => o.cx + w / 2 > p.x && o.cx - w / 2 < p.x + p.w && o.bottom > p.y && o.bottom - h < p.y + p.h;
+
+  it('leaves a plate alone that is in nobody’s way', () => {
+    const o = place();
+    clearOfPanels(o, 200, 90, 70, 24, 200, 120, 18, [clock], 844);
+    expect([o.cx, o.bottom, o.side]).toEqual([200, 90, 0]);
+    clearOfPanels(o, 422, 40, 70, 24, 422, 70, 18, [], 844);
+    expect([o.cx, o.bottom, o.side]).toEqual([422, 40, 0]);
+  });
+
+  it('moves it from under the clock to the side of the head, and the face stays free', () => {
+    const o = place();
+    clearOfPanels(o, 422, 40, 70, 24, 422, 60, 18, [clock], 844);
+    expect(Math.abs(o.side)).toBe(1);
+    expect(over(o, 70, 24)).toBe(false);
+    expect(Math.abs(o.cx - 422)).toBeGreaterThan(35 + 18);
+  });
+
+  it('takes the other side at the edge of the screen, and stays on the side it has', () => {
+    const o = place();
+    const corner = { x: 0, y: 0, w: 120, h: 50 };
+    clearOfPanels(o, 50, 44, 70, 24, 50, 70, 18, [corner], 844);
+    expect(o.side).toBe(1);
+    // In the middle the left side comes first, but the plate is already on the right.
+    clearOfPanels(o, 422, 40, 70, 24, 422, 60, 18, [clock], 844);
+    expect(o.side).toBe(1);
+  });
+
+  it('goes straight below the panel when the head itself is behind it', () => {
+    const o = place();
+    clearOfPanels(o, 422, 30, 70, 24, 422, 20, 18, [clock], 844);
+    expect(o.side).toBe(2);
+    expect(o.cx).toBe(422);
+    expect(over(o, 70, 24)).toBe(false);
+  });
+
+  it('two plates below a panel part downwards', () => {
+    const box = (bottom: number): PlateBox => ({ cx: 422, bottom, w: 70, h: 24, dy: 0, floor: 75, active: true });
+    const [a, b] = [box(75), box(80)];
+    declutterPlates([a, b], 2);
+    expect(a.bottom + a.dy).toBeGreaterThanOrEqual(75);
+    expect(b.bottom + b.dy - (a.bottom + a.dy)).toBeGreaterThanOrEqual(26);
   });
 });

@@ -1,6 +1,7 @@
 // The parts of a nameplate that are numbers, not drawing: health with its damage ghost, ticks, confidence, keeping plates apart.
 // Shared by the canvas renderer (nameplate.ts) and the native app.
 
+import type { PanelRect } from '../types';
 import { clamp01, easeInOutCubic, lerp } from './easing';
 
 /** Health ghost: hold time before the white "damage ghost" starts draining, and drain time. */
@@ -91,15 +92,84 @@ export interface PlateBox {
   bottom: number;
   w: number;
   h: number;
-  /** Vertical adjustment (<= 0 moves the plate up) computed by declutterPlates. */
+  /** Vertical adjustment (< 0 moves the plate up) computed by declutterPlates. */
   dy: number;
+  /** The least `bottom` that keeps the plate below the HUD panels above it. Default: none. */
+  floor?: number;
   /** Whether this box takes part in the current frame. */
   active: boolean;
 }
 
+/** Where a plate goes that would be hidden by the HUD. */
+export interface ClearPlace {
+  cx: number;
+  bottom: number;
+  /** 0 = its own place is free; -1 / 1 = left / right of the head; 2 = straight below the panel. */
+  side: -1 | 0 | 1 | 2;
+  floor: number;
+}
+
+/** Space between a plate and the HUD, and how much more is needed before a plate returns over its head. */
+const PANEL_GAP = 5;
+const RETURN_GAP = 12;
+
+function panelAt(panels: readonly PanelRect[], cx: number, bottom: number, w: number, h: number, gap: number): PanelRect | null {
+  for (let i = 0; i < panels.length; i++) {
+    const p = panels[i];
+    if (cx + w / 2 > p.x - gap && cx - w / 2 < p.x + p.w + gap && bottom > p.y - gap && bottom - h < p.y + p.h + gap) return p;
+  }
+  return null;
+}
+
 /**
- * Pushes overlapping plates apart vertically (the higher one moves up). A few relaxation passes
- * are plenty for the handful of people on screen.
+ * Keeps a plate out from under the HUD (the match clock hangs where the heads of close targets are). It moves beside the head, so that the
+ * face stays free; when the head itself is behind the panel or above the picture, it goes straight below the panel. `out.side` holds the
+ * last answer: the plate stays on its side, and returns only when there is clearly room.
+ */
+export function clearOfPanels(out: ClearPlace, cx: number, bottom: number, w: number, h: number, headX: number, headY: number, headR: number, panels: readonly PanelRect[], screenW: number): void {
+  const last = out.side;
+  out.cx = cx;
+  out.bottom = bottom;
+  out.side = 0;
+  out.floor = -Infinity;
+  const hit = panelAt(panels, cx, bottom, w, h, last === 0 ? 0 : RETURN_GAP);
+  if (hit) {
+    const below = hit.y + hit.h + PANEL_GAP + h;
+    out.side = 2;
+    out.bottom = Math.max(bottom, below);
+    if (headY + 0.6 * headR > hit.y + hit.h) {
+      const first = last === 1 ? 1 : -1;
+      for (let k = 0; k < 2 && out.side === 2; k++) {
+        const side = k === 0 ? first : first === 1 ? -1 : 1;
+        const x = headX + side * (headR * 1.15 + 8 + w / 2);
+        if (x - w / 2 < 4 || x + w / 2 > screenW - 4) continue;
+        let y = Math.max(below, headY + h / 2);
+        // Another panel there: below that one, as long as it is still beside the head.
+        const other = panelAt(panels, x, y, w, h, 0);
+        if (other) y = other.y + other.h + PANEL_GAP + h;
+        if (y - h > headY + headR || panelAt(panels, x, y, w, h, 0)) continue;
+        out.side = side;
+        out.cx = x;
+        out.bottom = y;
+      }
+    }
+  }
+  for (let i = 0; i < panels.length; i++) {
+    const p = panels[i];
+    if (out.cx + w / 2 > p.x && out.cx - w / 2 < p.x + p.w && out.bottom - h >= p.y + p.h) out.floor = Math.max(out.floor, p.y + p.h + PANEL_GAP + h);
+  }
+}
+
+/** Moves the upper box `a` up as far as the HUD allows, and `b` down by the rest. */
+function part(a: PlateBox, b: PlateBox, push: number): void {
+  const up = Math.min(push, Math.max(0, a.bottom + a.dy - (a.floor ?? -Infinity)));
+  a.dy -= up;
+  b.dy += push - up;
+}
+
+/**
+ * Pushes overlapping plates apart vertically (the higher one moves up, but never under a panel of the HUD: then the lower one moves
+ * down). A few relaxation passes are plenty for the handful of people on screen.
  */
 export function declutterPlates(boxes: readonly PlateBox[], margin: number): void {
   for (const b of boxes) b.dy = 0;
@@ -118,8 +188,8 @@ export function declutterPlates(boxes: readonly PlateBox[], margin: number): voi
         const oy = Math.min(aBot, bBot) - Math.max(aBot - a.h, bBot - b.h);
         if (oy <= -margin) continue;
         const push = oy + margin;
-        if (aBot <= bBot) a.dy -= push;
-        else b.dy -= push;
+        if (aBot <= bBot) part(a, b, push);
+        else part(b, a, push);
         moved = true;
       }
     }

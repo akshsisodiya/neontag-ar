@@ -9,7 +9,7 @@ import { Disposer, copyText, h, icon, setClass, setText } from '../dom';
 import { fontsReady } from '../fonts';
 import { durationLabel, inviteUrl, matchRule, placeLabel, placeRule, withPendingSettings, type PendingSettings } from '../format';
 import { figureView } from '../lobby/figure';
-import { mainButton, motionButton, motionQuestion, playerCount, playerFacts, scanButton, settingsFacts, settingsLine, stagePlayers, type MotionStatus } from '../lobby/lobbyView';
+import { KICK_SURE_MS, mainButton, motionButton, motionQuestion, playerCount, playerFacts, scanButton, settingsFacts, settingsLine, stagePlayers, type MotionStatus } from '../lobby/lobbyView';
 import { LOOKS, figureFor } from '../lobby/looks';
 import { lobbyPicture } from '../lobby/pictures';
 import { isSmallStage, type StagePlayer } from '../lobby/squad';
@@ -17,7 +17,7 @@ import { StageView, forgetTextWidths } from '../lobby/stage';
 import { MOTION_WHY, askMotion, motionRefused, willAskMotion } from '../motionConsent';
 import { qrSvg } from '../qr';
 import { connectionChip, type ShellContext } from '../shell';
-import { button, confirmSheet, openSheet, segmented, type Segmented, type SheetHandle } from '../widgets';
+import { button, confirmSheet, openSheet, segmented, setButtonLabel, type Segmented, type SheetHandle } from '../widgets';
 
 /** Start stays disabled this long after a tap (a double tap would otherwise earn an INVALID_STATE error). */
 const START_LOCK_MS = 2000;
@@ -248,11 +248,22 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
           icon: 'kick',
           testid: 'lobby-kick',
           onClick: () => {
+            // Who was removed cannot come back into the room: it takes a second tap.
+            if (!kick.classList.contains('is-sure')) {
+              askKick(true);
+              window.setTimeout(() => askKick(false), KICK_SURE_MS);
+              return;
+            }
             if (!conn.send({ t: 'kick', playerId: id })) ctx.toast(NOT_CONNECTED, 'error');
             sheet?.handle.close();
           },
         });
-        kick.setAttribute('aria-label', `Remove ${first.name} from the room`);
+        const askKick = (sure: boolean): void => {
+          setClass(kick, 'is-sure', sure);
+          setButtonLabel(kick, sure ? 'Tap again to remove' : 'Remove from room');
+          kick.setAttribute('aria-label', sure ? `Tap again to remove ${first.name} from the room` : `Remove ${first.name} from the room`);
+        };
+        askKick(false);
         let factsKey = '';
         const update = (): void => {
           const p = find();

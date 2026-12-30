@@ -8,6 +8,9 @@ import { confirmedByTapOnly, durationLabel, modeLabel, outfitScanMatters, placeL
 import { lookOf } from './looks';
 import type { StagePlayer } from './squad';
 
+/** Removing a player takes a second tap within this time. */
+export const KICK_SURE_MS = 4000;
+
 /** The room's players for layoutStage(). `hostSettled`: see confirmedByTapOnly(). */
 export function stagePlayers(room: RoomSnapshot, meId: string | null, hostSettled = true): StagePlayer[] {
   const teams = room.settings.mode === 'teams';

@@ -1,7 +1,7 @@
 // First-person weapon view. Each weapon is a stack of pre-rendered layers (gfx.ts, #66: body, slide, energy cell, ...),
 // scaled once for the current screen size and animated with cheap 2D transforms: the whole gun (idle sway, recoil
 // springs, reload dip, switch lower/raise, death drop) and each layer by the tracks in its manifest (slide kick, cell
-// swap). While the sprites of a weapon are loading, or when they failed, no gun is drawn, but everything that hangs on
+// swap). While the sprites of a weapon are loading for longer than a moment, or when they failed, a plain barrel is drawn, and everything that hangs on
 // it (muzzle position, recoil, burst, tracer origin) works from the manifest, which is part of the bundle.
 //
 // The decoded images are given back once a gun is copied into its canvases (about 9 MB for all guns). A change of the
@@ -99,6 +99,9 @@ const LIT_RADIUS = 0.34;
 /** Pauses before the images of a gun are asked for again, each after the store itself has given up (ms). */
 const RECOVER_MS: readonly number[] = [5000, 15000, 45000];
 
+/** A gun that is still loading after this time: the plain barrel stands in (ms). */
+const STAND_IN_MS = 600;
+
 /** Attempts to get the images of a gun that failed. */
 interface Recovery {
   tries: number;
@@ -113,7 +116,10 @@ interface Recovery {
  */
 export function gunReferenceSize(w: number, h: number): number {
   const landscape = clamp01(w / Math.max(1, h) - 1); // 0 for portrait / square screens, 1 from 2:1 on
-  return clamp((0.64 - 0.14 * landscape) * Math.min(w, h), 170, 420);
+  const side = Math.min(w, h);
+  // The lowest phones: the buttons beside the gun do not shrink with the screen.
+  const low = 1 - 0.13 * landscape * clamp01((360 - side) / 40);
+  return clamp((0.64 - 0.14 * landscape) * side * low, 150, 420);
 }
 
 /** Reload pose 0..1 (0 = ready, 1 = fully lowered) for reload progress p. */
@@ -169,6 +175,8 @@ export class GunView {
   /** Start and current opacity of the fade-in (see FADE_IN_MS). */
   private fadeT0 = -Infinity;
   private fade = 1;
+  /** Since when the shown gun has nothing to draw (NaN: it has). */
+  private emptySince = NaN;
   private lastFireT = -Infinity;
   private reloadT0 = -Infinity;
   private reloadMs = 0;
@@ -632,14 +640,18 @@ export class GunView {
     ctx.translate(this.px, this.py);
     ctx.rotate(this.rot);
     ctx.translate(-sprite.gripX, -sprite.gripY);
-    if (sprite.layers.length === 0 && this.store.missed(this.shown)) this.drawStandIn(ctx, sprite);
+    if (sprite.layers.length > 0) this.emptySince = NaN;
+    else {
+      if (Number.isNaN(this.emptySince)) this.emptySince = now;
+      if (this.store.missed(this.shown) || now - this.emptySince > STAND_IN_MS) this.drawStandIn(ctx, sprite);
+    }
     for (let i = 0; i < sprite.layers.length; i++) this.drawLayer(ctx, sprite.layers[i], now);
     ctx.restore();
 
     if (!burst) this.drawFallbackBurst(ctx, now, muzzleOut);
   }
 
-  /** A plain barrel for a gun whose pictures cannot be loaded: shots must not come out of nothing. */
+  /** A plain barrel for a gun whose pictures cannot be loaded, or not soon: shots must not come out of nothing. */
   private drawStandIn(ctx: CanvasRenderingContext2D, { gripX, gripY, muzzleX, muzzleY }: GunSprite): void {
     const G = this.ref;
     const len = Math.hypot(gripX - muzzleX, gripY - muzzleY) || 1;

@@ -124,6 +124,7 @@ test('lobby stage: a full room, characters, teams, one player, invite; the motio
     await expect(sheet).toContainText('Scan needed.');
     await expect(sheet).toContainText('Confirm by tap.');
     await h.getByRole('button', { name: 'Remove Maximilian Weber from the room' }).click();
+    await h.getByRole('button', { name: 'Tap again to remove Maximilian Weber from the room' }).click();
     expect(await bots[6].gone).toBe('kicked');
     await expect(h.getByTestId('lobby-count')).toHaveText('7/8');
     await expect(sheet).toHaveCount(0);

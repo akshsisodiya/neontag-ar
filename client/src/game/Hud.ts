@@ -36,6 +36,7 @@ import {
   weaponTitle,
 } from './hudFormat';
 import { HudRows, type NoticeRow } from './hudRows';
+import type { PanelRect } from '../types';
 import type { HudView, KillFeedEntry, MotionHudView } from './hudView';
 import { HUD_ICONS as ICONS } from '../ui/icons';
 import { WEAPON_PICTURES, weaponPictureUrl } from './weaponPictures';
@@ -54,6 +55,8 @@ export interface HudCallbacks {
   recenter?(): void;
   /** "That is not Anna". */
   dismiss?(): void;
+  /** The panels at the top have another size, in px of the page: the names over people's heads stay clear of them. */
+  panels?(rects: PanelRect[]): void;
 }
 
 /** A notice on the page and the row it shows. */
@@ -120,6 +123,8 @@ export class Hud {
   private readonly deaths: HTMLElement;
   private readonly timer: HTMLElement;
   private readonly teams: HTMLElement;
+  /** Left and right group of the top row. */
+  private readonly sidePanels: readonly HTMLElement[];
   private readonly teamScoreEls: [HTMLElement, HTMLElement];
   private readonly ping: HTMLElement;
   private readonly pracHits: HTMLElement;
@@ -250,6 +255,8 @@ export class Hud {
     right.append(menuBtn);
 
     const top = h('div', { class: 'nt-top' }, mode === 'practice' ? practiceCol : vitals, centre, right);
+
+    this.sidePanels = [mode === 'practice' ? practice : vitals, right];
 
     this.banner = h('div', { class: 'nt-banner', text: 'CONNECTION LOST · RECONNECTING…', hidden: true, attrs: { role: 'status', 'data-testid': 'hud-connection' } });
     this.feed = h('div', { class: 'nt-feed', attrs: { 'aria-live': 'polite', 'data-testid': 'hud-killfeed' } });
@@ -422,6 +429,9 @@ export class Hud {
         spans.forEach((s, i) => toggleClass(s, 'is-mine', v.myTeam === i));
       }
     }
+
+    // The rest of the top row keeps its size.
+    if (this.changed('panels', `${tText.length} ${teamsKey.length}`)) this.measurePanels();
 
     // Ping + connection.
     if (this.mode === 'online') {
@@ -683,6 +693,17 @@ export class Hud {
   /** Pressed look for keyboard firing. */
   setFirePressed(on: boolean): void {
     toggleClass(this.fireBtn, 'is-pressed', on);
+  }
+
+  /** Tells where the panels at the top are. Asks the page for its layout: only when they changed, or the screen did. */
+  measurePanels(): void {
+    const { left, top } = this.el.getBoundingClientRect();
+    const rects: PanelRect[] = [];
+    for (const el of [this.timer, this.teams, ...this.sidePanels]) {
+      const r = el.getBoundingClientRect();
+      if (r.width > 0) rects.push({ x: r.left - left, y: r.top - top, w: r.width, h: r.height });
+    }
+    this.cb.panels?.(rects);
   }
 
   dispose(): void {

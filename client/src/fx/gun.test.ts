@@ -42,7 +42,7 @@ describe('weapon animation curves', () => {
     expect(gunReferenceSize(500, 500)).toBeCloseTo(0.64 * 500, 9);
     expect(gunReferenceSize(600, 400)).toBeCloseTo((0.64 - 0.14 * 0.5) * 400, 9);
     expect(gunReferenceSize(844, 390)).toBeLessThan(gunReferenceSize(390, 844));
-    expect(gunReferenceSize(100, 100)).toBe(170);
+    expect(gunReferenceSize(100, 100)).toBe(150);
     expect(gunReferenceSize(3000, 3000)).toBe(420);
   });
 });

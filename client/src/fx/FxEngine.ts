@@ -2,7 +2,7 @@
 // short, matte effects in muted player colours, crisp line marks, no additive glow.
 //
 // Frame order: debug skeletons -> practice drones -> per-body effects (hit tint, hit marks, shields) -> particles /
-// impact flashes / tracers -> nameplates -> damage numbers -> crosshair ->
+// impact flashes -> nameplates -> damage numbers -> crosshair -> tracers ->
 // first-person weapon (or scope) -> full-screen effects.
 //
 // Event methods (fire, confirmHit, ...) only queue commands; they are executed at the start of
@@ -20,6 +20,7 @@ import type {
   FxEngineApi,
   HudRenderState,
   LocalHitInfo,
+  PanelRect,
   RenderTarget,
   TargetLabel,
   Vec2,
@@ -83,11 +84,15 @@ const GOLD = WARN;
  * drawn height of the picture, and its frame in the bolt sheet (the Rail Lance has its own beam).
  */
 const TRACER: Record<AnyWeaponId, { life: number; width: number; streak: number; height: number; frame: number }> = {
-  blaster: { life: 110, width: 4.2, streak: 0.4, height: 11.5, frame: 0 },
-  rifle: { life: 85, width: 3.4, streak: 0.3, height: 9.5, frame: 1 },
+  blaster: { life: 150, width: 6, streak: 0.75, height: 18, frame: 0 },
+  rifle: { life: 120, width: 5, streak: 0.65, height: 15.5, frame: 1 },
   rail: { life: 260, width: 4.6, streak: 1, height: 23, frame: 0 },
-  nova: { life: 170, width: 8, streak: 0.42, height: 14, frame: 2 },
+  nova: { life: 170, width: 8, streak: 0.55, height: 18, frame: 2 },
 };
+/** The frame of the shot already shows the bolt this far out, clear of the muzzle flash: a phone at 30 fps draws a bolt only three or four times. */
+const BOLT_START = 0.55;
+/** Share of its life after which a bolt has arrived and burns out from its tail. */
+const BOLT_TRAVEL = 0.6;
 const HOT = '#FAFBF7';
 /** Most a muzzle burst leans away from the line of the shot (its tangent). The Rail Lance arcs follow their beam; the
  *  Pulse Rifle repeats fastest, so it swings widest. */
@@ -358,6 +363,7 @@ export class FxEngine implements FxEngineApi {
   private dpr = 1;
   private lastNow = NaN;
   private hudWeapon: AnyWeaponId = 'blaster';
+  private panels: readonly PanelRect[] = [];
   private reducedMotion = false;
   /** Fewer particles, no smoke and no tint on hit bodies: for phones that are too slow for all of it. */
   plain = false;
@@ -403,7 +409,7 @@ export class FxEngine implements FxEngineApi {
   private readonly danger: ColorEntry;
 
   private readonly numberStyle: TextStyle = makeStyle({ size: 20, weight: 600, family: 'display', strokeWidth: 2, stroke: 'rgba(12,14,16,0.7)' });
-  private readonly captionStyle: TextStyle = makeStyle({ size: 9.5, weight: 600, strokeWidth: 1.5, letterSpacing: 1.2, fill: GOLD, stroke: 'rgba(12,14,16,0.7)' });
+  private readonly captionStyle: TextStyle = makeStyle({ size: 9.5, weight: 600, strokeWidth: 3, letterSpacing: 1.2, fill: GOLD, stroke: 'rgba(12,14,16,0.85)' });
   private readonly stampStyle: TextStyle = makeStyle({ size: 13, weight: 600, family: 'display', letterSpacing: 2.6, fill: TEXT, stroke: null, strokeWidth: 0 });
 
   constructor(
@@ -469,6 +475,10 @@ export class FxEngine implements FxEngineApi {
     this.screen.resize(w, h, d);
     if (w > 0 && h > 0) this.flashBuffer();
     this.shell.sprite(d); // painted before the match: about 30 ms on a laptop, too long for a frame
+  }
+
+  setPanels(panels: readonly PanelRect[]): void {
+    this.panels = panels;
   }
 
   prepare(color: string, droneColor: string | null = null): void {
@@ -570,7 +580,9 @@ export class FxEngine implements FxEngineApi {
     drawParticles(ctx, this.particles, this.colors, this.sprites);
     this.drawRings(ctx, now);
     this.drawFlashes(ctx, now);
-    this.drawTracers(ctx, now);
+    // Through the scope a shot comes from below the picture: under the scope's frame.
+    const scoped = hud.zoom > 1.001;
+    if (scoped) this.drawTracers(ctx, now);
     this.drawNameplates(ctx, targets, now, dt); // over the effects: names must stay readable
     if (hud.pointers && hud.pointers.length > 0) {
       this.drones.drawPointers(ctx, hud.pointers, now, dpr, this.shake.x * dpr, this.shake.y * dpr);
@@ -583,12 +595,13 @@ export class FxEngine implements FxEngineApi {
 
     const aimedLabel = this.aimedLabel(targets);
     const accent = this.colors.get(weaponDef(hud.weapon).accent);
-    const scoped = hud.zoom > 1.001;
     if (scoped) this.screen.drawScope(ctx, hud.zoom, accent, now);
     else this.screen.drawScope(ctx, 1, accent, now);
     if (hud.bonus) this.bonus.drawTag(ctx, hud.bonus, dpr, this.shake.x * dpr, this.shake.y * dpr, scoped);
     const reloadP = hud.reloading;
     this.crosshair.draw(ctx, this.w / 2, this.h / 2, hud.crosshair, aimedLabel, now, reloadP, accent, hud.dead ? 0.25 : 1);
+    // Over the caption under the crosshair, which lies between the muzzle and the target.
+    if (!scoped) this.drawTracers(ctx, now);
     if (!scoped && hud.showWeapon) {
       this.drawVapour(ctx);
       this.gun.draw(ctx, now, this.p0);
@@ -1201,10 +1214,11 @@ export class FxEngine implements FxEngineApi {
     if (sideR > 0) {
       const half = Math.max(sprite.w, caption ? caption.w : 0) / 2;
       const dx = side * (sideR * 1.2 + half + 6 * bucket);
-      this.texts.push({ ...base, dx0: dx * 0.55, dx, rise: 6 * bucket, capBelow: true });
+      this.texts.push({ ...base, dx0: dx * 0.85, dx, rise: 6 * bucket, capBelow: true });
       return;
     }
-    const dx = side * this.rng.range(6, 16) * bucket;
+    // Clear of the crosshair's upper line, which stands where the shot hit.
+    const dx = side * (sprite.w / 2 + this.rng.range(5, 10) * bucket);
     this.texts.push({ ...base, dx0: dx, dx, rise: 46 * bucket, capBelow: false });
   }
 
@@ -1688,7 +1702,7 @@ export class FxEngine implements FxEngineApi {
       const tg = targets[i];
       const ts = this.tracks.get(tg.trackId);
       if (!ts || !ts.present) continue;
-      this.plates.layout(ts.plate, tg, now, dt, this.w, this.h);
+      this.plates.layout(ts.plate, tg, now, dt, this.w, this.h, this.panels);
       boxes.push(ts.plate.box);
       list.push(tg);
     }
@@ -1799,10 +1813,10 @@ export class FxEngine implements FxEngineApi {
         tail = sheet ? 0 : k > 0.2 ? easeInQuad(clamp01((k - 0.2) / 0.5)) : 0;
       } else {
         // A bolt of `streak` x the shot travelling out to the target.
-        const travel = easeOutQuad(clamp01(k / 0.7));
-        head = clamp01(travel * (1 + tr.streak));
-        tail = clamp01(head - tr.streak);
-        if (k >= 0.7) tail = clamp01(tail + (k - 0.7) / 0.3);
+        const out = lerp(BOLT_START, 1 + tr.streak * 0.5, easeOutQuad(clamp01(k / BOLT_TRAVEL)));
+        head = clamp01(out);
+        tail = clamp01(out - tr.streak);
+        if (k >= BOLT_TRAVEL) tail = lerp(tail, 1, (k - BOLT_TRAVEL) / (1 - BOLT_TRAVEL));
       }
       if (head - tail < 0.005) continue;
       const a = 1 - k * k;
