@@ -19,6 +19,8 @@ export interface HudState {
   readonly death: Death;
   /** A finger is on FIRE and it counts. */
   readonly fireHeld: boolean;
+  /** The other button under a finger. */
+  readonly pressed: string | null;
   readonly zoom: number;
 }
 
@@ -33,6 +35,7 @@ export class HudStore implements MatchHud {
     centerMessage: null,
     death: null,
     fireHeld: false,
+    pressed: null,
     zoom: 1,
   };
   private changes: Partial<HudState> = {};

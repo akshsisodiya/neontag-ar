@@ -12,7 +12,7 @@ import { FakeSocket, player, room } from './helpers/fakeServer';
 import { fake as drawing } from './helpers/fakeSkia';
 import { NeonTagMotion, NeonTagStorage, NeonTagVision as vision, buzzes, edges, sounds } from './helpers/nativeModules';
 import { StyleSheet, type ViewStyle } from 'react-native';
-import { appState, get, hardwareBack, has, held, layOut, lift, part, press, run, setUp, startApp, tearDown, touch, tree, wait, words } from './helpers/phone';
+import { appState, checked, get, hardwareBack, has, held, layOut, lift, part, press, run, setUp, startApp, tearDown, touch, tree, wait, words } from './helpers/phone';
 
 const NATIVE = 5000;
 let people: DetectedPose[];
@@ -106,15 +106,15 @@ it('hits, kills, dies and comes back', async () => {
   await play(200);
   expect(sounds).toContain('kill');
   expect(part('hud-feed').findAll((n) => n.props.accessibilityLabel === 'YOU tagged Anna').length).toBeGreaterThan(0);
-  expect(words()).toContain('K 1   D 0');
+  expect(words()).toMatch(/K +1 +D +0/);
 
   await touch(1, 'hud-fire');
   await shotBy('anna', 1, hit({ targetId: 'me', killed: true, health: 0 }));
   await update({ players: [me({ kills: 1, deaths: 1, alive: false, health: 0, respawnAt: Date.now() + 3000 }), anna()] });
   await play(200);
   expect(held()).toBe(false);
-  expect(words()).toContain('BY Anna');
-  expect(words()).toMatch(/BACK IN 3/);
+  expect(words()).toMatch(/BY +ANNA/);
+  expect(words()).toMatch(/RESPAWN IN 3/);
   const before = shots().length;
   await lift(1);
   await tap('hud-fire');
@@ -123,7 +123,7 @@ it('hits, kills, dies and comes back', async () => {
   await update({ players: [me({ kills: 1, deaths: 1, protectedUntil: Date.now() + 2000 }), anna()] });
   await play(300);
   expect(words()).toContain('SHIELD 1.');
-  expect(words()).not.toContain('BACK IN');
+  expect(words()).not.toContain('RESPAWN IN');
   expect(sounds).toEqual(expect.arrayContaining(['death', 'respawn']));
   await tap('hud-fire');
   expect(shots()).toHaveLength(before + 1);
@@ -176,12 +176,12 @@ describe('movement', () => {
     await play(1500);
     expect(batches()).toBe(0);
     await tap('hud-menu');
-    expect(get('menu-movement').props.value).toBe('denied');
-    await press('menu-movement-granted');
+    expect(checked('menu-movement')).toBe(false);
+    await press('menu-movement');
     await play(1500);
     const sent = batches();
     expect(sent).toBeGreaterThan(0);
-    await press('menu-movement-denied');
+    await press('menu-movement');
     await play(1500);
     expect(batches()).toBe(sent);
   });
@@ -390,7 +390,7 @@ describe('the end', () => {
 it('remembers sound off for the next start', async () => {
   await match({ place: 'private' });
   await tap('hud-menu');
-  await press('menu-sound-off');
+  await press('menu-sound');
   await press('menu-resume');
   sounds.length = 0;
   await tap('hud-fire');

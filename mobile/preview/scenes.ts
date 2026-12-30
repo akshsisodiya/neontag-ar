@@ -77,6 +77,9 @@ export const SCENES: Scene[] = [
       await p.shot();
       await p.type('home-code', 'Y5W');
       await p.shot('code');
+      await p.press('home-howto');
+      p.scrollToEnd();
+      await p.shot('howto');
     },
   },
   {
@@ -87,6 +90,9 @@ export const SCENES: Scene[] = [
       await p.shot();
       p.scrollToEnd();
       await p.shot('end');
+      await p.press('settings-advanced');
+      p.scrollToEnd();
+      await p.shot('advanced');
     },
   },
   lobby('host-1', { players: 1, scanned: false }),
@@ -136,7 +142,9 @@ export const SCENES: Scene[] = [
     async run(p) {
       p.device.photo = 'duo_landscape';
       await p.start();
-      await p.press('home-archeck', 1500);
+      await p.press('home-settings');
+      await p.press('settings-advanced');
+      await p.press('settings-archeck', 1500);
       await p.shot();
     },
   },
@@ -354,6 +362,49 @@ export const SCENES: Scene[] = [
       await p.shot();
       p.scrollToEnd();
       await p.shot('end');
+    },
+  },
+  {
+    name: 'results-teams',
+    async run(p) {
+      p.device.insets = { top: 0, bottom: 21, left: 47, right: 47 };
+      await p.start();
+      await p.match({ players: 8, host: false, settings: { mode: 'teams', bonuses: true } });
+      for (const bot of p.bots) bot.shoot(p.id, 'rifle');
+      await die(p);
+      await p.wait(300);
+      p.bots[0].send({ t: 'end' });
+      await p.wait(4000);
+      await p.shot();
+      p.scrollToEnd();
+      await p.shot('end');
+    },
+  },
+  {
+    name: 'camera-off',
+    async run(p) {
+      p.vision.permission = 'denied';
+      p.vision.answer = 'blocked';
+      await p.start();
+      await p.press('home-scan', 600);
+      await p.shot('scan');
+      await p.press('back');
+      await p.press('home-practice', 600);
+      await p.shot('practice');
+      await p.press('back');
+      await p.match();
+      await p.shot('match');
+    },
+  },
+  {
+    name: 'leave',
+    async run(p) {
+      await p.start();
+      await p.match();
+      p.tap('hud-menu');
+      await p.wait(400);
+      await p.press('menu-leave');
+      await p.shot();
     },
   },
   {

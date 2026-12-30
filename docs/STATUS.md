@@ -61,6 +61,7 @@ handoff's docs.
   - Drawing library react-native-skia (ADR-0048). **Go or no-go:** the *Android* and *iOS* jobs of the pull request. The APK grew from 88.7 to 113.1 MB, plus 0.7 MB of sounds. On phones: AR check →
     *Drawing test*, note the numbers.
   - The match runs in `MatchEngine`, without a browser; `GameController` is the browser shell (ADR-0049). HUD, one view for all fingers (ADR-0051), online match and sounds (ADR-0052).
+  - Look (2026-12-30, after the owner's test): all screens and the HUD follow the web app (ADR-0054), checked with `npm run preview:shots`.
   - Motion sensor (`NeonTagMotion`; iPhone without compass). The app asks before it shares movement (ADR-0050). Nothing is sent without a yes.
   - Tested: a match of the app's own code against a second phone through the real server in a public place, with pretended camera, sensors and drawing.
   - Edge gestures of the system do not start under the thumbs while playing (`NeonTagEdges`, ADR-0053).

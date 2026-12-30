@@ -6,7 +6,7 @@ import { DEFAULT_LOCAL_SETTINGS, DEFAULT_SETTINGS, storeSettings, type GameSetti
 import { SERVER_STORAGE_KEY } from '../src/app/services';
 import { advance, settle } from './clock';
 import { device } from './device';
-import { NeonTagMotion, NeonTagStorage, outfit } from './fakes/native';
+import { NeonTagMotion, NeonTagStorage, NeonTagVision, outfit } from './fakes/native';
 import { Bot, everybody, net } from './server';
 
 const CODE = 'Y5WK';
@@ -36,6 +36,7 @@ export class Phone {
   readonly device = device;
   readonly net = net;
   readonly motion = NeonTagMotion;
+  readonly vision = NeonTagVision;
   bots: Bot[] = [];
   readonly me = 'Alice';
 
@@ -64,7 +65,7 @@ export class Phone {
   has(testID: string): boolean {
     return document.querySelector(`[data-testid="${testID}"]`) !== null;
   }
-  async press(testID: string, ms = 100): Promise<void> {
+  async press(testID: string, ms = 300): Promise<void> {
     this.find(testID).click();
     await this.wait(ms);
   }

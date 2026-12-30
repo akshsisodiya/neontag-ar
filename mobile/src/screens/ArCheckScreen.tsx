@@ -1,4 +1,4 @@
-// Shows what the phone sees: the camera, everybody it follows, and how fast the detection runs. The drawing test puts about the load of a
+// For testers, under Settings > Advanced. Shows what the phone sees: the camera, everybody it follows, and how fast the detection runs. The drawing test puts about the load of a
 // match on top, to measure the drawing library on real phones (ADR-0048).
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -84,7 +84,7 @@ export function ArCheckScreen() {
     <ArStage
       session={session}
       title="AR check"
-      onBack={() => app.navigate({ name: 'home' })}
+      onBack={() => app.back()}
       onSize={onSize}
       testID="screen-archeck"
       overlay={
@@ -169,8 +169,8 @@ function Person({ person: p }: { person: PersonOverlay }) {
 
 const styles = StyleSheet.create({
   bottom: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 10, justifyContent: 'space-between', alignItems: 'flex-end', alignContent: 'flex-end' },
-  panel: { backgroundColor: color.hudPanel, borderColor: color.hudBorder, borderWidth: 1, borderRadius: radius.md, paddingHorizontal: 14, paddingVertical: 8 },
-  numbers: { fontVariant: ['tabular-nums'] },
+  panel: { backgroundColor: color.hudPanel, borderColor: color.hudBorder, borderWidth: 1, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 10, gap: 2 },
+  numbers: { fontVariant: ['tabular-nums'], color: color.text2 },
   box: { position: 'absolute', borderWidth: 1, borderColor: color.accent, borderRadius: radius.sm },
   label: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', backgroundColor: color.hudPanel, paddingHorizontal: 6, paddingVertical: 2, borderRadius: radius.sm },
   labelText: { color: color.text },

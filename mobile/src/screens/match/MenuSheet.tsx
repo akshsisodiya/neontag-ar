@@ -1,20 +1,10 @@
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useApp } from '../../app/AppContext';
-import { Button, Card, Kicker, Segmented, T } from '../../ui/components';
-
-const ON_OFF = [
-  { value: 'on', label: 'On' },
-  { value: 'off', label: 'Off' },
-] as const;
-const HANDS = [
-  { value: 'left', label: 'Left' },
-  { value: 'right', label: 'Right' },
-] as const;
-
-const SHARING = [
-  { value: 'granted', label: 'Allow' },
-  { value: 'denied', label: 'Don’t allow' },
-] as const;
+import { color, radius } from '../../theme/tokens';
+import { Button, Card, IconButton, T } from '../../ui/components';
+import { Icon, type IconName } from '../../ui/Icon';
+import { Appear } from '../../ui/motion';
+import { Switch } from '../../ui/Rows';
 
 interface MenuSheetProps {
   title: string;
@@ -30,54 +20,72 @@ interface MenuSheetProps {
 export function MenuSheet({ title, online = false, leaveLabel, onResume, onLeave, onRecenter }: MenuSheetProps) {
   const app = useApp();
   const { settings, store, conn, motionAnswer } = app.services;
-  const movement = motionAnswer.value;
+  const place = online && store.room?.settings.place === 'public';
   return (
-    <View style={styles.scrim} accessibilityViewIsModal testID="match-menu">
+    <Appear style={styles.scrim} accessibilityViewIsModal testID="match-menu">
       <ScrollView style={styles.scroll} contentContainerStyle={styles.center}>
-        <Card style={styles.card}>
-          <T variant="heading" accessibilityRole="header">
-            {title}
-          </T>
-          {online ? <T variant="note">The match goes on: the others can still tag you.</T> : null}
-          <View style={styles.row}>
-            <View style={styles.setting}>
-              <Kicker icon="sound" label="Sound" />
-              <Segmented label="Sound" options={ON_OFF} value={settings.muted ? 'off' : 'on'} onChange={(v) => app.setMuted(v === 'off')} testID="menu-sound" />
-            </View>
-            <View style={styles.setting}>
-              <Kicker icon="vibrate" label="Vibration" />
-              <Segmented label="Vibration" options={ON_OFF} value={settings.haptics ? 'on' : 'off'} onChange={(v) => app.setHaptics(v === 'on')} testID="menu-haptics" />
-            </View>
-          </View>
-          <View style={styles.row}>
-            <View style={styles.setting}>
-              <Kicker icon="hand" label="Fire button" />
-              <Segmented label="Fire button" options={HANDS} value={settings.leftHanded ? 'left' : 'right'} onChange={(v) => app.setLeftHanded(v === 'left')} testID="menu-hand" />
-            </View>
-            {online && store.room?.settings.place === 'public' ? (
-              <View style={styles.setting}>
-                <Kicker icon="phone" label="Share movement" />
-                <Segmented label="Share movement" options={SHARING} value={movement === 'unknown' ? null : movement} onChange={(v) => app.setMovement(v === 'granted')} testID="menu-movement" />
+        <Appear way="up" ms={200} style={styles.sheet}>
+          <Card style={styles.card}>
+            <View style={styles.head}>
+              <View style={styles.titles}>
+                <T variant="heading" accessibilityRole="header">
+                  {title}
+                </T>
+                {online ? <T variant="note">The match goes on: the others can still tag you.</T> : null}
               </View>
-            ) : null}
-          </View>
-          {onRecenter ? <Button label="Bring the targets back in front of me" icon="crosshair" onPress={onRecenter} testID="menu-recenter" /> : null}
-          {online && store.isHost() ? <Button label="End match for everyone" variant="danger" icon="close" disabled={conn.status !== 'open'} onPress={() => app.askEndMatch()} testID="menu-end" /> : null}
-          <View style={styles.row}>
-            <Button label={leaveLabel} icon="exit" onPress={onLeave} testID="menu-leave" style={styles.setting} />
-            <Button label="Resume" icon="play" variant="primary" onPress={onResume} testID="menu-resume" style={styles.setting} />
-          </View>
-        </Card>
+              <IconButton icon="close" label="Close the menu" onPress={onResume} testID="menu-close" />
+            </View>
+            <View style={styles.grid}>
+              <Toggle icon="sound" label="Sound" on={!settings.muted} onChange={(on) => app.setMuted(!on)} testID="menu-sound" />
+              <Toggle icon="vibrate" label="Vibration" on={settings.haptics} onChange={(on) => app.setHaptics(on)} testID="menu-haptics" />
+              <Toggle icon="hand" label="Left-handed" on={settings.leftHanded} onChange={(on) => app.setLeftHanded(on)} testID="menu-hand" />
+              {place ? <Toggle icon="phone" label="Share movement" on={motionAnswer.value === 'granted'} onChange={(on) => app.setMovement(on)} testID="menu-movement" /> : null}
+              {onRecenter ? <Button label="Targets in front of me" icon="crosshair" onPress={onRecenter} testID="menu-recenter" style={styles.item} /> : null}
+              {online && store.isHost() ? <Button label="End match for everyone" variant="danger" icon="close" disabled={conn.status !== 'open'} onPress={() => app.askEndMatch()} testID="menu-end" style={styles.item} /> : null}
+            </View>
+            <View style={styles.actions}>
+              <Button label={leaveLabel} icon="exit" onPress={onLeave} testID="menu-leave" style={styles.action} />
+              <Button label="Resume" icon="play" variant="primary" onPress={onResume} testID="menu-resume" style={styles.action} />
+            </View>
+          </Card>
+        </Appear>
       </ScrollView>
-    </View>
+    </Appear>
+  );
+}
+
+function Toggle({ icon, label, on, onChange, testID }: { icon: IconName; label: string; on: boolean; onChange(on: boolean): void; testID: string }) {
+  return (
+    <Pressable
+      accessibilityRole="switch"
+      accessibilityLabel={label}
+      accessibilityState={{ checked: on }}
+      onPress={() => onChange(!on)}
+      testID={testID}
+      style={({ pressed }) => [styles.item, styles.toggle, pressed && styles.pressed]}>
+      <Icon name={icon} ink={on ? color.icon : color.text4} />
+      <T variant="button" numberOfLines={1} style={styles.label}>
+        {label}
+      </T>
+      <Switch on={on} />
+    </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  scrim: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0, 0, 0, 0.6)' },
+  scrim: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(13, 15, 17, 0.78)' },
   scroll: { flex: 1 },
-  center: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: 16 },
-  card: { width: '100%', maxWidth: 460 },
-  row: { flexDirection: 'row', gap: 12 },
-  setting: { flex: 1, gap: 6 },
+  center: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: 14 },
+  sheet: { width: '100%', maxWidth: 600 },
+  card: { padding: 14, gap: 12, borderColor: color.line2 },
+  head: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingLeft: 4 },
+  titles: { flex: 1, gap: 1 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  // Two in a row; one that is left alone takes the whole width.
+  item: { minHeight: 48, flexBasis: '46%', flexGrow: 1 },
+  toggle: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 14, paddingRight: 12, borderRadius: radius.md, borderWidth: 1, borderColor: color.line2 },
+  label: { flex: 1 },
+  pressed: { backgroundColor: color.raise },
+  actions: { flexDirection: 'row', gap: 8 },
+  action: { flex: 1, minHeight: 48 },
 });

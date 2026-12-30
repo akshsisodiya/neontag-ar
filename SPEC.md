@@ -1079,8 +1079,9 @@ vision contract are in `docs/design/native-app.md`; setup is in `mobile/README.m
   `LobbyMovement` reports `ready` with `motion` as the web lobby does; the sensors run in the lobby only in a public place and after a yes.
 - **Outfit descriptor:** `neontag_frame.cpp` computes the values of `descriptor.ts` (§5.3), so web and native players can compare outfits.
 - **Screens:** Home, Settings (detection model, share movement, sound, vibration, server, app version, links to the privacy and support pages), Lobby (code, share, players, ready / start, match length, place, movement question, "Confirm by tap", own team),
-  outfit scan (landscape only), AR check (with turn, tilt, roll and compass), practice, and the match with its results.
+  outfit scan (landscape only), AR check (with turn, tilt, roll and compass; for testers, under Settings → Advanced, as is the server address), practice, and the match with its results.
 - **Look:** the colours of §7.6 and the web app's fonts in `mobile/src/theme/tokens.ts`; its line icons (`client/src/ui/icons.ts`) as a font (ADR-0054). User-provided strings go into React Native `Text` only.
+  Sizes, places and words of every screen follow the web app's CSS; short movements (`ui/motion.tsx`) stop when the phone asks for less motion.
 - **Practice** (ADR-0051): three drones and bonus targets, no room or connection needed. `practicePeople: false`: people in the picture are nothing, the detector does not run. Stands still in the menu, in the
   background and while the camera is away. Without a motion sensor the drones move on the screen. Menu: sound, vibration, side of the FIRE button (`leftHanded`), leave; the back button opens and closes it.
 - **Online match** (ADR-0052): the engine runs from the countdown to the end, also while the camera or the detector still loads; until then, in the menu and under a question the buttons do nothing.
@@ -1092,7 +1093,8 @@ vision contract are in `docs/design/native-app.md`; setup is in `mobile/README.m
   `matchGraphics.ts` holds engine and pictures for as long as the app runs, `NativeMatchFx.ts` connects them to a match. `graphicsStatus()` (`loading`, `ready`, `incomplete`, `broken`, with a text) is shown in Settings and in the
   AR check, whose drawing test plays a crowded match. Below 42 frames per second for 4 s: `engine.plain`. Nothing on people without a name in a public place (the engine leaves them out).
 - **HUD** (`src/screens/match/`): the layout of §7.6 from 568 × 320 dp upwards, inside the safe areas. FIRE is held; a second finger can use the other buttons meanwhile.
-  While nothing covers the HUD, the system's edge gestures do not start under the thumbs (`NeonTagEdges`, ADR-0053). Results: the table takes the whole width, so that names of 16 letters fit.
+  While nothing covers the HUD, the system's edge gestures do not start under the thumbs (`NeonTagEdges`, ADR-0053). The weapon panel shows ammunition as cells and keeps
+  a corner for the weapon's picture (`WeaponPicture`). Results: the table stands beside the outcome from 705 dp on, below it on smaller phones, so that names of 16 letters fit.
 - **Vibration:** the patterns of `audio/Haptics.ts` through `NeonTagHaptics.vibrate`.
 - **Not built yet:** store setup (issues #79 to #90), update notice (#76).
 - **Versions and releases** (Android, ADR-0042): version name `<line>.<version code>`, tag `v` + version name, both from the release workflow;

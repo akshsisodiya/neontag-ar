@@ -14,6 +14,7 @@ import { ScanScreen } from './src/screens/ScanScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 import { color } from './src/theme/tokens';
 import { DialogView, ToastView } from './src/ui/components';
+import { watchReduceMotion } from './src/ui/motion';
 
 function CurrentScreen() {
   const { route } = useApp();
@@ -61,6 +62,7 @@ export default function App({ versionName, versionCode }: Partial<AppVersion>) {
   // A new number replaces every service: the server address changed.
   const [run, setRun] = useState(0);
   const [app, setApp] = useState<AppController | null>(null);
+  useEffect(watchReduceMotion, []);
   useEffect(() => {
     // After the first screen: about 50 pictures are decoded on this thread.
     const timer = setTimeout(preloadMatchGraphics, 500);

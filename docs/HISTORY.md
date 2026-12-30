@@ -12,6 +12,15 @@ to ADRs / designs for details.
   names the app looks for, `preview:shots` beside the web.
 - Not proven: anything on a phone, above all speed and reading the files. Next: HUD like the web, lobby stage (#74), then the drawing test on the owner's phone.
 
+## 2026-12-30 (#79 look of the native app, part 2: all screens except the lobby and the match drawing)
+- Match HUD after the web's `game.css`: ammunition in cells, health with emphasised numbers and the bonus score, clock, ping with bars, FIRE with rings and icons, kill feed in capitals and colours, large countdown over
+  a dark picture, killer and respawn bar, a small "Anna?" box. The weapon panel keeps a corner free for the weapon's picture (`WeaponPicture`).
+- Home with *How to play*, Settings and match menu with switches, outfit scan with a dashed body, a ring and the sample frame, results with outcome card and highlighted own row. Practice has EXIT.
+- Things for testers (AR check, server address) are under Settings → *Advanced*. Players see no version code or technical text.
+- Short movements with React Native's `Animated` (`ui/motion.tsx`); none when the phone asks for less motion, except the knob of a switch.
+- New preview scenes: camera refused, results of a team match, question before leaving.
+- Not proven: everything on a real phone, above all text size, touch and the speed of the movements.
+
 ## 2026-12-30 (#79 look of the native app, part 1: fonts, icons, pictures of every screen)
 - The owner's test: the app looks awful, guns and shot effects are missing, there is no lobby stage. Nobody had looked at the native screens before. `npm run preview:shots` in `mobile/` now renders the real ones in
   Chromium, beside the web app's pictures (ADR-0054).

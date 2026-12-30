@@ -1,9 +1,9 @@
-// The parts of the match HUD (Graphite, like client/src/game/Hud.ts and ui/game.css). They show; fingers are the TouchPad's business.
-// Screen readers activate a button themselves, without a touch.
+// The parts of the match HUD: the web app's (client/src/game/Hud.ts, ui/game.css; change both together). They show; fingers are the
+// TouchPad's business. Screen readers activate a button themselves, without a touch.
 
 import type { ReactNode } from 'react';
 import { Platform, StyleSheet, View, type StyleProp, type TextProps, type ViewStyle } from 'react-native';
-import { useHud, type HudState, type HudStore } from '../../app/hudStore';
+import { useHud, type HudStore } from '../../app/hudStore';
 import {
   TEAM_COLORS,
   TEAM_NAMES,
@@ -14,7 +14,7 @@ import {
   formatAccuracy,
   formatBonusPoints,
   formatPing,
-  healthColorCss,
+  healthLevel,
   isLowAmmo,
   pingLevel,
   scopeLabel,
@@ -22,16 +22,19 @@ import {
   specialBadge,
   timerText,
   weaponCaption,
+  weaponDef,
   weaponName,
   weaponShortName,
   weaponTitle,
   type AnyWeaponId,
   type HudView,
+  type NoticeRow,
 } from '../../logic';
-import { color, font, radius } from '../../theme/tokens';
+import { color, font } from '../../theme/tokens';
 import { LiveText, T } from '../../ui/components';
 import { Icon } from '../../ui/Icon';
-import type { Rect } from './layout';
+import { Appear, Bump, Count } from '../../ui/motion';
+import { FEED, FIRE, isLow, type ControlId, type Rect } from './layout';
 import { WeaponPicture } from './WeaponPicture';
 
 /** The HUD's places are fixed, so its text grows only a little with the system's text size. */
@@ -48,15 +51,9 @@ function useView<V extends string | number | boolean | null>(hud: HudStore, none
   return useHud(hud, ({ view }) => (view ? pick(view) : none));
 }
 
-function Panel({ rect, style, children, ...rest }: { rect: Rect; style?: StyleProp<ViewStyle>; children: ReactNode; accessibilityLabel?: string; testID?: string }) {
-  return (
-    <View accessible {...rest} style={[at(rect), styles.panel, style]}>
-      {children}
-    </View>
-  );
-}
-
 interface ControlProps {
+  hud: HudStore;
+  id: ControlId;
   rect: Rect;
   label: string;
   onActivate(): void;
@@ -67,7 +64,8 @@ interface ControlProps {
   testID: string;
 }
 
-function Control({ rect, label, onActivate, selected, disabled = false, style, children, testID }: ControlProps) {
+function Control({ hud, id, rect, label, onActivate, selected, disabled = false, style, children, testID }: ControlProps) {
+  const pressed = useHud(hud, (s) => s.pressed === id) && !disabled;
   const activate = (): void => {
     if (!disabled) onActivate();
   };
@@ -81,7 +79,7 @@ function Control({ rect, label, onActivate, selected, disabled = false, style, c
       accessibilityState={selected === undefined ? { disabled } : { disabled, selected }}
       {...readers}
       testID={testID}
-      style={[at(rect), styles.control, selected && styles.controlOn, disabled && styles.off, style]}>
+      style={[at(rect), styles.control, style, (selected || pressed) && styles.controlOn, pressed && styles.pressed, disabled && styles.off]}>
       {children}
     </View>
   );
@@ -89,52 +87,92 @@ function Control({ rect, label, onActivate, selected, disabled = false, style, c
 const ACTIVATE = [{ name: 'activate' }];
 
 /** Practice: how well it goes. Else health, shield and score. */
-export function Status({ hud, rect }: { hud: HudStore; rect: Rect }) {
-  const practice = useView(hud, false, (v) => v.practice !== null);
-  return practice ? <PracticeStats hud={hud} rect={rect} /> : <Vitals hud={hud} rect={rect} />;
+export function Status({ hud, rect, practice }: { hud: HudStore; rect: Rect; practice: Rect }) {
+  return useView(hud, false, (v) => v.practice !== null) ? <PracticeStats hud={hud} rect={practice} /> : <Vitals hud={hud} rect={rect} />;
 }
 
-const bonusLine = (v: HudView): string =>
-  [v.bonusPoints != null ? formatBonusPoints(v.bonusPoints) : '', v.alive && v.shield ? shieldText(v.shield.msLeft) : ''].filter(Boolean).join('  ');
-
-function PracticeStats({ hud, rect }: { hud: HudStore; rect: Rect }) {
-  // Two lines: one is too long for the smallest phones.
-  const score = useView(hud, '', ({ practice: p }) => (p ? `HITS ${p.hits}   KILLS ${p.kills}` : ''));
-  const accuracy = useView(hud, '', ({ practice: p }) => (p ? `ACCURACY ${formatAccuracy(p.shots, p.hits)}` : ''));
-  const bonus = useView(hud, '', bonusLine);
+/** "HITS 3": a quiet word and a number that counts. */
+function Stat({ label, value }: { label: string; value: string | number }) {
   return (
-    <Panel rect={rect} testID="hud-practice">
-      <View style={styles.row}>
-        <H style={[styles.kicker, { color: color.accent }]}>PRACTICE</H>
-        <H style={[styles.small, { color: color.warn }]}>{bonus}</H>
-      </View>
-      <H style={styles.numbers}>{score}</H>
-      <H style={styles.small}>{accuracy}</H>
-    </Panel>
+    <H style={styles.stat}>
+      {`${label} `}
+      <H style={styles.statValue}>{value}</H>
+    </H>
   );
 }
+
+const bonusPoints = (v: HudView): string => (v.bonusPoints != null ? formatBonusPoints(v.bonusPoints) : '');
+const bonusShield = (v: HudView): string => (v.alive && v.shield ? shieldText(v.shield.msLeft) : '');
+
+function PracticeStats({ hud, rect }: { hud: HudStore; rect: Rect }) {
+  const hits = useView(hud, 0, (v) => v.practice?.hits ?? 0);
+  const kills = useView(hud, 0, (v) => v.practice?.kills ?? 0);
+  const accuracy = useView(hud, '', ({ practice: p }) => (p ? formatAccuracy(p.shots, p.hits) : ''));
+  const points = useView(hud, '', bonusPoints);
+  const shield = useView(hud, '', bonusShield);
+  return (
+    <View style={[styles.panel, styles.practice, { left: rect.x, top: rect.y, maxWidth: rect.w }]} accessible testID="hud-practice">
+      <View style={styles.row}>
+        <H style={[styles.caption, { color: color.accent }]}>PRACTICE</H>
+        <H style={[styles.bonus, styles.end]}>{points}</H>
+        {shield ? <H style={styles.shieldTag}>{shield}</H> : null}
+      </View>
+      <View style={[styles.baseline, styles.stats]}>
+        <Stat label="HITS" value={hits} />
+        <Stat label="KILLS" value={kills} />
+        <Stat label="ACC" value={accuracy} />
+      </View>
+    </View>
+  );
+}
+
+/** Health, rounds and waiting time. */
+const BAR = '#e8ecee';
+const HEALTH_INK = { high: BAR, mid: color.warn, low: color.danger } as const;
 
 function Vitals({ hud, rect }: { hud: HudStore; rect: Rect }) {
   const hp = useView(hud, 0, (v) => Math.max(0, Math.round(v.health)));
   const max = useView(hud, 100, (v) => v.maxHealth);
   const shield = useView(hud, 0, (v) => (v.alive && v.shield && v.maxHealth > 0 ? Math.round(100 * clamp01(v.shield.hp / v.maxHealth)) : 0));
-  const tag = useView(hud, '', (v) => (v.protectedMs > 0 && v.alive ? `SHIELD ${(v.protectedMs / 1000).toFixed(1)}s` : bonusLine(v)));
+  const shieldTime = useView(hud, '', bonusShield);
+  const safe = useView(hud, '', (v) => (v.protectedMs > 0 && v.alive ? `SHIELD ${(v.protectedMs / 1000).toFixed(1)}s` : ''));
+  const points = useView(hud, '', bonusPoints);
   const kills = useView(hud, 0, (v) => v.kills);
   const deaths = useView(hud, 0, (v) => v.deaths);
   const frac = max > 0 ? clamp01(hp / max) : 0;
   return (
-    <Panel rect={rect} accessibilityLabel={`Health ${hp} of ${max}, ${kills} tags, tagged ${deaths} times`} testID="hud-vitals">
-      <View style={styles.row}>
-        <H style={styles.big}>{hp}</H>
-        <H style={styles.small}>HP</H>
-        <H style={[styles.small, styles.end, { color: color.accent }]}>{tag}</H>
+    <>
+      <View accessible style={[at(rect), styles.panel]} accessibilityLabel={`Health ${hp} of ${max}, ${kills} tags, tagged ${deaths} times`} testID="hud-vitals">
+        <View style={[styles.baseline, styles.hpRow]}>
+          <H style={styles.hp}>{hp}</H>
+          <H style={styles.caption}>HP</H>
+          <H style={[styles.shieldTag, styles.end]}>{shieldTime}</H>
+        </View>
+        <View style={styles.track}>
+          <View style={[styles.bar, { width: `${frac * 100}%`, backgroundColor: HEALTH_INK[healthLevel(hp, max)] }]} testID="hud-health" />
+        </View>
+        <View style={styles.shieldTrack}>{shield > 0 ? <View style={[styles.bar, { width: `${shield}%`, backgroundColor: color.accent }]} /> : null}</View>
+        <View style={styles.baseline}>
+          <Kd label="K" value={kills} />
+          <Kd label="D" value={deaths} />
+          <H style={styles.bonus}>{points}</H>
+        </View>
       </View>
-      <View style={styles.track}>
-        <View style={[styles.bar, { width: `${frac * 100}%`, backgroundColor: healthColorCss(frac) }]} testID="hud-health" />
-        {shield > 0 ? <View style={[styles.bar, styles.shieldBar, { width: `${shield}%` }]} /> : null}
-      </View>
-      <H style={styles.small}>{`K ${kills}   D ${deaths}`}</H>
-    </Panel>
+      {safe ? (
+        <View style={[styles.panel, styles.safeTag, { left: rect.x, top: rect.y + rect.h + 6 }]} testID="hud-safe">
+          <H style={styles.safeText}>{safe}</H>
+        </View>
+      ) : null}
+    </>
+  );
+}
+
+function Kd({ label, value }: { label: string; value: number }) {
+  return (
+    <H style={styles.kd}>
+      {`${label} `}
+      <H style={styles.kdValue}>{value}</H>
+    </H>
   );
 }
 
@@ -149,28 +187,36 @@ export function Clock({ hud, rect }: { hud: HudStore; rect: Rect }) {
   return (
     <View style={[styles.clockColumn, { left: rect.x, top: rect.y, width: rect.w }]} pointerEvents="none">
       {time ? (
-        <View style={[styles.panel, styles.pill]} accessible accessibilityRole="timer" testID="hud-timer">
-          <H style={[styles.numbers, urgent && { color: color.danger }]}>{time}</H>
+        <View style={[styles.panel, styles.timer, urgent && styles.urgent]} accessible accessibilityRole="timer" testID="hud-timer">
+          <View style={[styles.dot, { backgroundColor: urgent ? color.danger : color.accent }]} />
+          <H style={[styles.time, urgent && { color: color.danger }]}>{time}</H>
         </View>
       ) : null}
       {scores ? (
-        <View style={[styles.panel, styles.pill, styles.row]} accessible testID="hud-teams">
-          <H style={[styles.numbers, { color: TEAM_COLORS[0] }, mine === 0 && styles.mine]}>{`${TEAM_NAMES[0].toUpperCase()} ${a}`}</H>
-          <H style={[styles.numbers, { color: TEAM_COLORS[1] }, mine === 1 && styles.mine]}>{`${b} ${TEAM_NAMES[1].toUpperCase()}`}</H>
+        <View style={[styles.panel, styles.teams]} accessible testID="hud-teams">
+          <View style={[styles.baseline, styles.team, mine === 0 && { borderBottomColor: TEAM_COLORS[0] }]}>
+            <H style={[styles.teamName, { color: TEAM_COLORS[0] }]}>{TEAM_NAMES[0].toUpperCase()}</H>
+            <H style={[styles.teamScore, { color: TEAM_COLORS[0] }]}>{a}</H>
+          </View>
+          <View style={[styles.baseline, styles.team, mine === 1 && { borderBottomColor: TEAM_COLORS[1] }]}>
+            <H style={[styles.teamScore, { color: TEAM_COLORS[1] }]}>{b}</H>
+            <H style={[styles.teamName, { color: TEAM_COLORS[1] }]}>{TEAM_NAMES[1].toUpperCase()}</H>
+          </View>
         </View>
       ) : null}
       {lost ? (
-        <View style={[styles.panel, styles.pill]} testID="hud-lost">
-          <LiveText maxFontSizeMultiplier={MAX_SCALE} variant="kicker" style={{ color: color.warn }}>
-            Reconnecting…
+        <Appear style={[styles.panel, styles.lost]} testID="hud-lost">
+          <View style={[styles.dot, { backgroundColor: color.danger }]} />
+          <LiveText maxFontSizeMultiplier={MAX_SCALE} numberOfLines={1} style={styles.lostText} spoken="Reconnecting…">
+            RECONNECTING…
           </LiveText>
-        </View>
+        </Appear>
       ) : null}
     </View>
   );
 }
 
-export function WeaponPanel({ hud, rect }: { hud: HudStore; rect: Rect }) {
+export function WeaponPanel({ hud, rect, low = false }: { hud: HudStore; rect: Rect; low?: boolean }) {
   const weapon = useView<AnyWeaponId>(hud, 'blaster', (v) => v.weapon);
   const ammo = useView(hud, 0, (v) => v.ammo);
   const magazine = useView(hud, 1, (v) => v.magazine);
@@ -179,24 +225,55 @@ export function WeaponPanel({ hud, rect }: { hud: HudStore; rect: Rect }) {
   const reload = useView(hud, -1, ({ reload: r }) => (r ? Math.round(20 * clamp01(r.elapsedMs / r.durationMs)) * 5 : -1));
   const timeLeft = useView(hud, 0, ({ special: s }) => (s?.selected && s.totalMs > 0 ? Math.round(100 * clamp01(s.msLeft / s.totalMs)) : 0));
   const special = pips !== '';
+  const reloading = reload >= 0;
+  const few = !special && isLowAmmo(ammo, magazine);
   const m = ammoCells(ammo, magazine);
-  const low = !special && isLowAmmo(ammo, magazine);
-  const fill = reload >= 0 ? reload : special ? timeLeft : (100 * m.filled) / m.cells;
+  const count = reloading ? color.text3 : special || !few ? color.text : ammo === 0 ? color.danger : color.warn;
+  const ink = reloading ? color.accent : few ? color.warn : BAR;
   return (
-    <Panel rect={rect} accessibilityLabel={`${weaponName(weapon)}, ${ammo} of ${magazine} rounds${reload >= 0 ? ', reloading' : ''}`} testID="hud-weapon">
-      <View style={styles.picture}>
-        <WeaponPicture weapon={weapon} width={78} height={32} />
+    <View
+      accessible
+      style={[at(rect), styles.panel, low ? styles.weaponLow : styles.weapon, special && styles.bonusLine]}
+      accessibilityLabel={`${weaponName(weapon)}, ${ammo} of ${magazine} rounds${reloading ? ', reloading' : ''}`}
+      testID="hud-weapon">
+      <View style={[styles.picture, low && styles.pictureLow]}>
+        <WeaponPicture weapon={weapon} width={low ? 66 : 82} height={low ? 30 : 34} />
       </View>
-      <H style={[styles.name, special && { color: color.warn }]}>{weaponTitle(weapon)}</H>
-      <H style={styles.tiny}>{pips || weaponCaption(weapon).toUpperCase()}</H>
       <View style={styles.row}>
-        <H style={[styles.big, low && { color: color.danger }]}>{ammo}</H>
-        <H style={styles.small}>{`/ ${magazine}`}</H>
-        <View style={[styles.track, styles.ammo]}>
-          <View style={[styles.bar, { width: `${fill}%`, backgroundColor: reload >= 0 ? color.accent : special ? color.warn : low ? color.danger : color.text2 }]} testID="hud-ammo" />
-        </View>
+        <View style={[styles.weaponDot, { backgroundColor: weaponDef(weapon).accent }]} />
+        <H style={styles.weaponName}>{weaponTitle(weapon)}</H>
       </View>
-    </Panel>
+      <H style={styles.weaponCaption}>{weaponCaption(weapon).toUpperCase()}</H>
+      <View style={[styles.row, styles.ammoRow]}>
+        <View style={styles.ammoCount}>
+          <H style={[styles.ammo, { color: count }]}>{ammo}</H>
+          <H style={styles.magazine}>{`/ ${magazine}`}</H>
+        </View>
+        {special ? (
+          <View style={styles.special}>
+            <H style={styles.pips}>{pips}</H>
+            <View style={styles.track}>
+              <View style={[styles.bar, { width: `${reloading ? reload : timeLeft}%`, backgroundColor: reloading ? color.accent : color.warn }]} testID="hud-ammo" />
+            </View>
+          </View>
+        ) : (
+          <Cells of={m.cells} lit={reloading ? (reload / 100) * m.cells : m.filled} ink={ink} />
+        )}
+      </View>
+    </View>
+  );
+}
+
+/** The magazine: a cell per round, at most ten. `lit` can end inside a cell. */
+function Cells({ of, lit, ink }: { of: number; lit: number; ink: string }) {
+  return (
+    <View style={styles.cells} testID="hud-ammo">
+      {Array.from({ length: of }, (_, i) => (
+        <View key={i} style={styles.cell}>
+          <View style={[styles.bar, { width: `${Math.round(100 * clamp01(lit - i))}%`, backgroundColor: ink }]} />
+        </View>
+      ))}
+    </View>
   );
 }
 
@@ -210,22 +287,27 @@ export function FireButton({ hud, rect, actions }: { hud: HudStore; rect: Rect; 
   const held = useHud(hud, (s) => s.fireHeld);
   const confirm = useView(hud, false, (v) => v.confirmReady === true);
   const state = useView(hud, 'ready', (v) => v.fireState);
-  const label = fireLabel(state, confirm);
-  const idle = state !== 'ready' && !confirm;
+  const busy = !confirm && (state === 'reloading' || state === 'switching');
+  const off = !confirm && (state === 'locked' || state === 'dead');
+  const ink = busy ? color.warn : off ? color.text3 : color.text;
   return (
     <Control
+      hud={hud}
+      id="fire"
       rect={rect}
       label={confirm ? 'Yes, this is the player' : 'Fire'}
       disabled={state === 'dead'}
       onActivate={actions.fire}
-      style={[styles.fire, idle && styles.fireIdle, held && styles.fireHeld]}
+      style={[styles.fire, confirm && styles.fireAsk, busy && styles.fireBusy, off && styles.fireOff, held && styles.fireHeld]}
       testID="hud-fire">
-      <View style={[styles.fireRing, idle && styles.fireIdle]} />
-      <Icon name="hudFire" size={26} ink={idle ? color.text3 : color.text} />
-      <H style={[styles.fireText, idle && { color: color.text3 }]}>{label}</H>
+      <View style={[styles.fireRing, busy && styles.fireRingBusy, off && styles.fireRingOff]} />
+      <Icon name={confirm ? 'check' : 'hudFire'} size={26} ink={ink} />
+      <H style={[styles.fireText, { color: ink }]}>{fireLabel(state, confirm)}</H>
     </Control>
   );
 }
+
+const ICON_INK = '#dde2e5';
 
 export function ActionButtons({ hud, scope, reload, change, actions }: { hud: HudStore; scope: Rect; reload: Rect; change: Rect; actions: Actions }) {
   const dead = useView(hud, false, (v) => v.fireState === 'dead');
@@ -235,47 +317,80 @@ export function ActionButtons({ hud, scope, reload, change, actions }: { hud: Hu
   const next = useView<AnyWeaponId>(hud, 'rifle', (v) => v.nextWeapon);
   const badge = useView(hud, '', ({ special: s }) => (s && !s.selected ? specialBadge(s.weapon, s.msLeft) : ''));
   const scoped = zoom > 1.001;
+  const on = (active: boolean) => active && { color: color.accent };
   return (
     <>
-      <Control rect={scope} label={scoped ? 'Scope off' : `Scope, ${scopeZoom} times`} selected={scoped} disabled={dead} onActivate={() => actions.press('scope')} testID="hud-scope">
-        <Icon name="hudScope" size={20} ink={scoped ? color.accent : color.button} />
-        <H style={styles.tiny}>{scopeLabel(zoom, scopeZoom)}</H>
+      <Control hud={hud} id="scope" rect={scope} label={scoped ? 'Scope off' : `Scope, ${scopeZoom} times`} selected={scoped} disabled={dead} onActivate={() => actions.press('scope')} testID="hud-scope">
+        <Icon name="hudScope" ink={scoped ? color.accent : ICON_INK} />
+        <H style={[styles.action, on(scoped)]}>{scopeLabel(zoom, scopeZoom)}</H>
       </Control>
-      <Control rect={reload} label="Reload" selected={reloading} disabled={dead} onActivate={() => actions.press('reload')} testID="hud-reload">
-        <Icon name="hudReload" size={20} ink={reloading ? color.accent : color.button} />
-        <H style={styles.tiny}>RELOAD</H>
+      <Control hud={hud} id="reload" rect={reload} label="Reload" selected={reloading} disabled={dead} onActivate={() => actions.press('reload')} testID="hud-reload">
+        <Icon name="hudReload" ink={reloading ? color.accent : ICON_INK} />
+        <H style={[styles.action, on(reloading)]}>RELOAD</H>
       </Control>
       <Control
+        hud={hud}
+        id="switch"
         rect={change}
         label={`Switch to ${weaponName(next)}${badge ? `, bonus weapon ${badge}` : ''}`}
         disabled={dead}
         onActivate={() => actions.press('switch')}
+        style={badge !== '' && styles.bonusLine}
         testID="hud-switch">
-        <Icon name="hudSwap" size={20} ink={badge ? color.warn : color.button} />
-        <H style={[styles.tiny, badge !== '' && { color: color.warn }]}>{badge || weaponShortName(next)}</H>
+        <Icon name="hudSwap" ink={badge ? color.warn : ICON_INK} />
+        <H style={[styles.action, badge !== '' && styles.badge]}>{badge || weaponShortName(next)}</H>
       </Control>
     </>
   );
 }
 
-export function MenuButton({ rect, onActivate }: { rect: Rect; onActivate(): void }) {
+interface TopButtonProps {
+  hud: HudStore;
+  rect: Rect;
+  onActivate(): void;
+}
+
+export function MenuButton({ hud, rect, onActivate }: TopButtonProps) {
   return (
-    <Control rect={rect} label="Menu" onActivate={onActivate} testID="hud-menu">
-      <Icon name="hudMenu" size={20} ink={color.iconStrong} />
+    <Control hud={hud} id="menu" rect={rect} label="Menu" onActivate={onActivate} style={styles.topButton} testID="hud-menu">
+      <Icon name="hudMenu" ink={color.text2} />
     </Control>
   );
 }
 
-const PING_INK = { none: color.text4, good: color.text3, ok: color.warn, bad: color.danger } as const;
+/** Practice only: a match is left through the menu, with a question. */
+export function ExitButton({ hud, rect, onActivate }: TopButtonProps) {
+  return (
+    <Control hud={hud} id="exit" rect={rect} label="Leave practice" onActivate={onActivate} style={styles.topButton} testID="hud-exit">
+      <H style={styles.exit}>EXIT</H>
+    </Control>
+  );
+}
+
+/** Colour, and how many of the four bars are lit. */
+const PING = {
+  none: { ink: color.text2, bars: 3 },
+  good: { ink: color.text2, bars: 4 },
+  ok: { ink: color.warn, bars: 3 },
+  bad: { ink: color.danger, bars: 2 },
+} as const;
+const PING_BARS = [3, 5, 7.5, 10];
 
 export function Ping({ hud, rect }: { hud: HudStore; rect: Rect }) {
   const online = useView(hud, false, (v) => v.pingMs !== null);
   const text = useView(hud, '', (v) => formatPing(v.pingMs ?? 0));
-  const level = useView(hud, 'none', (v) => pingLevel(v.pingMs ?? 0));
+  const { ink, bars } = PING[useView(hud, 'none', (v) => pingLevel(v.pingMs ?? 0))];
   if (!online) return null;
   return (
-    <View style={[at(rect), styles.ping]} pointerEvents="none" testID="hud-ping">
-      <H style={[styles.small, { color: PING_INK[level] }]}>{text}</H>
+    <View style={[at(rect), styles.pingPlace]} pointerEvents="none" testID="hud-ping">
+      <View style={[styles.panel, styles.ping]}>
+        <View style={styles.pingBars}>
+          {PING_BARS.map((height, i) => (
+            <View key={height} style={{ width: 2, height, backgroundColor: i < bars ? ink : 'rgba(255, 255, 255, 0.2)' }} />
+          ))}
+        </View>
+        <H style={[styles.pingText, bars === 2 && { color: ink }]}>{text}</H>
+      </View>
     </View>
   );
 }
@@ -286,34 +401,22 @@ export function Feed({ hud, rect }: { hud: HudStore; rect: Rect }) {
   return (
     <View style={[at(rect), styles.feed]} pointerEvents="none" accessibilityLiveRegion="polite" testID="hud-feed">
       {feed
-        .slice(-FEED_ROWS)
+        .slice(-FEED.rows)
         .reverse()
         .map(({ id, entry: { killer, victim, weapon, headshot, involvesMe } }) => (
-          <View
+          <Appear
             key={id}
+            way="right"
             accessible
-            accessibilityLabel={`${killer.name} tagged ${victim.name}`}
-            style={[styles.panel, styles.feedRow, involvesMe && { borderColor: color.accentLine }]}>
-            <H style={[styles.feedName, { color: killer.color }]}>{killer.name}</H>
+            accessibilityLabel={`${killer.name} tagged ${victim.name}${headshot ? ', headshot' : ''}`}
+            style={[styles.panel, styles.feedRow, involvesMe && styles.strongLine]}>
+            <H style={[styles.feedName, { color: killer.color }]}>{killer.name.toUpperCase()}</H>
             <Icon name="hudArrow" size={14} ink={color.text3} />
-            <H style={[styles.feedName, { color: victim.color }]}>{victim.name}</H>
-            <H style={styles.small}>{`${weaponShortName(weapon)}${headshot ? ' ◎' : ''}`}</H>
-          </View>
+            <H style={[styles.feedName, { color: victim.color }]}>{victim.name.toUpperCase()}</H>
+            <H style={styles.feedWeapon}>{weaponShortName(weapon)}</H>
+            {headshot ? <Icon name="crosshair" size={12} ink={color.warn} /> : null}
+          </Appear>
         ))}
-    </View>
-  );
-}
-const FEED_ROWS = 3;
-
-/** Public place, during the countdown: a movement by which the others recognise this phone. */
-export function TiltHint({ hud, rect }: { hud: HudStore; rect: Rect }) {
-  const tilt = useHud(hud, (s) => s.tilt);
-  if (!tilt) return null;
-  return (
-    <View style={[at(rect), styles.hint]} pointerEvents="none" testID="hud-tilt">
-      <LiveText maxFontSizeMultiplier={MAX_SCALE} numberOfLines={1} variant="note" style={styles.hintText}>
-        Hold your phone up and tilt it for 2 seconds
-      </LiveText>
     </View>
   );
 }
@@ -321,19 +424,22 @@ export function TiltHint({ hud, rect }: { hud: HudStore; rect: Rect }) {
 /** Whose name is asked for, or could be taken back. */
 export const askedName = (v: HudView): string => v.confirmName ?? v.undoName ?? '';
 
-/** Public place: "Anna?" FIRE says yes, this button says no. After a yes it takes the name back. */
-export function Ask({ hud, rect, no, onNo }: { hud: HudStore; rect: Rect; no: Rect; onNo(): void }) {
+/** Public place: "Anna?" FIRE says yes, this button says no. After a yes it takes the name back. One box for both. */
+export function Ask({ hud, rect, no, end, onNo }: { hud: HudStore; rect: Rect; no: Rect; end: boolean; onNo(): void }) {
   const name = useView(hud, '', askedName);
   const open = useView(hud, false, (v) => !!v.confirmName);
   if (!name) return null;
+  const left = Math.min(rect.x, no.x);
   return (
     <>
-      <Panel rect={rect} style={styles.ask} accessibilityLabel={open ? `Is this ${name}?` : name} testID="hud-ask">
-        <H style={[styles.name, styles.askName, open && { color: color.accent }]}>{name}</H>
-        {open ? <H style={[styles.name, { color: color.accent }]}>?</H> : null}
-      </Panel>
-      <Control rect={no} label={`Not ${name}`} onActivate={onNo} testID="hud-dismiss">
-        <Icon name="hudClose" ink={color.iconStrong} />
+      <View style={[at({ ...rect, x: left, w: rect.w + no.w }), styles.askPlace, end ? styles.askEnd : null]}>
+        <View accessible style={[styles.panel, styles.ask, end ? { paddingLeft: no.w } : { paddingRight: no.w }]} accessibilityLabel={open ? `Is this ${name}?` : name} testID="hud-ask">
+          <H style={[styles.askName, end ? styles.askAfter : styles.askBefore]}>{name}</H>
+          {open ? <H style={[styles.askName, styles.askMark, end && styles.askAfterMark]}>?</H> : null}
+        </View>
+      </View>
+      <Control hud={hud} id="dismiss" rect={no} label={`Not ${name}`} onActivate={onNo} style={styles.askNo} testID="hud-dismiss">
+        <Icon name="hudClose" size={16} ink={color.text2} />
       </Control>
     </>
   );
@@ -344,10 +450,12 @@ export function MotionChip({ hud, rect, onActivate }: { hud: HudStore; rect: Rec
   const { chip, chipMuted } = useHud(hud, (s) => s.motion);
   if (!chip) return null;
   return (
-    <Control rect={rect} label={chip.toLowerCase()} disabled={chipMuted} onActivate={onActivate} style={styles.chip} testID="hud-motion">
-      <H numberOfLines={2} style={styles.tiny}>
-        {chip}
-      </H>
+    <Control hud={hud} id="motion" rect={rect} label={chip.toLowerCase()} disabled={chipMuted} onActivate={onActivate} style={styles.chipPlace} testID="hud-motion">
+      <View style={[styles.panel, styles.chip, chipMuted && styles.chipMuted]}>
+        <H numberOfLines={2} style={[styles.chipText, chipMuted && { color: color.text2 }]}>
+          {chip}
+        </H>
+      </View>
     </Control>
   );
 }
@@ -355,85 +463,232 @@ export function MotionChip({ hud, rect, onActivate }: { hud: HudStore; rect: Rec
 /** Who hit you, and rewards. Newest at the bottom, on the weapon panel. */
 export function Notices({ hud, rect, end }: { hud: HudStore; rect: Rect; end: boolean }) {
   const notices = useHud(hud, (s) => s.notices);
+  // The panel in the middle says who it was, and there is no room beside it.
+  const dead = useHud(hud, (s) => s.death !== null);
   return (
     <View style={[at(rect), styles.notices, end && styles.noticesEnd]} pointerEvents="none" testID="hud-notices">
-      {notices.map((n) => (
-        <View key={n.id} style={[styles.panel, styles.notice]}>
-          <LiveText maxFontSizeMultiplier={MAX_SCALE} numberOfLines={1} variant="strong" style={{ color: NOTICE_INK[n.kind] }}>
-            {n.kind === 'hit' ? `HIT BY ${n.shooter} ${n.text}` : n.text}
-          </LiveText>
-        </View>
-      ))}
+      {dead ? null : notices.map((n) => <Notice key={n.id} n={n} end={end} />)}
     </View>
   );
 }
-const NOTICE_INK: Record<HudState['notices'][number]['kind'], string> = { hit: color.danger, reward: color.warn, shield: color.accent, end: color.text3 };
+
+const NOTICE = {
+  hit: { ink: color.text, line: 'rgba(229, 134, 122, 0.4)' },
+  reward: { ink: color.warn, line: 'rgba(226, 196, 143, 0.4)' },
+  shield: { ink: color.accent, line: 'rgba(143, 211, 202, 0.4)' },
+  end: { ink: color.text3, line: color.hudBorder },
+} as const;
+
+function Notice({ n, end }: { n: NoticeRow; end: boolean }) {
+  const { ink, line } = n.kind === 'hit' && n.shielded > 0 ? { ink: color.text, line: NOTICE.shield.line } : NOTICE[n.kind];
+  return (
+    <Appear way="pop" style={styles.noticeRow}>
+      <Bump of={n.text} from={end ? 'right' : 'left'}>
+        <View style={[styles.panel, styles.notice, { borderColor: line }]}>
+          {n.kind === 'hit' ? (
+            <LiveText maxFontSizeMultiplier={MAX_SCALE} numberOfLines={1} spoken={`Hit by ${n.shooter} ${n.text}`} style={styles.noticeText}>
+              {'HIT BY '}
+              <H style={[styles.noticeText, { color: n.color }]}>{n.shooter.toUpperCase()}</H>
+              <H style={[styles.noticeAmount, n.shielded > 0 && { color: color.accent }]}>{`  ${n.text}`}</H>
+            </LiveText>
+          ) : (
+            <LiveText maxFontSizeMultiplier={MAX_SCALE} numberOfLines={2} style={[styles.noticeText, { color: ink }]}>
+              {n.text}
+            </LiveText>
+          )}
+        </View>
+      </Bump>
+    </Appear>
+  );
+}
 
 /** Countdown, "MATCH OVER", and who got you. The word ELIMINATED is part of the drawing. */
-export function Banner({ hud }: { hud: HudStore }) {
+export function Banner({ hud, w, h }: { hud: HudStore; w: number; h: number }) {
   const countdown = useHud(hud, (s) => s.countdown);
   const message = useHud(hud, (s) => s.centerMessage);
-  const killer = useHud(hud, (s) => s.death?.killerName ?? null);
-  const back = useHud(hud, ({ death: d }) => (d && d.respawnInMs !== null ? Math.max(0, Math.ceil(d.respawnInMs / 1000)) : null));
   const dead = useHud(hud, (s) => s.death !== null);
-  const text = message ?? (countdown === 'GO' ? 'GO!' : countdown);
-  if (!text && !dead) return null;
+  if (message) {
+    return (
+      <View style={[styles.middle, { top: h * 0.38 - 27 }]} pointerEvents="none" testID="hud-banner">
+        <Appear way="pop" style={[styles.panel, styles.message]}>
+          <LiveText maxFontSizeMultiplier={MAX_SCALE} style={styles.messageText}>
+            {message}
+          </LiveText>
+        </Appear>
+      </View>
+    );
+  }
+  if (countdown) return <Countdown hud={hud} text={countdown} w={w} h={h} />;
+  return dead ? <Death hud={hud} h={h} /> : null;
+}
+
+function Countdown({ hud, text, w, h }: { hud: HudStore; text: string; w: number; h: number }) {
+  // The others recognise this phone by a movement.
+  const tilt = useHud(hud, (s) => s.tilt);
+  const go = text === 'GO';
+  const size = Math.min(w * 0.3, h * 0.3, 150);
   return (
-    <View style={styles.banner} pointerEvents="none" testID="hud-banner">
-      {text ? (
-        <LiveText maxFontSizeMultiplier={MAX_SCALE} variant="title" style={styles.bannerText}>
-          {text}
+    <View style={[styles.countdown, { paddingBottom: h * 0.44 }]} pointerEvents="none" testID="hud-banner">
+      <Count key={text}>
+        <LiveText allowFontScaling={false} style={[styles.count, { fontSize: size, lineHeight: size }, go && { color: color.accent }]}>
+          {go ? 'GO!' : text}
+        </LiveText>
+      </Count>
+      {tilt ? (
+        <LiveText maxFontSizeMultiplier={MAX_SCALE} style={styles.countHint} testID="hud-tilt">
+          Hold your phone up and tilt it for 2 seconds
         </LiveText>
       ) : (
-        <View style={[styles.panel, styles.death]} accessible>
-          {killer ? <H style={styles.name}>{`BY ${killer}`}</H> : null}
-          {back !== null ? <H style={styles.small}>{`BACK IN ${back}`}</H> : null}
-        </View>
+        <H style={styles.countSub}>{go ? 'FIGHT' : 'GET READY'}</H>
       )}
     </View>
   );
 }
 
+function Death({ hud, h }: { hud: HudStore; h: number }) {
+  const killer = useHud(hud, (s) => s.death?.killerName ?? null);
+  const ink = useHud(hud, (s) => s.death?.killerColor ?? color.text);
+  const back = useHud(hud, ({ death: d }) => (d && d.respawnInMs !== null ? Math.max(0, Math.ceil(d.respawnInMs / 1000)) : null));
+  const done = useHud(hud, ({ death: d }) => (d && d.respawnInMs !== null ? Math.round(50 * (1 - clamp01(d.respawnInMs / Math.max(1, d.respawnTotalMs)))) * 2 : 0));
+  return (
+    <View style={[styles.middle, { top: h * 0.36 + (isLow(h) ? 50 : 40) }]} pointerEvents="none" testID="hud-banner">
+      <Appear way="up" style={[styles.panel, styles.death, isLow(h) && styles.deathLow]} accessible>
+        {killer ? (
+          <H style={styles.deathBy}>
+            {'BY '}
+            <H style={[styles.deathKiller, { color: ink }]}>{killer.toUpperCase()}</H>
+          </H>
+        ) : null}
+        <H style={styles.deathTimer}>{back === null ? 'WAITING TO RESPAWN' : `RESPAWN IN ${back}`}</H>
+        <View style={[styles.track, styles.deathTrack]}>
+          <View style={[styles.bar, { width: `${done}%`, backgroundColor: BAR }]} />
+        </View>
+      </Appear>
+    </View>
+  );
+}
+
+const STRONG = 'rgba(255, 255, 255, 0.18)';
+const TRACK = 'rgba(255, 255, 255, 0.14)';
+
 const styles = StyleSheet.create({
   text: { color: color.text, fontVariant: ['tabular-nums'] },
-  small: { color: color.text3, fontFamily: font.semibold, fontSize: 10.5, lineHeight: 14, letterSpacing: 0.4 },
-  tiny: { color: color.text2, fontFamily: font.semibold, fontSize: 9.5, lineHeight: 13, letterSpacing: 0.76 },
-  kicker: { fontFamily: font.semibold, fontSize: 10.5, lineHeight: 14, letterSpacing: 1.2 },
-  name: { fontFamily: font.display, fontSize: 14, lineHeight: 18 },
-  numbers: { fontFamily: font.display, fontSize: 13, lineHeight: 16 },
-  picture: { position: 'absolute', right: 10, top: 6 },
-  big: { fontFamily: font.display, fontSize: 21, lineHeight: 24 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  baseline: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
   end: { marginLeft: 'auto' },
-  panel: { backgroundColor: color.hudPanel, borderColor: color.hudBorder, borderWidth: 1, borderRadius: radius.md, paddingHorizontal: 12, justifyContent: 'center', overflow: 'hidden' },
-  track: { height: 4, borderRadius: 2, backgroundColor: color.line2, overflow: 'hidden' },
-  ammo: { flex: 1 },
+  panel: { backgroundColor: color.hudPanel, borderColor: color.hudBorder, borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, justifyContent: 'center', overflow: 'hidden' },
+  strongLine: { borderColor: STRONG },
+  bonusLine: { borderColor: 'rgba(226, 196, 143, 0.5)' },
+  track: { height: 4, borderRadius: 2, backgroundColor: TRACK, overflow: 'hidden' },
   bar: { height: '100%' },
-  shieldBar: { position: 'absolute', left: 0, top: 0, backgroundColor: color.accent, opacity: 0.7 },
-  mine: { textDecorationLine: 'underline' },
-  ping: { alignItems: 'flex-end', justifyContent: 'center' },
-  feed: { alignItems: 'flex-end', gap: 1, overflow: 'hidden' },
-  feedRow: { flexDirection: 'row', alignItems: 'center', gap: 5, height: 20, maxWidth: '100%', borderRadius: 10, paddingHorizontal: 8 },
+  dot: { width: 5, height: 5, borderRadius: 2.5 },
+
+  caption: { color: color.text2, fontFamily: font.semibold, fontSize: 10, lineHeight: 13, letterSpacing: 1.2 },
+  hpRow: { gap: 5, marginBottom: 4 },
+  hp: { fontFamily: font.display, fontSize: 22, lineHeight: 25 },
+  shieldTrack: { height: 2, marginTop: 2, marginBottom: 2, borderRadius: 1, overflow: 'hidden' },
+  shieldTag: { color: '#a9ddd6', fontFamily: font.semibold, fontSize: 11, lineHeight: 14 },
+  kd: { color: color.text2, fontFamily: font.medium, fontSize: 12, lineHeight: 16 },
+  kdValue: { color: color.text, fontFamily: font.semibold, fontSize: 12.5, lineHeight: 16 },
+  bonus: { color: color.warn, fontFamily: font.semibold, fontSize: 12, lineHeight: 16 },
+  safeTag: { position: 'absolute', height: 24, borderColor: color.accentLine },
+  safeText: { color: color.accent, fontFamily: font.semibold, fontSize: 11, lineHeight: 14, letterSpacing: 0.88 },
+  practice: { position: 'absolute', paddingTop: 7, paddingBottom: 6 },
+  stats: { gap: 9, marginTop: 2 },
+  stat: { color: color.text2, fontFamily: font.medium, fontSize: 11, lineHeight: 20, letterSpacing: 0.44 },
+  statValue: { fontFamily: font.display, fontSize: 15, lineHeight: 20, letterSpacing: 0 },
+
+  clockColumn: { position: 'absolute', alignItems: 'center', gap: 6 },
+  timer: { flexDirection: 'row', alignItems: 'center', gap: 7, height: 32, minWidth: 80, borderRadius: 16, paddingHorizontal: 14 },
+  time: { fontFamily: font.display, fontSize: 15, lineHeight: 18, letterSpacing: 0.3 },
+  urgent: { borderColor: 'rgba(229, 134, 122, 0.45)' },
+  teams: { flexDirection: 'row', alignItems: 'center', gap: 12, height: 28, borderRadius: 14 },
+  team: { gap: 5, borderBottomWidth: 1, borderBottomColor: 'transparent' },
+  teamName: { fontFamily: font.semibold, fontSize: 11, lineHeight: 18, letterSpacing: 0.88 },
+  teamScore: { fontFamily: font.display, fontSize: 14, lineHeight: 18 },
+  lost: { flexDirection: 'row', alignItems: 'center', gap: 8, height: 28, borderRadius: 14, borderColor: 'rgba(229, 134, 122, 0.5)', backgroundColor: 'rgba(12, 14, 16, 0.86)' },
+  lostText: { color: color.text, fontFamily: font.semibold, fontSize: 11, lineHeight: 14, letterSpacing: 1.1 },
+
+  weapon: { paddingHorizontal: 14, borderRadius: 14 },
+  weaponLow: { borderRadius: 14 },
+  picture: { position: 'absolute', top: 8, right: 12 },
+  pictureLow: { top: 6, right: 9 },
+  weaponDot: { width: 6, height: 6, borderRadius: 3 },
+  weaponName: { fontFamily: font.display, fontSize: 14, lineHeight: 17, flexShrink: 1 },
+  weaponCaption: { color: color.text2, fontFamily: font.semibold, fontSize: 9.5, lineHeight: 13, letterSpacing: 1.14, marginTop: 2 },
+  ammoRow: { gap: 12, marginTop: 4 },
+  ammoCount: { flexDirection: 'row', alignItems: 'baseline', gap: 4 },
+  ammo: { fontFamily: font.display, fontSize: 20, lineHeight: 23 },
+  magazine: { color: color.text2, fontFamily: font.medium, fontSize: 12, lineHeight: 15 },
+  cells: { flex: 1, flexDirection: 'row', gap: 3, height: 8 },
+  cell: { flex: 1, backgroundColor: TRACK },
+  special: { flex: 1, gap: 3 },
+  pips: { color: color.warn, fontFamily: font.regular, fontSize: 9, lineHeight: 11, letterSpacing: 0.36 },
+
+  control: { alignItems: 'center', justifyContent: 'center', gap: 4, borderRadius: 14, borderWidth: 1, borderColor: STRONG, backgroundColor: color.hudPanel },
+  controlOn: { borderColor: color.accent },
+  pressed: { transform: [{ scale: 0.95 }] },
+  off: { opacity: 0.4 },
+  action: { color: color.text2, fontFamily: font.semibold, fontSize: 9.5, lineHeight: 12, letterSpacing: 0.95 },
+  badge: { color: color.warn, letterSpacing: 0.4 },
+  topButton: { borderRadius: 12, borderColor: color.hudBorder },
+  exit: { fontFamily: font.semibold, fontSize: 11, lineHeight: 14, letterSpacing: 1.32 },
+
+  fire: { borderRadius: FIRE / 2, borderWidth: 1.5, borderColor: color.accent, gap: 6 },
+  fireRing: { position: 'absolute', left: 7, right: 7, top: 7, bottom: 7, borderRadius: FIRE / 2, borderWidth: 1, borderColor: 'rgba(143, 211, 202, 0.25)' },
+  fireRingBusy: { borderColor: 'rgba(226, 196, 143, 0.25)' },
+  fireRingOff: { borderColor: color.hudBorder },
+  fireBusy: { borderColor: color.warn },
+  fireOff: { borderColor: color.line3, opacity: 0.7 },
+  fireAsk: { borderColor: color.text },
+  fireHeld: { backgroundColor: 'rgba(143, 211, 202, 0.32)', transform: [{ scale: 0.95 }] },
+  // The space after the last letter would push the word to the left.
+  fireText: { fontFamily: font.semibold, fontSize: 11, lineHeight: 13, letterSpacing: 1.98, paddingLeft: 2 },
+
+  pingPlace: { alignItems: 'flex-end', justifyContent: 'center' },
+  ping: { flexDirection: 'row', alignItems: 'center', gap: 7, height: 26, borderRadius: 13, paddingHorizontal: 10 },
+  pingBars: { flexDirection: 'row', alignItems: 'flex-end', gap: 2, height: 10 },
+  pingText: { color: color.text2, fontFamily: font.medium, fontSize: 11, lineHeight: 14 },
+
+  feed: { alignItems: 'flex-end', gap: FEED.gap, overflow: 'hidden' },
+  feedRow: { flexDirection: 'row', alignItems: 'center', gap: 6, height: FEED.h, maxWidth: '100%', borderRadius: 6, paddingHorizontal: 9 },
   feedName: { fontFamily: font.semibold, fontSize: 11, lineHeight: 14, flexShrink: 1 },
-  hint: { alignItems: 'center', justifyContent: 'center' },
-  hintText: { color: color.text, backgroundColor: color.hudPanel, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 2, overflow: 'hidden' },
-  ask: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 3 },
-  askName: { flexShrink: 1 },
-  clockColumn: { position: 'absolute', alignItems: 'center', gap: 4 },
-  pill: { height: 32, borderRadius: 16 },
-  control: { alignItems: 'center', justifyContent: 'center', gap: 4, borderRadius: 14, borderWidth: 1, borderColor: color.hudBorder, backgroundColor: color.hudPanel },
-  controlOn: { borderColor: color.accent, backgroundColor: color.accentSoft },
-  off: { opacity: 0.45 },
-  fire: { borderRadius: 48, borderWidth: 1.5, borderColor: color.accent },
-  fireRing: { position: 'absolute', left: 8, right: 8, top: 8, bottom: 8, borderRadius: 40, borderWidth: 1, borderColor: color.accentLine },
-  fireIdle: { borderColor: color.line3 },
-  fireHeld: { backgroundColor: 'rgba(143, 211, 202, 0.32)' },
-  fireText: { fontFamily: font.semibold, fontSize: 11, lineHeight: 14, letterSpacing: 2 },
-  chip: { paddingHorizontal: 12, borderRadius: radius.md },
+  feedWeapon: { color: color.text2, fontFamily: font.semibold, fontSize: 9.5, lineHeight: 13, letterSpacing: 0.95 },
+
+  askPlace: { flexDirection: 'row', justifyContent: 'flex-end' },
+  askEnd: { justifyContent: 'flex-start' },
+  ask: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-start', height: '100%', maxWidth: '100%', paddingHorizontal: 0, borderRadius: 6, borderColor: STRONG },
+  askName: { fontFamily: font.semibold, fontSize: 14.5, lineHeight: 20, flexShrink: 1 },
+  askBefore: { marginLeft: 8 },
+  askAfter: { marginRight: 8 },
+  askMark: { flexShrink: 0 },
+  askAfterMark: { marginLeft: -8, marginRight: 8 },
+  askNo: { backgroundColor: 'transparent', borderColor: 'transparent' },
+
+  chipPlace: { alignItems: 'flex-start', backgroundColor: 'transparent', borderColor: 'transparent' },
+  chip: { minHeight: 36, maxWidth: '100%', borderRadius: 18, borderColor: 'rgba(226, 196, 143, 0.35)' },
+  chipMuted: { borderColor: color.hudBorder },
+  chipText: { color: color.warn, fontFamily: font.semibold, fontSize: 11, lineHeight: 14, letterSpacing: 0.6 },
+
   notices: { justifyContent: 'flex-end', alignItems: 'flex-start', gap: 4, overflow: 'hidden' },
   noticesEnd: { alignItems: 'flex-end' },
-  notice: { paddingVertical: 2 },
-  banner: { position: 'absolute', left: 0, right: 0, top: '50%', marginTop: 22, alignItems: 'center' },
-  bannerText: { textAlign: 'center' },
-  death: { alignItems: 'center', paddingVertical: 6 },
+  noticeRow: { maxWidth: '100%' },
+  notice: { minHeight: 28, borderRadius: 6, paddingVertical: 4 },
+  noticeText: { color: color.text, fontFamily: font.semibold, fontSize: 12, lineHeight: 18, letterSpacing: 0.72 },
+  noticeAmount: { color: color.danger, fontFamily: font.display, fontSize: 14, lineHeight: 18, letterSpacing: 0 },
+
+  countdown: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(13, 15, 17, 0.62)' },
+  count: { color: color.text, fontFamily: font.display, letterSpacing: -2, textAlign: 'center' },
+  countSub: { color: color.text2, fontFamily: font.semibold, fontSize: 12, lineHeight: 16, letterSpacing: 3.6, marginTop: 6, paddingLeft: 3.6 },
+  countHint: { color: color.text, fontFamily: font.semibold, fontSize: 15, lineHeight: 20, marginTop: 6, paddingHorizontal: 24, textAlign: 'center' },
+  middle: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
+  message: { borderRadius: 16, borderColor: STRONG, backgroundColor: 'rgba(12, 14, 16, 0.86)', paddingHorizontal: 24, paddingVertical: 12 },
+  messageText: { color: color.text, fontFamily: font.display, fontSize: 22, lineHeight: 28, letterSpacing: 2.64 },
+  death: { width: '78%', maxWidth: 300, alignItems: 'center', gap: 5, paddingHorizontal: 14, paddingTop: 7, paddingBottom: 11 },
+  // Beside the buttons.
+  deathLow: { maxWidth: 224 },
+  deathBy: { color: color.text2, fontFamily: font.semibold, fontSize: 11, lineHeight: 19, letterSpacing: 1.54 },
+  deathKiller: { fontFamily: font.display, fontSize: 15, lineHeight: 19, letterSpacing: 1.2 },
+  deathTimer: { color: color.text2, fontFamily: font.medium, fontSize: 12, lineHeight: 16, letterSpacing: 1.44 },
+  deathTrack: { alignSelf: 'stretch', marginTop: 2 },
 });

@@ -9,7 +9,7 @@ export interface Rect {
   h: number;
 }
 
-export type ControlId = 'fire' | 'scope' | 'reload' | 'switch' | 'menu' | 'motion' | 'dismiss';
+export type ControlId = 'fire' | 'scope' | 'reload' | 'switch' | 'menu' | 'exit' | 'motion' | 'dismiss';
 
 /** What reacts to a press; FIRE is held. */
 export type ButtonId = Exclude<ControlId, 'fire'>;
@@ -17,16 +17,16 @@ export type ButtonId = Exclude<ControlId, 'fire'>;
 export interface HudLayout {
   controls: Record<ControlId, Rect>;
   weapon: Rect;
-  /** Health, or the practice numbers. */
+  /** Health and score. */
   status: Rect;
+  /** Practice instead of `status`: the most room there is, the panel is as wide as its text. */
+  practice: Rect;
   clock: Rect;
-  /** Countdown in a public place: what to do now. */
-  hint: Rect;
   /** Milliseconds to the server. */
   ping: Rect;
   /** Who got whom. */
   feed: Rect;
-  /** "Anna?" beside the button that says no (`dismiss`); FIRE says yes. */
+  /** Room for "Anna?"; the box is as wide as the name and goes on under the button that says no (`dismiss`). FIRE says yes. */
   ask: Rect;
   /** Filled from the bottom. */
   notices: Rect;
@@ -39,16 +39,23 @@ export interface Insets {
   right: number;
 }
 
-const FIRE = 96;
+export const FIRE = 96;
 const ACTION = 56;
 const GAP = 8;
 /** "Maximilian Weber?" in the largest text of the HUD needs 143 with its frame. */
 const ASK_MIN = 146;
 const ASK_MAX = 164;
 const DISMISS = 44;
+const STATUS_H = 72;
+const TOP_BUTTON = 44;
+/** The kill feed's rows, and the space between them. */
+export const FEED = { rows: 3, h: 24, gap: 4 } as const;
+
+/** The phones with the least height: everything is a step smaller. */
+export const isLow = (h: number): boolean => h <= 360;
 
 export function hudLayout(w: number, h: number, safe: Insets, leftHanded: boolean): HudLayout {
-  const low = h <= 360;
+  const low = isLow(h);
   const edge = low ? 10 : 14;
   const left = Math.max(edge, safe.left);
   const right = Math.max(edge, safe.right);
@@ -64,15 +71,18 @@ export function hudLayout(w: number, h: number, safe: Insets, leftHanded: boolea
   const weaponW = low ? 184 : 212;
   const weaponH = low ? 74 : 80;
   const weaponTop = bottom - weaponH;
-  const statusW = clamp(w * 0.3, 172, 220);
+  const statusW = clamp(w * 0.26, 148, 188);
   const feedW = Math.min(240, w / 2 - 84 - right);
   const noticesW = Math.min(300, w / 2 - 70 - weaponEdge);
-  const noticesTop = top + 62 + 44 + 2 * GAP;
+  const noticesTop = top + STATUS_H + 44 + 2 * GAP;
   // The question and its X: in the middle, but between the weapon and the scope. From the weapon's side, as the offsets of fromWeapon().
-  const askTop = h / 2 + 63;
+  const askTop = h / 2 + 55;
+  // On the lowest phones SWITCH begins right below.
+  const askH = low ? 38 : 44;
   const askEnd = w - fireEdge - FIRE - ACTION - 2 * GAP - weaponEdge;
-  const askW = clamp(askEnd - DISMISS - 2 - (weaponW + 4), ASK_MIN, ASK_MAX);
-  const askX = Math.max(weaponW + 4, w / 2 - (askW + 2 + DISMISS) / 2 - weaponEdge);
+  const askW = clamp(askEnd - DISMISS - (weaponW + 4), ASK_MIN, ASK_MAX);
+  // The X just beside the middle: with a name of usual length the box is centred.
+  const askX = Math.max(weaponW + 4, w / 2 + 8 - askW - weaponEdge);
   // On most phones the question reaches into the notices' column.
   const noticesBottom = noticesW > askX - 4 ? Math.min(weaponTop - GAP, askTop - 4) : weaponTop - GAP;
   return {
@@ -81,17 +91,18 @@ export function hudLayout(w: number, h: number, safe: Insets, leftHanded: boolea
       scope: fromFire(FIRE + GAP, bottom - 2 * ACTION - GAP, ACTION, ACTION),
       reload: fromFire(FIRE + GAP, bottom - ACTION, ACTION, ACTION),
       switch: fromWeapon(weaponW + GAP, bottom - ACTION, ACTION, ACTION),
-      menu: { x: w - right - ACTION, y: top, w: ACTION, h: 44 },
-      motion: { x: left, y: top + 62 + GAP, w: Math.min(300, w / 2 - left - 60), h: 44 },
-      dismiss: fromWeapon(askX + askW + 2, h / 2 + 55, DISMISS, 44),
+      menu: { x: w - right - TOP_BUTTON, y: top, w: TOP_BUTTON, h: TOP_BUTTON },
+      exit: { x: w - right - TOP_BUTTON - GAP - 60, y: top, w: 60, h: TOP_BUTTON },
+      motion: { x: left, y: top + STATUS_H + GAP, w: Math.min(300, w / 2 - left - 60), h: 44 },
+      dismiss: fromWeapon(askX + askW, askTop, DISMISS, low ? 40 : 44),
     },
     weapon: fromWeapon(0, weaponTop, weaponW, weaponH),
-    status: { x: left, y: top, w: statusW, h: 62 },
+    status: { x: left, y: top, w: statusW, h: STATUS_H },
+    practice: { x: left, y: top, w: Math.min(250, w / 2 - 84 - left), h: 58 },
     clock: { x: w / 2 - 80, y: top, w: 160, h: 32 },
-    hint: { x: w / 2 - 140, y: top + 72, w: 280, h: 24 },
-    ping: { x: w - right - ACTION - GAP - 60, y: top, w: 60, h: 44 },
-    feed: { x: w - right - feedW, y: top + 44 + GAP, w: feedW, h: 62 },
-    ask: fromWeapon(askX, askTop, askW, 28),
+    ping: { x: w - right - TOP_BUTTON - GAP - 86, y: top, w: 86, h: TOP_BUTTON },
+    feed: { x: w - right - feedW, y: top + TOP_BUTTON + GAP, w: feedW, h: FEED.rows * FEED.h + (FEED.rows - 1) * FEED.gap },
+    ask: fromWeapon(askX, askTop, askW, askH),
     notices: fromWeapon(0, noticesTop, noticesW, Math.max(0, noticesBottom - noticesTop)),
   };
 }

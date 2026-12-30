@@ -129,7 +129,7 @@ async function open(size) {
 async function run(scene, size) {
   const { context, page } = await open(size);
   const messages = [];
-  page.on('console', (m) => ['error', 'warning'].includes(m.type()) && !m.text().startsWith('BackHandler') && messages.push(m.text()));
+  page.on('console', (m) => ['error', 'warning'].includes(m.type()) && !/^BackHandler|useNativeDriver/.test(m.text()) && messages.push(m.text()));
   page.on('pageerror', (e) => messages.push(e.message));
   await page.exposeFunction('takePicture', async (name) => {
     const file = join(args.out, `${scene.name}${name ? `-${name}` : ''}-${size}.png`);

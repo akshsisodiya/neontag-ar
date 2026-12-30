@@ -15,6 +15,9 @@ have no phone, and the tests only read texts.
 - **`mobile/preview/`** renders the real screens with React Native Web, CanvasKit, the fakes of the Jest tests and the real `RoomManager`, on a clock of its own, and puts them beside the web app's pictures.
   React Native Web, React DOM and esbuild are development dependencies; nothing of the app imports them.
 
+- **The web app's CSS is the reference for every native screen.** Who changes the look of one changes the other. What only testers need (AR check, server address) is under Settings → *Advanced*.
+- **Movement** of the interface uses React Native's own `Animated` on the native side, no new library, and stops when the phone asks for less motion.
+
 ## Alternatives considered
 - `react-native-svg`: a native library with its own build on both platforms, for 40 small drawings. PNG icons: a file per size and no colours.
 - Pictures from an Android emulator: too slow without hardware support in cloud sessions, and it has no person in front of its camera.
