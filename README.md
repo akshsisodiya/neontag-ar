@@ -32,8 +32,9 @@ Until 2026-12-29 the game was called NeonTag AR. The repository, the server addr
 ## Features
 - **Rooms by code, link or QR**: create a room, share the 4-character code; deep links `/?room=ABCD`;
   automatic rejoin after a reload or a network drop (60 s grace).
-- **Lobby**: player list with colours, ready state, outfit swatches and connection state; host controls for
-  mode (free-for-all / teams), duration, kill limit, max health and respawn time; kick.
+- **Lobby**: everybody stands together on a stage as a character (pick one of ten): grey until the outfit is scanned,
+  then with a top in that colour, thumbs up when ready. Code, QR code, share link; host controls for mode
+  (free-for-all / teams), duration, place, kill limit, max health, respawn time and bonus targets; kick.
 - **AR combat**: MediaPipe pose detection in a Web Worker (up to 4 people), smoothed tracking, nameplates
   with health bars, hit zones (head / torso / limbs), aim assist, three weapons (Volt Pistol, Pulse Rifle,
   Rail Lance) with ammo, reload, weapon switch and a scope that also improves long-range detection.
@@ -131,8 +132,8 @@ do not**, so use (a) or (b) to test installation.
 5. Players tap **Ready** (optional); the host taps **Start match** (needs at least 2 connected players).
 
 <p>
-  <img src="docs/screenshots/lobby-host.png" width="400" alt="Lobby as seen by the host: room code, QR code, match length picker, players, start button">
-  <img src="docs/screenshots/lobby-guest.png" width="400" alt="Lobby as seen by a guest: the match length chosen by the host, ready button">
+  <img src="docs/screenshots/lobby-host.png" width="400" alt="Lobby as seen by the host: two players on the stage, room code, QR code, match length, start button">
+  <img src="docs/screenshots/lobby-stage-8.png" width="400" alt="Lobby with eight players standing together as characters; labels say who is ready, offline or needs a scan">
   <img src="docs/screenshots/practice.png" width="400" alt="Practice mode: a training dummy with a nameplate">
   <img src="docs/screenshots/practice-drones.png" width="400" alt="Practice drones in an empty room: a headshot on DRONE 1">
   <img src="docs/screenshots/results.png" width="400" alt="Results: winner banner and standings">
@@ -303,6 +304,7 @@ npm run e2e              # production build + Playwright
     the match; both see the right results. Bonus targets (server test hooks, never in production): the host
     claims the Nova Cannon and keeps it across a page reload, claims a shield that absorbs the guest's hit, the
     results show the score, and the host turns bonus targets off.
+  - `lobby` — a full room on the lobby stage: characters, teams, one player's sheet, invite, the motion question.
   - `public-place` — a public place: nothing is drawn on a person without a name, "Bob?" is confirmed with FIRE without a shot, then shots hit; the place changes
     between matches; motion access refused.
   - `identity` — three players: two guests scan black and red outfits through the real scan screen; the

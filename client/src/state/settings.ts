@@ -1,6 +1,7 @@
 // Local (per-device) preferences persisted in localStorage['neontag.settings'].
 
 import { MAX_NAME_LENGTH } from '../../../shared/constants';
+import { isValidLook } from '../../../shared/rules';
 import type { LocalSettings, ModelVariant } from '../types';
 import type { KeyValueStorage } from './roomSession';
 
@@ -15,6 +16,7 @@ export const DEFAULT_LOCAL_SETTINGS: Readonly<LocalSettings> = Object.freeze({
   showSkeleton: false,
   leftHanded: false,
   motionRefused: false,
+  look: null,
 });
 
 function defaultLocalStorage(): KeyValueStorage | null {
@@ -48,6 +50,7 @@ export function sanitizeSettingsPatch(patch: unknown): Partial<LocalSettings> {
   if (typeof p.showSkeleton === 'boolean') out.showSkeleton = p.showSkeleton;
   if (typeof p.leftHanded === 'boolean') out.leftHanded = p.leftHanded;
   if (typeof p.motionRefused === 'boolean') out.motionRefused = p.motionRefused;
+  if (p.look === null || isValidLook(p.look)) out.look = p.look;
   return out;
 }
 

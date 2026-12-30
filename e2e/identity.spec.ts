@@ -15,6 +15,7 @@ import {
   myPlayerId,
   screenshot,
   setPlace,
+  startMatch,
   waitForDebug,
   waitRoute,
   type GameDebugState,
@@ -72,7 +73,7 @@ test('outfit scans tell two players apart on the host camera', async () => {
     const blackId = await myPlayerId(black.page);
     const redId = await myPlayerId(red.page);
     // With 3 players the lobby asks everyone to scan.
-    await expect(h.getByTestId('lobby-scan-warning')).toBeVisible();
+    await expect(h.getByTestId('lobby-start')).toContainText('3 need a scan');
 
     // ---- Both guests scan their outfit (at the same time) ----------------------------------------------------
     const [blackSwatch, redSwatch] = await Promise.all([scanOutfit(black.page), scanOutfit(red.page)]);
@@ -82,12 +83,16 @@ test('outfit scans tell two players apart on the host camera', async () => {
     expect(r.h < 30 || r.h > 330).toBe(true); // red
     // The host's lobby shows both outfits as scanned.
     for (const id of [blackId, redId]) {
-      await expect(h.locator(`[data-testid=lobby-player][data-player-id="${id}"]`)).toContainText('Outfit scanned');
+      await expect(h.locator(`[data-testid=lobby-player][data-player-id="${id}"] .lob-mark`)).toBeHidden();
+      await expect(h.locator(`[data-testid=lobby-player][data-player-id="${id}"] button`)).not.toHaveAttribute('aria-label', /scan needed/);
     }
+    await expect(h.getByTestId('lobby-start')).toContainText('1 needs a scan');
+    await h.waitForTimeout(600);
+    await screenshot(h, 'lobby-scanned.png');
 
     // ---- Start: the host's view labels each person ------------------------------------------------------------
     await setPlace(h, 'private');
-    await h.getByTestId('lobby-start').click();
+    await startMatch(h);
     await waitRoute(h, 'game');
     const labelled = (s: GameDebugState): boolean => {
       const ids = s.tracks.filter((t) => t.playerId !== null);

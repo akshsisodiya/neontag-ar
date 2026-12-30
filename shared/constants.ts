@@ -261,6 +261,9 @@ export const PLAYER_COLORS: readonly string[] = [
 export const TEAM_COLORS: readonly [string, string] = ['#E5867A', '#8FB6EE'];
 export const TEAM_NAMES: readonly [string, string] = ['Red', 'Blue'];
 
+/** Number of lobby characters (ADR-0056). Which one is which: client/src/ui/lobby/looks.ts. Only ever append. */
+export const LOOK_COUNT = 10;
+
 // ---------------------------------------------------------------------------
 // Match settings
 // ---------------------------------------------------------------------------

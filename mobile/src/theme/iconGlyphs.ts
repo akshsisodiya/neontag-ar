@@ -1,7 +1,7 @@
 // Made by scripts/fonts/make-fonts.mjs from client/src/ui/icons.ts: do not edit. The letters of the font LightOpsIcons.
 
 /** Of client/src/ui/icons.ts when the font was made (checked in __tests__/fonts.test.ts). */
-export const ICON_SOURCE = '28112797b1fdebec';
+export const ICON_SOURCE = '1d7b351caa1d6599';
 
 export const GLYPHS = {
   check: '\ue000',
@@ -31,19 +31,20 @@ export const GLYPHS = {
   phone: '\ue018',
   timer: '\ue019',
   arrow: '\ue01a',
-  hudReload: '\ue01b',
-  hudSwap: '\ue01c',
-  hudScope: '\ue01d',
-  hudMenu: '\ue01e',
-  hudClose: '\ue01f',
-  hudFire: '\ue020',
-  hudArrow: '\ue021',
-  back: '\ue022',
-  forward: '\ue023',
-  pen: '\ue024',
-  offline: '\ue025',
-  logoRing: '\ue026',
-  logoMark: '\ue027',
+  chevron: '\ue01b',
+  offline: '\ue01c',
+  hudReload: '\ue01d',
+  hudSwap: '\ue01e',
+  hudScope: '\ue01f',
+  hudMenu: '\ue020',
+  hudClose: '\ue021',
+  hudFire: '\ue022',
+  hudArrow: '\ue023',
+  back: '\ue024',
+  forward: '\ue025',
+  pen: '\ue026',
+  logoRing: '\ue027',
+  logoMark: '\ue028',
 } as const;
 
 export type IconName = keyof typeof GLYPHS;

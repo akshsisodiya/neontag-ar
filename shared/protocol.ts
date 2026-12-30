@@ -86,6 +86,11 @@ export interface PlayerState {
   special: SpecialWeaponState | null;
   /** v3: changes at most once per MOTION_STATE_INTERVAL_MS. Kept between matches. */
   motion: MotionReport;
+  /**
+   * The player's lobby character: 0..LOOK_COUNT-1 (ADR-0056). The server gives everybody a free one on joining; the player may pick
+   * another. Absent = a server from before the characters.
+   */
+  look?: number;
 }
 
 export interface Standing {
@@ -171,7 +176,11 @@ export type ClientMessage =
   | { t: 'resume'; v: number; code: string; playerId: string; token: string }
   /** Leave the room for good. Reply: left. */
   | { t: 'leave' }
-  | { t: 'name'; name: string }
+  /**
+   * How the others see me, in any phase. The optional `look` (0..LOOK_COUNT-1, ADR-0056) picks my lobby character; older servers
+   * ignore it, and a name that did not change changes nothing.
+   */
+  | { t: 'name'; name: string; look?: number }
   /**
    * v3: the optional `motion` tells the lobby whether this phone can report its movement (permission given, sensor
    * works), because `motion` batches are only sent during a match. May be repeated with an unchanged `ready`.

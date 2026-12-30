@@ -109,6 +109,12 @@ describe('validateClientMessage', () => {
     expect(ok({ t: 'ready', ready: false })).toEqual({ t: 'ready', ready: false });
   });
 
+  it('name: the character is optional and one of the known ones', () => {
+    expect(ok({ t: 'name', name: 'Bo' })).toEqual({ t: 'name', name: 'Bo' });
+    expect(ok({ t: 'name', name: 'Bo', look: 9 })).toEqual({ t: 'name', name: 'Bo', look: 9 });
+    for (const look of [-1, 1.5, 10, 1e9, '1', null, [0]]) expect(fail({ t: 'name', name: 'Bo', look }).code).toBe('BAD_REQUEST');
+  });
+
   it('team must be 0 or 1', () => {
     expect(ok({ t: 'team', team: 1 })).toEqual({ t: 'team', team: 1 });
     expect(fail({ t: 'team', team: 2 }).code).toBe('BAD_REQUEST');

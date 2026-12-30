@@ -21,6 +21,18 @@ to ADRs / designs for details.
 - New preview scenes: camera refused, results of a team match, question before leaving.
 - Not proven: everything on a real phone, above all text size, touch and the speed of the movements.
 
+## 2026-12-30 (#74 the lobby is a stage, web app)
+- The owner picked the squad stage and asked for it now. Built from the mockups: all players stand together as bobblehead characters on the arena floor, code and settings at the top, own steps and Start at the
+  bottom, QR code beside up to four players, sheets for the rest. ADR-0056.
+- Ten characters, a grey one and the arena, painted with Blender (`assets/blender/lobby/`) at 800 px, sharp on 3x phones. The top takes the scanned colour. New optional protocol number `look`, sent with `name`,
+  so that older servers and apps go on working.
+- Places, labels, words and characters are pure modules, exported for the native app. A test with random rooms at eight screen sizes finds labels that meet: the first version had hundreds, now none.
+- Found by looking: Start was cut off with teams on small phones; "Scan needed" was half hidden by a neighbour; the settings line was cut in the middle of a word; the arrow of the scan button stood left.
+- `npm run fonts` was run again (new icons), so the native app has them.
+- The motion question now comes before the first Start in every browser that has the permission function (also desktop Chromium), once per start of the app. The end-to-end tests answer it (`startMatch`).
+- Checks: typecheck, 106 files / 1426 unit and server tests, build, 33 E2E tests, mobile typecheck, 200 Jest tests; pictures looked at from 568×320 to 1280×720.
+- Not proven: real phones. Next: the same stage in the native app (it still has the old layout of cards).
+
 ## 2026-12-30 (#79 look of the native app, part 1: fonts, icons, pictures of every screen)
 - The owner's test: the app looks awful, guns and shot effects are missing, there is no lobby stage. Nobody had looked at the native screens before. `npm run preview:shots` in `mobile/` now renders the real ones in
   Chromium, beside the web app's pictures (ADR-0054).

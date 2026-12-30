@@ -443,6 +443,7 @@ const settings: LocalSettings = {
   showSkeleton: flag('skeleton'),
   leftHanded: flag('left'),
   motionRefused: false,
+  look: null,
 };
 
 const delegateParam = param('delegate', 'auto').toUpperCase();

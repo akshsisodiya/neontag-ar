@@ -34,7 +34,7 @@
 
 // Stamped by vite.config.ts (serviceWorkerVersion → client/src/ui/swBuild.ts) on every production build:
 // VERSION = hash of the build output; MODEL_VERSION = hash of the shipped /mediapipe/ + /models/ files;
-// PRECACHE = every built /assets/ JS, CSS, font (.woff2) and game sprite (.webp) file.
+// PRECACHE = every built /assets/ JS, CSS, font (.woff2) and game sprite (.webp) file, without the lobby pictures.
 const VERSION = 'dev';
 const MODEL_VERSION = 'dev';
 const PRECACHE = [];

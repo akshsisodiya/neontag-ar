@@ -16,16 +16,11 @@ This document is the contract between modules. Type-level contracts live in
 1. **Home** — enter a name (remembered), then **Create room**, **Join room** (4-character code), or
    **Practice** (solo, offline: every detected person becomes a training dummy). `/?room=ABCD` deep links
    pre-fill the join code.
-2. **Lobby** — shows the big room code (tap to copy), Share button (Web Share API / copy link), a QR code of
-   the join link, the player list (colour, name, host crown, ready tick, outfit swatch, team, connection, "Confirm by tap"),
-   **Scan my outfit** (calibration), **Ready** toggle, the **match length** up front (issue #53: the host picks
-   2 / 3 / 5 / 10 min — `SETTINGS_OPTIONS.durationSec`, default 5 — in one tap on a segmented picker, no Edit
-   needed, sent as the existing `settings` message; guests see the chosen length in large type, read-only), the
-   other host-only match settings behind **Edit** (place: Public place / Only players here (ADR-0044), mode FFA/Teams, kill limit, max health, respawn time; a
-   read-only chip summary otherwise), host-only **Start** (needs ≥ 2 connected players) and kick buttons. The
-   in-game HUD clock starts at the chosen length.
-   Tip text: *"Wear different coloured tops. Everyone should scan their outfit so the game can tell you
-   apart, and from other people in the room."*
+2. **Lobby** (ADR-0056, §7.6.1) — all players stand together on one stage, you in front; labels say name, ready, offline, "Confirm by tap", "Scan needed". Room code (tap to copy), QR code of
+   the join link, share, copy, invite sheet; **Scan outfit** (calibration), **Ready** toggle; the **match length** up front (issue #53: the host picks 2 / 3 / 5 / 10 min —
+   `SETTINGS_OPTIONS.durationSec`, default 5 — in one tap; on small phones in the settings sheet); all host-only match settings in a sheet (length, place: Public place / Only players
+   here (ADR-0044), mode FFA/Teams, kill limit, max health, respawn time, bonus targets), which guests read as rules; host-only **Start** (needs ≥ 2 connected players); a tap on a player
+   shows what the words mean, and lets the host remove them; a tap on yourself changes your character. The in-game HUD clock starts at the chosen length.
 3. **Outfit scan (calibration)** — selfie camera by default (toggle: back camera, "let a friend scan you").
    Live mirrored preview with a skeleton guide; status prompts (step back / come closer / hold still /
    only one person please); progress ring; result swatch; **Save** uploads the signature (`signature` msg).
@@ -367,6 +362,8 @@ comparison and the evaluation use `shared/motionMatch.ts`.
   twice. Skipped, not queued, for a client that does not keep up. Batches exist only until the next `motions`: never stored or logged.
 - `ready {ready, motion?}`: in the lobby `motion` tells whether the phone's sensors deliver; may be repeated with the same `ready`, also by the host. Outside the lobby a
   `ready` with `motion` is ignored without an error (it can cross the Start).
+- `name {name, look?}` (any phase): the new name (sanitised, unique; empty keeps the old one) and the lobby character, a whole number from 0 to `LOOK_COUNT` - 1, else `BAD_REQUEST`.
+  `PlayerState.look`: the first character nobody in the room has, given on joining; absent = a server from before ADR-0056 (it ignores the field in `name`).
 - `PlayerState.motion`: `'ok' | 'none'`, kept between matches. During a public match the batches decide: `'ok'` after 3, `'none'` after 5 s of silence.
 
 ---
@@ -737,28 +734,30 @@ sheet is open, one guard history entry keeps back inside the app (`ui/historyGua
 sheet, else calls the screen's optional `Screen.onBack()`: lobby / results → "Leave the room?" sheet (results go
 to the lobby when it is open again); game → close confirm / menu, else "Leave the match?" (practice exits);
 calibrate → back to where it came from. On Home with nothing open, back leaves the app as usual.
-Lobby match length (issue #53, `LobbyScreen`): a `lobby-length` card shows the length up front. Host: a segmented
-picker (`lobby-length-picker`, one option per `SETTINGS_OPTIONS.durationSec`, `durationLabel` text) that sends
-`{t:'settings', settings:{durationSec}}` on one tap, disabled while offline. Host taps on any lobby setting show at
-once, rule note included (`withPendingSettings` in `ui/format.ts`): an older snapshot does not flip a newer tap back,
-a snapshot carrying the tapped value confirms it, and after 2.5 s without one (refused / ignored) the room's value is
-shown again; a tap that cannot be sent (offline) is not shown. Arrow keys move the selection and focus with it.
-Guests: the value in large type (`lobby-length-value`, a polite live region) + "Set by the host". The length is not
-repeated in the Edit panel or in the settings chips (`settingsSummary` omits it); the rule note ("… or best after
-N min") still names it. No protocol change; the HUD clock shows `durationSec` during the countdown and counts down
-from `phaseEndsAt` once playing.
-Bonus targets in the lobby (ADR-0034): a "Bonus targets On / Off" picker in the host's Edit panel
-(`lobby-setting-bonuses`, sends `{bonuses}`); the chips say "Bonus targets" / "No bonuses" and, with bonuses, the
-limit as points ("1000 points"); the rule note (`matchRule`) says "First to N points (100 per kill, 25 per bonus) or
-best after T", and discloses the catch-up ("… trailing players find them slightly more often"). Players whose app
-speaks protocol 1 get the tag "Update app · no bonuses" while bonuses are on (`isLegacyClient`). Ready, Start and
-Home's Join call `ctx.motion.request()` first thing in the tap when the browser needs a gesture (iOS), so the
-targets can be world-locked; denied / never asked → screen mode.
-Place (ADR-0044): `lobby-setting-place` in the Edit panel, first chip of the summary, one line on what it means (`placeRule`). In a public place the outfit card says what the
+### 7.6.1 Lobby (ADR-0056, `ui/screens/LobbyScreen.ts`, `ui/lobby/`)
+- `squad.ts` (no DOM, also native): `layoutStage(players, area, measure)` → figures (ground point, picture height, head top, mirrored, depth, ring), labels, scan mark, free places, team
+  zones, QR card. `area` = screen size, free edges between notches and bars, and the gap in the bottom bar where the front player may stand. Compact form below `SMALL_STAGE_WIDTH`
+  (700 px between the edges). 1–4 players: arc, QR card beside; 5–8: wedge. Labels never overlap and stay in the area (tested with random rooms at eight screen sizes).
+- `looks.ts` (no DOM): `lookOf(player, index)`, `figureFor(look, scanned, pose, swatch)` → picture names, colour of the top (`topColor`, dark colours lifted), head height. Unscanned: the
+  grey figure. Ready (not the host, not offline): `ready` pictures. `lobbyView.ts` (no DOM): `stagePlayers(room)`, `describePlayer` (accessible name), `playerFacts`, `mainButton`,
+  `scanButton`, `motionButton`, `settingsLine`, `settingsFacts`. `stage.ts`, `figure.ts`: these numbers as DOM; `pictures.ts`: URLs of `client/src/assets/lobby/*.webp`.
+- Pictures: 640×800 (figures), 2552×1179 (arena), made by `assets/blender/lobby/`; not in the service worker's precache, cached when first shown.
+- DOM order = join order; one button per player. Movement (gliding, dropping in, a hop on Ready) only without `prefers-reduced-motion`.
+Match length (issue #53): `lobby-length-picker` for the host at full size sends `{t:'settings', settings:{durationSec}}` on one tap, disabled while offline; in the compact form and for
+everybody in the settings sheet too. Host taps on any lobby setting show at once, rule note included (`withPendingSettings` in `ui/format.ts`): an older snapshot does not flip a newer tap
+back, a snapshot carrying the tapped value confirms it, and after 2.5 s without one (refused / ignored) the room's value is shown again; a tap that cannot be sent (offline) is not shown.
+Arrow keys move the selection and focus with it. Guests: the length is in the line under "Rules"; `lobby-length-value` is a polite live region for screen readers. The HUD clock shows
+`durationSec` during the countdown and counts down from `phaseEndsAt` once playing.
+Bonus targets in the lobby (ADR-0034): `lobby-setting-bonuses` in the settings sheet (sends `{bonuses}`); the rule note (`matchRule`) says "First to N points (100 per kill, 25 per bonus)
+or best after T", and discloses the catch-up ("… trailing players find them slightly more often"). Players whose app speaks protocol 1 get the words "Update app" while bonuses are on
+(`isLegacyClient`).
+Motion access: where the phone would ask (iOS) and nothing was decided yet, the first Ready or Start opens a sheet that says why (`motionQuestion`); "Allow and …" calls
+`ctx.motion.request()` first thing in the tap, "Not now" is remembered like a refusal. Without it the others confirm by tap and bonus targets use screen mode. Home's Join asks too.
+Place (ADR-0044): `lobby-setting-place` in the settings sheet, one line on what it means (`placeRule`). In a public place the bottom bar has a "Motion" button; its sheet says what the
 phone shares and why (`MOTION_WHY`, `ui/motionConsent.ts`) with an "Allow" button where the phone would ask. The sensors are asked for at Join, Ready, Start and "Allow"
 (first thing in the tap). `LocalSettings.motionRefused` remembers a refusal; then only "Allow" and Practice ask. Where no tap is needed the lobby starts the sensors,
 keeps looking whether they deliver (a phone at rest may send nothing) and reports it (`ready` with `motion`).
-`motionRefused(ctx)` rules: after a refusal nothing is shared, also when events flow (`MovementLink`); with `askedByGame` everything but a yes is a refusal. Rows of players without movement say "Confirm by tap" (`confirmedByTapOnly`: after Ready, for the host after 4 s, after a match or for
+`motionRefused(ctx)` rules: after a refusal nothing is shared, also when events flow (`MovementLink`); with `askedByGame` everything but a yes is a refusal. Labels of players without movement say "Confirm by tap" (`confirmedByTapOnly`: after Ready, for the host after 4 s, after a match or for
 older apps).
 `AppContext.clock` (`ar/clockSync.ts`, fed with every `pong` by `net/serverClock.ts`) turns `performance.now()` times into server time; extra pings (`Connection.ping()`, never connects) after connecting and after the page was hidden.
 Results with bonuses (`results.bonuses`): a SCORE column after the name (score, "◆n" claims in small sand under it);
@@ -989,10 +988,7 @@ tabular numbers; line icons (1.5 px stroke, round caps). Fonts bundled from `@fo
 ### 7.7 Landscape only (ADR-0033, `ui/orientation.ts`)
 The whole app (Home, Lobby, Results, game) is laid out for a phone held sideways, except the outfit scan, which also
 works upright (ADR-0038); landscape is the main
-layout (`@media (orientation: landscape)`: two-column Home / Lobby (≥ 640 px wide: invite, outfit, settings, tips |
-match length, players — the length card in view without scrolling; one column: landscape phones (< 640 px) put the
-length card first, compact in one row, above the invite so it is tapped without scrolling, then the players;
-portrait desktop windows: match length and players right after the invite) / Results, sheets ≤ 640 px wide; ≤ 500 px tall: compact
+layout (`@media (orientation: landscape)`: two-column Home and Results, the lobby stage on one screen without scrolling (§7.6.1), sheets ≤ 640 px wide; ≤ 500 px tall: compact
 headers, buttons, banners, toasts, sheet actions kept at the bottom of the panel, a two-column in-game menu, the scan
 panel in the bottom-left corner (Graphite, ADR-0035; it was bottom-right) — narrower below 720 px wide, clear of the framing guide; the canvas "ELIMINATED"
 title sized by min(10 % of the width, 12 % of the height)). Portrait rules remain for desktop windows. Checked at 568×320, 667×375, 740×360, 844×390.
@@ -1052,6 +1048,8 @@ title sized by min(10 % of the width, 12 % of the height)). Portrait rules remai
   again), results show SCORE and the claims, then the host turns bonuses off and none appears); the other practice specs switch bonus targets off. All flows run in landscape phone viewports
   (844×390) with landscape camera fixtures (1280×720: `solo_landscape`, `solo_red_landscape`, `duo_landscape`,
   `empty_room`).
+- Lobby stage (`lobby.spec.ts`, ADR-0056): a room of eight (one browser, seven sockets) at 844×390 and 568×320: right pictures and words, everything on the screen, 44 px targets, no button over
+  another, characters, teams, a player's sheet and kick, invite sheet, the motion question before Start.
 - Public place (`public-place.spec.ts`, ADR-0044): nothing on an unnamed person, "Bob?" confirmed by a held FIRE without a shot, then a hit; movement sent and received; a change to private
   between matches; motion refused: remembered, marked in the lobby, still playable; ✕ and a shot at a stranger. Specs that need names at once choose "Only players here" (`setPlace`).
   No E2E test gets a name by movement: the filmed people do not move with the simulated phones (unit tests: `IdentityResolver.public.test.ts`, `movement.test.ts`).

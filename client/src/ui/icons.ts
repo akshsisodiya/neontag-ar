@@ -42,6 +42,8 @@ export const ICONS = {
   phone: ['M8.5 3h7A1.5 1.5 0 0 1 17 4.5v15a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 7 19.5v-15A1.5 1.5 0 0 1 8.5 3z', 'M11 6h2'],
   timer: [circle(12, 13.5, 7), 'M12 10v3.5l2.2 1.8', 'M10 3.5h4', 'M18 7l1.3-1.3'],
   arrow: ['M5 12h14', 'M13 6l6 6-6 6'],
+  chevron: ['M9.5 6l6 6-6 6'],
+  offline: ['M4 4l16 16', 'M8.3 15.7a5.3 5.3 0 0 1 6.4-.8', 'M4.8 12.2a10 10 0 0 1 4.7-2.7', 'M13 9.1a10 10 0 0 1 6.2 3.1', 'M12 19.2h.01'],
 } as const;
 
 export type IconName = keyof typeof ICONS;
