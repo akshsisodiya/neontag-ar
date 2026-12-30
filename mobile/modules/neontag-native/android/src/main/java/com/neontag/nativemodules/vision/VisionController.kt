@@ -54,6 +54,11 @@ class VisionController private constructor(private val appContext: Context) : Po
 
   // ---- camera ----
 
+  /** Not at once: the first screen comes first. */
+  fun prepareCamera() {
+    main.postDelayed({ camera.prepare() }, PREPARE_AFTER_MS)
+  }
+
   fun startCamera(facing: String, done: (Result<CameraInfo>) -> Unit) {
     main.post { camera.start(facing, done) }
   }
@@ -218,6 +223,8 @@ class VisionController private constructor(private val appContext: Context) : Po
 
   companion object {
     private const val TAG = "NeonTagVision"
+
+    private const val PREPARE_AFTER_MS = 2000L
 
     @Volatile private var instance: VisionController? = null
 

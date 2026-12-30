@@ -40,14 +40,14 @@ import type { CanvasFactory } from './canvas';
 import { get2d } from './canvas';
 import type { ColorEntry } from './color';
 import { ColorTable } from './color';
-import { CrosshairRenderer } from './crosshair';
+import { CAPTION_BOTTOM, CrosshairRenderer } from './crosshair';
 import { BonusRenderer, PEARL } from './bonus';
 import { ACCENT, DANGER, PANEL_BG, PANEL_LINE, TEXT, TEXT_2, UNDERLAY, WARN } from './palette';
 import { DroneRenderer } from './drone';
 import { clamp, clamp01, easeInQuad, easeOutBack, easeOutCubic, easeOutQuad, lerp, smoothstep } from './easing';
 import type { GfxStore } from './gfx';
 import { GunView } from './gun';
-import { declutterPlates, NameplateRenderer, PlateState } from './nameplate';
+import { clearPointer, declutterPlates, NameplateRenderer, PlateState } from './nameplate';
 import type { PlateBox } from './nameplate';
 import { drawParticles, MAX_PARTICLES, ParticleSystem, PK_EMBER, PK_PIXEL, PK_SMOKE, PK_SPARK } from './particles';
 import { createShellFit, fitShell, SHELL_HIT_MS, ShieldShell, type ShellFit } from './shield';
@@ -585,6 +585,7 @@ export class FxEngine implements FxEngineApi {
     if (scoped) this.drawTracers(ctx, now);
     this.drawNameplates(ctx, targets, now, dt); // over the effects: names must stay readable
     if (hud.pointers && hud.pointers.length > 0) {
+      for (let i = 0; i < hud.pointers.length; i++) if (hud.pointers[i].active) clearPointer(hud.pointers[i], 18, this.panels, this.w);
       this.drones.drawPointers(ctx, hud.pointers, now, dpr, this.shake.x * dpr, this.shake.y * dpr);
       for (let i = 0; i < hud.pointers.length; i++) {
         const p = hud.pointers[i];
@@ -599,7 +600,7 @@ export class FxEngine implements FxEngineApi {
     else this.screen.drawScope(ctx, 1, accent, now);
     if (hud.bonus) this.bonus.drawTag(ctx, hud.bonus, dpr, this.shake.x * dpr, this.shake.y * dpr, scoped);
     const reloadP = hud.reloading;
-    this.crosshair.draw(ctx, this.w / 2, this.h / 2, hud.crosshair, aimedLabel, now, reloadP, accent, hud.dead ? 0.25 : 1);
+    this.crosshair.draw(ctx, this.w / 2, this.h / 2, hud.crosshair, aimedLabel, now, reloadP, accent, hud.dead ? 0.25 : 1, this.gun.room(CAPTION_BOTTOM), hud.leftHanded === true);
     // Over the caption under the crosshair, which lies between the muzzle and the target.
     if (!scoped) this.drawTracers(ctx, now);
     if (!scoped && hud.showWeapon) {
@@ -1889,7 +1890,13 @@ export class FxEngine implements FxEngineApi {
       const half = tf.caption ? Math.max(w, tf.caption.w * scale) / 2 : w / 2;
       const x = clamp(p.x + lerp(tf.dx0, tf.dx, ek), half + 2, Math.max(half + 2, this.w - half - 2));
       // The kill stamp sits below the body, but never under the HUD at the bottom edge.
-      const y = tf.stamp ? Math.min(p.y, this.h - 76) : p.y - rise - (tf.capBelow ? 0 : tf.lift);
+      let y = tf.stamp ? Math.min(p.y, this.h - 76) : p.y - rise - (tf.capBelow ? 0 : tf.lift);
+      // A number that rises stops below the target's name and health.
+      const plate = tf.stamp || tf.capBelow ? undefined : this.tracks.get(tf.at.trackId)?.plate.box;
+      if (plate && plate.active && Math.abs(x - plate.cx) < half + plate.w / 2) {
+        const under = plate.bottom + plate.dy + h / 2;
+        if (p.y > under) y = Math.max(y, under);
+      }
       ctx.globalAlpha = clamp01(alpha * vis);
       if (tf.stamp) {
         // Small dark panel with a hairline border and a coral underline behind the kill stamp.

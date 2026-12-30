@@ -72,7 +72,7 @@ export const lift = (finger: number, how: 'onTouchEnd' | 'onTouchCancel' = 'onTo
 };
 
 
-export const held = (): boolean => String((StyleSheet.flatten(part('hud-fire').props.style as ViewStyle) as ViewStyle).backgroundColor).includes('0.32');
+export const held = (): boolean => String((StyleSheet.flatten(part('hud-fire').props.style as ViewStyle) as ViewStyle).backgroundColor).includes('54, 77, 76');
 export const startApp = async (): Promise<void> => {
   // As on a phone where the player looks at Home for a moment.
   preloadMatchGraphics();

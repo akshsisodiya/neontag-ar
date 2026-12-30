@@ -36,6 +36,7 @@ export class MatchSession {
   constructor(services: Services, readonly hud: HudStore, options: Pick<MatchOptions, 'mode' | 'reducedMotion'>) {
     const { store, conn, clock, camera, vision, motion, sfx, haptics, settings } = services;
     this.online = options.mode === 'online';
+    this.fx.weapon = false;
     this.engine = new MatchEngine(
       {
         store,
@@ -87,6 +88,11 @@ export class MatchSession {
   /** What the HUD covers at the top of the screen. */
   setPanels(panels: readonly PanelRect[]): void {
     this.fx.setPanels(panels);
+  }
+
+  /** The HUD is there: until then no gun is drawn beside the message. */
+  showWeapon(): void {
+    this.fx.weapon = true;
   }
 
   fire(down: boolean): void {

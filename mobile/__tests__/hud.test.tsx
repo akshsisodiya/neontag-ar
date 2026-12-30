@@ -7,7 +7,7 @@ jest.mock('../modules/neontag-native/src', () => jest.requireActual('./helpers/n
 
 import { HudStore, useHud } from '../src/app/hudStore';
 import type { HudView } from '../src/logic';
-import { edgePlaces, hudLayout, type ControlId, type HudLayout, type Rect } from '../src/screens/match/layout';
+import { edgePlaces, hudLayout, topPanels, type ControlId, type HudLayout, type Rect } from '../src/screens/match/layout';
 import { ActionButtons, Banner, Clock, FireButton, Notices, Status, WeaponPanel } from '../src/screens/match/parts';
 import { TouchPad } from '../src/screens/match/TouchPad';
 
@@ -73,6 +73,17 @@ describe.each(SCREENS)('on %i x %i', (w, h, safe) => {
     }
     for (const side of [at.filter((p) => p.x === 0), at.filter((p) => p.x > 0)]) expect(side.reduce((sum, p) => sum + p.h, 0)).toBeLessThanOrEqual(200);
   });
+});
+
+it('tells the drawing about everything at the top', () => {
+  const l = hudLayout(844, 390, NONE, false);
+  const covers = (rects: Rect[], r: Rect): boolean => rects.some((p) => p.x <= r.x && p.y <= r.y && p.x + p.w >= r.x + r.w && p.y + p.h >= r.y + r.h);
+  const practice = topPanels(l, false, false, false, false);
+  for (const r of [l.practice, l.controls.exit, l.controls.menu]) expect(covers(practice, r)).toBe(true);
+  const match = topPanels(l, true, true, true, true);
+  for (const r of [l.status, l.ping, l.controls.menu]) expect(covers(match, r)).toBe(true);
+  // Clock, teams and "RECONNECTING…" hang below each other.
+  expect(match.slice(2).map((r) => r.y - l.clock.y)).toEqual([0, 38, 72]);
 });
 
 describe('TouchPad', () => {

@@ -17,7 +17,7 @@ import {
   type TextProps,
   type ViewStyle,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApp } from '../app/AppContext';
 import type { Dialog, Toast } from '../app/controller';
 import type { ConnectionStatus } from '../logic';
@@ -275,12 +275,16 @@ interface PageProps {
   testID?: string;
 }
 
+const PAGE_EDGES = ['top', 'left', 'right'] as const;
+
 /** Header + scrolling content inside the safe area. The keyboard never covers a focused field. */
 export function Page({ title, brand = false, back, tag, end, children, testID }: PageProps) {
+  // The content scrolls out at the edge of the screen, not above an empty strip.
+  const { bottom } = useSafeAreaInsets();
   return (
     <View style={styles.page}>
       <Backdrop />
-      <SafeAreaView style={styles.fill} testID={testID}>
+      <SafeAreaView edges={PAGE_EDGES} style={styles.fill} testID={testID}>
         <KeyboardAvoidingView behavior="padding" style={styles.fill}>
           <View style={styles.header}>
             {back ? <IconButton icon={back.exit ? 'exit' : 'back'} label={back.label} onPress={back.onPress} testID="back" /> : null}
@@ -294,7 +298,7 @@ export function Page({ title, brand = false, back, tag, end, children, testID }:
             {end}
           </View>
           <Appear way="up" style={styles.fill}>
-            <ScrollView style={styles.fill} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+            <ScrollView style={styles.fill} contentContainerStyle={[styles.content, { paddingBottom: 16 + bottom }]} keyboardShouldPersistTaps="handled">
               {children}
             </ScrollView>
           </Appear>
@@ -377,7 +381,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', gap: 10 },
   page: { flex: 1, backgroundColor: color.bg },
   header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 8, minHeight: TARGET + 16, width: '100%', maxWidth: PAGE_MAX_W, alignSelf: 'center' },
-  content: { flexGrow: 1, paddingHorizontal: 16, paddingBottom: 16, width: '100%', maxWidth: PAGE_MAX_W, alignSelf: 'center' },
+  content: { flexGrow: 1, paddingHorizontal: 16, width: '100%', maxWidth: PAGE_MAX_W, alignSelf: 'center' },
   gridX: { position: 'absolute', top: 0, bottom: 0, width: 1, backgroundColor: color.grid },
   gridY: { position: 'absolute', left: 0, right: 0, height: 1, backgroundColor: color.grid },
   kicker: { flexDirection: 'row', alignItems: 'center', gap: 8 },

@@ -64,13 +64,25 @@ class CameraStatusTest {
   }
 
   @Test
-  fun aCameraThatNeverStartsIsGivenUp() {
+  fun aCameraThatNeverStartsIsOpenedAgainOnceThenGivenUp() {
     start("a")
+    assertEquals(Action.NONE, ticks(CameraStatus.START_TICKS - 1))
+    assertEquals(Action.REBIND, ticks(1))
+    assertEquals(State.STARTING, status.state)
     assertEquals(Action.NONE, ticks(CameraStatus.START_TICKS - 1))
     assertEquals(Action.RELEASE, ticks(1))
     start("b")
     assertEquals(Action.RELEASE, ticks(CameraStatus.TROUBLE_TICKS, trouble = inUse))
     assertEquals(listOf("a unknown", "b in_use"), answers)
+  }
+
+  @Test
+  fun aSlowStartIsAnsweredAfterTheSecondOpening() {
+    start()
+    assertEquals(Action.REBIND, ticks(CameraStatus.START_TICKS))
+    status.frames(info)
+    assertEquals(listOf("a 1280x720"), answers)
+    assertEquals(emptyList<String>(), events)
   }
 
   @Test

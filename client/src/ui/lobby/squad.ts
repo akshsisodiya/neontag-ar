@@ -283,9 +283,9 @@ function placeGroup(players: readonly StagePlayer[], a: Free): { places: Place[]
 
 /**
  * How much room a label takes: 0 = as wide as it likes; 1 = "Confirm by tap" on a line of its own; 2 = narrow lines; 3 = narrow lines with
- * short words.
+ * short words; 4 = as 3, and "No scan" is left to the mark on the blank head.
  */
-type Form = 0 | 1 | 2 | 3;
+type Form = 0 | 1 | 2 | 3 | 4;
 
 interface Draft extends Place {
   figure: Figure;
@@ -400,15 +400,17 @@ function layoutLabels(places: readonly Place[], o: { small: boolean; beside: boo
       return { ...s, figure, size, headY, scanMark: null, scanMarkX: 0, cap: 0, form: 0, lines: [], name: p.name, nameMax: Infinity, width: 0, height: 0, labelX: s.x, labelY: headY };
     });
 
+  // One state has one wording: as soon as one label needs the short one, all have it.
+  let shortScan = false;
   const write = (d: Draft): void => {
     const { p, form } = d;
     const word = (kind: Exclude<WordKind, 'team'>): Word => {
       const { text, short, icon } = WORDS[kind];
-      return { kind, text: form === 3 && short ? short : text, icon: kind === 'tap' && (small || form === 3) ? null : icon };
+      return { kind, text: (form >= 3 || (kind === 'scan' && shortScan)) && short ? short : text, icon: kind === 'tap' && (small || form >= 3) ? null : icon };
     };
     const needsScan = !p.scanned && !p.offline;
     const state = p.offline ? word('offline') : p.host ? null : p.ready ? word('ready') : p.scanned ? word('notReady') : null;
-    const scan = needsScan && d.scanMark === 'icon' ? word('scan') : null;
+    const scan = needsScan && d.scanMark === 'icon' && form < 4 ? word('scan') : null;
     const tap = p.tap && !p.me ? word('tap') : null;
     const old = p.old ? word('old') : null;
     const team: Word | null = p.team !== null && o.beside ? { kind: 'team', text: TEAM_NAMES[p.team], icon: null } : null;
@@ -490,9 +492,10 @@ function layoutLabels(places: readonly Place[], o: { small: boolean; beside: boo
     { slack: 1.5, form: 1, name: 64 },
     { slack: 1.5, form: 2, name: 64 },
     { slack: 2.2, form: 2, name: 56 },
-    { slack: 2.2, form: 3, name: NAME_MIN },
-    { slack: 4, form: 3, name: NAME_MIN },
-    { slack: 99, form: 3, name: NAME_MIN },
+    { slack: 2.2, form: 4, name: 56 },
+    { slack: 2.2, form: 4, name: NAME_MIN },
+    { slack: 4, form: 4, name: NAME_MIN },
+    { slack: 99, form: 4, name: NAME_MIN },
   ];
   for (const step of steps) {
     let found = spread(row, o.lo, o.hi, step.slack);
@@ -501,6 +504,10 @@ function layoutLabels(places: readonly Place[], o: { small: boolean; beside: boo
         const was = d.width;
         if (d.form < step.form) {
           d.form = (d.form + 1) as Form;
+          if (d.form === 3 && !shortScan && row.some((q) => q.scanMark === 'icon')) {
+            shortScan = true;
+            for (const q of row) write(q);
+          }
           write(d);
           if (d.width < was - 0.5) return true;
         }

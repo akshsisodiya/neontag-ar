@@ -19,6 +19,17 @@ final class StartDeadlineTests: XCTestCase {
     XCTAssertNil(deadline.enterForeground())
   }
 
+  func testALateStartIsRepeatedOnce() throws {
+    var deadline = StartDeadline()
+    let first = try XCTUnwrap(deadline.begin())
+    let second = try XCTUnwrap(deadline.again())
+    XCTAssertFalse(deadline.isLate(first))
+    XCTAssertTrue(deadline.isLate(second))
+    XCTAssertNil(deadline.again())
+    _ = deadline.begin()
+    XCTAssertNotNil(deadline.again())
+  }
+
   func testTheBackgroundDoesNotCount() throws {
     var deadline = StartDeadline()
     let before = try XCTUnwrap(deadline.begin())

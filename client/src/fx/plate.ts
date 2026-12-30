@@ -124,9 +124,10 @@ function panelAt(panels: readonly PanelRect[], cx: number, bottom: number, w: nu
 /**
  * Keeps a plate out from under the HUD (the match clock hangs where the heads of close targets are). It moves beside the head, so that the
  * face stays free; when the head itself is behind the panel or above the picture, it goes straight below the panel. `out.side` holds the
- * last answer: the plate stays on its side, and returns only when there is clearly room.
+ * last answer: the plate stays on its side, and returns only when there is clearly room. `halfW`: from the middle of the head to what the
+ * plate must not cover beside it (a drone's rotors reach far beyond its core).
  */
-export function clearOfPanels(out: ClearPlace, cx: number, bottom: number, w: number, h: number, headX: number, headY: number, headR: number, panels: readonly PanelRect[], screenW: number): void {
+export function clearOfPanels(out: ClearPlace, cx: number, bottom: number, w: number, h: number, headX: number, headY: number, headR: number, halfW: number, panels: readonly PanelRect[], screenW: number): void {
   const last = out.side;
   out.cx = cx;
   out.bottom = bottom;
@@ -141,7 +142,7 @@ export function clearOfPanels(out: ClearPlace, cx: number, bottom: number, w: nu
       const first = last === 1 ? 1 : -1;
       for (let k = 0; k < 2 && out.side === 2; k++) {
         const side = k === 0 ? first : first === 1 ? -1 : 1;
-        const x = headX + side * (headR * 1.15 + 8 + w / 2);
+        const x = headX + side * (halfW + 8 + w / 2);
         if (x - w / 2 < 4 || x + w / 2 > screenW - 4) continue;
         let y = Math.max(below, headY + h / 2);
         // Another panel there: below that one, as long as it is still beside the head.
@@ -154,9 +155,29 @@ export function clearOfPanels(out: ClearPlace, cx: number, bottom: number, w: nu
       }
     }
   }
+  if (out.side === 2) {
+    // Panels hang below each other ("RECONNECTING…" under the clock): below all of them.
+    for (let i = 0; i < panels.length; i++) {
+      const p = panelAt(panels, out.cx, out.bottom, w, h, 0);
+      if (!p) break;
+      out.bottom = p.y + p.h + PANEL_GAP + h;
+    }
+  }
   for (let i = 0; i < panels.length; i++) {
     const p = panels[i];
     if (out.cx + w / 2 > p.x && out.cx - w / 2 < p.x + p.w && out.bottom - h >= p.y + p.h) out.floor = Math.max(out.floor, p.y + p.h + PANEL_GAP + h);
+  }
+}
+
+/** Moves the arrow at `p` (`r` = half its size) out from under the HUD: down, or towards the middle of the screen, whichever is nearer. */
+export function clearPointer(p: { x: number; y: number }, r: number, panels: readonly PanelRect[], screenW: number): void {
+  for (let i = 0; i < panels.length; i++) {
+    const q = panels[i];
+    if (p.x + r <= q.x || p.x - r >= q.x + q.w || p.y + r <= q.y || p.y - r >= q.y + q.h) continue;
+    const down = q.y + q.h + r - p.y;
+    const aside = q.x + q.w / 2 < screenW / 2 ? q.x + q.w + r - p.x : q.x - r - p.x;
+    if (down <= Math.abs(aside)) p.y += down;
+    else p.x += aside;
   }
 }
 

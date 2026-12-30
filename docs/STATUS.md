@@ -69,8 +69,8 @@ handoff's docs.
     muzzle flash, impacts, particles, shields, drones, crystal and shake: the web's `FxEngine` runs in the app on Skia (ADR-0055); its calls were counted in the web build, its speed on a phone is open.
   - Lobby stage: built (ADR-0057), with every host setting, characters, QR code, sheets and the last results. All looked at as pictures from the preview; the stage, teams, settings, player and character sheets also on a slow Android emulator.
   - Review of all pictures (2026-12-30, ADR-0058): the HUD waits for the gun, bolts can be seen, names are not behind the clock (web too), the lobby opens with its picture, less memory.
-  - **Shooting in a match is proven only in the preview's pictures** (a browser with the app's own code), not on Android: the emulator is too slow for person detection, and no muzzle flash or bolt was ever caught there.
-    Say so to the owner and ask for a screen recording of the first match.
+  - **Shooting on Android was seen on the emulator only with help** (2026-12-30): gun, drones, hits and a drone breaking apart as built; muzzle flash and bolts with the clock of the effects slowed by a test patch; a whole
+    match with a fixed body pose instead of person detection. Details: `docs/design/native-app.md` → what was checked. Speed, person detection, sound and vibration are open: ask the owner for a screen recording of the first match.
   - **Not proven:** this version has not run on a phone (an earlier test build has, on the owner's Android phone). **Owner:** go through the short list in `docs/phone-test.md` with two phones, write the answers into #80.
 - **#100 new name Light Ops: built (2026-12-29), waits for the owner's approval.** Every text players see, the app ID `com.lightops.app` on both
   platforms, and `lightops-<version>.apk`. Internal names stay (ADR-0045). For Android it is a new app: the next release tells people with v1.0.1 to

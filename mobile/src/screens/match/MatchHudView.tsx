@@ -1,6 +1,6 @@
 // All parts of the HUD in their places, and the one view that takes the fingers (TouchPad).
 
-import { memo, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { NeonTagEdges } from '../../../modules/neontag-native/src';
 import type { MatchSession } from '../../app/matchSession';
@@ -33,6 +33,9 @@ export const MatchHudView = memo(function MatchHudView({ session, w, h, insets, 
   const { hud } = session;
   const { top, bottom, left, right } = insets;
   const layout = useMemo(() => hudLayout(w, h, { top, bottom, left, right }, leftHanded), [w, h, top, bottom, left, right, leftHanded]);
+  const [shown, setShown] = useState(false);
+  const playable = useRef(false);
+  playable.current = shown;
   const pad = useMemo(
     () =>
       new TouchPad({
@@ -44,6 +47,7 @@ export const MatchHudView = memo(function MatchHudView({ session, w, h, insets, 
         },
         shown: (id) => {
           const { motion, view } = hud.state;
+          if (!playable.current && id !== 'menu' && id !== 'exit') return false;
           if (id === 'motion') return motion.chip !== null && !motion.chipMuted;
           if (id === 'exit') return onExit !== undefined;
           return id !== 'dismiss' || (view !== null && askedName(view) !== '');
@@ -83,23 +87,33 @@ export const MatchHudView = memo(function MatchHudView({ session, w, h, insets, 
   const match = useHud(hud, (s) => s.view !== null && s.view.practice === null);
   const timer = useHud(hud, (s) => s.view !== null && s.view.timerMs !== null);
   const teams = useHud(hud, (s) => (s.view?.teamPoints ?? s.view?.teamScores ?? null) !== null);
-  useEffect(() => session.setPanels(topPanels(layout, match, timer, teams)), [session, layout, match, timer, teams]);
+  const lost = useHud(hud, (s) => s.view?.connectionLost === true);
+  useEffect(() => session.setPanels(topPanels(layout, match, timer, teams, lost)), [session, layout, match, timer, teams, lost]);
 
   // Starting takes a while on slow phones: a message instead of an empty health bar and a FIRE button without a gun. Once shown, the HUD
   // stays.
   const known = useHud(hud, (s) => s.view !== null);
   const pictures = useSyncExternalStore(onGraphicsStatus, firstPicturesReady);
   const [late, setLate] = useState(false);
-  const [shown, setShown] = useState(false);
   useEffect(() => {
     const timer = setTimeout(() => setLate(true), PICTURES_WAIT_MS);
     return () => clearTimeout(timer);
   }, []);
   if (known && (pictures || late) && !shown) setShown(true);
+  useEffect(() => {
+    if (shown) session.showWeapon();
+  }, [session, shown]);
+  const leave = (
+    <>
+      <MenuButton hud={hud} rect={controls.menu} onActivate={onMenu} />
+      {onExit ? <ExitButton hud={hud} rect={controls.exit} onActivate={onExit} /> : null}
+    </>
+  );
   if (!shown) {
     return (
-      <View style={StyleSheet.absoluteFill} pointerEvents="none">
+      <View style={StyleSheet.absoluteFill} pointerEvents="box-only" collapsable={false} onTouchStart={pad.start} onTouchEnd={pad.end} onTouchCancel={pad.end} testID="hud-waiting">
         <Waiting title="Getting ready…" />
+        {leave}
       </View>
     );
   }
@@ -107,8 +121,7 @@ export const MatchHudView = memo(function MatchHudView({ session, w, h, insets, 
     <View style={StyleSheet.absoluteFill} pointerEvents="box-only" collapsable={false} onTouchStart={pad.start} onTouchEnd={pad.end} onTouchCancel={pad.end} testID="hud">
       <Status hud={hud} rect={layout.status} practice={layout.practice} />
       <Clock hud={hud} rect={layout.clock} />
-      <MenuButton hud={hud} rect={controls.menu} onActivate={onMenu} />
-      {onExit ? <ExitButton hud={hud} rect={controls.exit} onActivate={onExit} /> : null}
+      {leave}
       <MotionChip hud={hud} rect={controls.motion} onActivate={() => session.press('motion')} />
       <Notices hud={hud} rect={layout.notices} end={leftHanded} />
       <Ping hud={hud} rect={layout.ping} />

@@ -67,6 +67,19 @@ const DEFAULT_POSE = { dipX: 0.06, dipY: 0.34, rot: -0.42 };
 const DEFAULT_MUZZLE = [0.17, 0.35] as const;
 const DEFAULT_GRIP = [0.45, 0.82] as const;
 
+/**
+ * How near the guns come to the vertical centre line, read from their pictures at rest: [from this far below the centre on, distance], as
+ * fractions of the reference size, top first. A new picture of a gun needs new numbers (at the caption's height, 0.15 to 0.4).
+ */
+const REACH: Record<AnyWeaponId, ReadonlyArray<readonly [number, number]>> = {
+  blaster: [[0.29, 0.185], [0.31, 0.147]],
+  rifle: [[0.17, 0.27], [0.27, 0.08]],
+  rail: [[0.21, 0.17], [0.25, 0.016]],
+  nova: [[0.23, 0.19], [0.29, 0.076], [0.33, 0.041]],
+};
+/** Idle sway, and a little air. */
+const REACH_GAP = 5;
+
 interface RecoilProfile {
   /** Peak backwards kick as a fraction of the gun reference size. */
   kick: number;
@@ -613,6 +626,14 @@ export class GunView {
       ctx.drawImage(l.lit.image, l.lit.x, l.lit.y, l.lit.w, l.lit.h);
     }
     ctx.globalAlpha = 1;
+  }
+
+  /** Free px beside the centre line, above `below` px under the centre: there the gun at rest covers nothing. */
+  room(below: number): number {
+    let free = Infinity;
+    if (!this.visible) return free;
+    for (const [top, left] of REACH[this.shown]) if (below + REACH_GAP > top * this.ref) free = left * this.ref - REACH_GAP;
+    return free;
   }
 
   get isVisible(): boolean {

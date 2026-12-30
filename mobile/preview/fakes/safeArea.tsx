@@ -2,6 +2,7 @@
 
 import type { ReactNode } from 'react';
 import { View, type ViewProps } from 'react-native';
+import type { SafeAreaViewProps } from 'react-native-safe-area-context';
 import { device } from '../device';
 
 export function SafeAreaProvider({ children, style }: { children: ReactNode; style?: ViewProps['style'] }) {
@@ -9,10 +10,11 @@ export function SafeAreaProvider({ children, style }: { children: ReactNode; sty
 }
 
 /** Adds the insets to the view's own padding, as the native one does. */
-export function SafeAreaView({ style, ...rest }: ViewProps) {
+export function SafeAreaView({ style, edges, ...rest }: SafeAreaViewProps) {
   const { insets } = device;
+  const pad = (edge: 'top' | 'bottom' | 'left' | 'right'): number => (!Array.isArray(edges) || edges.includes(edge) ? insets[edge] : 0);
   return (
-    <View style={{ flex: 1, paddingTop: insets.top, paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right }} pointerEvents="box-none">
+    <View style={{ flex: 1, paddingTop: pad('top'), paddingBottom: pad('bottom'), paddingLeft: pad('left'), paddingRight: pad('right') }} pointerEvents="box-none">
       <View {...rest} style={[{ flex: 1 }, style]} />
     </View>
   );

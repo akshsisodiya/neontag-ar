@@ -18,7 +18,7 @@ its system version. No photos of people. Do not go on after a **STOP** point tha
 
 ## 2. A match together (15 minutes)
 1. One phone makes a room, the other joins with the code. Place: *Public place*. The app asks "Share your movement?". Say *Allow* on both. **STOP if you cannot join.**
-   The lobby opens with its picture, not as names on an empty screen. Both players stand on the arena as characters: grey before the outfit scan, in the colour of the top after it, thumbs up when ready.
+   The lobby opens with its picture, not as names on an empty screen. When the second player joins, name and scan mark arrive together with the figure. Both players stand on the arena as characters: grey before the outfit scan, in the colour of the top after it, thumbs up when ready.
    Scan the QR code with the other phone's camera once. Tap your own character and choose another one: the other phone shows it too.
 2. Start. In the countdown hold the phone up and tilt it.
 3. Aim at the other person from about 3 metres. If the game asks "Name?", tap **X**. **Then press FIRE at once: the first press must count.**
@@ -29,7 +29,7 @@ its system version. No photos of people. Do not go on after a **STOP** point tha
 7. One player leaves the app for 10 seconds and comes back. The match goes on, and the sound is back.
 8. Take a phone call, end it, and play on. The sound is back.
 9. End the match. In the results both names can be read completely.
-10. Back in the lobby, the cup at the top shows the last results again.
+10. Back in the lobby, the cup at the top shows the last results again. Leave the room, tap the code on *Home* and type the code of another room: exactly what you type appears.
 11. Play once more and say *Don't allow*. Names now come only after a tap.
 
 ## 3. At the end

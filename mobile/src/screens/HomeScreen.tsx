@@ -1,6 +1,6 @@
 // Name, create a room, join one with a code, practice, outfit scan, how to play (client/src/ui/screens/HomeScreen.ts).
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Linking, PixelRatio, Pressable, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
 import { useApp } from '../app/AppContext';
 import { warmLobbyPictures } from '../draw/lobbyPictures';
@@ -183,9 +183,13 @@ function FootLink({ label, onPress, testID }: { label: string; onPress(): void; 
   );
 }
 
-/** One cell per character over one text field. */
+/**
+ * One cell per character over one text field. The field's own cursor cannot be seen, so it never decides: a tap on a complete code starts a
+ * new one (the old one comes back when nothing is typed), and typing goes on at the end.
+ */
 function CodeField({ value, onChange, onSubmit }: { value: string; onChange(raw: string): void; onSubmit(): void }) {
   const [focused, setFocused] = useState(false);
+  const before = useRef('');
   const complete = value.length >= ROOM_CODE_LENGTH;
   return (
     <View style={styles.cells}>
@@ -208,8 +212,17 @@ function CodeField({ value, onChange, onSubmit }: { value: string; onChange(raw:
         value={value}
         onChangeText={onChange}
         onSubmitEditing={onSubmit}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
+        selection={{ start: value.length, end: value.length }}
+        onFocus={() => {
+          setFocused(true);
+          before.current = complete ? value : '';
+          if (complete) onChange('');
+        }}
+        onBlur={() => {
+          setFocused(false);
+          if (value === '' && before.current !== '') onChange(before.current);
+          before.current = '';
+        }}
         caretHidden
         accessibilityLabel={`Room code, ${ROOM_CODE_LENGTH} characters`}
         autoCapitalize="characters"

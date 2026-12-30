@@ -18,7 +18,7 @@ protocol CameraSessionDelegate: AnyObject {
 final class CameraSession: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
   typealias Started = (Result<CameraInfo, CameraFailure>) -> Void
 
-  /// The first frame has to arrive in this time, spent in the foreground.
+  /// The first frame has to arrive in this time, spent in the foreground; then the camera is opened once more.
   private static let startTimeout = 20.0
   private static let orientationPollInterval = 0.25
 
@@ -107,6 +107,12 @@ final class CameraSession: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     guard let ticket else { return }
     queue.asyncAfter(deadline: .now() + Self.startTimeout) { [weak self] in
       guard let self, self.deadline.isLate(ticket) else { return }
+      if !self.takenByAnotherApp, let next = self.deadline.again() {
+        if self.session.isRunning { self.session.stopRunning() }
+        self.setReportNextFrame(true)
+        self.session.startRunning()
+        return self.failWhenLate(next)
+      }
       self.fail(
         self.takenByAnotherApp
           ? CameraFailure(code: "in_use", message: "Another app is using the camera.")

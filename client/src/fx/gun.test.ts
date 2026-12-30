@@ -112,6 +112,15 @@ describe('GunView with rendered layers', () => {
   };
   const width = (c: DrawImageCall): number => Math.round((c.w / G) * 100) / 100;
 
+  it('says how much room it leaves for the caption under the crosshair', () => {
+    const v = makeView(makeStore());
+    v.update(1000, 0.016, hud());
+    expect(v.room(0.2 * G)).toBe(Infinity);
+    expect(v.room(0.4 * G)).toBeCloseTo(0.147 * G - 5, 5);
+    v.update(1016, 0.016, hud({ zoom: 2 }));
+    expect(v.room(0.4 * G)).toBe(Infinity);
+  });
+
   it('draws no gun until the sprites are decoded, then the layers', async () => {
     const store = makeStore();
     const v = makeView(store);

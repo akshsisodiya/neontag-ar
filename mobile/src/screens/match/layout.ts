@@ -51,6 +51,9 @@ const TOP_BUTTON = 44;
 /** The kill feed's rows, and the space between them. */
 export const FEED = { rows: 3, h: 24, gap: 4 } as const;
 
+/** Between the clock, the team scores and "RECONNECTING…". */
+export const CLOCK_GAP = 6;
+
 /** The phones with the least height: everything is a step smaller. */
 export const isLow = (h: number): boolean => h <= 360;
 
@@ -109,11 +112,15 @@ export function hudLayout(w: number, h: number, safe: Insets, leftHanded: boolea
 }
 
 /** What covers the picture at the top: names over people's heads stay clear of it. The boxes as they are drawn, not their columns. */
-export function topPanels({ clock, status, practice, ping, controls: { menu } }: HudLayout, match: boolean, timer: boolean, teams: boolean): Rect[] {
-  const side = [match ? status : practice, match ? { ...ping, w: menu.x + menu.w - ping.x } : menu];
+export function topPanels({ clock, status, practice, ping, controls: { menu, exit } }: HudLayout, match: boolean, timer: boolean, teams: boolean, lost: boolean): Rect[] {
+  // Up to the menu button: the ping stands beside it, in practice EXIT.
+  const from = match ? ping : exit;
+  const side = [match ? status : practice, { ...from, w: menu.x + menu.w - from.x }];
   const pill = (width: number, top: number, height: number): Rect => ({ x: clock.x + (clock.w - width) / 2, y: clock.y + top, w: width, h: height });
   if (timer) side.push(pill(92, 0, clock.h));
-  if (teams) side.push(pill(164, timer ? clock.h + 4 : 0, 28));
+  const below = timer ? clock.h + CLOCK_GAP : 0;
+  if (teams) side.push(pill(164, below, 28));
+  if (lost) side.push(pill(156, below + (teams ? 28 + CLOCK_GAP : 0), 28));
   return side;
 }
 

@@ -19,6 +19,12 @@ export { CROSSHAIR_COLORS, crosshairCaption };
 const RING_DASH: number[] = [2, 4.28];
 const NO_DASH: number[] = [];
 
+/** Middle of the caption below the crosshair, and its height. */
+const CAPTION_Y = 42;
+const CAPTION_H = 18;
+/** Lower edge of the caption, from the centre. */
+export const CAPTION_BOTTOM = CAPTION_Y + CAPTION_H / 2;
+
 const HIT_MS = 260;
 const KILL_MS = 520;
 
@@ -89,7 +95,8 @@ export class CrosshairRenderer {
 
   /**
    * Draws at (cx, cy). `reload` = reload progress 0..1 or null; `accent` = weapon colour for the
-   * reload ring; `dim` fades everything (e.g. while dead).
+   * reload ring; `dim` fades everything (e.g. while dead). `room`: free px beside the centre at the caption's height, up to the
+   * player's own gun on the right (`mirrored`: on the left).
    */
   draw(
     ctx: CanvasRenderingContext2D,
@@ -101,6 +108,8 @@ export class CrosshairRenderer {
     reload: number | null,
     accent: ColorEntry,
     dim: number,
+    room = Infinity,
+    mirrored = false,
   ): void {
     if (state !== this.lastState) {
       if (state !== 'idle') this.lockT0 = now;
@@ -178,7 +187,7 @@ export class CrosshairRenderer {
     }
 
     // Caption ("LOCKED · BOB") on a small panel under the cross.
-    this.drawCaption(ctx, cx, cy + 42, effState, label);
+    this.drawCaption(ctx, cx, cy + CAPTION_Y, effState, label, room, mirrored);
     ctx.lineCap = 'butt';
     ctx.globalAlpha = 1;
   }
@@ -242,7 +251,7 @@ export class CrosshairRenderer {
     }
   }
 
-  private drawCaption(ctx: CanvasRenderingContext2D, cx: number, y: number, state: CrosshairState, label: TargetLabel | null): void {
+  private drawCaption(ctx: CanvasRenderingContext2D, cx: number, y: number, state: CrosshairState, label: TargetLabel | null, room: number, mirrored: boolean): void {
     if (state === 'idle') return;
     const name = label ? label.name : null;
     const alive = label ? label.alive : true;
@@ -266,7 +275,9 @@ export class CrosshairRenderer {
     const sp = this.caption;
     if (!sp) return;
     const w = sp.w + 8;
-    const h = 18;
+    const h = CAPTION_H;
+    const shift = Math.min(0, room - w / 2);
+    cx += mirrored ? -shift : shift;
     ctx.beginPath();
     roundRectPath(ctx, cx - w / 2, y - h / 2, w, h, 6);
     ctx.fillStyle = PANEL_BG;

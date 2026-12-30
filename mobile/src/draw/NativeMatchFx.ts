@@ -35,6 +35,8 @@ export class NativeMatchFx implements PortFx {
   private size: Args<'resize'> | null = null;
   private colors: Args<'prepare'> | null = null;
   private panels: readonly PanelRect[] = [];
+  /** False: the gun is not drawn. */
+  weapon = true;
 
   constructor(private readonly now: () => number = () => performance.now()) {}
 
@@ -106,8 +108,8 @@ export class NativeMatchFx implements PortFx {
     console.warn(`Simpler match graphics: ${s?.fps.toFixed(0)} frames per second`);
   }
 
-  render(...args: Args<'render'>): void {
-    if (this.graphics?.screen.target) this.engine?.render(...args);
+  render(now: Args<'render'>[0], targets: Args<'render'>[1], hud: Args<'render'>[2]): void {
+    if (this.graphics?.screen.target) this.engine?.render(now, targets, this.weapon ? hud : { ...hud, showWeapon: false, crosshair: 'idle' });
   }
 
   resize(...args: Args<'resize'>): void {

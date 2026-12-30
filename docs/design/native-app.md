@@ -130,7 +130,8 @@ emitted from any thread.
 preview and analysis must show the **same field of view** (same aspect ratio), or bodies and picture drift apart. In the
 background, or when the system takes the camera, the native side stops by itself, sends `onCameraState` `interrupted`, and
 `running` when frames are back; `failed` + code when it will not come back. Starting again is then up to JS. The first frame
-has to arrive within 20 s in the foreground; time in the background does not count. Android also
+has to arrive within 20 s in the foreground; time in the background does not count. Then the native side opens the camera again
+once by itself, with another 20 s, before it gives up (not when another app has the camera). Android prepares CameraX 2 s after the app's start when the permission is there. Android also
 notices a camera that silently stops and opens it again; iOS relies on the system's notifications.
 
 **Frames and coordinates** (as `client/src/types.ts`):
@@ -248,6 +249,10 @@ Built and checked in a cloud session without a Mac, a phone or hardware emulatio
   libraries passed in CI on 2026-12-23.
 - **Android 9 emulator in software mode (x86_64):** Home and Lobby work against a local server (the look before ADR-0054). The camera permission dialog appears and the emulated camera shows in AR check. MediaPipe loaded both models on the CPU, but was too
   slow there to deliver a result before the 10 s watchdog stopped it. **No pose has been detected on a device yet.**
+- **The same emulator on 2026-12-30** (debug build, JavaScript included, React Native from source, x86_64, a photo of a person as the camera picture): Home, the lobby with up to 4 players and its QR code, joining
+  by code, Practice with gun, drones and hits. A muzzle flash or bolt lives shorter than one frame there (about 1 s), so for those pictures **the clock of the effects was slowed by a test patch**; the drawing was the app's
+  own. With **a second patch that replaced the detector by a fixed body pose**, a whole match against a scripted opponent on a local server ran: names, shots, hits confirmed by the server, a kill, the own death and
+  return, results. No JavaScript error in the log. This says nothing about speed, person detection, sound or vibration.
 - Two things seen on that very slow emulator are **not explained**: a white screen on AR check after tapping the developer warning bar,
   and, after another start, a Home screen that did not react to two taps while the system reported pause and redraw timeouts.
 - **iOS:** the Swift logic passes 32 tests on Linux; the rest was only type-checked against hand-written stand-ins for Apple's frameworks. The first

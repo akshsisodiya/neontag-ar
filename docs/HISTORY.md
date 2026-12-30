@@ -3,6 +3,16 @@
 Newest first. One entry per working session: what was done, why, and what is next. Keep it short and link
 to ADRs / designs for details.
 
+## 2026-12-30 (#79, #74: faults seen on the emulator and in the last look)
+- **Typing a room code after leaving a room gave a wrong code**: the letters went to an invisible cursor inside the old code. A tap on a complete code now starts a new one; typing always goes on at the end.
+- **The camera is opened a second time by itself** when the first start takes longer than 20 s, on Android and iOS; Android prepares CameraX when the app starts. On the emulator a match said "Camera problem" for that reason.
+- "LOCKED · NAME" is not hidden by the own gun any more, web too: it moves aside. Drone names stand beside the rotors, damage numbers stop below the name, arrows and names stay clear of EXIT and "RECONNECTING…".
+- FIRE stays readable while held in front of a bright wall. The menu works during "Getting ready…", and no gun is drawn beside it. Lists scroll out at the edge of the screen. Full lobbies on the smallest screens: one wording, less overlap.
+- Left as it is: in the native lobby scan mark and figure are drawn by two different parts; on the emulator they were apart for single frames when somebody joined. It is in `docs/phone-test.md`.
+- Emulator, before these changes (Android 9, no patch): Home, lobby, Practice with gun, drones, two hits and a kill. With the effects' clock slowed: flash, bolt, impact. With a fixed pose instead of the detector: a whole online match.
+- The build with these changes ran there too (no patch): the second room code typed as meant after leaving a room, EXIT and menu are there during "Getting ready…" (not tapped), gun and caption apart, a hit on a drone. The second opening of the camera did not happen in it.
+- Checks: typecheck (web and app), all root tests, Jest, the Kotlin tests, all 33 E2E tests, both bundles. The Swift change has only been read: no Swift compiler here.
+
 ## 2026-12-30 (#79, #74: faults found by a review of every picture)
 - **Shots can be seen.** Bolts of the pistol and rifle start more than half way out, are thicker and live longer; four frames in a row show one (before: one or two). Web too.
 - **Names and health are not behind the match clock any more**, web too: the HUD tells the effects where its panels are, and a plate moves beside the head.

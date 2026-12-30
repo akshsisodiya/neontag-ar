@@ -168,7 +168,7 @@ export class NameplateRenderer {
     const cx = clamp(st.x, halfW + 4, Math.max(halfW + 4, screenW - halfW - 4));
     const bottom = clamp(st.y, box.h + 6, Math.max(box.h + 6, screenH - 4));
     const c = st.clear;
-    clearOfPanels(c, cx, bottom, box.w, box.h, body.head.c.x, body.head.c.y, body.head.r, panels, screenW);
+    clearOfPanels(c, cx, bottom, box.w, box.h, body.head.c.x, body.head.c.y, body.head.r, target.drone ? body.bounds.w / 2 : body.head.r * 1.15, panels, screenW);
     // Slides there; a new plate appears in its place.
     st.offX = fresh ? c.cx - cx : damp(st.offX, c.cx - cx, 16, dt);
     st.offY = fresh ? c.bottom - bottom : damp(st.offY, c.bottom - bottom, 16, dt);

@@ -9,7 +9,8 @@ import {
   healthTicks,
 } from './nameplate';
 import type { PlateBox } from './nameplate';
-import { clearOfPanels, type ClearPlace } from './plate';
+import { buildDroneBody, createDroneBody } from '../game/droneBody';
+import { clearOfPanels, clearPointer, type ClearPlace } from './plate';
 
 describe('HealthMeter (damage ghost)', () => {
   it('starts at the first value without a ghost', () => {
@@ -133,15 +134,15 @@ describe('clearOfPanels', () => {
 
   it('leaves a plate alone that is in nobody’s way', () => {
     const o = place();
-    clearOfPanels(o, 200, 90, 70, 24, 200, 120, 18, [clock], 844);
+    clearOfPanels(o, 200, 90, 70, 24, 200, 120, 18, 21, [clock], 844);
     expect([o.cx, o.bottom, o.side]).toEqual([200, 90, 0]);
-    clearOfPanels(o, 422, 40, 70, 24, 422, 70, 18, [], 844);
+    clearOfPanels(o, 422, 40, 70, 24, 422, 70, 18, 21, [], 844);
     expect([o.cx, o.bottom, o.side]).toEqual([422, 40, 0]);
   });
 
   it('moves it from under the clock to the side of the head, and the face stays free', () => {
     const o = place();
-    clearOfPanels(o, 422, 40, 70, 24, 422, 60, 18, [clock], 844);
+    clearOfPanels(o, 422, 40, 70, 24, 422, 60, 18, 21, [clock], 844);
     expect(Math.abs(o.side)).toBe(1);
     expect(over(o, 70, 24)).toBe(false);
     expect(Math.abs(o.cx - 422)).toBeGreaterThan(35 + 18);
@@ -150,19 +151,48 @@ describe('clearOfPanels', () => {
   it('takes the other side at the edge of the screen, and stays on the side it has', () => {
     const o = place();
     const corner = { x: 0, y: 0, w: 120, h: 50 };
-    clearOfPanels(o, 50, 44, 70, 24, 50, 70, 18, [corner], 844);
+    clearOfPanels(o, 50, 44, 70, 24, 50, 70, 18, 21, [corner], 844);
     expect(o.side).toBe(1);
     // In the middle the left side comes first, but the plate is already on the right.
-    clearOfPanels(o, 422, 40, 70, 24, 422, 60, 18, [clock], 844);
+    clearOfPanels(o, 422, 40, 70, 24, 422, 60, 18, 21, [clock], 844);
     expect(o.side).toBe(1);
   });
 
   it('goes straight below the panel when the head itself is behind it', () => {
     const o = place();
-    clearOfPanels(o, 422, 30, 70, 24, 422, 20, 18, [clock], 844);
+    clearOfPanels(o, 422, 30, 70, 24, 422, 20, 18, 21, [clock], 844);
     expect(o.side).toBe(2);
     expect(o.cx).toBe(422);
     expect(over(o, 70, 24)).toBe(false);
+  });
+
+  it('goes below a second panel that hangs under the first', () => {
+    const o = place();
+    const banner = { x: 344, y: 52, w: 156, h: 28 };
+    clearOfPanels(o, 422, 40, 70, 24, 422, 58, 12, 14, [clock, banner], 844);
+    expect([over(o, 70, 24), over(o, 70, 24, banner)]).toEqual([false, false]);
+  });
+
+  it('stands beside the rotors of a drone, not on them', () => {
+    const b = buildDroneBody(422, 80, 90, 0, createDroneBody());
+    const o = place();
+    clearOfPanels(o, 422, 62, 92, 33, b.head.c.x, b.head.c.y, b.head.r, b.bounds.w / 2, [{ ...clock, h: 40 }], 844);
+    expect(Math.abs(o.side)).toBe(1);
+    const rotors = Math.max(...b.limbs.map((l) => Math.abs(l.b.x - 422) + l.r));
+    expect(Math.abs(o.cx - 422) - 46).toBeGreaterThan(rotors);
+  });
+
+  it('arrows at the edge leave the panels by the shorter way', () => {
+    const status = { x: 14, y: 14, w: 180, h: 72 };
+    const at = (x: number, y: number): { x: number; y: number } => {
+      const p = { x, y };
+      clearPointer(p, 18, [status, { x: 736, y: 14, w: 94, h: 44 }], 844);
+      return p;
+    };
+    expect(at(28, 80)).toEqual({ x: 28, y: 104 });
+    expect(at(190, 28)).toEqual({ x: 212, y: 28 });
+    expect(at(740, 28)).toEqual({ x: 718, y: 28 });
+    expect(at(28, 200)).toEqual({ x: 28, y: 200 });
   });
 
   it('two plates below a panel part downwards', () => {

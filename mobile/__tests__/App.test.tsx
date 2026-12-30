@@ -538,6 +538,26 @@ it('asks before the back button leaves a room, and closes the app only from Home
   expect(get('home-code').props.value).toBe('K7QX');
 });
 
+it('a tap on the code of the last room starts a new one, and the old one comes back when nothing is typed', async () => {
+  await start();
+  await online();
+  await type('home-code', 'K7QX');
+  const field = (name: 'onFocus' | 'onBlur'): Promise<void> => run(() => (get('home-code').props[name] as () => void)());
+  await field('onFocus');
+  expect(get('home-code').props.value).toBe('');
+  await field('onBlur');
+  expect(get('home-code').props.value).toBe('K7QX');
+  await field('onFocus');
+  await type('home-code', 'WX');
+  // The cursor cannot be seen: typing goes on at the end wherever the finger was.
+  expect(get('home-code').props.selection).toEqual({ start: 2, end: 2 });
+  await field('onBlur');
+  await field('onFocus');
+  await type('home-code', 'WXYZ');
+  await press('home-join');
+  expect(FakeSocket.last.requests).toContainEqual(expect.objectContaining({ t: 'join', code: 'WXYZ' }));
+});
+
 it('pings at once when the app comes to the front', async () => {
   await start();
   await online();

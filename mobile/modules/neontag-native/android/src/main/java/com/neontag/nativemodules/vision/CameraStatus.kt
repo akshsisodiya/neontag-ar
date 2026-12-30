@@ -92,7 +92,12 @@ class CameraStatus(private val emit: (state: String, error: VisionException?) ->
     idleTicks++
     return when (state) {
       State.STARTING ->
-          if (idleTicks >= (if (trouble != null) TROUBLE_TICKS else START_TICKS)) giveUp(trouble) else Action.NONE
+          when {
+            idleTicks < (if (trouble != null) TROUBLE_TICKS else START_TICKS) -> Action.NONE
+            trouble != null || rebound -> giveUp(trouble)
+            // Slow or stuck: once more before the player has to do it. The answer of start() goes on waiting.
+            else -> rebind()
+          }
       State.RUNNING ->
           if (idleTicks >= STALL_TICKS) {
             lost()
@@ -132,7 +137,7 @@ class CameraStatus(private val emit: (state: String, error: VisionException?) ->
   }
 
   companion object {
-    /** Opening a camera takes about a second; the first time, on a slow phone that also loads the detector, more than ten. */
+    /** Opening a camera takes about a second; the first time, on a slow phone that also loads the detector, more than ten. Counts twice. */
     const val START_TICKS = 20
     /** How long an interrupted camera may take to come back before it is opened again. */
     const val BACK_TICKS = 10

@@ -25,6 +25,7 @@ class VisionModule(context: ReactApplicationContext) : NativeNeonTagVisionSpec(c
   override fun initialize() {
     super.initialize()
     controller.events = this
+    if (granted()) controller.prepareCamera()
   }
 
   override fun invalidate() {

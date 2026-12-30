@@ -34,7 +34,7 @@ import { color, font } from '../../theme/tokens';
 import { LiveText, T } from '../../ui/components';
 import { Icon } from '../../ui/Icon';
 import { Appear, Bump, Count } from '../../ui/motion';
-import { FEED, FIRE, isLow, type ControlId, type Rect } from './layout';
+import { CLOCK_GAP, FEED, FIRE, isLow, type ControlId, type Rect } from './layout';
 import { WeaponPicture } from './WeaponPicture';
 
 /** The HUD's places are fixed, so its text grows only a little with the system's text size. */
@@ -600,7 +600,7 @@ const styles = StyleSheet.create({
   stat: { color: color.text2, fontFamily: font.medium, fontSize: 11, lineHeight: 20, letterSpacing: 0.44 },
   statValue: { fontFamily: font.display, fontSize: 15, lineHeight: 20, letterSpacing: 0 },
 
-  clockColumn: { position: 'absolute', alignItems: 'center', gap: 6 },
+  clockColumn: { position: 'absolute', alignItems: 'center', gap: CLOCK_GAP },
   timer: { flexDirection: 'row', alignItems: 'center', gap: 7, height: 32, minWidth: 80, borderRadius: 16, paddingHorizontal: 14 },
   time: { fontFamily: font.display, fontSize: 15, lineHeight: 18, letterSpacing: 0.3 },
   urgent: { borderColor: 'rgba(229, 134, 122, 0.45)' },
@@ -645,7 +645,8 @@ const styles = StyleSheet.create({
   fireBusy: { borderColor: color.warn },
   fireOff: { borderColor: color.line3, opacity: 0.7 },
   fireAsk: { borderColor: color.text },
-  fireHeld: { backgroundColor: 'rgba(143, 211, 202, 0.32)', transform: [{ scale: 0.95 }] },
+  // The dark panel with a third of the accent in it: readable in front of a bright wall too.
+  fireHeld: { backgroundColor: 'rgba(54, 77, 76, 0.9)', transform: [{ scale: 0.95 }] },
   // The space after the last letter would push the word to the left.
   fireText: { fontFamily: font.semibold, fontSize: 11, lineHeight: 13, letterSpacing: 1.98, paddingLeft: 2 },
 

@@ -78,6 +78,11 @@ class CameraSession(
 
   // ---- start and stop ----
 
+  /** CameraX prepares itself in the background, which takes long on a slow phone: the first [start] then finds it ready. */
+  fun prepare() {
+    if (provider == null) ProcessCameraProvider.getInstance(context)
+  }
+
   fun start(facing: String, done: (Result<CameraInfo>) -> Unit) {
     unbind()
     observeProcess()
@@ -263,7 +268,7 @@ class CameraSession(
           when (status.tick(foreground, current?.frames ?: 0L, current?.trouble)) {
             CameraStatus.Action.NONE -> main.postDelayed(this, TICK_MS)
             CameraStatus.Action.REBIND -> {
-              Log.w(TAG, "the camera stopped delivering pictures, opening it again")
+              Log.w(TAG, "the camera delivers no pictures, opening it again")
               main.postDelayed(this, TICK_MS)
               bind()
             }
