@@ -13,6 +13,7 @@ assets/blender/hud_pictures.py    simplified side view of each weapon for the HU
 client/src/assets/hud/<weapon>.webp   those pictures (generated)
 client/src/assets/gfx/<id>.json   its manifest (generated)
 client/src/assets/gfx/<id>.<layer>.webp   its sprites (generated)
+assets/blender/lobby/             the lobby characters and the arena (own scripts, below)
 client/src/fx/gfx.ts              typed manifests, loading, decoding, track sampling
 ```
 
@@ -141,3 +142,7 @@ share one file.
 
 Drone parts must stay near the hit shapes in `client/src/game/droneBody.ts` (`drone.test.ts`): a solid part outside them
 looks hit but is not.
+
+## Lobby characters and arena (`lobby/`, ADR-0056)
+`figure.py` builds and renders one of the ten looks (`looks.py`), the grey figure and the top alone; `arena.py` the background; `pictures.py` turns the raw renders into `client/src/assets/lobby/*.webp`
+and writes `tops.json` (upper end of every head; `client/src/ui/lobby/looks.ts` has the same numbers, a test compares them). Original work, nothing downloaded, no real people as models.

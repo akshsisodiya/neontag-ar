@@ -43,6 +43,7 @@ describe('precacheUrls', () => {
       'assets/old-font.woff',
       'assets/logo.png',
       'assets/blaster.frame-9.webp',
+      'assets/lobby-0-idle-Ab1.webp',
     ]);
     expect(urls).toEqual(['/assets/blaster.frame-9.webp', '/assets/font-1.woff2', '/assets/main-abc.js', '/assets/main-def.css', '/assets/mainThreadBackend-456.js', '/assets/vision.worker-123.js']);
   });

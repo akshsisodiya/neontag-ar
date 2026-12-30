@@ -1,4 +1,3 @@
-import { matchRule } from './screens/LobbyScreen';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS, ROOM_CODE_ALPHABET } from '../../../shared/constants';
 import type { MatchResults, PlayerState, RoomSnapshot } from '../../../shared/protocol';
@@ -13,6 +12,7 @@ import {
   confirmedByTapOnly,
   killLimitLabel,
   outfitScanMatters,
+  matchRule,
   settingsSummary,
   startBlockReason,
   unscannedWarning,

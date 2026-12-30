@@ -92,3 +92,8 @@ export * from '../../../client/src/audio/names';
 export * from '../../../client/src/ui/errors';
 export * from '../../../client/src/ui/format';
 export * from '../../../client/src/ui/routing';
+
+// The squad stage of the lobby: who stands where, labels, characters, words of the bars and sheets.
+export * from '../../../client/src/ui/lobby/looks';
+export * from '../../../client/src/ui/lobby/squad';
+export * from '../../../client/src/ui/lobby/lobbyView';

@@ -65,7 +65,7 @@ handoff's docs.
   - Tested: a match of the app's own code against a second phone through the real server in a public place, with pretended camera, sensors and drawing.
   - Edge gestures of the system do not start under the thumbs while playing (`NeonTagEdges`, ADR-0053).
   - The owner found the look not good enough (2026-12-30). Done: the web app's fonts, icons, buttons and cards, and `npm run preview:shots`, which makes pictures of every screen (ADR-0054). Still missing
-    against the web: gun, sprites, particles and shake in the drawing, weapon pictures and ammo cells in the HUD, the large countdown, and the lobby stage (#74).
+    against the web: gun, sprites, particles and shake in the drawing, weapon pictures and ammo cells in the HUD, the large countdown, and the lobby stage (#74; the web app has it, places, words and pictures are shared).
   - **Not proven:** nothing has run on a phone. **Owner:** go through the short list in `docs/phone-test.md` with two phones, write the answers into #80.
 - **#100 new name Light Ops: built (2026-12-29), waits for the owner's approval.** Every text players see, the app ID `com.lightops.app` on both
   platforms, and `lightops-<version>.apk`. Internal names stay (ADR-0045). For Android it is a new app: the next release tells people with v1.0.1 to
@@ -94,7 +94,10 @@ handoff's docs.
 - **#4 rejoin after a relaunch: merged (2026-12-23).** An installed app that was closed or killed takes its slot
   back within 60 s; a second window leaves a playing one alone (ADR-0039). Branch `claude/issue-4-resume-session`. To check on
   phones: swipe the installed app away during a match and open it again (Android and iPhone).
-- **New owner requests (2026-12-23):** #73 logo, #74 lobby redesign (both need the owner's pick of a direction first), #76 update notice in
+- **#74 lobby as a stage: built in the web app (2026-12-30, ADR-0056), branch `claude/issue-74-lobby-stage`.** All players stand together as characters, you in front; grey until scanned,
+  thumbs up when ready; everything on one screen, also with 8 players at 568×320. New optional number `look` in the protocol: deploy order does not matter. Next: the same stage in the native
+  app. Not proven: real phones (text over the arena in sunlight, loading on a slow network, screen readers).
+- **New owner requests (2026-12-23):** #73 logo (needs the owner's pick of a direction first), #76 update notice in
   the native app (P1; the version contract is in `docs/release.md`).
 - **#68 polish of the game assets: merged (2026-12-23).** Rail Lance stock, Nova Cannon turbine, muzzle
   bursts, reloads, reward notices, bonus tag, shield frame and drone outline (ADR-0037, note of 2026-12-23). Branch
@@ -154,7 +157,7 @@ handoff's docs.
   - The engineering defaults for 11 open owner questions are listed on #56. Not yet played on real phones.
 - Landscape-only (#52, ADR-0033): Android locks (manifest; fullscreen + lock in a tab); iPhone shows a
   turn-sideways prompt (no lock API), with a hint to turn off Portrait Orientation Lock. Not yet verified on real
-  devices. Match length is now picked up front in the lobby (#53); it is no longer in the Edit panel.
+  devices. Match length is picked up front in the lobby (#53), on small phones in the settings sheet.
 - New on 2026-12-19 (#45–#47, #49, #50; ADRs 0027–0031), not yet verified on a real phone:
   - iPhone "Add to Home Screen" sheet (ADR-0029). Browser detection reads the user agent, so a new in-app
     browser can be misclassified. The steps follow current Safari, which hides Share behind "•••".

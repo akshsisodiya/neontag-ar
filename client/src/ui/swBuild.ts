@@ -8,7 +8,8 @@
 //   cached WASM), and survives ordinary releases;
 // - PRECACHE: every built JS / CSS file, including the lazily loaded vision worker and main-thread backend, so
 //   a page that outlives a deploy can still start AR from its own release's cache; and the bundled web fonts
-//   (.woff2, Graphite UI #57) and game sprites (.webp, #66), so the installed app looks the same offline.
+//   (.woff2, Graphite UI #57) and game sprites (.webp, #66), so the installed app looks the same offline. Not the
+//   lobby pictures (ADR-0056): a lobby needs the server anyway, and a phone loads only the characters in its room.
 
 import { createHash } from 'node:crypto';
 
@@ -26,12 +27,14 @@ export interface ServiceWorkerStamp {
 
 /** Precompressed copies and source maps are never requested by the app itself. */
 const SKIP = /\.(map|br|gz)$/;
+/** Pictures of client/src/assets/lobby/: cached when they are first shown. */
+const LOBBY = /(^|\/)lobby-[^/]+\.webp$/;
 
 /** Root-relative URLs of every emitted .js / .css / .woff2 / .webp file (from the bundle's file names), sorted. */
 export function precacheUrls(fileNames: readonly string[]): string[] {
   const urls = new Set<string>();
   for (const name of fileNames) {
-    if (SKIP.test(name) || !/\.(js|css|woff2|webp)$/.test(name)) continue;
+    if (SKIP.test(name) || LOBBY.test(name) || !/\.(js|css|woff2|webp)$/.test(name)) continue;
     // sw.js is in the public dir, not in the bundle; skip it anyway should that ever change.
     if (name === 'sw.js') continue;
     urls.add(`/${name.replace(/^\/+/, '')}`);

@@ -6,8 +6,10 @@ import { expect, test, type Page } from '@playwright/test';
 import {
   LANDSCAPE,
   SMALL_LANDSCAPE,
+  checkLobby,
   claimBonus,
   closePlayers,
+  closeSheet,
   createRoom,
   debug,
   expectNoErrors,
@@ -18,6 +20,7 @@ import {
   pressFire,
   screenshot,
   setPlace,
+  startMatch,
   waitForDebug,
   waitRoute,
   type GameDebugState,
@@ -70,63 +73,39 @@ test('host shoots the guest: hit, kill, respawn, kill feed and results', async (
 
     // ---- Match length (issue #53): the host picks it up front in one tap, the guest sees it ---------------------
     const picker = h.getByTestId('lobby-length-picker');
-    await expect(picker).toBeVisible(); // no Edit tap needed
+    await expect(picker).toBeVisible(); // no sheet needed
     await expect(picker.getByRole('radio', { name: '5 min' })).toHaveAttribute('aria-checked', 'true'); // default
     await expect(g.getByTestId('lobby-length-picker')).toBeHidden();
-    await expect(g.getByTestId('lobby-length-value')).toHaveText('5 min');
-    await expect(h.getByTestId('lobby-length-value')).toBeHidden();
+    await expect(g.getByTestId('lobby-settings-summary')).toContainText('5 min');
     await picker.getByRole('radio', { name: '10 min' }).click();
-    await expect(g.getByTestId('lobby-length-value')).toHaveText('10 min');
+    await expect(g.getByTestId('lobby-settings-summary')).toContainText('10 min');
+    await expect(g.getByTestId('lobby-length-value')).toHaveText('Match length: 10 min'); // for screen readers
     await expect(picker.getByRole('radio', { name: '10 min' })).toHaveAttribute('aria-checked', 'true');
-    await expect(h.getByTestId('lobby-settings')).toContainText('best after 10 min'); // the rule note follows at once
     // Keyboard (radio-group pattern): arrow keys change the length and focus follows the selection.
     await h.keyboard.press('ArrowLeft');
     await expect(picker.getByRole('radio', { name: '5 min' })).toBeFocused();
-    await expect(g.getByTestId('lobby-length-value')).toHaveText('5 min');
+    await expect(g.getByTestId('lobby-settings-summary')).toContainText('5 min');
     await h.keyboard.press('ArrowRight');
     await expect(picker.getByRole('radio', { name: '10 min' })).toBeFocused();
     await expect(picker.getByRole('radio', { name: '10 min' })).toHaveAttribute('aria-checked', 'true');
-    await expect(g.getByTestId('lobby-length-value')).toHaveText('10 min');
-    // The other settings stay behind Edit; the length is not repeated there.
+    await expect(g.getByTestId('lobby-settings-summary')).toContainText('10 min');
+    // All settings, with the length again, are in a sheet; the guest reads the same values there.
     await h.getByTestId('lobby-settings-edit').click();
+    await expect(h.getByTestId('lobby-settings')).toContainText('best after 10 min');
     await expect(h.getByTestId('lobby-setting-killLimit')).toBeVisible();
-    await expect(h.getByTestId('lobby-setting-durationSec')).toHaveCount(0);
-    await h.getByTestId('lobby-settings-edit').click();
-    await expect(h.getByTestId('lobby-setting-killLimit')).toBeHidden();
+    await expect(h.getByTestId('lobby-setting-durationSec').getByRole('radio', { name: '10 min' })).toHaveAttribute('aria-checked', 'true');
+    await h.keyboard.press('Escape');
+    await expect(h.getByTestId('lobby-settings')).toHaveCount(0);
+    await g.getByTestId('lobby-settings-edit').click();
+    await expect(g.getByTestId('lobby-settings')).toContainText('best after 10 min');
+    await expect(g.getByTestId('lobby-setting-killLimit')).toHaveCount(0);
+    await closeSheet(g);
 
-    // ---- Lobby layout at the landscape phone sizes: the length card and Start fit, nothing sideways ----------------
+    // ---- The stage at the landscape phone sizes: everything fits, all targets are large enough --------------------------
     for (const size of LOBBY_SIZES) {
-      for (const p of [h, g]) {
-        await p.setViewportSize({ width: size.width, height: size.height });
-        await p.evaluate(() => window.scrollTo(0, 0));
-      }
-      await h.waitForTimeout(400); // screen entrance animation / relayout
-      for (const p of [h, g]) {
-        const [scrollW, innerW] = await p.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
-        expect(scrollW, `no sideways overflow at ${size.width}×${size.height}`).toBeLessThanOrEqual(innerW);
-        const card = await p.getByTestId('lobby-length').boundingBox();
-        expect(card, 'match length card').not.toBeNull();
-        expect(card!.x + card!.width).toBeLessThanOrEqual(size.width);
-      }
-      // Every option is a full-size tap target inside the card.
-      for (const opt of await picker.getByRole('radio').all()) {
-        const b = await opt.boundingBox();
-        expect(b!.height).toBeGreaterThanOrEqual(44);
-        expect(b!.x + b!.width).toBeLessThanOrEqual(size.width);
-      }
-      const start = await h.getByTestId('lobby-start').boundingBox();
-      expect(start!.y + start!.height).toBeLessThanOrEqual(size.height); // sticky Start stays on screen
-      // Up front at every size, without scrolling: above the players (two columns, >= 640 px) or first, compact,
-      // above the room code (one column, 568 px) — and clear of the sticky Start / Ready footer.
-      for (const p of [h, g]) {
-        const card = p.getByTestId('lobby-length');
-        await expect(card).toBeInViewport({ ratio: 1 });
-        const box = (await card.boundingBox())!;
-        const foot = (await p.locator('.scr--lobby .scr-actions').boundingBox())!;
-        expect(box.y + box.height, `length card above the footer at ${size.width}×${size.height}`).toBeLessThanOrEqual(foot.y);
-        expect(await p.evaluate(() => window.scrollY)).toBe(0);
-      }
-      await h.waitForTimeout(150);
+      for (const p of [h, g]) await p.setViewportSize({ width: size.width, height: size.height });
+      await h.waitForTimeout(600); // the group glides to its new places
+      for (const p of [h, g]) await checkLobby(p, size);
       await screenshot(h, `lobby-host${size.suffix}.png`);
       await screenshot(g, `lobby-guest${size.suffix}.png`);
     }
@@ -136,7 +115,7 @@ test('host shoots the guest: hit, kill, respawn, kill feed and results', async (
     await expect(g.getByTestId('lobby-settings-summary')).toContainText('Only players here');
 
     // ---- Start + countdown ---------------------------------------------------------------------------------
-    await h.getByTestId('lobby-start').click();
+    await startMatch(h);
     await Promise.all([waitRoute(h, 'game'), waitRoute(g, 'game')]);
     await expect(h.getByTestId('hud-countdown')).toBeVisible();
     await waitForDebug(h, (s) => s.phase === 'countdown' || s.phase === 'playing', 'host game screen sees the match');
@@ -254,10 +233,11 @@ test('bonus targets: the nova survives a reload; a claimed shield blocks damage,
     const code = await createRoom(host, HOST);
     await joinRoom(guest, GUEST, code);
     const hostId = await myPlayerId(h);
+    await h.getByTestId('lobby-settings-edit').click();
     await expect(h.getByTestId('lobby-settings')).toContainText('First to 1000 points (100 per kill, 25 per bonus)');
-    await expect(h.getByTestId('lobby-settings-summary')).toContainText('Bonus targets');
+    await closeSheet(h);
     await setPlace(h, 'private');
-    await h.getByTestId('lobby-start').click();
+    await startMatch(h);
     await Promise.all([waitRoute(h, 'game'), waitRoute(g, 'game')]);
     await waitForDebug(h, (s) => s.phase === 'playing' && s.firingAllowed && s.bonuses, 'host plays with bonus targets', 30_000);
 
@@ -349,8 +329,7 @@ test('bonus targets: the nova survives a reload; a claimed shield blocks damage,
     const bonusRow = boss.getByTestId('lobby-setting-bonuses');
     await expect(bonusRow.getByRole('radio', { name: 'On' })).toHaveAttribute('aria-checked', 'true');
     await bonusRow.getByRole('radio', { name: 'Off' }).click();
-    await expect(h.getByTestId('lobby-settings-summary')).toContainText('No bonuses');
-    await expect(h.getByTestId('lobby-settings')).toContainText('First to 10 kills');
+    await expect(boss.getByTestId('lobby-settings')).toContainText('First to 10 kills');
     await expect(bonusRow.getByRole('radio', { name: 'Off' })).toHaveAttribute('aria-checked', 'true');
     // The new row fits the host's settings panel on the smallest landscape phone.
     await boss.setViewportSize(SMALL_LANDSCAPE);
@@ -360,7 +339,8 @@ test('bonus targets: the nova survives a reload; a claimed shield blocks damage,
     expect(row.x + row.width).toBeLessThanOrEqual(SMALL_LANDSCAPE.width);
     await screenshot(boss, 'lobby-host-bonus-setting-568x320.png');
     await boss.setViewportSize(LANDSCAPE);
-    await boss.getByTestId('lobby-start').click();
+    await closeSheet(boss);
+    await startMatch(boss);
     await Promise.all([waitRoute(h, 'game'), waitRoute(g, 'game')]);
     await waitForDebug(h, (s) => s.phase === 'playing', 'second match plays', 30_000);
     await h.waitForTimeout(3_000);
@@ -387,20 +367,27 @@ test('host handover: the new host gets the match-length picker', async () => {
     const g = guest.page;
     const code = await createRoom(host, HOST);
     await joinRoom(guest, GUEST, code);
-    await h.getByTestId('lobby-length-picker').getByRole('radio', { name: '3 min' }).click();
-    await expect(g.getByTestId('lobby-length-value')).toHaveText('3 min');
-    await expect(g.getByTestId('lobby-length-picker')).toBeHidden();
+    // On a small phone the length is in the settings sheet.
+    await expect(h.getByTestId('lobby-length-picker')).toBeHidden();
+    await h.getByTestId('lobby-settings-edit').click();
+    await h.getByTestId('lobby-setting-durationSec').getByRole('radio', { name: '3 min' }).click();
+    await expect(g.getByTestId('lobby-settings-summary')).toContainText('3 min');
+    await closeSheet(h);
 
+    await g.getByTestId('lobby-settings-edit').click();
+    await expect(g.getByTestId('lobby-settings')).toContainText('Only Alice, the host, can change them');
     await h.getByTestId('lobby-leave').click();
     await waitRoute(h, 'home');
-    // Bob is the host now: the picker (keeping the chosen length) replaces the read-only value.
-    const picker = g.getByTestId('lobby-length-picker');
-    await expect(picker).toBeVisible();
-    await expect(g.getByTestId('lobby-length-value')).toBeHidden();
+    // Bob is the host now: his open sheet gets the controls, with the chosen length.
+    const picker = g.getByTestId('lobby-setting-durationSec');
     await expect(picker.getByRole('radio', { name: '3 min' })).toHaveAttribute('aria-checked', 'true');
     await picker.getByRole('radio', { name: '2 min' }).click();
     await expect(picker.getByRole('radio', { name: '2 min' })).toHaveAttribute('aria-checked', 'true');
     await expect(g.getByTestId('lobby-settings')).toContainText('best after 2 min');
+    await closeSheet(g);
+    // On a larger one it is up front.
+    await g.setViewportSize(LANDSCAPE);
+    await expect(g.getByTestId('lobby-length-picker').getByRole('radio', { name: '2 min' })).toHaveAttribute('aria-checked', 'true');
 
     expectNoErrors([host, guest]);
   } finally {

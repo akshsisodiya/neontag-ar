@@ -1,7 +1,7 @@
 // Runtime validation of every message a client sends. Never trust input shapes: the result is a
 // fully typed ClientMessage built from scratch (unknown extra fields are dropped).
 
-import { MIN_PROTOCOL_VERSION, PROTOCOL_VERSION, type TeamId } from '../shared/constants';
+import { LOOK_COUNT, MIN_PROTOCOL_VERSION, PROTOCOL_VERSION, type TeamId } from '../shared/constants';
 import { parseMotionBatch } from '../shared/motionWire';
 import type { ClientMessage, ErrorCode, ShotClaim } from '../shared/protocol';
 import {
@@ -10,6 +10,7 @@ import {
   isValidSettingsPatch,
   isValidSignature,
   isAnyWeaponId,
+  isValidLook,
   isValidSwatch,
 } from '../shared/rules';
 
@@ -108,7 +109,9 @@ function build(o: Obj, t: string): ClientMessage {
     case 'lobby':
       return { t };
     case 'name':
-      return { t, name: str(o, 'name', MAX_RAW_NAME_LENGTH) };
+      if (o.look === undefined) return { t, name: str(o, 'name', MAX_RAW_NAME_LENGTH) };
+      if (!isValidLook(o.look)) return bad(`"look" must be a whole number from 0 to ${LOOK_COUNT - 1}`);
+      return { t, name: str(o, 'name', MAX_RAW_NAME_LENGTH), look: o.look };
     case 'ready':
       // `motion` is a hint for the lobby: absent (older clients) = nothing said.
       return o.motion === undefined ? { t, ready: bool(o, 'ready') } : { t, ready: bool(o, 'ready'), motion: bool(o, 'motion') };

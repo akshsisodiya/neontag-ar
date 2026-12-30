@@ -703,6 +703,8 @@ export interface LocalSettings {
   leftHanded: boolean;
   /** The player refused motion access: not asked again except by a tap on "Allow" (ADR-0044). */
   motionRefused: boolean;
+  /** The lobby character the player picked (ADR-0056), null = the one the server gives. */
+  look: number | null;
 }
 
 export type Route =

@@ -6,6 +6,7 @@ import {
   HIT_ZONES,
   LONELY_ROOM_TTL_MS,
   MAX_NAME_LENGTH,
+  LOOK_COUNT,
   MAX_PLAYERS,
   PLAYER_COLORS,
   RECONNECT_GRACE_MS,
@@ -173,6 +174,7 @@ describe('Room: membership and lobby', () => {
       bonusClaims: 0,
       shield: null,
       special: null,
+      look: 0,
     });
   });
 
@@ -238,6 +240,25 @@ describe('Room: membership and lobby', () => {
     expect(h.sink.sent).toHaveLength(0); // unchanged -> no broadcast
     expect(h.cmd(a, { t: 'name', name: 'A' })).toBeNull();
     expect(h.room.player(a)?.name).toBe('A'); // own name is not a duplicate
+  });
+
+  it('lobby characters: everybody gets a free one, a pick is broadcast and validated, the name stays (ADR-0056)', () => {
+    const [a, b, c] = [h.add('A'), h.add('B'), h.add('C')];
+    expect([a, b, c].map((id) => h.room.player(id)?.look)).toEqual([0, 1, 2]);
+    h.sink.clear();
+    expect(h.cmd(b, { t: 'name', name: 'B', look: 7 })).toBeNull();
+    expect(h.room.player(b)).toMatchObject({ name: 'B', look: 7 });
+    expect(h.sink.all('room')).toHaveLength(1);
+    // The freed character goes to the next player; two players may also pick the same one.
+    expect(h.room.player(h.add('D'))?.look).toBe(1);
+    expect(h.cmd(c, { t: 'name', name: 'C', look: 7 })).toBeNull();
+    expect(h.room.player(c)?.look).toBe(7);
+    h.sink.clear();
+    expect(h.cmd(c, { t: 'name', name: 'C' })).toBeNull(); // an older client: keeps the character
+    expect(h.room.player(c)?.look).toBe(7);
+    expect(h.sink.sent).toHaveLength(0);
+    expect(h.cmd(c, { t: 'name', name: 'C', look: LOOK_COUNT })?.code).toBe('BAD_REQUEST');
+    expect(h.room.player(c)?.look).toBe(7);
   });
 
   it('ready toggles in the lobby only', () => {

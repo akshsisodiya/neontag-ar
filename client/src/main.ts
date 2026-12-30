@@ -1,6 +1,7 @@
 // App entry: builds the AppContext, mounts screens, follows the room phase globally (SPEC §7.2).
 
 import './ui/styles.css';
+import './ui/lobby/lobby.css';
 
 import type { Phase } from '../../shared/protocol';
 import { normalizeRoomCode } from '../../shared/rules';
@@ -36,6 +37,7 @@ import { createResultsScreen } from './ui/screens/ResultsScreen';
 import type { ShellContext, ShellState } from './ui/shell';
 import { Toaster } from './ui/toast';
 import { PERIODIC_CHECK_MS, UpdateManager, isUpdateSafe } from './ui/update';
+import { wantsOtherLook } from './ui/lobby/looks';
 import { createUpdateBanner } from './ui/updateBanner';
 import { closeTopSheet, onSheetsChange, openSheetCount } from './ui/widgets';
 
@@ -43,7 +45,7 @@ import { closeTopSheet, onSheetsChange, openSheetCount } from './ui/widgets';
 const ASSET_SLOW_RETRY_MS = 90_000;
 
 /** Elements whose taps get the UI click sound + a light haptic (the game screen has its own feedback). */
-const TAP_FEEDBACK_SELECTOR = '.ui-btn, .ui-iconbtn, .ui-seg__opt, .ui-switch__input, .lobby-code, .lobby-player__kick';
+const TAP_FEEDBACK_SELECTOR = '.ui-btn, .ui-iconbtn, .ui-seg__opt, .ui-switch__input, .lob button, .lob-heads button';
 
 function boot(): void {
   const appRoot = document.getElementById('app');
@@ -290,6 +292,8 @@ function boot(): void {
     const saved = loadSavedSignature();
     const me = store.me();
     if (saved && me && !me.signature) conn.send({ t: 'signature', signature: saved.signature, swatch: saved.swatch });
+    // And the character picked earlier on this phone.
+    if (me && wantsOtherLook(me, settings.look)) conn.send({ t: 'name', name: me.name, look: settings.look });
   });
 
   store.onLeft((reason) => {
