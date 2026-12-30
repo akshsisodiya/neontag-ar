@@ -1,8 +1,8 @@
 // Pre-rendered game sprites (#66): the typed manifests written by assets/blender/render.py, loading / decoding, and the
 // small helpers the renderers share.
 //
-// One asset = one manifest (client/src/assets/gfx/<id>.json) + one WebP per layer (<id>.<layer>.webp). Both are
-// collected here by glob, so adding an asset never touches this file. Coordinates are "ref units": fractions of the
+// One asset = one manifest (client/src/assets/gfx/<id>.json) + one WebP per layer (<id>.<layer>.webp). gfxFiles.ts collects
+// both for the web app, mobile/src/draw/pictures.ts for the native app: this module knows no files and no browser. Coordinates are "ref units": fractions of the
 // reference size the asset is drawn at (gunReferenceSize() for guns, the drawn width for props), y down, relative to
 // the projection centre (guns: the screen centre) or to the model origin (props).
 //
@@ -63,40 +63,9 @@ export interface GfxManifest {
   layers: readonly GfxLayer[];
 }
 
-/** A decoded image (ImageBitmap where available). */
+/** A decoded image (web: an ImageBitmap where available). */
 export type GfxImage = CanvasImageSource & { readonly width: number; readonly height: number };
 export type GfxLoader = (url: string) => Promise<GfxImage>;
-
-function fileName(path: string): string {
-  return path.slice(path.lastIndexOf('/') + 1);
-}
-
-const manifests = new Map<string, GfxManifest>();
-for (const m of Object.values(import.meta.glob<GfxManifest>('../assets/gfx/*.json', { eager: true, import: 'default' }))) manifests.set(m.id, m);
-
-const urls = new Map<string, string>();
-for (const [path, url] of Object.entries(import.meta.glob<string>('../assets/gfx/*.webp', { eager: true, query: '?url', import: 'default' }))) urls.set(fileName(path), url);
-
-/** Every rendered asset by id. */
-export const GFX_MANIFESTS: ReadonlyMap<string, GfxManifest> = manifests;
-/** Hashed URL per image file name. */
-export const GFX_URLS: ReadonlyMap<string, string> = urls;
-
-const FETCH_TIMEOUT_MS = 30_000;
-
-/** Fetches and decodes off the main thread; falls back to an <img> where createImageBitmap is missing. */
-export const loadGfxImage: GfxLoader = async (url) => {
-  if (typeof createImageBitmap === 'function') {
-    // A request that never ends would count as loading for ever; as a failure it is tried again.
-    const res = await fetch(url, { signal: AbortSignal.timeout?.(FETCH_TIMEOUT_MS) });
-    if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
-    return createImageBitmap(await res.blob());
-  }
-  const img = new Image();
-  img.src = url;
-  await img.decode();
-  return img;
-};
 
 /** Waits before the retries of a failed image (a flaky connection right at start). */
 const RETRY_MS: readonly number[] = [2000, 8000];
@@ -115,13 +84,15 @@ export class GfxStore {
   private readonly complete = new Set<string>();
   /** Assets that still miss an image after all attempts. */
   private readonly broken = new Set<string>();
+  /** Assets that failed at some time and have not become complete since. */
+  private readonly lost = new Set<string>();
   private pending: Promise<void> | null = null;
   private loads = 0;
 
   constructor(
-    readonly manifests: ReadonlyMap<string, GfxManifest> = GFX_MANIFESTS,
-    private readonly fileUrls: ReadonlyMap<string, string> = GFX_URLS,
-    private readonly loader: GfxLoader = loadGfxImage,
+    readonly manifests: ReadonlyMap<string, GfxManifest>,
+    private readonly fileUrls: ReadonlyMap<string, string>,
+    private readonly loader: GfxLoader,
     private readonly wait: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
   ) {}
 
@@ -148,6 +119,11 @@ export class GfxStore {
   /** The last run gave up on an image of this asset: only load() or request() try again. */
   failed(id: string): boolean {
     return this.broken.has(id);
+  }
+
+  /** As failed(), also while the images are asked for again: something else should be shown until they are there. */
+  missed(id: string): boolean {
+    return this.lost.has(id);
   }
 
   /**
@@ -191,11 +167,15 @@ export class GfxStore {
     this.broken.delete(m.id);
     await Promise.all(m.layers.map((l) => this.loadFile(m.id, l.file)));
     if (!this.ready(m.id)) {
-      if (!this.released.has(m.id)) this.broken.add(m.id);
+      if (!this.released.has(m.id)) {
+        this.broken.add(m.id);
+        this.lost.add(m.id);
+      }
       return;
     }
     if (this.complete.has(m.id)) return;
     this.complete.add(m.id);
+    this.lost.delete(m.id);
     this.loads++;
   }
 
@@ -225,9 +205,6 @@ export class GfxStore {
     }
   }
 }
-
-/** The app's sprites. main.ts starts loading them once the first screen is up. */
-export const gfx = new GfxStore();
 
 /** Result of sampleTrack (caller-owned, no allocation per frame). */
 export interface GfxPose {

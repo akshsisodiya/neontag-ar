@@ -7,6 +7,7 @@ import { useApp } from '../app/AppContext';
 import { useArSession } from '../app/useArSession';
 import { FrameStats, type FrameSummary } from '../draw/frameStats';
 import { GameCanvas } from '../draw/GameCanvas';
+import { GraphicsNote } from '../draw/GraphicsNote';
 import { createTestLoad } from '../draw/testLoad';
 import { PhoneMotion, Tracker, Viewport, type MotionReading, type VisionStats } from '../logic';
 import { color, radius } from '../theme/tokens';
@@ -103,6 +104,7 @@ export function ArCheckScreen() {
               : 'Measuring…'}
           </T>
           <MotionLine />
+          <GraphicsNote />
           {drawing ? (
             <T variant="note" style={styles.numbers} testID="ar-drawing-stats">
               {drawError

@@ -2,7 +2,8 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import type { GfxImage, GfxKey, GfxLayer, GfxManifest } from './gfx';
-import { GFX_MANIFESTS, GFX_URLS, GfxStore, createGfxPose, sampleTrack, trackEnd } from './gfx';
+import { GfxStore, createGfxPose, sampleTrack, trackEnd } from './gfx';
+import { GFX_MANIFESTS, GFX_URLS } from './gfxFiles';
 
 const DIR = fileURLToPath(new URL('../assets/gfx/', import.meta.url));
 /** Issue #66: total download of every sprite. The memory budget is checked in memory.test.ts. */

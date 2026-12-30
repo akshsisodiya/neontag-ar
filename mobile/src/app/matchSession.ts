@@ -106,6 +106,7 @@ export class MatchSession {
   stop(): void {
     for (const off of this.cleanup.splice(0)) off();
     this.engine.stop();
+    this.fx.release();
     this.releaseTouches();
   }
 
@@ -140,6 +141,7 @@ export class MatchSession {
       if (this.broken++ === 0) console.warn('Match frame failed', e);
       if (this.broken < MAX_BROKEN_FRAMES) return;
       this.broken = 0;
+      this.fx.discard();
       throw e;
     }
   }

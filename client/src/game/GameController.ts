@@ -9,6 +9,7 @@
 
 import { FOV_DEFAULT_DEG, FOV_IPHONE_DEG } from '../ar/devicePose';
 import { FxEngine } from '../fx/FxEngine';
+import { browserCanvas, gfx } from '../fx/gfxFiles';
 import { fontsReady } from '../ui/fonts';
 import { askMotion, motionRefused, willAskMotion } from '../ui/motionConsent';
 import type { AppContext, CameraErrorCode, VisionInitResult, VisionPipelineApi } from '../types';
@@ -57,7 +58,7 @@ let sharedFx: { canvas: HTMLCanvasElement; fx: FxEngine } | null = null;
 function getSharedFx(): { canvas: HTMLCanvasElement; fx: FxEngine } {
   if (!sharedFx) {
     const canvas = h('canvas', { class: 'nt-game__fx', attrs: { 'aria-hidden': 'true' } });
-    sharedFx = { canvas, fx: new FxEngine(canvas) };
+    sharedFx = { canvas, fx: new FxEngine(canvas, { createCanvas: browserCanvas, gfx }) };
   }
   return sharedFx;
 }

@@ -3,6 +3,15 @@
 Newest first. One entry per working session: what was done, why, and what is next. Keep it short and link
 to ADRs / designs for details.
 
+## 2026-12-30 (#79 look of the native app, part 2: guns and shooting)
+- The web app's `FxEngine` draws the match in the native app, on a Canvas 2D made of Skia calls (ADR-0055; replaces the line drawing of ADR-0051). Guns with recoil, moving parts, reload and switch, muzzle flash, bolts,
+  impacts, damage numbers, kills, shields, drones, crystal, shake, vignette, scope: the same code and pictures as on the web. The weapon panel shows the weapon.
+- Missing pictures are said in Settings and the AR check, with the reason; a plain gun is drawn meanwhile, on the web too. The AR check's drawing test plays a crowded match with the real graphics.
+- Found on the way: iPhones before iOS 17 would, by the library's source, have shown no picture at all (brackets in the bundler's folder name); the Android library never answers for a missing file; the scope had thin bright seams, on the web too.
+- Checks: typecheck, unit tests, Jest (also on the real Skia as WebAssembly: pixels, and at most so many calls per frame), 12 E2E tests of graphics, practice and multiplayer, both bundles with all 52 pictures under the
+  names the app looks for, `preview:shots` beside the web.
+- Not proven: anything on a phone, above all speed and reading the files. Next: HUD like the web, lobby stage (#74), then the drawing test on the owner's phone.
+
 ## 2026-12-30 (#79 look of the native app, part 1: fonts, icons, pictures of every screen)
 - The owner's test: the app looks awful, guns and shot effects are missing, there is no lobby stage. Nobody had looked at the native screens before. `npm run preview:shots` in `mobile/` now renders the real ones in
   Chromium, beside the web app's pictures (ADR-0054).

@@ -13,7 +13,7 @@ import { STAGE_RUNTIME } from './ar/visionProtocol';
 import { VisionPipeline } from './ar/VisionPipeline';
 import { Haptics } from './audio/Haptics';
 import { Sfx } from './audio/Sfx';
-import { gfx } from './fx/gfx';
+import { gfx } from './fx/gfxFiles';
 import { loadSavedSignature } from './game/signatureStore';
 import { Connection, defaultSocketUrl } from './net/Connection';
 import { feedServerClock } from './net/serverClock';

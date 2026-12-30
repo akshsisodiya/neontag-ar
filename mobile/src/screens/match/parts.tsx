@@ -32,6 +32,7 @@ import { color, font, radius } from '../../theme/tokens';
 import { LiveText, T } from '../../ui/components';
 import { Icon } from '../../ui/Icon';
 import type { Rect } from './layout';
+import { WeaponPicture } from './WeaponPicture';
 
 /** The HUD's places are fixed, so its text grows only a little with the system's text size. */
 const MAX_SCALE = 1.15;
@@ -183,6 +184,9 @@ export function WeaponPanel({ hud, rect }: { hud: HudStore; rect: Rect }) {
   const fill = reload >= 0 ? reload : special ? timeLeft : (100 * m.filled) / m.cells;
   return (
     <Panel rect={rect} accessibilityLabel={`${weaponName(weapon)}, ${ammo} of ${magazine} rounds${reload >= 0 ? ', reloading' : ''}`} testID="hud-weapon">
+      <View style={styles.picture}>
+        <WeaponPicture weapon={weapon} width={78} height={32} />
+      </View>
       <H style={[styles.name, special && { color: color.warn }]}>{weaponTitle(weapon)}</H>
       <H style={styles.tiny}>{pips || weaponCaption(weapon).toUpperCase()}</H>
       <View style={styles.row}>
@@ -397,6 +401,7 @@ const styles = StyleSheet.create({
   kicker: { fontFamily: font.semibold, fontSize: 10.5, lineHeight: 14, letterSpacing: 1.2 },
   name: { fontFamily: font.display, fontSize: 14, lineHeight: 18 },
   numbers: { fontFamily: font.display, fontSize: 13, lineHeight: 16 },
+  picture: { position: 'absolute', right: 10, top: 6 },
   big: { fontFamily: font.display, fontSize: 21, lineHeight: 24 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   end: { marginLeft: 'auto' },

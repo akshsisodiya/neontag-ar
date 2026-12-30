@@ -6,6 +6,7 @@ jest.mock('react-native-safe-area-context', () => jest.requireActual('react-nati
 jest.mock('../modules/neontag-native/src', () => jest.requireActual('./helpers/nativeModules'));
 jest.mock('../src/draw/skiaPackage', () => jest.requireActual('./helpers/fakeSkia'));
 
+import { resetMatchGraphics } from '../src/draw/matchGraphics';
 import { FakeSocket } from './helpers/fakeServer';
 import { fake as drawing } from './helpers/fakeSkia';
 import { NeonTagStorage, NeonTagVision as vision, buzzes, sounds } from './helpers/nativeModules';
@@ -126,6 +127,8 @@ it('the menu pauses, back closes and opens it, and leaving frees everything', as
   await press('menu-leave');
   expect(has('screen-home')).toBe(true);
   expect(vision.calls).toContain('stopCamera');
+  // Guns stay for the next match, what belonged to this one is gone.
+  resetMatchGraphics();
   expect(drawing.alive.size).toBe(0);
   const pictures = drawing.shown.length;
   await wait(1000);

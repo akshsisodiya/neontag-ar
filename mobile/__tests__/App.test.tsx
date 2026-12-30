@@ -6,6 +6,7 @@ jest.mock('../modules/neontag-native/src', () => jest.requireActual('./helpers/n
 jest.mock('../src/draw/skiaPackage', () => jest.requireActual('./helpers/fakeSkia'));
 
 import { uprightPose } from '../../client/src/ar/test-helpers';
+import { resetMatchGraphics } from '../src/draw/matchGraphics';
 import App from '../App';
 import { CLOSE_SERVER_RESTART, DESCRIPTOR_LENGTH, RELAUNCH_STAMP_MS, loadSavedSignature, saveSignature, type RoomSnapshot } from '../src/logic';
 import type { FakePose } from './helpers/fakeVision';
@@ -101,6 +102,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await act(async () => tree.unmount());
+  resetMatchGraphics();
   jest.restoreAllMocks();
   jest.useRealTimers();
   Object.assign(globalThis, { WebSocket: realSocket });
@@ -565,6 +567,7 @@ it('runs the drawing test on request, measures it and frees everything when it e
   expect(words()).toMatch(/Drawing \d+ fps · slowest \d+ ms · \d+\.\d ms per frame/);
   await press('ar-drawing-toggle');
   expect(has('ar-drawing')).toBe(false);
+  resetMatchGraphics();
   expect(drawing.alive.size).toBe(0);
 
   // The pause does not count as a slow frame, and leaving the screen ends the test too.
@@ -575,6 +578,7 @@ it('runs the drawing test on request, measures it and frees everything when it e
   await run(() => jest.advanceTimersByTime(1100));
   expect(Number(/slowest (\d+) ms/.exec(words())?.[1])).toBeLessThan(200);
   await press('back');
+  resetMatchGraphics();
   expect(drawing.alive.size).toBe(0);
 });
 
@@ -591,6 +595,7 @@ it('says so when drawing does not work, and the rest of the screen goes on', asy
   expect(words()).toContain('Drawing does not work on this phone');
   expect(words()).toContain('Nobody in view');
   expect(warn).toHaveBeenCalledWith('Drawing test failed', expect.any(Error));
+  resetMatchGraphics();
   expect(drawing.alive.size).toBe(0);
 
   // The camera pauses and comes back: a new canvas, which works this time, so the message is gone.

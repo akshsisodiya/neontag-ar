@@ -2,7 +2,7 @@
 
 import type { ISkiaViewApi, SkPicture } from 'react-native-skia';
 
-export type { SkCanvas, SkPaint, SkParagraph, SkPicture, SkRect } from 'react-native-skia';
+export type { SkCanvas, SkImage, SkPaint, SkPath, SkPathEffect, SkPicture, SkRect, SkRSXform, SkShader, SkSurface } from 'react-native-skia';
 
 export type SkiaModule = typeof import('./skiaPackage');
 

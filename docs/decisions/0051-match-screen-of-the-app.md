@@ -1,5 +1,5 @@
 # ADR-0051: The match screen of the native app
-- Status: Accepted
+- Status: Accepted; the drawing (first and third point of the decision) is replaced by [ADR-0055](0055-the-web-effects-run-in-the-native-app.md)
 - Date: 2026-12-29
 - Decided by: engineering (#79)
 

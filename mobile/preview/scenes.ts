@@ -267,8 +267,57 @@ export const SCENES: Scene[] = [
       p.fire();
       await p.wait(500);
       p.tap('hud-reload');
-      await p.wait(500);
+      await p.wait(200);
+      await p.shot('200');
+      await p.wait(300);
       await p.shot();
+      await p.wait(500);
+      await p.shot('1000');
+    },
+  },
+  {
+    name: 'switch',
+    async run(p) {
+      await p.start();
+      await p.match();
+      p.tap('hud-switch');
+      for (const t of [100, 200, 300]) {
+        await p.wait(100);
+        await p.shot(String(t));
+      }
+    },
+  },
+  {
+    // Every weapon with a reload, shields, texts in several scripts.
+    name: 'drawing-test',
+    async run(p) {
+      await p.start();
+      await p.press('home-archeck', 1500);
+      await p.press('ar-drawing-toggle', 0);
+      let at = 0;
+      for (const t of [900, 2500, 4400, 7300, 10_450]) {
+        await p.wait(t - at);
+        at = t;
+        await p.shot(String(t));
+      }
+    },
+  },
+  {
+    // Files that are not in the app: plain marks, and the reason in the settings.
+    name: 'no-pictures',
+    async run(p) {
+      const { fetch } = window;
+      window.fetch = (...args) => (/blaster|fx\./.test(String(args[0])) ? Promise.reject(new Error('no such file')) : fetch(...args));
+      await p.start();
+      await p.press('home-settings', 9000);
+      p.scrollToEnd();
+      await p.shot('settings');
+      await p.press('back', 500);
+      await p.match();
+      await p.shot();
+      p.fire();
+      await p.wait(50);
+      await p.shot('fire');
     },
   },
   {
@@ -321,6 +370,11 @@ export const SCENES: Scene[] = [
       await p.shot('fire');
       await p.wait(4500);
       await p.shot('bonus');
+      for (let i = 0; i < 4; i++) {
+        p.fire();
+        await p.wait(350);
+      }
+      await p.shot('drone-hit');
     },
   },
 ];

@@ -14,7 +14,11 @@ require('react-native-skia/src/skia/NativeSetup');
 
 export const { Skia } = require('react-native-skia/src/skia/Skia') as Pick<Package, 'Skia'>;
 export const { SkiaPictureView } = require('react-native-skia/src/views/SkiaPictureView') as Pick<Package, 'SkiaPictureView'>;
-export const { PaintStyle, FontWeight } = require('react-native-skia/src/skia/types') as Pick<Package, 'PaintStyle' | 'FontWeight'>;
+export const { BlendMode, ClipOp, FillType, FilterMode, FontWeight, ImageFormat, MipmapMode, PaintStyle, StrokeCap, StrokeJoin, TileMode } =
+  require('react-native-skia/src/skia/types') as Pick<
+    Package,
+    'BlendMode' | 'ClipOp' | 'FillType' | 'FilterMode' | 'FontWeight' | 'ImageFormat' | 'MipmapMode' | 'PaintStyle' | 'StrokeCap' | 'StrokeJoin' | 'TileMode'
+  >;
 
 /** The fonts of texts in the drawing, by the names of theme/tokens.ts. Characters they do not have come from the phone's own fonts. */
 export const fonts = Skia.TypefaceFontProvider.Make();

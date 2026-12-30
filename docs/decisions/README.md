@@ -56,10 +56,11 @@ product owner's decision (see the open-decisions table in `docs/STATUS.md` and t
 | [0048](0048-drawing-with-react-native-skia.md) | Match graphics of the native app are drawn with react-native-skia, one picture per frame, without React | Accepted if both GitHub builds pass; speed not measured |
 | [0049](0049-one-match-engine-for-web-and-native.md) | One match engine for the web page and the native app | Accepted |
 | [0050](0050-the-app-asks-before-it-shares-movement.md) | The native app asks by itself before it shares movement | Accepted (when players without an answer are asked: changed by 0052) |
-| [0051](0051-match-screen-of-the-app.md) | The match screen of the native app: simple drawing, HUD, touch, practice | Accepted |
+| [0051](0051-match-screen-of-the-app.md) | The match screen of the native app: simple drawing, HUD, touch, practice | Accepted (drawing: replaced by 0055) |
 | [0052](0052-online-match-and-sound-in-the-app.md) | Online match in the native app; sounds as files from the web app's recipes | Accepted |
 | [0053](0053-edge-gestures-while-playing.md) | The app holds back the system's edge gestures while playing | Accepted |
 | [0054](0054-fonts-icons-and-preview-of-the-native-app.md) | The native app has the web app's fonts and icons, and its screens can be looked at without a phone | Accepted |
+| [0055](0055-the-web-effects-run-in-the-native-app.md) | The web app's effects engine draws the match in the native app too | Accepted; speed on phones not measured |
 
 ## Template
 ```markdown

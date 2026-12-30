@@ -1,14 +1,7 @@
-// Offscreen canvas creation for cached sprites. Injectable so the engine can run against a mock
-// canvas in unit tests (node has no DOM).
+// Offscreen canvases for cached sprites. Who makes them is passed in: the browser (gfxFiles.ts), Skia in the native app
+// (ADR-0055), or a mock in the unit tests.
 
 export type CanvasFactory = (width: number, height: number) => HTMLCanvasElement;
-
-export const defaultCanvasFactory: CanvasFactory = (width, height) => {
-  const c = document.createElement('canvas');
-  c.width = Math.max(1, Math.ceil(width));
-  c.height = Math.max(1, Math.ceil(height));
-  return c;
-};
 
 export function get2d(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
   const ctx = canvas.getContext('2d');

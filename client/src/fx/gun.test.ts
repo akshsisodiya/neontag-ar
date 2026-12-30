@@ -3,11 +3,13 @@ import type { AnyWeaponId } from '../../../shared/constants';
 import type { HudRenderState } from '../types';
 import { ColorTable } from './color';
 import type { GfxImage, GfxKey, GfxLayer, GfxManifest } from './gfx';
-import { GFX_MANIFESTS, GfxStore, createGfxPose, sampleTrack } from './gfx';
+import { GfxStore, createGfxPose, sampleTrack } from './gfx';
+import { GFX_MANIFESTS } from './gfxFiles';
 import { GunView, gunReferenceSize, reloadDip, switchDrop, switchShowsNew } from './gun';
 import { Rng } from './rng';
 import { SpriteCache } from './sprites';
 import type { DrawImageCall } from './test-helpers';
+import { emptyStore } from './sprites.fixture';
 import { MockCanvas, mockCanvasFactory } from './test-helpers';
 
 describe('weapon animation curves', () => {
@@ -318,7 +320,7 @@ describe('GunView with rendered layers', () => {
   it('every shipped gun drops out of the view around the crosshair while it is reloaded', () => {
     for (const [id, m] of GFX_MANIFESTS) {
       if (m.kind !== 'gun') continue;
-      const v = new GunView(mockCanvasFactory, new ColorTable(), new SpriteCache(mockCanvasFactory), new Rng(1), new GfxStore());
+      const v = new GunView(mockCanvasFactory, new ColorTable(), new SpriteCache(mockCanvasFactory), new Rng(1), emptyStore());
       v.resize(W, H, 2);
       const at = (reloading: number | null) => {
         v.update(1000, 0, hud({ weapon: id as AnyWeaponId, reloading, reducedMotion: true }));
@@ -336,11 +338,16 @@ describe('GunView with rendered layers', () => {
     }
   });
 
-  it('keeps shooting when the sprites cannot be loaded: burst, recoil and muzzle without a gun', async () => {
+  it('keeps shooting when the sprites cannot be loaded: a plain gun, burst, recoil and muzzle', async () => {
     const store = makeStore(true);
     await store.load();
     const v = makeView(store);
     v.update(1000, 0.016, hud());
+    // A plain barrel, filled and outlined, so that shots do not come out of nothing.
+    await new Promise((r) => setTimeout(r, 0));
+    v.update(1000, 0.016, hud());
+    expect(drawn(v, 1000)).toHaveLength(0);
+    expect(screen.getContext('2d')?.ops).toBe(2);
     v.fire('blaster', 1000);
     v.update(1016, 0.016, hud());
     expect(drawn(v, 1016).length).toBeGreaterThan(0);
@@ -350,7 +357,7 @@ describe('GunView with rendered layers', () => {
     expect(m.y).toBeGreaterThan(H / 2);
     expect(m.y).toBeLessThan(H);
     // Even without a manifest.
-    const bare = makeView(new GfxStore(new Map(), new Map()));
+    const bare = makeView(new GfxStore(new Map(), new Map(), async () => Promise.reject(new Error('no pictures'))));
     bare.update(1000, 0.016, hud());
     bare.fire('blaster', 1000);
     expect(drawn(bare, 1010).length).toBeGreaterThan(0);

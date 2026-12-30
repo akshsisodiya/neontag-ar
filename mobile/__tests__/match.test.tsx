@@ -7,6 +7,7 @@ jest.mock('../src/draw/skiaPackage', () => jest.requireActual('./helpers/fakeSki
 import { OUTFIT, person } from '../../client/src/game/test-helpers';
 import type { ClientMessage, DetectedPose, GameSettings, MatchResults, PlayerState, RoomSnapshot } from '../src/logic';
 import { DEFAULT_SETTINGS } from '../src/logic';
+import { resetMatchGraphics } from '../src/draw/matchGraphics';
 import { FakeSocket, player, room } from './helpers/fakeServer';
 import { fake as drawing } from './helpers/fakeSkia';
 import { NeonTagMotion, NeonTagStorage, NeonTagVision as vision, buzzes, edges, sounds } from './helpers/nativeModules';
@@ -231,6 +232,7 @@ it('the menu blocks shots but not the match; back opens it, and leaving is asked
   await press('dialog-ok');
   expect(FakeSocket.last.requests).toContainEqual({ t: 'leave' });
   expect(has('screen-home')).toBe(true);
+  resetMatchGraphics();
   expect([vision.detecting, NeonTagMotion.running, drawing.alive.size]).toEqual([false, false, 0]);
   expect(vision.calls).toContain('stopCamera');
 });

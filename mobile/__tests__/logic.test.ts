@@ -1,3 +1,4 @@
+import type { SkiaContext } from '../src/draw/skiaCanvas';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { loadSavedSignature, loadSettings, saveSignature, storeSettings, Connection, RoomStore, readRelaunch, DESCRIPTOR_LENGTH } from '../src/logic';
@@ -73,3 +74,8 @@ it('keeps the theme equal to the web design tokens', () => {
   expect(css).toContain(`--r: ${radius.md}px;`);
   expect(css).toContain(`--r-lg: ${radius.lg}px;`);
 });
+
+/** Everything that types/web-only.d.ts promises to the web code exists on the app's canvas: this line does not compile otherwise. */
+type Missing = Exclude<keyof CanvasRenderingContext2D, keyof SkiaContext>;
+const nothingMissing: [Missing] extends [never] ? true : Missing = true;
+it('the canvas of the app has every part of Canvas 2D that the web code uses', () => expect(nothingMissing).toBe(true));

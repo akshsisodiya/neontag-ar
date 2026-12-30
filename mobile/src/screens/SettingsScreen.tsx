@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Linking, StyleSheet, TextInput, View } from 'react-native';
 import { useApp } from '../app/AppContext';
+import { GraphicsNote } from '../draw/GraphicsNote';
 import { MOTION_WHY, type ModelVariant } from '../logic';
 import { DEFAULT_SERVER, PRIVACY_URL, SUPPORT_URL, parseServer } from '../platform/server';
 import { color, font, radius } from '../theme/tokens';
@@ -68,6 +69,7 @@ export function SettingsScreen() {
                   {`App version ${version.versionName}`}
                 </T>
               ) : null}
+              <GraphicsNote />
               <View style={styles.row}>
                 <Button label="Privacy" icon="info" onPress={() => open(PRIVACY_URL)} testID="settings-privacy" />
                 <Button label="Support" icon="hand" onPress={() => open(SUPPORT_URL)} testID="settings-support" />

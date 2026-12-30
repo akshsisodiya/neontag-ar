@@ -5,7 +5,8 @@ jest.mock('../src/draw/skiaPackage', () => jest.requireActual('./helpers/fakeSki
 import { FrameStats } from '../src/draw/frameStats';
 import { GameCanvas, type Painter } from '../src/draw/GameCanvas';
 import * as skia from '../src/draw/skia';
-import { TEST_LINES, TEST_NAMES, createTestLoad } from '../src/draw/testLoad';
+import { matchGraphics, resetMatchGraphics } from '../src/draw/matchGraphics';
+import { TEST_NAMES, createTestLoad } from '../src/draw/testLoad';
 import { Skia, fake } from './helpers/fakeSkia';
 
 describe('FrameStats', () => {
@@ -60,35 +61,35 @@ describe('GameCanvas', () => {
       frames = frames.filter((f) => f !== ids.get(id as number));
     });
   });
-  afterEach(() => jest.restoreAllMocks());
+  afterEach(() => {
+    resetMatchGraphics();
+    jest.restoreAllMocks();
+  });
 
   it('shows one new picture per frame without rendering React again, and frees everything', async () => {
     const stats = new FrameStats();
     await show({ createPainter: createTestLoad, stats });
     const before = tree.toJSON();
-    frame();
-    const kept = fake.alive.size;
-    for (let i = 0; i < 100; i++) frame();
+    for (let i = 0; i < 101; i++) frame();
     expect(fake.shown).toHaveLength(101);
     expect(new Set(fake.shown.map((s) => s.view)).size).toBe(1);
-    expect(fake.alive.size).toBe(kept);
     expect(tree.toJSON()).toEqual(before);
     expect(stats.take()).not.toBeNull();
 
     await act(async () => tree.unmount());
     expect(frames).toHaveLength(0);
+    resetMatchGraphics();
     expect(fake.alive.size).toBe(0);
   });
 
-  it('draws the whole test load: every name, bars, lines and the crosshair', async () => {
+  it('draws the whole test: every name in its script, and the pictures of the gun', async () => {
     await show({ createPainter: createTestLoad });
-    frame();
-    const { commands } = fake.shown[0];
-    expect(commands.filter((c) => c.startsWith('text '))).toEqual(TEST_NAMES.map((n) => `text ${n}`));
-    expect(TEST_NAMES).toHaveLength(8);
-    expect(commands.filter((c) => c === 'rrect')).toHaveLength(4 * TEST_NAMES.length);
-    expect(commands.filter((c) => c === 'line')).toHaveLength(TEST_LINES + 4);
-    expect(commands.filter((c) => c === 'circle')).toHaveLength(1);
+    await act(async () => matchGraphics(skia.loadSkia()).load());
+    // One picture sheet is prepared per frame.
+    for (let i = 0; i < 40; i++) frame();
+    const { commands } = fake.shown[fake.shown.length - 1];
+    for (const name of TEST_NAMES) expect(commands.some((c) => c.startsWith('text ') && c.slice(5, 9) === name.toUpperCase().slice(0, 4))).toBe(true);
+    expect(commands.filter((c) => c === 'atlas').length).toBeGreaterThan(3);
     await act(async () => tree.unmount());
   });
 
@@ -136,10 +137,12 @@ describe('GameCanvas', () => {
       return make();
     });
     await show({ createPainter: createTestLoad, onError });
+    frame();
     expect(onError).toHaveBeenCalledTimes(1);
     expect(made).toBe(3);
-    expect(fake.alive.size).toBe(0);
+    resetMatchGraphics();
     await act(async () => tree.unmount());
+    expect(fake.alive.size).toBe(0);
   });
 
   it('reports a library without its native part instead of crashing', async () => {

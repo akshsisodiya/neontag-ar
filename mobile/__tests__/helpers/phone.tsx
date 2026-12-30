@@ -4,6 +4,7 @@
 import { AppState, BackHandler, StyleSheet, type ViewStyle } from 'react-native';
 import renderer, { act, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import App from '../../App';
+import { resetMatchGraphics } from '../../src/draw/matchGraphics';
 import { FakeSocket } from './fakeServer';
 import { fake as drawing } from './fakeSkia';
 import { NeonTagStorage, NeonTagVision as vision, buzzes, sounds } from './nativeModules';
@@ -112,6 +113,8 @@ export function setUp(): void {
 /** After each test. */
 export async function tearDown(): Promise<void> {
   await act(async () => tree.unmount());
+  // They live as long as the app.
+  resetMatchGraphics();
   jest.restoreAllMocks();
   jest.useRealTimers();
   Object.assign(globalThis, { WebSocket: realSocket });

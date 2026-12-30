@@ -4,6 +4,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AppContext, useApp } from './src/app/AppContext';
 import { AppController } from './src/app/controller';
 import { createServices, storeServer, type AppVersion } from './src/app/services';
+import { preloadMatchGraphics } from './src/draw/matchGraphics';
 import { ArCheckScreen } from './src/screens/ArCheckScreen';
 import { HomeScreen } from './src/screens/HomeScreen';
 import { LobbyScreen } from './src/screens/LobbyScreen';
@@ -60,6 +61,11 @@ export default function App({ versionName, versionCode }: Partial<AppVersion>) {
   // A new number replaces every service: the server address changed.
   const [run, setRun] = useState(0);
   const [app, setApp] = useState<AppController | null>(null);
+  useEffect(() => {
+    // After the first screen: about 50 pictures are decoded on this thread.
+    const timer = setTimeout(preloadMatchGraphics, 500);
+    return () => clearTimeout(timer);
+  }, []);
   const restart = useCallback(() => setRun((n) => n + 1), []);
   useEffect(() => {
     const version = versionName && versionCode ? { versionName, versionCode } : null;

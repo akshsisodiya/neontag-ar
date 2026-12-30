@@ -6,7 +6,8 @@ import { buildDroneBody, createDroneBody } from '../game/droneBody';
 import { PLAYER_COLORS } from '../../../shared/constants';
 import type { BonusVisual, RenderTarget, TargetLabel } from '../types';
 import { FxEngine } from './FxEngine';
-import { GFX_MANIFESTS, GfxStore } from './gfx';
+import { GfxStore } from './gfx';
+import { GFX_MANIFESTS } from './gfxFiles';
 import type { GfxImage } from './gfx';
 import { ANY_IDS, hudState } from './sprites.fixture';
 import { MockCanvas, makeBody, mockCanvasFactory } from './test-helpers';
@@ -21,7 +22,7 @@ const size = (c: { width: number; height: number }): number => c.width * c.heigh
 async function session() {
   const images = new Set<{ width: number; height: number }>();
   const sizes = new Map([...GFX_MANIFESTS.values()].flatMap((m) => m.layers.map((l) => [l.file, l] as const)));
-  const store = new GfxStore(undefined, new Map([...sizes.keys()].map((f) => [f, f])), async (file) => {
+  const store = new GfxStore(GFX_MANIFESTS, new Map([...sizes.keys()].map((f) => [f, f])), async (file) => {
     const l = sizes.get(file)!;
     const cols = l.frames?.cols ?? 1;
     const img = { width: l.px[0] * cols, height: l.px[1] * Math.ceil((l.frames?.count ?? 1) / cols), close: () => images.delete(img) };

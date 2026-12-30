@@ -11,6 +11,38 @@ export interface RealSkia {
   /** Every text given to a paragraph so far. */
   texts(): string[];
   install: jest.Mock;
+  /** Calls from the app into the library since the last take(), by class and method. On a phone each of them crosses from JavaScript to C++. */
+  takeCalls(): Map<string, number>;
+}
+
+const CLASSES = ['Canvas', 'Image', 'ImageFactory', 'Paint', 'Paragraph', 'ParagraphBuilder', 'ParagraphBuilderFactory', 'Path', 'PathBuilder', 'PathBuilderFactory', 'PathEffect', 'PathEffectFactory', 'PathFactory', 'Shader', 'ShaderFactory', 'Surface', 'SurfaceFactory'];
+/** The web build's classes call each other: only the outermost call counts. */
+function countCalls(): () => Map<string, number> {
+  let calls = new Map<string, number>();
+  let inside = false;
+  for (const name of CLASSES) {
+    const exported = require(`react-native-skia/src/skia/web/JsiSk${name}`) as Record<string, { prototype: Record<string, unknown> }>;
+    const { prototype } = exported[`JsiSk${name}`];
+    for (const [method, d] of Object.entries(Object.getOwnPropertyDescriptors(prototype))) {
+      const inner = d.value as unknown;
+      if (method === 'constructor' || typeof inner !== 'function') continue;
+      prototype[method] = function (this: unknown, ...args: unknown[]): unknown {
+        if (inside) return inner.apply(this, args) as unknown;
+        inside = true;
+        calls.set(`${name}.${method}`, (calls.get(`${name}.${method}`) ?? 0) + 1);
+        try {
+          return inner.apply(this, args) as unknown;
+        } finally {
+          inside = false;
+        }
+      };
+    }
+  }
+  return () => {
+    const taken = calls;
+    calls = new Map();
+    return taken;
+  };
 }
 
 export async function loadRealSkia(): Promise<RealSkia> {
@@ -19,6 +51,9 @@ export async function loadRealSkia(): Promise<RealSkia> {
   const { JsiSkApi } = require('react-native-skia/src/skia/web') as { JsiSkApi(kit: unknown): Skia };
 
   const Skia = JsiSkApi(kit);
+  const takeCalls = countCalls();
+  // Jest gives a file's place as the address of a picture (helpers/pictureTransformer.js).
+  Skia.Data.fromURI = (uri) => Promise.resolve(Skia.Data.fromBytes(new Uint8Array(readFileSync(uri))));
   const texts: string[] = [];
   const make = Skia.ParagraphBuilder.Make.bind(Skia.ParagraphBuilder);
   // On a phone the system's fonts are always there. WebAssembly has none and insists on a list.
@@ -40,5 +75,5 @@ export async function loadRealSkia(): Promise<RealSkia> {
     return true;
   });
   jest.doMock('react-native-skia/src/specs/NativeSkiaModule', () => ({ __esModule: true, default: { install } }));
-  return { module: require('../../src/draw/skiaPackage') as SkiaModule, texts: () => texts, install };
+  return { module: require('../../src/draw/skiaPackage') as SkiaModule, texts: () => texts, install, takeCalls };
 }

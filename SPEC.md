@@ -126,7 +126,7 @@ Fixed module entry points (other modules import exactly these names):
 | `client/src/ar/BodyModel.ts` | `buildBody(landmarks, viewport): BodyShapes \| null`, `hitTestBody(body, p, tolerancePx): BodyHit \| null`, `anchorToScreen(body, anchor): Vec2`, `screenToAnchor(body, p): BodyAnchor` | — |
 | `client/src/ar/descriptor.ts` | `computeDescriptor(img: {data, width, height}, landmarks): number[] \| null`, `descriptorDistance(a, b): number \| null`, `averageDescriptors(list): number[] \| null`, `descriptorSwatch(desc): string` | — |
 | `client/src/ar/Calibration.ts` | `class Calibration` | `CalibrationApi` |
-| `client/src/fx/FxEngine.ts` | `class FxEngine` (`constructor(canvas: HTMLCanvasElement)`) | `FxEngineApi` |
+| `client/src/fx/FxEngine.ts` | `class FxEngine` (`constructor(canvas: HTMLCanvasElement, options?)`: canvas factory and pictures, given by the page and by the native app; `plain`: less to draw, for slow phones) | `FxEngineApi` |
 | `client/src/audio/Sfx.ts` | `class Sfx` | `SfxEngineApi` |
 | `client/src/audio/Haptics.ts` | `class Haptics` | `HapticsApi` |
 | `client/src/net/Connection.ts` | `class Connection` (`constructor(url: string)`) | `ConnectionApi` |
@@ -586,13 +586,14 @@ tabular. Cached text sprites are redrawn once the fonts have loaded (`fx.fontsLo
 
 **Rendered assets (#66, ADR-0037).** Guns, drones, crystal and effect sheets are WebP sprites rendered offline by
 `assets/blender/` (its README is the guide). One asset = `client/src/assets/gfx/<id>.json` + `<id>.<layer>.webp`,
-collected by glob in `fx/gfx.ts`; ids `blaster`, `rifle`, `rail`, `nova`, `drone`, `crystal`, `fx`. Manifest numbers are
+collected by glob in `fx/gfxFiles.ts` (the native app: `mobile/src/draw/pictures.ts`); ids `blaster`, `rifle`, `rail`, `nova`, `drone`, `crystal`, `fx`. Manifest numbers are
 fractions of the reference size (`gunReferenceSize()` for guns); a manifest also holds the muzzle point, reload pose,
 `cell` (where and when an energy cell leaves and locks in) and animation tracks.
 - `main.ts` fetches and decodes them (`gfx.load()`) when Home is up and the browser is idle; failed images are retried after
   2 s and 8 s. The service worker precaches every `.webp` (§7.5).
 - **Never required:** muzzle position, recoil and hit logic use the manifests, which are in the bundle. While pictures are
-  missing, no gun is drawn, and drones, crystal and effects use simple line art.
+  still loading, no gun is drawn, and drones, crystal and effects use simple line art. A gun whose pictures failed once
+  (`gfx.missed(id)`) is a plain barrel until they are there.
 - Colours are multiplied in once per colour. `fx.prepare(color, droneColor?)` (called after `resize`) does this one picture
   per frame for the local player's shots and, in practice, the drones, so the first shot or drone does not wait for it.
 - Memory: a gun's decoded images are freed once it is scaled for the screen and decoded again when the size changes (the
@@ -1087,12 +1088,13 @@ vision contract are in `docs/design/native-app.md`; setup is in `mobile/README.m
   players who share movement. Who has not answered the movement question yet is asked when the match begins. Menu: also sharing movement (public place), *End match* (host), leave after a question.
   In the background the engine rests, as on the web. Results as in §7.2, the jingle plays once.
 - **Sound:** the sounds of §6 as files, played by `NeonTagSound`; `settings.muted` switches them off. No heartbeat at low health: only the picture shows it.
-- **Match graphics** (`src/draw/NativeMatchFx.ts`): nameplate (name, health with damage ghost, shield, bonus weapon), crosshair with the states of §6 as lines, corners around the aimed enemy, tracer, hit marker,
-  damage number, damage and low-health edges, shield frame, scope, drones and bonus target as line art, pointers at the edge. Nothing on people without a name. At most 40 effects at once. With "reduce motion" nothing grows or pulses.
+- **Match graphics** (ADR-0055): the web app's `FxEngine` (§6) with its pictures, on Skia. `skiaCanvas.ts` is the part of Canvas 2D that `client/src/fx` uses (`types/web-only.d.ts`), `pictures.ts` lists the files,
+  `matchGraphics.ts` holds engine and pictures for as long as the app runs, `NativeMatchFx.ts` connects them to a match. `graphicsStatus()` (`loading`, `ready`, `incomplete`, `broken`, with a text) is shown in Settings and in the
+  AR check, whose drawing test plays a crowded match. Below 42 frames per second for 4 s: `engine.plain`. Nothing on people without a name in a public place (the engine leaves them out).
 - **HUD** (`src/screens/match/`): the layout of §7.6 from 568 × 320 dp upwards, inside the safe areas. FIRE is held; a second finger can use the other buttons meanwhile.
   While nothing covers the HUD, the system's edge gestures do not start under the thumbs (`NeonTagEdges`, ADR-0053). Results: the table takes the whole width, so that names of 16 letters fit.
 - **Vibration:** the patterns of `audio/Haptics.ts` through `NeonTagHaptics.vibrate`.
-- **Not built yet:** gun and particles in the picture, store setup (issues #79 to #90), update notice (#76).
+- **Not built yet:** store setup (issues #79 to #90), update notice (#76).
 - **Versions and releases** (Android, ADR-0042): version name `<line>.<version code>`, tag `v` + version name, both from the release workflow;
   `services.version` is the installed version (`null` on iOS), Settings shows it. iPhone (TestFlight, ADR-0047): short version `<line>`, build number =
   number of the workflow run; `docs/testflight.md`. Names of the release's files and the contract of

@@ -78,7 +78,11 @@ export * from '../../../client/src/game/bonusStage';
 export * from '../../../client/src/game/matchPorts';
 export * from '../../../client/src/game/MatchEngine';
 
-// Drawing without a canvas: colours, curves, nameplate numbers, places on a body. Names of the sounds. And which vibration belongs to what.
+// The match graphics (ADR-0055): the web app's own engine, drawing on src/draw/skiaCanvas.ts.
+export { FxEngine } from '../../../client/src/fx/FxEngine';
+export { GfxStore, type GfxManifest } from '../../../client/src/fx/gfx';
+
+// Colours, curves, nameplate numbers, places on a body. Names of the sounds. And which vibration belongs to what.
 export { palette };
 export { healthColorCss } from '../../../client/src/fx/color';
 export { clamp, clamp01, easeOutCubic, easeOutQuad, heartbeatPulse, lerp, springStep, type Spring } from '../../../client/src/fx/easing';

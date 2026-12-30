@@ -20,7 +20,7 @@ import type { ColorEntry, ColorTable } from './color';
 import type { Spring } from './easing';
 import { clamp, clamp01, easeInCubic, easeInOutCubic, easeOutCubic, springStep } from './easing';
 import type { GfxKey, GfxLayer, GfxManifest, GfxPose, GfxStore } from './gfx';
-import { bakeGfx, createGfxPose, gfx, sampleTrack, trackEnd } from './gfx';
+import { bakeGfx, createGfxPose, sampleTrack, trackEnd } from './gfx';
 import type { Rng } from './rng';
 import type { SpriteCache } from './sprites';
 import { drawSheet } from './sprites';
@@ -205,7 +205,7 @@ export class GunView {
     private readonly colors: ColorTable,
     private readonly spritesCache: SpriteCache,
     private readonly rng: Rng,
-    private readonly store: GfxStore = gfx,
+    private readonly store: GfxStore,
   ) {
     this.accents = {
       blaster: colors.get(WEAPONS.blaster.accent),
@@ -244,7 +244,7 @@ export class GunView {
 
   /**
    * Looks after guns whose images could not be loaded: keeps what there is in good shape, frees the images that did
-   * arrive and asks for all of them again, a limited number of times. A gun without copies stays invisible until then.
+   * arrive and asks for all of them again, a limited number of times. A gun without copies has a stand-in until then.
    */
   private recover(now: number): void {
     if (!this.incomplete) return;
@@ -632,10 +632,34 @@ export class GunView {
     ctx.translate(this.px, this.py);
     ctx.rotate(this.rot);
     ctx.translate(-sprite.gripX, -sprite.gripY);
+    if (sprite.layers.length === 0 && this.store.missed(this.shown)) this.drawStandIn(ctx, sprite);
     for (let i = 0; i < sprite.layers.length; i++) this.drawLayer(ctx, sprite.layers[i], now);
     ctx.restore();
 
     if (!burst) this.drawFallbackBurst(ctx, now, muzzleOut);
+  }
+
+  /** A plain barrel for a gun whose pictures cannot be loaded: shots must not come out of nothing. */
+  private drawStandIn(ctx: CanvasRenderingContext2D, { gripX, gripY, muzzleX, muzzleY }: GunSprite): void {
+    const G = this.ref;
+    const len = Math.hypot(gripX - muzzleX, gripY - muzzleY) || 1;
+    const ux = (gripX - muzzleX) / len;
+    const uy = (gripY - muzzleY) / len;
+    const endX = gripX + ux * 0.6 * G;
+    const endY = gripY + uy * 0.6 * G;
+    const edge = (x: number, y: number, r: number): void => ctx.lineTo(x - uy * r, y + ux * r);
+    ctx.beginPath();
+    ctx.moveTo(muzzleX - uy * 0.035 * G, muzzleY + ux * 0.035 * G);
+    edge(endX, endY, 0.2 * G);
+    edge(endX, endY, -0.2 * G);
+    edge(muzzleX, muzzleY, -0.035 * G);
+    ctx.closePath();
+    ctx.fillStyle = '#23292D';
+    ctx.fill();
+    ctx.strokeStyle = this.accents[this.shown].css;
+    ctx.lineWidth = 1.5;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
   }
 
   /** Rendered muzzle burst along the shot: strike, full, breaking up. False when it is not loaded. */

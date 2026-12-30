@@ -36,7 +36,7 @@ import {
   torsoCentre,
 } from './anchor';
 import type { CanvasFactory } from './canvas';
-import { defaultCanvasFactory, get2d } from './canvas';
+import { get2d } from './canvas';
 import type { ColorEntry } from './color';
 import { ColorTable } from './color';
 import { CrosshairRenderer } from './crosshair';
@@ -45,7 +45,6 @@ import { ACCENT, DANGER, PANEL_BG, PANEL_LINE, TEXT, TEXT_2, UNDERLAY, WARN } fr
 import { DroneRenderer } from './drone';
 import { clamp, clamp01, easeInQuad, easeOutBack, easeOutCubic, easeOutQuad, lerp, smoothstep } from './easing';
 import type { GfxStore } from './gfx';
-import { gfx } from './gfx';
 import { GunView } from './gun';
 import { declutterPlates, NameplateRenderer, PlateState } from './nameplate';
 import type { PlateBox } from './nameplate';
@@ -60,12 +59,12 @@ import type { TextSprite, TextStyle } from './text';
 import { makeStyle, TextCache } from './text';
 
 export interface FxEngineOptions {
-  /** Offscreen canvas factory (tests inject a mock; default: document.createElement). */
-  createCanvas?: CanvasFactory;
+  /** Offscreen canvas factory: browserCanvas on the web, Skia surfaces in the native app, a mock in tests. */
+  createCanvas: CanvasFactory;
   /** Seed for the effect RNG (deterministic screenshots). */
   seed?: number;
-  /** Pre-rendered sprites (tests inject their own store; default: the app's). */
-  gfx?: GfxStore;
+  /** Pre-rendered sprites (web: gfxFiles.ts). */
+  gfx: GfxStore;
 }
 
 /** Effect size factor for a body (far people get smaller effects). */
@@ -360,6 +359,8 @@ export class FxEngine implements FxEngineApi {
   private lastNow = NaN;
   private hudWeapon: AnyWeaponId = 'blaster';
   private reducedMotion = false;
+  /** Fewer particles, no smoke and no tint on hit bodies: for phones that are too slow for all of it. */
+  plain = false;
 
   private readonly tracks = new Map<number, TrackState>();
   private readonly pending: Command[] = [];
@@ -407,10 +408,10 @@ export class FxEngine implements FxEngineApi {
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
-    opts: FxEngineOptions = {},
+    opts: FxEngineOptions,
   ) {
-    this.create = opts.createCanvas ?? defaultCanvasFactory;
-    this.gfx = opts.gfx ?? gfx;
+    this.create = opts.createCanvas;
+    this.gfx = opts.gfx;
     this.ctx = get2d(canvas);
     this.rng = new Rng(opts.seed ?? 0x51f0a7);
     this.sprites = new SpriteCache(this.create, this.gfx);
@@ -697,6 +698,11 @@ export class FxEngine implements FxEngineApi {
       this.texts.length +
       this.ripples.length
     );
+  }
+
+  /** Smoke and most of the shards are left out. */
+  private get sparse(): boolean {
+    return this.reducedMotion || this.plain;
   }
 
   // -------------------------------------------------------------------------
@@ -1073,7 +1079,7 @@ export class FxEngine implements FxEngineApi {
     for (let i = 0; i < embers; i++) {
       this.particles.spawn(PK_EMBER, col.id, x + rng.range(-5, 5) * s, y + rng.range(-5, 5) * s, rng.range(-30, 30) * s, -rng.range(20, 60) * s, rng.range(0.35, 0.7), rng.range(2.4, 3.6) * s, 2, -30 * s, rng.next());
     }
-    if (power >= 1.5 && !this.reducedMotion) {
+    if (power >= 1.5 && !this.sparse) {
       for (let i = 0; i < 2; i++) {
         this.particles.spawn(PK_SMOKE, 0, x + rng.range(-8, 8) * s, y + rng.range(-8, 8) * s, rng.range(-20, 20) * s, -rng.range(20, 55) * s, rng.range(0.7, 1.1), rng.range(10, 16) * s, 1.4, -18 * s, rng.next());
       }
@@ -1083,7 +1089,7 @@ export class FxEngine implements FxEngineApi {
       if (this.scorches.length >= MAX_SCORCHES) this.scorches.shift();
       this.scorches.push({ t0: now, life: 1500, at: { ...at }, color: col, size: 8 * (0.7 + 0.3 * power) * s, rot: rng.range(0, Math.PI * 2) });
     }
-    if (trackId >= 0 && ts) {
+    if (trackId >= 0 && ts && !this.plain) {
       // Weaker for rapid-fire weapons so a rifle burst does not strobe the whole body.
       this.bodyFlashes.push({ t0: now, life: 150, trackId, color: col, strength: Math.min(1, 0.3 + 0.45 * power), derez: false });
     }
@@ -1110,12 +1116,12 @@ export class FxEngine implements FxEngineApi {
       const sp = rng.range(60, 210) * k;
       this.particles.spawn(PK_SPARK, col.id, x, y, Math.cos(ang) * sp, Math.sin(ang) * sp - 40, rng.range(0.14, 0.3), 0.8, 4, 700, rng.next());
     }
-    if (!this.reducedMotion) this.particles.spawn(PK_SMOKE, 0, x, y, rng.range(-10, 10), -rng.range(12, 26), rng.range(0.4, 0.6), 8 * k, 1.5, -10, rng.next());
+    if (!this.sparse) this.particles.spawn(PK_SMOKE, 0, x, y, rng.range(-10, 10), -rng.range(12, 26), rng.range(0.4, 0.6), 8 * k, 1.5, -10, rng.next());
   }
 
   /** Thin vapour leaving the muzzle just after the discharge. */
   private muzzleWisp(weapon: AnyWeaponId): void {
-    if (this.reducedMotion || !this.gun.isVisible) return;
+    if (this.sparse || !this.gun.isVisible) return;
     const rng = this.rng;
     const n = WISPS[weapon];
     this.vapourWeapon = weapon;
@@ -1143,7 +1149,7 @@ export class FxEngine implements FxEngineApi {
   /** Reload details at the energy cell: a breath of vapour off its edge as it leaves, sparks as the new one locks. */
   private emitReload(): void {
     const cue = this.gun.reloadCue(this.p2);
-    if (cue === 0 || this.reducedMotion) return;
+    if (cue === 0 || this.sparse) return;
     const rng = this.rng;
     const { x, y } = this.p2;
     const col = this.colors.get(weaponDef(this.gun.currentWeapon).accent);
@@ -1226,7 +1232,7 @@ export class FxEngine implements FxEngineApi {
     else {
       // De-rez: a torn line runs from the feet to the head. The outline breaks into graphite shards where it passes,
       // so they leave the line, drift up and outwards, and the part below it is soon empty.
-      const count = this.reducedMotion ? 40 : 180;
+      const count = this.reducedMotion ? 40 : this.plain ? 80 : 180;
       for (let i = 0; i < count; i++) {
         if (i % 4 === 0) sampleBodyPoint(body, rng, this.p1);
         else this.outlinePoint(body, this.p1);
@@ -1285,7 +1291,7 @@ export class FxEngine implements FxEngineApi {
   /** A drone bursts: its shell flies apart in all directions behind one pressure ring. */
   private killDrone(ts: TrackState, cx: number, cy: number, s: number, victim: ColorEntry, attacker: ColorEntry, now: number): void {
     const rng = this.rng;
-    const count = this.reducedMotion ? 16 : 54;
+    const count = this.reducedMotion ? 16 : this.plain ? 28 : 54;
     for (let i = 0; i < count; i++) {
       const ang = rng.range(0, Math.PI * 2);
       const sp = rng.range(40, 330) * s;
