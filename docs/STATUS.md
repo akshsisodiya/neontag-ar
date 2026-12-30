@@ -141,14 +141,14 @@ handoff's docs.
     large ones at once. Watch this at 5-10 m;
   - with made-up recordings of perfectly following hands the first row, which counts front and side views, reaches only 33 to 55 % (the noise is guessed): a STOP there alone is not the end;
   - a restart of the server ends a running test; the recording on the filming phone goes on.
-- Native app (#67, ADR-0040, ADR-0041), not yet tried on a real phone:
+- Native app (#67, ADR-0040, ADR-0041): the owner tried an earlier build on one Android phone (2026-12-30) and found the look not good enough; the version with guns and the lobby stage has not run on a phone:
   - camera, detection speed, GPU use and the fit of picture and skeleton are unproven; iOS compiles in CI but has run on no iPhone;
   - on a very slow emulator a white screen and a Home screen that ignored taps were seen and not explained (`docs/design/native-app.md`);
-  - simple graphics: no gun, no particles, no heartbeat sound; the outfit scan is landscape only; invite links open the web app;
+  - no heartbeat sound at low health; the outfit scan is landscape only; invite links open the web app;
   - needs Android 9 or iOS 15.1. React Native's Android libraries come from `repo.reactnative.dev`, which cloud sessions block by default.
 - Game assets (#66, ADR-0037), not yet seen on a real phone: check frame rate in a busy fight (drawing costs up to about
   1.6 times as much as before with everything on screen, measured on a software canvas) and memory on older iPhones.
-  On 568×320 the rifle, rail and Nova sit partly behind the RELOAD button. When sprites fail to load, no gun is drawn.
+  On 568×320 the rifle, rail and Nova sit partly behind the RELOAD button. When sprites fail to load, a plain barrel stands in (ADR-0058).
 - Graphite UI (#57, ADR-0035): mockup details that need new data are not built (distance to the target and the
   shield amount by the crosshair / nameplate, the team-place line in the vitals panel, the colour name on the scan result). HUD panels have no backdrop blur over the camera (cost). The
   HUD now stacks SCOPE and RELOAD beside FIRE and puts SWITCH next to the weapon panel; the outfit-scan panel on
