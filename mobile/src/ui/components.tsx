@@ -4,6 +4,7 @@ import { memo, useEffect, type ComponentProps, type ReactNode } from 'react';
 import {
   AccessibilityInfo,
   ActivityIndicator,
+  Animated,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -22,6 +23,9 @@ import type { Dialog, Toast } from '../app/controller';
 import type { ConnectionStatus } from '../logic';
 import { color, font, radius } from '../theme/tokens';
 import { Icon, Logo, type IconName } from './Icon';
+import { Appear, usePressScale } from './motion';
+
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 /** Smallest touch target (pt / dp). */
 export const TARGET = 44;
@@ -44,9 +48,8 @@ function useAnnounce(spoken: string | null, again?: unknown): void {
 }
 
 /** A text that screen readers read out when it appears or changes. */
-export function LiveText({ children, spoken = children, ...rest }: Omit<ComponentProps<typeof T>, 'children'> & {
-  children: string;
-  /** What iOS reads out, when it is not the text itself; null: nothing. */
+export function LiveText({ children, spoken = typeof children === 'string' ? children : null, ...rest }: ComponentProps<typeof T> & {
+  /** What iOS reads out, when it is not the text itself; null: nothing. A text made of parts has to say it here. */
   spoken?: string | null;
 }) {
   useAnnounce(spoken);
@@ -89,21 +92,24 @@ export function Button({ label, onPress, icon, iconEnd, aside, variant = 'ghost'
   const primary = variant === 'primary';
   const off = disabled && primary && !busy;
   const ink = off ? INK_OFF : selected ? { label: color.accent, icon: color.accent } : INK[variant];
+  const { pressed, style: give, ...press } = usePressScale();
   return (
-    <Pressable
+    <AnimatedPressable
+      {...press}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? (aside ? `${label}, ${aside}` : label)}
       accessibilityState={{ disabled, busy, ...(selected === undefined ? null : { selected }) }}
       disabled={disabled}
       onPress={onPress}
       testID={testID}
-      style={({ pressed }) => [
+      style={[
         styles.button,
         buttonStyle[variant],
         selected && styles.selected,
         off ? styles.primaryOff : disabled && !primary && styles.disabled,
         pressed && (primary ? styles.primaryPressed : styles.pressed),
         style,
+        give,
       ]}>
       {busy ? <ActivityIndicator size="small" color={ink.icon} /> : icon ? <Icon name={icon} ink={ink.icon} /> : null}
       <View style={[styles.buttonText, aside !== undefined && styles.withAside]}>
@@ -117,7 +123,7 @@ export function Button({ label, onPress, icon, iconEnd, aside, variant = 'ghost'
         ) : null}
       </View>
       {iconEnd && !busy ? <Icon name={iconEnd} ink={ink.icon} /> : null}
-    </Pressable>
+    </AnimatedPressable>
   );
 }
 
@@ -133,17 +139,19 @@ interface IconButtonProps {
 }
 
 export function IconButton({ icon, label, onPress, variant = 'ghost', disabled = false, testID }: IconButtonProps) {
+  const { pressed, style: give, ...press } = usePressScale(0.94);
   return (
-    <Pressable
+    <AnimatedPressable
+      {...press}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
       testID={testID}
-      style={({ pressed }) => [styles.iconButton, variant === 'panel' && buttonStyle.panel, disabled && styles.disabled, pressed && styles.pressed]}>
+      style={[styles.iconButton, variant === 'panel' && buttonStyle.panel, disabled && styles.disabled, pressed && styles.pressed, give]}>
       <Icon name={icon} size={20} ink={color.iconStrong} />
-    </Pressable>
+    </AnimatedPressable>
   );
 }
 
@@ -271,22 +279,24 @@ export function Page({ title, brand = false, back, tag, end, children, testID }:
     <View style={styles.page}>
       <Backdrop />
       <SafeAreaView style={styles.fill} testID={testID}>
-      <KeyboardAvoidingView behavior="padding" style={styles.fill}>
-        <View style={styles.header}>
-          {back ? <IconButton icon={back.exit ? 'exit' : 'back'} label={back.label} onPress={back.onPress} testID="back" /> : null}
-          {brand ? <Logo /> : null}
-          <T variant={brand ? 'brand' : 'heading'} numberOfLines={1} accessibilityRole="header">
-            {title}
-          </T>
-          {tag ? <Tag label={tag} tone="accent" /> : null}
-          <View style={styles.fill} />
-          <ConnectionChip />
-          {end}
-        </View>
-        <ScrollView style={styles.fill} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-          {children}
-        </ScrollView>
-      </KeyboardAvoidingView>
+        <KeyboardAvoidingView behavior="padding" style={styles.fill}>
+          <View style={styles.header}>
+            {back ? <IconButton icon={back.exit ? 'exit' : 'back'} label={back.label} onPress={back.onPress} testID="back" /> : null}
+            {brand ? <Logo /> : null}
+            <T variant={brand ? 'brand' : 'heading'} numberOfLines={1} accessibilityRole="header">
+              {title}
+            </T>
+            {tag ? <Tag label={tag} tone="accent" /> : null}
+            <View style={styles.fill} />
+            <ConnectionChip />
+            {end}
+          </View>
+          <Appear way="up" style={styles.fill}>
+            <ScrollView style={styles.fill} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+              {children}
+            </ScrollView>
+          </Appear>
+        </KeyboardAvoidingView>
       </SafeAreaView>
     </View>
   );
@@ -308,31 +318,33 @@ export function ToastView({ toast }: { toast: Toast }) {
   const tone = toast.kind === 'error' ? color.danger : toast.kind === 'success' ? color.accent : color.text3;
   return (
     <SafeAreaView style={styles.toastArea} pointerEvents="none">
-      <View style={styles.toast} accessibilityLiveRegion="polite" testID="toast">
+      <Appear key={toast.id} way="pop" style={styles.toast} accessibilityLiveRegion="polite" testID="toast">
         <View style={[styles.toastTone, { backgroundColor: tone }]} />
         <Icon name={toast.kind === 'success' ? 'check' : 'info'} ink={tone} />
         <T variant="button" style={styles.toastText}>
           {toast.text}
         </T>
-      </View>
+      </Appear>
     </SafeAreaView>
   );
 }
 
 export function DialogView({ dialog, onOk, onCancel }: { dialog: Dialog; onOk(): void; onCancel(): void }) {
   return (
-    <View style={styles.scrim} accessibilityViewIsModal testID="dialog">
-      <Card style={styles.dialog}>
-        <T variant="heading" accessibilityRole="header">
-          {dialog.title}
-        </T>
-        <T>{dialog.text}</T>
-        <View style={styles.row}>
-          <Button label={dialog.cancelLabel} onPress={onCancel} testID="dialog-cancel" style={styles.fill} />
-          <Button label={dialog.okLabel} variant="primary" onPress={onOk} testID="dialog-ok" style={styles.fill} />
-        </View>
-      </Card>
-    </View>
+    <Appear style={styles.scrim} accessibilityViewIsModal testID="dialog">
+      <Appear way="up" style={styles.dialogPlace}>
+        <Card style={styles.dialog}>
+          <T variant="heading" accessibilityRole="header">
+            {dialog.title}
+          </T>
+          <T>{dialog.text}</T>
+          <View style={styles.row}>
+            <Button label={dialog.cancelLabel} onPress={onCancel} testID="dialog-cancel" style={styles.fill} />
+            <Button label={dialog.okLabel} variant="primary" onPress={onOk} testID="dialog-ok" style={styles.fill} />
+          </View>
+        </Card>
+      </Appear>
+    </Appear>
   );
 }
 
@@ -387,9 +399,9 @@ const styles = StyleSheet.create({
   withAside: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 12 },
   selected: { backgroundColor: color.accentSoft, borderColor: color.accentLine },
   disabled: { opacity: 0.45 },
-  pressed: { backgroundColor: color.raise, transform: [{ scale: 0.98 }] },
+  pressed: { backgroundColor: color.raise },
   primaryOff: { backgroundColor: color.raise, borderColor: color.line2 },
-  primaryPressed: { backgroundColor: color.accentPressed, borderColor: color.accentPressed, transform: [{ scale: 0.98 }] },
+  primaryPressed: { backgroundColor: color.accentPressed, borderColor: color.accentPressed },
   iconButton: { width: TARGET, minHeight: TARGET, borderRadius: 12, borderWidth: 1, borderColor: color.controlLine, alignItems: 'center', justifyContent: 'center' },
   card: { backgroundColor: color.surface, borderColor: color.line, borderWidth: 1, borderRadius: radius.lg, padding: 16, gap: 12 },
   tag: { borderWidth: 1, borderRadius: 4, paddingHorizontal: 6, paddingVertical: 2 },
@@ -403,6 +415,7 @@ const styles = StyleSheet.create({
   toast: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 8, marginHorizontal: 16, maxWidth: 520, paddingLeft: 16, paddingRight: 18, paddingVertical: 12, borderRadius: radius.md, borderWidth: 1, borderColor: color.line2, backgroundColor: color.raise, overflow: 'hidden' },
   toastTone: { position: 'absolute', left: 0, top: 0, bottom: 0, width: 2 },
   toastText: { flexShrink: 1 },
-  scrim: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0, 0, 0, 0.6)', alignItems: 'center', justifyContent: 'center', padding: 16 },
-  dialog: { width: '100%', maxWidth: 460 },
+  scrim: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(7, 8, 10, 0.72)', alignItems: 'center', justifyContent: 'center', padding: 16 },
+  dialogPlace: { width: '100%', maxWidth: 440 },
+  dialog: { padding: 20, borderColor: color.line2 },
 });

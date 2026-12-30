@@ -6,7 +6,7 @@ its system version. No photos of people. Do not go on after a **STOP** point tha
 
 ## 1. Alone, on each phone (10 minutes)
 1. The app opens and *Home* appears. **STOP if not.**
-2. *AR check*: the lines sit on the body of the other person. Try it with the phone turned to the left and to the right. **STOP if not.**
+2. *Settings → Advanced → AR check*: the lines sit on the body of the other person. Try it with the phone turned to the left and to the right. **STOP if not.**
 3. *AR check* → *Drawing test*: write down the numbers.
 4. *Practice*: three drones appear. They stay in their place when you turn around.
 5. Hold FIRE with one thumb and tap RELOAD with the other. Both work.

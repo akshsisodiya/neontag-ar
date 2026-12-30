@@ -113,7 +113,7 @@ TestFlight → **Test Information**:
 > Alone you can practise against drones. This is an early test version: please tell us what does not work.
 
 **What to Test** (per build)
-> 1. AR check: does the skeleton sit on the person, with the back and with the front camera? Try both ways of holding the phone sideways.
+> 1. Settings → Advanced → AR check: does the skeleton sit on the person, with the back and with the front camera? Try both ways of holding the phone sideways.
 >    Turn to the right: does the number after "Turn" go up, in both ways of holding the phone?
 > 2. Outfit scan: does it finish? Is the colour right?
 > 3. Lobby: create a room and join it from another phone. Are both players shown?

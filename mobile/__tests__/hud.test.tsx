@@ -1,5 +1,5 @@
 import { type ReactElement } from 'react';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, type ViewStyle } from 'react-native';
 import renderer, { act, type ReactTestRenderer } from 'react-test-renderer';
 
 jest.mock('react-native-safe-area-context', () => jest.requireActual('react-native-safe-area-context/jest/mock').default);
@@ -23,9 +23,14 @@ const SCREENS = [
   [1180, 820, NONE],
 ] as const;
 
-const rects = (l: HudLayout): Array<[string, Rect]> => [...Object.entries(l.controls), ['weapon', l.weapon], ['status', l.status], ['clock', l.clock], ['notices', l.notices], ['hint', l.hint], ['ping', l.ping], ['feed', l.feed], ['ask', l.ask]];
+const rects = (l: HudLayout): Array<[string, Rect]> => [...Object.entries(l.controls), ['weapon', l.weapon], ['status', l.status], ['practice', l.practice], ['clock', l.clock], ['notices', l.notices], ['ping', l.ping], ['feed', l.feed], ['ask', l.ask]];
 /** Texts without a touch of their own. */
-const LOW: Record<string, number> = { clock: 32, hint: 24, ask: 28 };
+const LOW: Record<string, number> = { clock: 32, ask: 38 };
+
+const ONE_OF = [
+  ['status', 'practice'],
+  ['exit', 'ping'],
+];
 
 describe.each(SCREENS)('HUD on %i x %i', (w, h, safe) => {
   it.each([false, true])('fits with left-handed %s: inside the safe area, nothing on something else, the middle free', (left) => {
@@ -39,8 +44,8 @@ describe.each(SCREENS)('HUD on %i x %i', (w, h, safe) => {
     }
     for (const [i, [a, p]] of all.entries()) {
       for (const [b, q] of all.slice(i + 1)) {
-        // The hint belongs to the countdown of a match: there are no kills yet, and the motion chip is for practice.
-        if ((a === 'hint' && b === 'feed') || (a === 'motion' && b === 'hint')) continue;
+        // Never shown together: practice has its own numbers and EXIT, where a match has health and the connection.
+        if (ONE_OF.some((pair) => pair.includes(a) && pair.includes(b))) continue;
         const apart = p.x + p.w <= q.x || q.x + q.w <= p.x || p.y + p.h <= q.y || q.y + q.h <= p.y;
         expect({ a, b, apart }).toEqual({ a, b, apart: true });
       }
@@ -72,6 +77,7 @@ describe('TouchPad', () => {
   let log: string[];
   let pad: TouchPad;
   let shown: boolean;
+  let lit: string | null;
   const finger = (identifier: number, id: ControlId | null): { identifier: number; pageX: number; pageY: number } => {
     const r = id ? layout.controls[id] : { x: 420, y: 190, w: 2, h: 2 };
     return { identifier, pageX: r.x + r.w / 2, pageY: r.y + r.h / 2 };
@@ -80,7 +86,8 @@ describe('TouchPad', () => {
   beforeEach(() => {
     log = [];
     shown = true;
-    pad = new TouchPad({ fire: (d) => log.push(d ? 'down' : 'up'), press: (id) => log.push(id), shown: () => shown });
+    lit = null;
+    pad = new TouchPad({ fire: (d) => log.push(d ? 'down' : 'up'), press: (id) => log.push(id), light: (id) => (lit = id), shown: () => shown });
     pad.layout = layout;
   });
 
@@ -110,6 +117,20 @@ describe('TouchPad', () => {
     pad.start(event([finger(2, 'fire')], [finger(1, null), finger(2, 'fire')]));
     pad.end(event([finger(2, null)], [finger(1, null)]));
     expect(log).toEqual(['down', 'up']);
+  });
+
+  it('says which button is touched, until the finger is gone', () => {
+    pad.start(event([finger(1, 'fire')], [finger(1, 'fire')]));
+    expect(lit).toBeNull();
+    pad.start(event([finger(2, 'reload')], [finger(1, 'fire'), finger(2, 'reload')]));
+    expect(lit).toBe('reload');
+    pad.end(event([finger(1, 'fire')], [finger(2, 'reload')]));
+    expect(lit).toBe('reload');
+    pad.end(event([finger(2, 'reload')], []));
+    expect(lit).toBeNull();
+    pad.start(event([finger(3, 'scope')], [finger(3, 'scope')]));
+    pad.release();
+    expect(lit).toBeNull();
   });
 
   it('a lost finger does not hold FIRE for ever', () => {
@@ -178,24 +199,29 @@ describe('HUD parts of a match', () => {
     const hud = new HudStore();
     show(
       <>
-        <Status hud={hud} rect={R} />
+        <Status hud={hud} rect={R} practice={R} />
         <Clock hud={hud} rect={R} />
       </>,
     );
     update(hud, view({ health: 34.6, teamScores: [3, 5], protectedMs: 1500 }));
     expect(host('hud-vitals').props.accessibilityLabel).toBe('Health 35 of 100, 2 tags, tagged 1 times');
     expect(StyleSheet.flatten(host('hud-health').props.style)).toMatchObject({ width: '35%' });
-    for (const text of ['1:35', 'SHIELD 1.5s', 'K 2   D 1', ' 3"', '"5 ']) expect(words()).toContain(text);
+    for (const text of ['1:35', 'SHIELD 1.5s', '"RED"', '"3"', '"5"', '"BLUE"']) expect(words()).toContain(text);
   });
 
   it('shows ammunition, reload and a bonus weapon', () => {
     const hud = new HudStore();
     show(<WeaponPanel hud={hud} rect={R} />);
     const fill = (): unknown => StyleSheet.flatten(host('hud-ammo').props.style).width;
+    /** Lit cells of the magazine; ten is the most. */
+    const lit = (): number => {
+      const widths = host('hud-ammo').findAll((n) => typeof n.type === 'string').map((n) => (StyleSheet.flatten(n.props.style as ViewStyle) as ViewStyle | undefined)?.width);
+      return widths.filter((v) => typeof v === 'string').reduce((sum, v) => sum + parseFloat(String(v)), 0) / 100;
+    };
     update(hud, view({ ammo: 6 }));
-    expect(fill()).toBe('50%');
+    expect([host('hud-ammo').children.length, lit()]).toEqual([10, 5]);
     update(hud, view({ ammo: 0, reload: { id: 1, durationMs: 1000, elapsedMs: 260 } }));
-    expect(fill()).toBe('25%');
+    expect(lit()).toBe(2.5);
     expect(host('hud-weapon').props.accessibilityLabel).toMatch(/0 of 12 rounds, reloading$/);
     update(hud, view({ weapon: 'nova', ammo: 2, magazine: 3, special: { weapon: 'nova', msLeft: 5000, totalMs: 20_000, charges: 2, maxCharges: 3, selected: true } }));
     expect(fill()).toBe('25%');
@@ -223,7 +249,7 @@ describe('HUD parts of a match', () => {
     show(
       <>
         <Notices hud={hud} rect={R} end={false} />
-        <Banner hud={hud} />
+        <Banner hud={hud} w={844} h={390} />
       </>,
     );
     act(() => {
@@ -233,7 +259,7 @@ describe('HUD parts of a match', () => {
       hud.setCountdown('3');
       hud.flush();
     });
-    for (const text of ['HIT BY Bob −40', '◆ +25', '"3"']) expect(words()).toContain(text);
+    for (const text of ['"HIT BY "', '"BOB"', '−40', '◆ +25', '"3"', 'GET READY']) expect(words()).toContain(text);
     act(() => {
       hud.tick(5000);
       hud.setCountdown(null);
@@ -241,7 +267,7 @@ describe('HUD parts of a match', () => {
       hud.flush();
     });
     expect(words()).not.toContain('HIT BY');
-    for (const text of ['BY Bob', 'BACK IN 3']) expect(words()).toContain(text);
+    for (const text of ['"BY "', '"BOB"', 'RESPAWN IN 3']) expect(words()).toContain(text);
   });
 
   it('tells React once per frame, and a part only when its own text changed', () => {

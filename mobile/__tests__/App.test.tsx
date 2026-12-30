@@ -39,12 +39,20 @@ function words(node: unknown = tree.toJSON()): string {
   return '';
 }
 const press = async (id: string): Promise<void> => {
-  const target = get(id);
+  const target = find(id).find((n) => n.props.onPress) ?? get(id);
   if (target.props.disabled) throw new Error(`${id} is disabled`);
   await act(async () => {
     (target.props.onPress as () => void)();
     await flush();
   });
+};
+/** Of a switch, as a screen reader hears it. */
+const checked = (id: string): boolean => tree.root.findAll((n) => n.props.testID === id && n.props.accessibilityRole === 'switch')[0].props.accessibilityState.checked;
+/** Settings → Advanced → AR check. */
+const openArCheck = async (): Promise<void> => {
+  await press('home-settings');
+  await press('settings-advanced');
+  await press('settings-archeck');
 };
 const type = async (id: string, value: string): Promise<void> => {
   await act(async () => (get(id).props.onChangeText as (v: string) => void)(value));
@@ -262,12 +270,12 @@ describe('movement in a public place', () => {
     expect([motion.running, reports()[reports().length - 1]]).toEqual([false, { t: 'ready', ready: false, motion: false }]);
     await run(() => FakeSocket.last.deliver({ t: 'left', reason: 'left' }));
     await press('home-settings');
-    expect(get('settings-movement').props.value).toBe('denied');
-    await press('settings-movement-granted');
-    expect(get('settings-movement').props.value).toBe('granted');
+    expect(checked('settings-movement')).toBe(false);
+    await press('settings-movement');
+    expect(checked('settings-movement')).toBe(true);
     await relaunch();
     await press('home-settings');
-    expect(get('settings-movement').props.value).toBe('granted');
+    expect(checked('settings-movement')).toBe(true);
   });
 
   it('tells the room that a phone has no sensors, although the player said yes', async () => {
@@ -321,7 +329,7 @@ describe('movement in a public place', () => {
   it('shows turn, tilt and roll on the AR check screen without asking or sending', async () => {
     await start();
     await online();
-    await press('home-archeck');
+    await openArCheck();
     await pass(1000);
     expect(words()).toMatch(/Turn \d+° · tilt -90°/);
     await run(() => hardwareBack());
@@ -375,12 +383,12 @@ it('keeps the callsign and the detection model for the next start', async () => 
   await press('home-settings');
   await press('settings-model-full');
   await press('back');
-  await press('home-archeck');
+  await openArCheck();
   expect(vision.calls).toContain('init full');
   await relaunch();
   expect(get('home-name').props.value).toBe('Asha');
   vision.calls.length = 0;
-  await press('home-archeck');
+  await openArCheck();
   expect(vision.calls).toContain('init full');
 });
 
@@ -461,6 +469,7 @@ it('opens the privacy and the support page in the browser', async () => {
 it('changes the server and stores it', async () => {
   await start();
   await press('home-settings');
+  await press('settings-advanced');
   await type('settings-server', 'http://');
   expect(get('settings-server-save').props.disabled).toBe(true);
   await type('settings-server', 'http://192.168.1.20:8787');
@@ -470,6 +479,7 @@ it('changes the server and stores it', async () => {
   expect(FakeSocket.last.url).toBe('ws://192.168.1.20:8787/ws');
   expect(NeonTagStorage.getItem('neontag.server')).toBe('http://192.168.1.20:8787');
   await press('home-settings');
+  await press('settings-advanced');
   await press('settings-server-default');
   expect(FakeSocket.last.url).toBe('wss://neontag-ar.onrender.com/ws');
   expect(NeonTagStorage.getItem('neontag.server')).toBeNull();
@@ -484,6 +494,7 @@ it('forgets the room before it goes to another server', async () => {
   await press('home-settings');
   await press('back');
   await press('home-settings');
+  await press('settings-advanced');
   await type('settings-server', 'https://other.example.com');
   await press('settings-server-save');
   expect(FakeSocket.last.url).toBe('wss://other.example.com/ws');
@@ -500,6 +511,7 @@ it('reads changing messages out on iOS, where live regions do nothing', async ()
   try {
     await start();
     await press('home-settings');
+    await press('settings-advanced');
     expect(say).not.toHaveBeenCalled();
     await type('settings-server', 'x y');
     await type('settings-server', 'x y z');
@@ -526,7 +538,7 @@ const layout = async (): Promise<void> => {
 
 it('AR check draws every tracked person and the speed, and stops the camera when left', async () => {
   await start();
-  await press('home-archeck');
+  await openArCheck();
   await layout();
   expect(vision.calls).toContain('startCamera environment');
   for (let i = 0; i < 4; i++) {
@@ -551,7 +563,7 @@ it('AR check draws every tracked person and the speed, and stops the camera when
 it('runs the drawing test on request, measures it and frees everything when it ends', async () => {
   drawing.reset();
   await start();
-  await press('home-archeck');
+  await openArCheck();
   await layout();
   expect(has('ar-drawing')).toBe(false);
   expect(has('ar-drawing-stats')).toBe(false);
@@ -585,7 +597,7 @@ it('says so when drawing does not work, and the rest of the screen goes on', asy
     throw new Error('no graphics');
   });
   await start();
-  await press('home-archeck');
+  await openArCheck();
   await layout();
   await press('ar-drawing-toggle');
   expect(words()).toContain('Drawing does not work on this phone');
@@ -626,13 +638,14 @@ it('draws a person where the picture shows them, mirrored with the selfie camera
     return box.left + box.width / 2;
   };
   await start();
-  await press('home-archeck');
+  await openArCheck();
   await layout();
   await show();
   expect(Math.abs(middle() - 0.3 * 844)).toBeLessThan(5);
   await press('flip');
   await show();
   expect(Math.abs(middle() - 0.7 * 844)).toBeLessThan(5);
+  await press('back');
   await press('back');
 
   await press('home-scan');
@@ -648,7 +661,7 @@ it('explains a refused camera, opens the settings and continues once it is allow
   vision.answer = 'blocked';
   const open = jest.spyOn(Linking, 'openSettings').mockResolvedValue(undefined as never);
   await start();
-  await press('home-archeck');
+  await openArCheck();
   expect(words()).toContain('Camera access is off');
   await press('open-settings');
   expect(open).toHaveBeenCalled();
@@ -661,7 +674,7 @@ it('explains a refused camera, opens the settings and continues once it is allow
 
 it('offers another try when the detector stops', async () => {
   await start();
-  await press('home-archeck');
+  await openArCheck();
   jest.spyOn(console, 'warn').mockImplementation(() => undefined);
   await run(() => vision.detectorError.emit({ code: 'detector_failed', message: 'x' }));
   expect(words()).toContain('Person detection stopped');

@@ -27,7 +27,7 @@ it('works without a connection, shows drones and never looks for people', async 
   await openPractice();
   expect(FakeSocket.last.readyState).toBe(0);
   expect(has('hud')).toBe(true);
-  expect(words()).toContain('HITS 0   KILLS 0 ACCURACY 0%');
+  expect(words()).toMatch(/HITS +0 +KILLS +0 +ACC +0%/);
   await wait(3000);
   expect(drawing.shown.length).toBeGreaterThan(100);
   expect(drawing.shown.some((s) => s.commands.some((c) => /^text (LOCKED · )?[A-Z]/.test(c)))).toBe(true);
@@ -63,7 +63,7 @@ it('hits a drone that is under the crosshair, and counts it', async () => {
   await touch(1, 'hud-fire');
   await lift(1);
   await wait(200);
-  expect(words()).toContain('HITS 1 ');
+  expect(words()).toMatch(/HITS +1 /);
 });
 
 it('RELOAD works with another finger while FIRE is held', async () => {
@@ -135,12 +135,19 @@ it('the menu pauses, back closes and opens it, and leaving frees everything', as
   expect(stays).toBe(false);
 });
 
+it('EXIT goes straight back to Home', async () => {
+  await openPractice();
+  await touch(1, 'hud-exit');
+  expect(has('screen-home')).toBe(true);
+  expect(vision.calls).toContain('stopCamera');
+});
+
 it('left-handed: FIRE changes the side, and the choice is kept', async () => {
   await openPractice();
   expect(middle('hud-fire').pageX).toBeGreaterThan(W / 2);
   await touch(1, 'hud-menu');
   await lift(1);
-  await press('menu-hand-left');
+  await press('menu-hand');
   await press('menu-resume');
   expect(middle('hud-fire').pageX).toBeLessThan(W / 2);
   expect(middle('hud-weapon').pageX).toBeGreaterThan(W / 2);
@@ -156,8 +163,8 @@ it('vibration and sound can be switched off', async () => {
   await openPractice();
   await touch(1, 'hud-menu');
   await lift(1);
-  await press('menu-haptics-off');
-  await press('menu-sound-off');
+  await press('menu-haptics');
+  await press('menu-sound');
   await press('menu-resume');
   buzzes.length = 0;
   expect(sounds).toContain('stopAll');

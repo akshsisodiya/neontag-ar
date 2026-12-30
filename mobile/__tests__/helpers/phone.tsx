@@ -32,6 +32,8 @@ export const get = (id: string): ReactTestInstance => {
   if (all.length === 0) throw new Error(`nothing with testID ${id} on screen: ${words()}`);
   return all[0];
 };
+/** Of a switch, as a screen reader hears it. */
+export const checked = (id: string): boolean => part(id).props.accessibilityState.checked;
 /** The native view of a HUD part. */
 export const part = (id: string): ReactTestInstance => {
   const all = tree.root.findAll((n) => n.props.testID === id && typeof n.type === 'string');
@@ -44,7 +46,7 @@ export function words(node: unknown = tree.toJSON()): string {
   if (typeof node === 'object' && node !== null) return words((node as { children?: unknown }).children);
   return '';
 }
-export const press = (id: string): Promise<void> => run(() => (get(id).props.onPress as () => void)());
+export const press = (id: string): Promise<void> => run(() => ((find(id).find((n) => n.props.onPress) ?? get(id)).props.onPress as () => void)());
 export const wait = (ms: number): Promise<void> => run(() => jest.advanceTimersByTime(ms));
 
 /** The middle of a HUD part. */

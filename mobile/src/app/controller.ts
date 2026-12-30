@@ -185,6 +185,9 @@ export class AppController {
       case 'match':
         this.askLeave();
         return true;
+      case 'archeck':
+        this.navigate({ name: 'settings' });
+        return true;
       default:
         this.navigate({ name: 'home' });
         return true;

@@ -1,7 +1,7 @@
 // Outfit scan (SPEC §5.8): the web app's Calibration guides the player and averages the outfit colours.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useApp } from '../app/AppContext';
 import { useArSession } from '../app/useArSession';
 import {
@@ -14,11 +14,13 @@ import {
   type CalibrationStatus,
   type SignatureResult,
 } from '../logic';
-import { color, radius } from '../theme/tokens';
+import { color, font } from '../theme/tokens';
 import { ArStage } from '../ui/ArStage';
+import { SampleFrame, ScanGuide, ScanRing } from '../ui/ScanGuide';
 import { Skeleton } from '../ui/Skeleton';
 import { Button, LiveText, T } from '../ui/components';
-import { skeleton, type Bone } from '../ui/poseOverlay';
+import { Appear } from '../ui/motion';
+import { sampleFrame, skeleton, type Bone, type Frame } from '../ui/poseOverlay';
 
 const QUALITY_STEPS = [1, 2, 3, 4];
 
@@ -26,8 +28,9 @@ interface Progress {
   status: CalibrationStatus;
   fraction: number;
   bones: Bone[];
+  frame: Frame | null;
 }
-const START: Progress = { status: 'no_person', fraction: 0, bones: [] };
+const START: Progress = { status: 'no_person', fraction: 0, bones: [], frame: null };
 
 export function ScanScreen() {
   const app = useApp();
@@ -36,6 +39,9 @@ export function ScanScreen() {
   const [progress, setProgress] = useState<Progress>(START);
   const [result, setResult] = useState<SignatureResult | null>(null);
   const size = useRef({ w: 0, h: 0 });
+  const [picture, setPicture] = useState({ w: 0, h: 0 });
+  // The guide stands in the middle: on narrow phones the panel is narrower, with the buttons on top of each other.
+  const narrow = useWindowDimensions().width <= 720;
 
   const { facing, running } = session;
   const scanning = running && !result;
@@ -50,7 +56,7 @@ export function ScanScreen() {
       viewport.configure({ screenW: w, screenH: h, videoW: f.videoWidth, videoH: f.videoHeight, zoom: 1, mirror: camera.facing === 'user' });
     });
     const offProgress = cal.onProgress((p) => {
-      setProgress({ status: p.status, fraction: p.fraction, bones: p.pose ? skeleton(p.pose.landmarks, viewport) : [] });
+      setProgress({ status: p.status, fraction: p.fraction, bones: p.pose ? skeleton(p.pose.landmarks, viewport) : [], frame: p.pose ? sampleFrame(p.pose.landmarks, viewport) : null });
     });
     cal.start(vision);
     vision.start();
@@ -76,6 +82,7 @@ export function ScanScreen() {
 
   const onSize = useCallback((w: number, h: number) => {
     size.current = { w, h };
+    setPicture({ w, h });
   }, []);
   const leave = (): void => {
     app.back();
@@ -97,22 +104,24 @@ export function ScanScreen() {
       testID="screen-scan"
       overlay={
         result ? null : progress.bones.length > 0 ? (
-          <Skeleton bones={progress.bones} ink={ink} />
+          <>
+            <Skeleton bones={progress.bones} ink={ink} />
+            {progress.frame ? <SampleFrame frame={progress.frame} /> : null}
+          </>
         ) : (
-          <View style={styles.guide}>
-            <View style={[styles.guideHead, { borderColor: ink }]} />
-            <View style={[styles.guideBody, { borderColor: ink }]} />
-          </View>
+          <ScanGuide w={picture.w} h={picture.h} ink={ink} />
         )
       }>
       <View style={styles.bottom} pointerEvents="box-none">
         {result ? (
-          <View style={styles.panel} testID="scan-result">
+          <Appear way="pop" style={[styles.panel, narrow && styles.panelNarrow]} testID="scan-result">
             <View style={styles.row}>
               <View style={[styles.swatch, { backgroundColor: result.swatch }]} />
-              <View style={styles.fill}>
-                <T variant="kicker">Your outfit colour</T>
-                <T variant="strong">{qualityHint(result.quality).text}</T>
+              <View style={styles.texts}>
+                <T variant="kicker" numberOfLines={1} style={narrow && styles.kickerNarrow}>
+                  {narrow ? 'Outfit colour' : 'Your outfit colour'}
+                </T>
+                <T style={[styles.status, !qualityHint(result.quality).good && { color: color.warn }]}>{qualityHint(result.quality).text}</T>
                 <View style={styles.meter} accessible accessibilityLabel={`Scan quality ${qualityBars(result.quality)} of 4`}>
                   {QUALITY_STEPS.map((n) => (
                     <View key={n} style={[styles.step, n <= qualityBars(result.quality) && { backgroundColor: qualityHint(result.quality).good ? color.accent : color.warn }]} />
@@ -120,36 +129,31 @@ export function ScanScreen() {
                 </View>
               </View>
             </View>
-            <View style={styles.row}>
+            <View style={narrow ? styles.stack : styles.buttons}>
               <Button
                 label="Save"
                 icon="check"
                 variant="primary"
-                style={styles.fill}
+                style={!narrow && styles.fill}
                 testID="scan-save"
                 onPress={() => {
                   if (app.saveOutfit(result)) leave();
                 }}
               />
-              <Button label="Rescan" icon="shirt" style={styles.fill} testID="scan-again" onPress={() => setResult(null)} />
+              <Button label="Rescan" icon="hudReload" style={[styles.again, !narrow && styles.fill]} testID="scan-again" onPress={() => setResult(null)} />
             </View>
-          </View>
+          </Appear>
         ) : (
-          <View style={styles.panel} testID="scan-progress">
-            <LiveText variant="heading">{calibrationPrompt(progress.status)}</LiveText>
-            <View
-              style={styles.track}
-              accessible
-              accessibilityRole="progressbar"
-              accessibilityLabel="Scan progress"
-              accessibilityValue={{ min: 0, max: 100, now: Math.round(progress.fraction * 100) }}>
-              <View style={[styles.trackFill, { width: `${Math.round(progress.fraction * 100)}%`, backgroundColor: ink }]} />
+          <View style={[styles.panel, styles.row, narrow && styles.panelNarrow]} testID="scan-progress">
+            <ScanRing fraction={progress.fraction} ink={ink} size={narrow ? 48 : 58} />
+            <View style={styles.texts}>
+              <LiveText style={styles.status}>{calibrationPrompt(progress.status)}</LiveText>
+              {narrow ? null : (
+                <T variant="note" style={styles.hint}>
+                  {facing === 'user' ? 'Prop the phone up 2–3 m away, top and trousers in view.' : 'Let a friend point this camera at you from 2–3 m away.'}
+                </T>
+              )}
             </View>
-            <T variant="note">
-              {facing === 'user'
-                ? 'Prop the phone up 2–3 m away so your top and trousers are in view.'
-                : 'Let a friend point this camera at you from 2–3 m away.'}
-            </T>
           </View>
         )}
       </View>
@@ -159,15 +163,18 @@ export function ScanScreen() {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  row: { flexDirection: 'row', gap: 12, alignItems: 'center' },
+  row: { flexDirection: 'row', gap: 14, alignItems: 'center' },
+  buttons: { flexDirection: 'row', gap: 8 },
+  stack: { gap: 8 },
   bottom: { flex: 1, justifyContent: 'flex-end', alignItems: 'flex-start' },
-  panel: { width: 300, gap: 10, backgroundColor: color.hudPanel, borderColor: color.hudBorder, borderWidth: 1, borderRadius: radius.lg, padding: 14 },
-  swatch: { width: 52, height: 52, borderRadius: radius.md, borderWidth: 1, borderColor: color.line3 },
-  meter: { flexDirection: 'row', gap: 4, marginTop: 6 },
-  step: { width: 20, height: 4, borderRadius: 2, backgroundColor: color.line3 },
-  track: { height: 6, borderRadius: 3, backgroundColor: color.line3, overflow: 'hidden' },
-  trackFill: { height: 6 },
-  guide: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 6, opacity: 0.7 },
-  guideHead: { width: 64, height: 72, borderRadius: 36, borderWidth: 1.5, borderStyle: 'dashed' },
-  guideBody: { width: 150, height: 170, borderRadius: 30, borderWidth: 1.5, borderStyle: 'dashed' },
+  panel: { width: 312, gap: 12, backgroundColor: 'rgba(12, 14, 16, 0.8)', borderColor: color.hudBorder, borderWidth: 1, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 12 },
+  panelNarrow: { width: 206, gap: 10, paddingHorizontal: 10, paddingVertical: 10 },
+  texts: { flex: 1, gap: 4 },
+  status: { color: color.text, fontFamily: font.display, fontSize: 14, lineHeight: 18 },
+  hint: { lineHeight: 16 },
+  kickerNarrow: { fontSize: 9.5, letterSpacing: 0.9 },
+  swatch: { width: 50, height: 50, borderRadius: 11, borderWidth: 1, borderColor: 'rgba(255, 255, 255, 0.18)' },
+  meter: { flexDirection: 'row', gap: 3, marginTop: 2 },
+  step: { width: 16, height: 3, borderRadius: 2, backgroundColor: 'rgba(255, 255, 255, 0.14)' },
+  again: { borderColor: 'rgba(255, 255, 255, 0.18)' },
 });

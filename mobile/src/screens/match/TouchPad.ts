@@ -13,6 +13,8 @@ interface TouchEvent { nativeEvent: { changedTouches: readonly Touch[]; touches:
 export interface PadTarget {
   fire(down: boolean): void;
   press(id: ButtonId): void;
+  /** The button (not FIRE) that a finger touched last and still touches; null: none. Only for how it looks. */
+  light(id: ButtonId | null): void;
   /** Buttons that are not shown do not take touches. */
   shown(id: ControlId): boolean;
 }
@@ -37,8 +39,10 @@ export class TouchPad {
       if (!control) continue;
       const held = this.fireHeld;
       this.fingers.set(t.identifier, control);
-      if (control !== 'fire') this.target.press(control);
-      else if (!held) this.target.fire(true);
+      if (control !== 'fire') {
+        this.target.light(control);
+        this.target.press(control);
+      } else if (!held) this.target.fire(true);
     }
   };
 
@@ -51,6 +55,7 @@ export class TouchPad {
   release(): void {
     const held = this.fireHeld;
     this.fingers.clear();
+    this.target.light(null);
     if (held) this.target.fire(false);
   }
 
@@ -61,7 +66,9 @@ export class TouchPad {
 
   private lift(id: Touch['identifier']): void {
     const held = this.fireHeld;
+    const control = this.fingers.get(id);
     this.fingers.delete(id);
+    if (control && control !== 'fire') this.target.light(null);
     if (held && !this.fireHeld) this.target.fire(false);
   }
 

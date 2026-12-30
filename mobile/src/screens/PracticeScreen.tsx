@@ -9,7 +9,7 @@ import { useMatch } from '../app/useMatch';
 import { GameCanvas } from '../draw/GameCanvas';
 import { color } from '../theme/tokens';
 import { CameraFailed, CameraPaused, Message } from '../ui/ArStage';
-import { Button } from '../ui/components';
+import { Button, IconButton } from '../ui/components';
 import { MatchHudView } from './match/MatchHudView';
 import { MenuSheet } from './match/MenuSheet';
 import { Picture } from './match/Picture';
@@ -27,7 +27,7 @@ export function PracticeScreen() {
   const [size, setSize] = useState({ w: window.width, h: window.height });
 
   const openMenu = useCallback(() => setMenu(true), []);
-  const leave = (): void => app.navigate({ name: 'home' });
+  const leave = useCallback(() => app.navigate({ name: 'home' }), [app]);
   const onDrawError = useCallback((e: unknown) => {
     console.warn('Practice drawing failed', e);
     setBroken(true);
@@ -56,12 +56,12 @@ export function PracticeScreen() {
         {playing && session ? (
           <>
             <GameCanvas createPainter={session.createPainter} onError={onDrawError} testID="match-drawing" />
-            <MatchHudView session={session} w={size.w} h={size.h} insets={insets} leftHanded={services.settings.leftHanded} open={!menu} onMenu={openMenu} />
+            <MatchHudView session={session} w={size.w} h={size.h} insets={insets} leftHanded={services.settings.leftHanded} open={!menu} onMenu={openMenu} onExit={leave} />
           </>
         ) : (
           <SafeAreaView style={styles.waiting}>
             <View style={styles.bar}>
-              <Button label="Back" variant="panel" onPress={leave} testID="back" />
+              <IconButton icon="close" label="Back" variant="panel" onPress={leave} testID="back" />
             </View>
             {camera.state === 'failed' ? (
               <CameraFailed error={camera.error} retry={camera.retry} />
