@@ -4,14 +4,17 @@
 import { useImperativeHandle, useMemo, useRef, type Ref } from 'react';
 import { device } from '../device';
 
-interface NativePicture { ref: unknown }
+interface NativePicture { ref: { clone(): PictureRef } }
+interface PictureRef { delete(): void }
 interface Surface { getCanvas(): { clear(c: Float32Array): void; save(): void; restore(): void; scale(x: number, y: number): void; drawPicture(p: unknown): void }; flush(): void; delete(): void }
 interface Kit { MakeSWCanvasSurface(c: HTMLCanvasElement): Surface | null; TRANSPARENT: Float32Array }
 
 const views = new Map<number, HTMLCanvasElement>();
+/** What a view shows, not drawn yet: only the last picture before a screenshot is worth the time. */
+const waiting = new Map<number, PictureRef>();
 let nextId = 1;
 
-function draw(canvas: HTMLCanvasElement, picture: NativePicture): void {
+function draw(canvas: HTMLCanvasElement, picture: PictureRef): void {
   const kit = (globalThis as unknown as { CanvasKit: Kit }).CanvasKit;
   const dpr = window.devicePixelRatio;
   canvas.width = canvas.clientWidth * dpr;
@@ -22,7 +25,7 @@ function draw(canvas: HTMLCanvasElement, picture: NativePicture): void {
   to.clear(kit.TRANSPARENT);
   to.save();
   to.scale(dpr, dpr);
-  to.drawPicture(picture.ref);
+  to.drawPicture(picture);
   to.restore();
   surface.flush();
   surface.delete();
@@ -31,11 +34,23 @@ function draw(canvas: HTMLCanvasElement, picture: NativePicture): void {
 Object.assign(globalThis, {
   SkiaViewApi: {
     setJsiProperty(id: number, name: string, picture: NativePicture) {
-      const canvas = views.get(id);
-      if (canvas && name === 'picture' && device.drawing) draw(canvas, picture);
+      if (name !== 'picture') return;
+      waiting.get(id)?.delete();
+      // The app frees its own reference right away.
+      waiting.set(id, picture.ref.clone());
+      if (device.drawing) drawViews();
     },
   },
 });
+
+export function drawViews(): void {
+  for (const [id, picture] of waiting) {
+    const canvas = views.get(id);
+    if (canvas) draw(canvas, picture);
+    picture.delete();
+  }
+  waiting.clear();
+}
 
 export function SkiaPictureView({ ref }: { ref?: Ref<{ nativeId: number }> }) {
   const nativeId = useMemo(() => nextId++, []);

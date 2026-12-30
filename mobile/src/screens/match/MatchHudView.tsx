@@ -1,9 +1,12 @@
 // All parts of the HUD in their places, and the one view that takes the fingers (TouchPad).
 
 import { memo, useEffect, useLayoutEffect, useMemo } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { NeonTagEdges } from '../../../modules/neontag-native/src';
 import type { MatchSession } from '../../app/matchSession';
+import { color } from '../../theme/tokens';
+import { Message } from '../../ui/ArStage';
+import { useHud } from '../../app/hudStore';
 import { edgePlaces, hudLayout, isLow, type Insets } from './layout';
 import { ActionButtons, Ask, Banner, Clock, ExitButton, Feed, FireButton, MenuButton, MotionChip, Notices, Ping, Status, WeaponPanel, askedName, type Actions } from './parts';
 import { TouchPad } from './TouchPad';
@@ -74,6 +77,17 @@ export const MatchHudView = memo(function MatchHudView({ session, w, h, insets, 
     [session],
   );
   const { controls } = layout;
+  // The first pictures take a while on slow phones: a message instead of an empty health bar.
+  const known = useHud(hud, (s) => s.view !== null);
+  if (!known) {
+    return (
+      <View style={StyleSheet.absoluteFill} pointerEvents="none">
+        <Message title="Getting ready…">
+          <ActivityIndicator color={color.accent} />
+        </Message>
+      </View>
+    );
+  }
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="box-only" collapsable={false} onTouchStart={pad.start} onTouchEnd={pad.end} onTouchCancel={pad.end} testID="hud">
       <Status hud={hud} rect={layout.status} practice={layout.practice} />

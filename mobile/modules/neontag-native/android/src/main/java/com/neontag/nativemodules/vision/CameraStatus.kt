@@ -102,7 +102,7 @@ class CameraStatus(private val emit: (state: String, error: VisionException?) ->
           when {
             // Another app has the camera: it comes back when that app is done.
             trouble != null -> Action.NONE.also { idleTicks = 0 }
-            idleTicks < START_TICKS -> Action.NONE
+            idleTicks < BACK_TICKS -> Action.NONE
             rebound -> giveUp(null)
             else -> rebind()
           }
@@ -132,8 +132,10 @@ class CameraStatus(private val emit: (state: String, error: VisionException?) ->
   }
 
   companion object {
-    /** Opening a camera takes about a second, on slow phones several. */
-    const val START_TICKS = 10
+    /** Opening a camera takes about a second; the first time, on a slow phone that also loads the detector, more than ten. */
+    const val START_TICKS = 20
+    /** How long an interrupted camera may take to come back before it is opened again. */
+    const val BACK_TICKS = 10
     /** Another app may be about to release the camera. */
     const val TROUBLE_TICKS = 3
     const val STALL_TICKS = 5

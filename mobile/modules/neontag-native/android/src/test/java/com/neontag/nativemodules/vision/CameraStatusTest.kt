@@ -91,7 +91,7 @@ class CameraStatusTest {
     assertEquals(Action.REBIND, ticks(1, frames = 30))
     // The reopened camera counts from zero again.
     ticks(1, frames = 0)
-    assertEquals(Action.RELEASE, ticks(CameraStatus.START_TICKS - 1, frames = 0))
+    assertEquals(Action.RELEASE, ticks(CameraStatus.BACK_TICKS - 1, frames = 0))
     assertEquals(listOf("interrupted", "failed unknown"), events)
   }
 

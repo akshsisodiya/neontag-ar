@@ -1,4 +1,4 @@
-// The pictures of the match (guns, shots, hits, drones, the bonus crystal, the weapon panel): the files of the web app, from their one place in
+// The pictures of the match (guns, shots, hits, drones, the bonus crystal, the weapon panel) and of the lobby: the files of the web app, from their one place in
 // client/src/assets. Metro needs a `require` per file, so they are listed here; __tests__/pictures.test.ts compares the list with the folder.
 //
 // Skia decodes them on both platforms. React Native's own <Image> on iOS is not made for WebP.
@@ -79,6 +79,35 @@ export const HUD_PICTURES: ReadonlyMap<AnyWeaponId, number> = new Map<AnyWeaponI
   ['rifle', require('../../../client/src/assets/hud/rifle.webp')],
   ['rail', require('../../../client/src/assets/hud/rail.webp')],
   ['nova', require('../../../client/src/assets/hud/nova.webp')],
+]);
+
+/** The lobby (ADR-0056): the arena and the characters. */
+export const LOBBY_PICTURES: ReadonlyMap<string, number> = new Map<string, number>([
+  ['lobby-arena', require('../../../client/src/assets/lobby/lobby-arena.webp')],
+  ['lobby-0-idle', require('../../../client/src/assets/lobby/lobby-0-idle.webp')],
+  ['lobby-0-ready', require('../../../client/src/assets/lobby/lobby-0-ready.webp')],
+  ['lobby-1-idle', require('../../../client/src/assets/lobby/lobby-1-idle.webp')],
+  ['lobby-1-ready', require('../../../client/src/assets/lobby/lobby-1-ready.webp')],
+  ['lobby-2-idle', require('../../../client/src/assets/lobby/lobby-2-idle.webp')],
+  ['lobby-2-ready', require('../../../client/src/assets/lobby/lobby-2-ready.webp')],
+  ['lobby-3-idle', require('../../../client/src/assets/lobby/lobby-3-idle.webp')],
+  ['lobby-3-ready', require('../../../client/src/assets/lobby/lobby-3-ready.webp')],
+  ['lobby-4-idle', require('../../../client/src/assets/lobby/lobby-4-idle.webp')],
+  ['lobby-4-ready', require('../../../client/src/assets/lobby/lobby-4-ready.webp')],
+  ['lobby-5-idle', require('../../../client/src/assets/lobby/lobby-5-idle.webp')],
+  ['lobby-5-ready', require('../../../client/src/assets/lobby/lobby-5-ready.webp')],
+  ['lobby-6-idle', require('../../../client/src/assets/lobby/lobby-6-idle.webp')],
+  ['lobby-6-ready', require('../../../client/src/assets/lobby/lobby-6-ready.webp')],
+  ['lobby-7-idle', require('../../../client/src/assets/lobby/lobby-7-idle.webp')],
+  ['lobby-7-ready', require('../../../client/src/assets/lobby/lobby-7-ready.webp')],
+  ['lobby-8-idle', require('../../../client/src/assets/lobby/lobby-8-idle.webp')],
+  ['lobby-8-ready', require('../../../client/src/assets/lobby/lobby-8-ready.webp')],
+  ['lobby-9-idle', require('../../../client/src/assets/lobby/lobby-9-idle.webp')],
+  ['lobby-9-ready', require('../../../client/src/assets/lobby/lobby-9-ready.webp')],
+  ['lobby-grey-idle', require('../../../client/src/assets/lobby/lobby-grey-idle.webp')],
+  ['lobby-grey-ready', require('../../../client/src/assets/lobby/lobby-grey-ready.webp')],
+  ['lobby-top-idle', require('../../../client/src/assets/lobby/lobby-top-idle.webp')],
+  ['lobby-top-ready', require('../../../client/src/assets/lobby/lobby-top-ready.webp')],
 ]);
 
 /** Where a picture is: in the app's resources (Android), beside the bundle (iOS), or on the development server. */

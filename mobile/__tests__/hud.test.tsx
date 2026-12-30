@@ -29,6 +29,7 @@ const LOW: Record<string, number> = { clock: 32, ask: 38 };
 
 const ONE_OF = [
   ['status', 'practice'],
+  ['clock', 'practice'],
   ['exit', 'ping'],
 ];
 

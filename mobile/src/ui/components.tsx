@@ -197,11 +197,13 @@ interface SegmentedProps<V extends string | number> {
   options: ReadonlyArray<{ value: V; label: string }>;
   value: V | null;
   disabled?: boolean;
+  /** Longer words get more of the width. */
+  fit?: boolean;
   onChange(v: V): void;
   testID?: string;
 }
 
-export function Segmented<V extends string | number>({ label, options, value, disabled = false, onChange, testID }: SegmentedProps<V>) {
+export function Segmented<V extends string | number>({ label, options, value, disabled = false, fit = false, onChange, testID }: SegmentedProps<V>) {
   return (
     <View style={styles.segments} accessibilityRole="radiogroup" accessibilityLabel={label} testID={testID}>
       {options.map((o) => {
@@ -215,7 +217,7 @@ export function Segmented<V extends string | number>({ label, options, value, di
             disabled={disabled}
             onPress={() => onChange(o.value)}
             testID={testID ? `${testID}-${o.value}` : undefined}
-            style={[styles.segment, on && styles.segmentOn, disabled && styles.disabled]}>
+            style={[styles.segment, fit ? styles.segmentFit : styles.segmentSame, on && styles.segmentOn, disabled && styles.disabled]}>
             <T variant="button" numberOfLines={1} style={[styles.segmentText, { color: on ? color.text : color.text3 }]}>
               {o.label}
             </T>
@@ -226,7 +228,7 @@ export function Segmented<V extends string | number>({ label, options, value, di
   );
 }
 
-const STATUS: Record<ConnectionStatus, { label: string; dot: string; ink: string; line: string }> = {
+export const CONNECTION: Record<ConnectionStatus, { label: string; dot: string; ink: string; line: string }> = {
   idle: { label: 'Offline', dot: color.text4, ink: color.text3, line: color.controlLine },
   connecting: { label: 'Connecting…', dot: color.warn, ink: color.warn, line: color.warnLine },
   open: { label: 'Online', dot: color.accent, ink: color.pill, line: color.controlLine },
@@ -236,7 +238,7 @@ const STATUS: Record<ConnectionStatus, { label: string; dot: string; ink: string
 
 export function ConnectionChip() {
   const { conn } = useApp().services;
-  const s = STATUS[conn.status];
+  const s = CONNECTION[conn.status];
   return (
     <View style={[styles.chip, { borderColor: s.line }]} accessible accessibilityLabel={`Game server: ${s.label}`} testID="connection-chip">
       <View style={[styles.dot, { backgroundColor: s.dot }]} />
@@ -406,7 +408,10 @@ const styles = StyleSheet.create({
   card: { backgroundColor: color.surface, borderColor: color.line, borderWidth: 1, borderRadius: radius.lg, padding: 16, gap: 12 },
   tag: { borderWidth: 1, borderRadius: 4, paddingHorizontal: 6, paddingVertical: 2 },
   segments: { flexDirection: 'row', gap: 2, padding: 3, borderWidth: 1, borderColor: color.line2, borderRadius: radius.md, backgroundColor: color.field },
-  segment: { flex: 1, minHeight: TARGET, alignItems: 'center', justifyContent: 'center', borderRadius: radius.md - 3, borderWidth: 1, borderColor: 'transparent' },
+  segment: { minHeight: TARGET, alignItems: 'center', justifyContent: 'center', borderRadius: radius.md - 3, borderWidth: 1, borderColor: 'transparent' },
+  segmentSame: { flex: 1 },
+  // Not together with `flex`: with it React Native ignores the basis.
+  segmentFit: { flexGrow: 1, flexShrink: 1, flexBasis: 'auto', minWidth: 36, paddingHorizontal: 4 },
   segmentText: { fontSize: 12.5 },
   segmentOn: { backgroundColor: color.segmentOn, borderColor: color.line3 },
   chip: { flexDirection: 'row', alignItems: 'center', gap: 8, height: 30, paddingHorizontal: 12, borderRadius: 15, borderWidth: 1 },

@@ -1,49 +1,49 @@
-// Room code, share, players, ready / start, match length, own outfit and team.
+// The lobby (ADR-0056, ADR-0057): everybody stands together on one stage, the controls lie at the edges, everything else is in sheets. Places,
+// words, characters and pictures are the web app's (client/src/ui/lobby/, client/src/ui/screens/LobbyScreen.ts).
 
-import { useEffect, useRef, useState } from 'react';
-import { Pressable, Share, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Share, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApp } from '../app/AppContext';
+import { LobbyPictures } from '../draw/lobbyPictures';
+import { loadSkia } from '../draw/skia';
 import {
   MAX_PLAYERS,
-  MOTION_WHY,
-  SETTINGS_OPTIONS,
-  TEAM_COLORS,
-  TEAM_NAMES,
-  confirmedByTapOnly,
   durationLabel,
   inviteUrl,
-  outfitScanMatters,
-  placeLabel,
-  placeRule,
-  settingsSummary,
-  startBlockReason,
-  unscannedWarning,
+  isSmallStage,
+  mainButton,
+  motionButton,
+  scanButton,
+  settingsLine,
+  stagePlayers,
   withPendingSettings,
   type GameSettings,
+  type MotionStatus,
   type PendingSettings,
-  type Place,
-  type PlayerState,
   type RoomSnapshot,
-  type TeamId,
 } from '../logic';
 import { LobbyMovement } from '../motion';
-import { color, font, radius } from '../theme/tokens';
-import { Button, Card, Columns, IconButton, Kicker, Page, Segmented, T, TARGET, Tag } from '../ui/components';
+import { copyText } from '../platform/clipboard';
+import { color, radius } from '../theme/tokens';
+import { T } from '../ui/components';
+import { Icon } from '../ui/Icon';
+import { Appear } from '../ui/motion';
+import { BarButton, CodeBar, IconBar, L, LengthBar, OnlineBar, SettingsBar, TeamBar, TwoLines, styles as bar } from './lobby/bars';
+import { QrCode } from './lobby/QrCode';
+import { InviteSheet, LookSheet, MotionSheet, PlayerSheet, SettingsSheet } from './lobby/sheets';
+import { Stage, useStageLayout } from './lobby/Stage';
 
 /** A second tap on Start would only earn an error. */
 const START_LOCK_MS = 2000;
-/** The host's tap is shown this long while the room's answer is on the way. */
-const SETTING_PENDING_MS = 2500;
+/** A tap on a setting or a character is shown this long while the room's answer is on the way. */
+const PENDING_MS = 2500;
 /** How often the lobby looks whether the motion sensors deliver. */
 const MOTION_LOOK_MS = 250;
 /** Until then the host's phone may not have found out whether its sensors work (the host has no Ready). */
 const HOST_SETTLED_MS = 4000;
-const PLACES: ReadonlyArray<{ value: Place; label: string }> = SETTINGS_OPTIONS.place.map((value) => ({ value, label: placeLabel(value) }));
-const LENGTHS = SETTINGS_OPTIONS.durationSec.map((value) => ({ value, label: durationLabel(value) }));
-const TEAMS: ReadonlyArray<{ value: TeamId; label: string }> = [
-  { value: 0, label: TEAM_NAMES[0] },
-  { value: 1, label: TEAM_NAMES[1] },
-];
+
+type SheetState = { kind: 'settings' | 'invite' | 'look' | 'motion' } | { kind: 'player'; id: string };
 
 export function LobbyScreen() {
   const { room } = useApp().services.store;
@@ -51,32 +51,57 @@ export function LobbyScreen() {
   return room ? <Lobby room={room} /> : null;
 }
 
+/** null: not yet, or the drawing library does not start on this phone. The lobby then works without its pictures. */
+function useLobbyPictures(): LobbyPictures | null {
+  const [pictures, setPictures] = useState<LobbyPictures | null>(null);
+  useEffect(() => {
+    let made: LobbyPictures;
+    try {
+      made = new LobbyPictures(loadSkia());
+    } catch (e) {
+      console.warn('The lobby pictures do not start', e);
+      return;
+    }
+    setPictures(made);
+    return () => {
+      setPictures(null);
+      made.dispose();
+    };
+  }, []);
+  return pictures;
+}
+
 function Lobby({ room }: { room: RoomSnapshot }) {
   const app = useApp();
-  const { store, conn, server } = app.services;
-  const me = store.me();
+  const { store, conn, server, motionAnswer } = app.services;
+  const me = store.me() ?? null;
   const host = store.isHost();
   const online = conn.status === 'open';
-  // On small phones the code needs the room of the word.
-  const wide = useWindowDimensions().width >= 640;
+  const pictures = useLobbyPictures();
+
   const [starting, setStarting] = useState(false);
   const [pending] = useState<PendingSettings>({});
+  const [lookTap, setLookTap] = useState<number | null>(null);
   const [, renderAgain] = useState(0);
   const timers = useRef<Array<ReturnType<typeof setTimeout>>>([]);
   useEffect(() => {
     const list = timers.current;
     return () => list.forEach(clearTimeout);
   }, []);
-  const later = (cb: () => void, ms: number): void => {
-    timers.current.push(setTimeout(cb, ms));
+  const later = (cb: () => void, ms: number): ReturnType<typeof setTimeout> => {
+    const t = setTimeout(cb, ms);
+    timers.current.push(t);
+    return t;
   };
 
+  // --- settings, movement ------------------------------------------------------------------------------------------------
+
   const settings = withPendingSettings(room.settings, pending, Date.now());
-  const setSetting = <K extends 'durationSec' | 'place'>(key: K, value: GameSettings[K]): void => {
-    if (!app.send({ t: 'settings', settings: { [key]: value } })) return;
-    pending[key] = { value, until: Date.now() + SETTING_PENDING_MS } as PendingSettings[K];
+  const setSetting = <K extends keyof GameSettings>(key: K, value: GameSettings[K]): void => {
+    if (settings[key] === value || !app.send({ t: 'settings', settings: { [key]: value } })) return;
+    pending[key] = { value, until: Date.now() + PENDING_MS } as PendingSettings[K];
     renderAgain((n) => n + 1);
-    later(() => renderAgain((n) => n + 1), SETTING_PENDING_MS + 50);
+    later(() => renderAgain((n) => n + 1), PENDING_MS + 50);
   };
 
   const [movement] = useState(() => new LobbyMovement(app.services));
@@ -94,6 +119,22 @@ function Lobby({ room }: { room: RoomSnapshot }) {
       movement.release();
     };
   }, [movement]);
+  const answer = motionAnswer.value;
+  const motionStatus: MotionStatus = answer === 'denied' ? 'refused' : answer === 'unknown' ? 'ask' : movement.works === false ? 'silent' : 'allowed';
+
+  // --- sheets ------------------------------------------------------------------------------------------------------------
+
+  const [sheet, setSheet] = useState<SheetState | null>(null);
+  const close = (): void => setSheet(null);
+  useEffect(() => {
+    if (!sheet) return;
+    app.onBack = close;
+    return () => {
+      app.onBack = null;
+    };
+  }, [app, sheet]);
+
+  // --- what the buttons do -----------------------------------------------------------------------------------------------
 
   const setReady = (): void => {
     const ready = !store.me()?.ready;
@@ -104,200 +145,242 @@ function Lobby({ room }: { room: RoomSnapshot }) {
     setStarting(true);
     later(() => setStarting(false), START_LOCK_MS);
   };
+  const link = inviteUrl(server, room.code);
+  const copy = (text: string, done: string): void => {
+    if (copyText(text)) app.showToast(done, 'success');
+    else app.showToast(`Could not copy — the code is ${room.code}`, 'error');
+  };
+  const copyCode = (): void => copy(room.code, 'Room code copied');
+  const copyLink = (): void => copy(link, 'Invite link copied');
   const share = (): void => {
-    const link = inviteUrl(server, room.code);
     Share.share({ title: 'Light Ops', message: `Join my Light Ops laser-tag room ${room.code}: ${link}` }).catch(() =>
       app.showToast(`Could not share — the code is ${room.code}`, 'error'),
     );
   };
+  const lookTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pickLook = (look: number): void => {
+    if (!app.pickLook(look)) return;
+    setLookTap(look);
+    if (lookTimer.current) clearTimeout(lookTimer.current);
+    lookTimer.current = later(() => setLookTap(null), PENDING_MS);
+  };
 
-  const ready = room.players.filter((p) => p.ready).length;
-  const block = startBlockReason(room);
-  const warning = unscannedWarning(room.players, room.settings.place);
+  // --- places ------------------------------------------------------------------------------------------------------------
+
+  const window = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const [size, setSize] = useState({ w: window.width, h: window.height });
+  const small = isSmallStage(Math.max(12, insets.left), size.w - Math.max(12, insets.right));
+  const pad = {
+    top: insets.top + (small ? 6 : 10),
+    bottom: Math.max(small ? 8 : 12, insets.bottom),
+    left: small ? Math.max(12, insets.left) : Math.max(20, insets.left + 2),
+    right: small ? Math.max(12, insets.right) : Math.max(20, insets.right + 2),
+  };
+  const barHeight = small ? 48 : 52;
+  const [duties, setDuties] = useState(290);
+  const [mainWidth, setMainWidth] = useState(small ? 200 : 244);
+
   const teams = room.settings.mode === 'teams';
+  const players = stagePlayers(room, store.myId, hostSettled).map((p) => (p.me && lookTap !== null ? { ...p, look: lookTap } : p));
+  const right = size.w - pad.right;
+  const layout = useStageLayout(pictures, players, {
+    width: size.w,
+    height: size.h,
+    left: pad.left,
+    right,
+    top: pad.top + 44 + 2,
+    bottom: size.h - pad.bottom - barHeight,
+    gap: teams ? null : { left: pad.left + duties, right: right - mainWidth },
+  });
 
+  // --- bars --------------------------------------------------------------------------------------------------------------
+
+  const withPicker = host && !small;
+  const main = mainButton(room, me, { online, locked: starting, small });
+  const next = main.filled && !main.disabled;
+  const scanned = me?.signature != null;
+  const scan = scanButton(scanned, small);
+  const motion = motionButton(motionStatus, small);
+  const count = room.players.length;
+  const myself = players.find((p) => p.me);
+  const person = sheet?.kind === 'player' ? players.find((p) => p.id === sheet.id) : undefined;
+  // The player of the open sheet has left.
+  const personGone = sheet?.kind === 'player' && !person;
+  useEffect(() => {
+    if (personGone) close();
+  }, [personGone]);
+  const hidden = sheet !== null;
+  const teamCounts = useMemo(() => [0, 1].map((t) => room.players.filter((p) => p.team === t).length) as [number, number], [room]);
+
+  const gap = small ? 6 : 8;
   return (
-    <Page title="Lobby" back={{ label: 'Leave', exit: true, onPress: () => app.askLeave() }} tag={host ? 'You host' : undefined} testID="screen-lobby">
-      <Columns
-        left={
-          <>
-            <Card>
-              <View style={styles.row}>
-                <Pressable
-                  onPress={share}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Room code ${room.code.split('').join(' ')}. Share the invitation.`}
-                  style={styles.codeBox}
-                  testID="lobby-code">
-                  <T variant="kicker">Room code</T>
-                  <T style={styles.code} numberOfLines={1} adjustsFontSizeToFit>{room.code}</T>
-                </Pressable>
-                {wide ? <Button label="Share" icon="share" variant="accent" onPress={share} testID="lobby-share" /> : <IconButton icon="share" label="Share" onPress={share} testID="lobby-share" />}
-              </View>
-            </Card>
-            {host ? (
-              <Button
-                label="Start match"
-                icon="play"
-                aside={!online ? 'Reconnecting…' : (block ?? `${room.players.length} players · ${ready} ready`)}
-                variant="primary"
-                disabled={!online || block !== null || starting}
-                onPress={() => app.afterMovementQuestion(start)}
-                testID="lobby-start"
-              />
-            ) : (
-              <Button
-                label={me?.ready ? 'Ready!' : 'I’m ready'}
-                icon="check"
-                aside={me?.ready ? 'Tap to cancel' : 'Tap when you are set'}
-                variant={me?.ready ? 'accent' : 'primary'}
-                selected={me?.ready ?? false}
-                disabled={!online || !me}
-                onPress={() => (me?.ready ? setReady() : app.afterMovementQuestion(setReady))}
-                testID="lobby-ready"
-              />
-            )}
-            <T variant="note">{settingsSummary(settings).join(' · ')}</T>
-          </>
-        }
-        right={
-          <>
-            <Card>
-              <Kicker icon="timer" label="Match length" note={host ? undefined : 'Set by the host'} />
-              {host ? (
-                <Segmented label="Match length" options={LENGTHS} value={settings.durationSec} disabled={!online} onChange={(v) => setSetting('durationSec', v)} testID="lobby-length" />
-              ) : (
-                <T variant="heading" accessibilityLiveRegion="polite" testID="lobby-length-value">
-                  {durationLabel(settings.durationSec)}
-                </T>
-              )}
-            </Card>
-            <Card>
-              <Kicker icon="users" label="Place" note={host ? undefined : 'Set by the host'} />
-              {host ? (
-                <Segmented label="Place" options={PLACES} value={settings.place} disabled={!online} onChange={(v) => setSetting('place', v)} testID="lobby-place" />
-              ) : (
-                <T variant="heading" accessibilityLiveRegion="polite" testID="lobby-place-value">
-                  {placeLabel(settings.place)}
-                </T>
-              )}
-              <T variant="note">{placeRule(settings.place)}</T>
-            </Card>
-            {room.settings.place === 'public' ? <MovementCard works={movement.works} /> : null}
-            <Kicker label="Players" note={`${room.players.length} / ${MAX_PLAYERS} · ${ready} ready`} noteTestID="lobby-count" />
-            <Card style={styles.list} testID="lobby-players">
-              {room.players.map((p, i) => (
-                <PlayerRow key={p.id} player={p} first={i === 0} isMe={p.id === store.myId} isHost={p.id === room.hostId} scanMatters={outfitScanMatters(room.players.length)} byTap={confirmedByTapOnly(p, room, hostSettled)} />
-              ))}
-            </Card>
-            {warning ? (
-              <T variant="note" style={{ color: color.warn }} testID="lobby-scan-warning">
-                {warning}
-              </T>
-            ) : null}
-            <Button
-              label={me?.signature ? 'Rescan my outfit' : 'Scan my outfit'}
-              icon="shirt"
-              variant={me?.signature ? 'ghost' : 'accent'}
+    <View style={styles.root} onLayout={({ nativeEvent: { layout: l } }) => setSize((s) => (s.w === l.width && s.h === l.height ? s : { w: l.width, h: l.height }))} testID="screen-lobby">
+      <Appear ms={220} style={StyleSheet.absoluteFill} accessibilityElementsHidden={hidden} importantForAccessibility={hidden ? 'no-hide-descendants' : 'auto'}>
+        <Stage
+          pictures={pictures}
+          players={players}
+          layout={layout}
+          screen={`${size.w}x${size.h}`}
+          onPlayer={(id) => setSheet(id === me?.id && me.look !== undefined ? { kind: 'look' } : { kind: 'player', id })}
+          onFree={() => setSheet({ kind: 'invite' })}
+        />
+
+        <View style={[styles.bar, { gap, top: pad.top, left: pad.left, right: pad.right }]} pointerEvents="box-none">
+          <IconBar icon="exit" label="Leave the room" onPress={() => app.askLeave()} testID="back" />
+          <CodeBar code={room.code} count={count} max={MAX_PLAYERS} small={small} onCopy={copyCode} onInvite={() => setSheet({ kind: 'invite' })} />
+          {withPicker ? <LengthBar value={settings.durationSec} disabled={!online} onChange={(v) => setSetting('durationSec', v)} /> : null}
+          <SettingsBar host={host} small={small} line={settingsLine(settings, !withPicker)} onPress={() => setSheet({ kind: 'settings' })} />
+          {room.results ? <IconBar icon="trophy" label="Last match results" onPress={() => app.navigate({ name: 'results' })} testID="lobby-results" /> : null}
+          <OnlineBar small={small} />
+        </View>
+        {/* Read out when the host changes it. */}
+        {host ? null : (
+          <T style={styles.spoken} accessibilityLiveRegion="polite" testID="lobby-length-value">
+            {`Match length: ${durationLabel(settings.durationSec)}`}
+          </T>
+        )}
+
+        {layout.qr ? (
+          <View style={{ position: 'absolute', left: layout.qr.x, top: layout.qr.y, width: layout.qr.width }} pointerEvents="box-none">
+            <BarButton label="Show the QR code large" onPress={() => setSheet({ kind: 'invite' })} testID="lobby-qr" style={[styles.qr, { height: layout.qr.height }]}>
+              <QrCode pictures={pictures} text={link} size={layout.qr.height - (small ? 20 : 14)} label={`QR code to join room ${room.code}`} />
+              <L style={[styles.qrText, small && styles.qrTextSmall]}>Scan to join</L>
+            </BarButton>
+            <View style={small ? styles.qrSide : styles.qrBelow}>
+              <BarButton label="Share the invite link" onPress={share} next={count < 2 && scanned} testID="lobby-share" style={small ? [styles.qrSmall, styles.qrFirst] : styles.qrButton}>
+                <Icon name="share" ink={count < 2 && scanned ? color.onAccent : color.text3} />
+                {small ? null : <L style={[bar.strong, styles.qrLabel, count < 2 && scanned && { color: color.onAccent }]}>Share</L>}
+              </BarButton>
+              <BarButton label="Copy the invite link" onPress={copyLink} testID="lobby-copy" style={small ? [styles.qrSmall, styles.qrLast] : styles.qrButton}>
+                <Icon name="link" ink={color.text3} />
+                {small ? null : <L style={[bar.strong, styles.qrLabel]}>Copy</L>}
+              </BarButton>
+            </View>
+          </View>
+        ) : null}
+
+        <View style={[styles.bar, { gap: small && teams ? 5 : gap, bottom: pad.bottom, left: pad.left, right: pad.right }]} pointerEvents="box-none">
+          <View style={[styles.duties, { gap }]} pointerEvents="box-none" onLayout={({ nativeEvent }) => setDuties(nativeEvent.layout.width)}>
+            <BarButton
+              label={scanned ? 'Rescan my outfit' : 'Scan my outfit'}
               onPress={() => app.navigate({ name: 'scan', returnTo: 'lobby' })}
+              next={!scanned}
               testID="lobby-scan"
-            />
-            {teams ? (
-              <Segmented label="Your team" options={TEAMS} value={me?.team ?? null} disabled={!online} onChange={(team) => app.send({ t: 'team', team })} testID="lobby-team" />
+              style={[styles.big, small && styles.bigSmall, { height: barHeight }, !scanned && !small && !teams && styles.scanNext]}>
+              {scanned ? <View style={[styles.swatch, { backgroundColor: me?.swatch ?? 'transparent' }]} /> : <Icon name="shirt" ink={color.onAccent} />}
+              <TwoLines label={scan.label} sub={scan.sub} big={!scanned && !small} ink={scanned ? undefined : color.onAccent} subInk={scanned ? undefined : color.onAccent2} />
+              {!scanned && !small ? (
+                <View style={styles.end}>
+                  <Icon name="forward" size={16} ink={color.onAccent} />
+                </View>
+              ) : null}
+            </BarButton>
+            {room.settings.place === 'public' ? (
+              <BarButton
+                label={`Movement of this phone: ${motion.sub}`}
+                onPress={() => setSheet({ kind: 'motion' })}
+                testID="lobby-motion"
+                style={[styles.big, small && styles.bigSmall, { height: barHeight }, motionStatus === 'allowed' && [styles.bare, small && styles.bareSmall]]}>
+                {small || teams ? null : <Icon name="phone" ink={motionStatus === 'allowed' ? color.text3 : color.accent} />}
+                <TwoLines label={motion.label} sub={motion.sub} shadow={motionStatus === 'allowed'} />
+              </BarButton>
             ) : null}
-          </>
-        }
-      />
-    </Page>
-  );
-}
-
-/** Public place: what this phone shares and why, before it is shared, with the way to change the answer. */
-function MovementCard({ works }: { works: boolean | null }) {
-  const app = useApp();
-  const answer = app.services.motionAnswer.value;
-  const text =
-    answer === 'denied'
-      ? 'This phone shares no movement: the others confirm you with a tap. You can play as usual.'
-      : answer === 'granted' && works === false
-        ? `No movement seen from this phone yet. Without it the others confirm you with a tap. ${MOTION_WHY}`
-        : MOTION_WHY;
-  return (
-    <Card testID="lobby-movement">
-      <Kicker
-        icon="phone"
-        label="Your movement"
-        note={answer === 'granted' ? 'Shared in the match' : answer === 'denied' ? 'Not shared' : 'Your choice'}
-        noteTestID="lobby-movement-state"
-      />
-      <T variant="note">{text}</T>
-      <View style={styles.row}>
-        {answer === 'granted' ? null : <Button label="Allow" onPress={() => app.setMovement(true)} testID="lobby-movement-allow" />}
-        {answer === 'denied' ? null : <Button label={answer === 'granted' ? 'Stop sharing' : 'Don’t allow'} onPress={() => app.setMovement(false)} testID="lobby-movement-deny" />}
-      </View>
-    </Card>
-  );
-}
-
-interface PlayerRowProps {
-  player: PlayerState;
-  first: boolean;
-  isMe: boolean;
-  isHost: boolean;
-  scanMatters: boolean;
-  /** This phone gives no movement: the others confirm the player by tap. */
-  byTap: boolean;
-}
-
-function PlayerRow({ player: p, first, isMe, isHost, scanMatters, byTap }: PlayerRowProps) {
-  const state = !p.connected ? 'Offline' : isHost ? 'Host' : p.ready ? 'Ready' : 'Not ready';
-  const outfit = p.signature ? 'Outfit scanned' : scanMatters ? 'Scan needed' : 'Not scanned';
-  const team = p.team === null ? null : TEAM_NAMES[p.team];
-  return (
-    <View
-      style={[styles.player, !first && styles.divider, !p.connected && styles.offline]}
-      accessible
-      accessibilityLabel={[p.name, isMe ? 'you' : null, team ? `${team} team` : null, state, outfit, byTap ? 'Confirm by tap' : null].filter(Boolean).join(', ')}
-      testID="lobby-player">
-      <View style={[styles.avatar, { borderColor: p.team === null ? p.color : TEAM_COLORS[p.team] }]}>
-        <T variant="strong" maxFontSizeMultiplier={1} style={{ color: p.color }}>
-          {Array.from(p.name.trim()).slice(0, 2).join('').toUpperCase() || '?'}
-        </T>
-      </View>
-      <View style={styles.fill}>
-        <View style={styles.nameLine}>
-          <T variant="strong" numberOfLines={1} style={styles.name}>
-            {p.name}
-          </T>
-          {isMe ? <Tag label="You" tone="accent" /> : null}
-          {team ? <Tag label={team} /> : null}
+          </View>
+          <View style={styles.space} pointerEvents="none" />
+          {teams ? <TeamBar team={me?.team ?? null} counts={teamCounts} small={small} disabled={!online} onChange={(team) => app.send({ t: 'team', team })} /> : null}
+          {teams && !small ? <View style={styles.space} pointerEvents="none" /> : null}
+          <BarButton
+            label={`${main.label}. ${main.sub}`}
+            onPress={() => {
+              if (main.action === 'start') app.afterMovementQuestion(start);
+              else if (main.action === 'cancel') setReady();
+              else app.afterMovementQuestion(setReady);
+            }}
+            disabled={main.disabled}
+            selected={host ? undefined : main.action === 'cancel'}
+            next={next}
+            onWidth={setMainWidth}
+            testID={host ? 'lobby-start' : 'lobby-ready'}
+            style={[
+              styles.big,
+              styles.main,
+              small && styles.mainSmall,
+              teams && styles.mainTeams,
+              small && teams && styles.mainTight,
+              { height: barHeight },
+              main.action === 'cancel' && styles.mainOn,
+            ]}>
+            <Icon name={main.icon} ink={next ? color.onAccent : main.disabled ? color.text3 : color.accent} />
+            <TwoLines
+              label={main.label}
+              sub={main.sub}
+              big
+              ink={next ? color.onAccent : main.disabled ? color.text3 : main.action === 'cancel' ? color.accent : undefined}
+              subInk={next ? color.onAccent2 : main.disabled ? color.text2 : undefined}
+            />
+          </BarButton>
         </View>
-        <View style={styles.nameLine}>
-          {p.swatch ? <View style={[styles.swatch, { backgroundColor: p.swatch }]} /> : null}
-          <T variant="note" numberOfLines={1} style={!p.signature && scanMatters ? { color: color.warn } : null}>
-            {outfit}
-          </T>
-          {byTap ? <Tag label="Confirm by tap" /> : null}
-        </View>
-      </View>
-      <T variant="note" style={p.ready && p.connected && !isHost ? { color: color.accent } : null}>
-        {state}
-      </T>
+      </Appear>
+
+      {sheet?.kind === 'settings' ? <SettingsSheet settings={settings} host={host} hostName={store.player(room.hostId)?.name ?? 'the host'} online={online} onChange={setSetting} onClose={close} /> : null}
+      {sheet?.kind === 'invite' ? <InviteSheet pictures={pictures} code={room.code} link={link} players={count} onCopyCode={copyCode} onCopyLink={copyLink} onShare={share} onClose={close} /> : null}
+      {sheet?.kind === 'look' && myself ? <LookSheet pictures={pictures} p={myself} onPick={pickLook} onClose={close} /> : null}
+      {sheet?.kind === 'motion' ? (
+        <MotionSheet
+          status={motionStatus}
+          onAnswer={(shared) => {
+            app.setMovement(shared);
+            close();
+          }}
+          onClose={close}
+        />
+      ) : null}
+      {person ? (
+        <PlayerSheet
+          pictures={pictures}
+          p={person}
+          canKick={host && !person.me}
+          online={online}
+          onKick={() => {
+            app.send({ t: 'kick', playerId: person.id });
+            close();
+          }}
+          onClose={close}
+        />
+      ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  fill: { flex: 1 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  codeBox: { flex: 1, minHeight: TARGET },
-  code: { color: color.text, fontFamily: font.display, fontSize: 34, lineHeight: 42, letterSpacing: 5 },
-  list: { padding: 0, gap: 0 },
-  player: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12, paddingVertical: 8, minHeight: TARGET + 8 },
-  divider: { borderTopWidth: 1, borderTopColor: color.line },
-  offline: { opacity: 0.55 },
-  avatar: { width: 34, height: 34, borderRadius: 17, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
-  nameLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  name: { flexShrink: 1 },
-  swatch: { width: 10, height: 10, borderRadius: radius.sm / 2 },
+  root: { flex: 1, backgroundColor: '#0b0d0f', overflow: 'hidden' },
+  bar: { position: 'absolute', flexDirection: 'row', alignItems: 'center' },
+  spoken: { position: 'absolute', width: 1, height: 1, opacity: 0 },
+  space: { flex: 1 },
+  duties: { flexDirection: 'row', flexShrink: 1 },
+  end: { marginLeft: 'auto' },
+  big: { gap: 11, paddingHorizontal: 14 },
+  bigSmall: { gap: 8, paddingHorizontal: 10 },
+  scanNext: { minWidth: 268 },
+  swatch: { width: 22, height: 22, borderRadius: radius.sm, borderWidth: 1, borderColor: 'rgba(255, 255, 255, 0.42)' },
+  /** Nothing to do there: no box around it. */
+  bare: { paddingHorizontal: 10, borderColor: 'transparent', backgroundColor: 'transparent' },
+  bareSmall: { paddingHorizontal: 6 },
+  main: { minWidth: 244, gap: 14, paddingHorizontal: 20 },
+  mainSmall: { minWidth: 200, gap: 12, paddingHorizontal: 14 },
+  mainTeams: { minWidth: 0 },
+  mainTight: { flexShrink: 1, gap: 8, paddingHorizontal: 10 },
+  mainOn: { borderColor: color.accentLine },
+  qr: { flexDirection: 'column', justifyContent: 'flex-start', gap: 0, paddingHorizontal: 0, borderWidth: 0, borderRadius: 12, backgroundColor: '#e9ecee' },
+  qrText: { marginTop: -7, color: '#14181a', fontFamily: bar.strong.fontFamily },
+  qrTextSmall: { marginTop: -4, fontSize: 12, lineHeight: 15 },
+  qrBelow: { flexDirection: 'row', gap: 8, marginTop: 7 },
+  qrButton: { flex: 1, justifyContent: 'center', gap: 8, paddingHorizontal: 0 },
+  qrLabel: { fontSize: 14, lineHeight: 18 },
+  /** Compact: the two buttons hang at the left edge of the card. */
+  qrSide: { position: 'absolute', right: '100%', bottom: 12 },
+  qrSmall: { width: 44, height: 46, justifyContent: 'center', paddingHorizontal: 0, borderRadius: 0, borderRightWidth: 0 },
+  qrFirst: { borderTopLeftRadius: 10 },
+  qrLast: { borderBottomLeftRadius: 10, borderTopWidth: 0 },
 });

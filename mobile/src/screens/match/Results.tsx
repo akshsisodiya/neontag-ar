@@ -34,7 +34,8 @@ const useTextScale = (): number => Math.min(MAX_FONT_SCALE, Math.max(1, useWindo
 const OUTCOME = { win: 'Victory', lose: 'Defeat', draw: 'Result' } as const;
 const TONE = { win: color.accent, lose: color.danger, draw: color.text3 } as const;
 
-export function Results({ room }: { room: RoomSnapshot }) {
+/** `last`: opened from the lobby, long after the match. */
+export function Results({ room, last = false }: { room: RoomSnapshot; last?: boolean }) {
   const app = useApp();
   const { store, conn, sfx } = app.services;
   const { results } = room;
@@ -50,9 +51,9 @@ export function Results({ room }: { room: RoomSnapshot }) {
   const endedAt = results?.endedAt ?? null;
   const won = results !== null && didIWin(results, myId, team);
   useEffect(() => {
-    if (endedAt !== null) sfx.play(won ? 'victory' : 'defeat');
+    if (endedAt !== null && !last) sfx.play(won ? 'victory' : 'defeat');
     // Once for every match, not when something else about it changes: `won` is left out on purpose.
-  }, [endedAt, sfx]);
+  }, [endedAt, last, sfx]);
 
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -81,7 +82,9 @@ export function Results({ room }: { room: RoomSnapshot }) {
       {wide && mine ? <Mine s={mine} bonuses={results?.bonuses === true} /> : null}
     </Card>
   );
-  const next = store.isHost() ? (
+  const next = last ? (
+    <Button label="Back to lobby" icon="users" variant="primary" onPress={() => app.back()} testID="results-back" style={styles.next} />
+  ) : store.isHost() ? (
     <Button
       label={online ? 'Back to lobby' : 'Reconnecting…'}
       icon="users"
@@ -101,7 +104,7 @@ export function Results({ room }: { room: RoomSnapshot }) {
   const teams = results?.teamScores ? <Teams results={results} /> : null;
   const table = results && results.standings.length > 0 ? <Standings results={results} myId={myId} scale={scale} /> : null;
   return (
-    <Page title="Match over" back={{ label: 'Leave', exit: true, onPress: () => app.askLeave() }} testID="screen-results">
+    <Page title={last ? 'Last match' : 'Match over'} back={last ? { label: 'Back', onPress: () => app.back() } : { label: 'Leave', exit: true, onPress: () => app.askLeave() }} testID="screen-results">
       {wide ? (
         <View style={styles.columns}>
           <View style={styles.side}>

@@ -66,9 +66,9 @@ handoff's docs.
   - Tested: a match of the app's own code against a second phone through the real server in a public place, with pretended camera, sensors and drawing.
   - Edge gestures of the system do not start under the thumbs while playing (`NeonTagEdges`, ADR-0053).
   - The owner found the look not good enough (2026-12-30). Done: the web app's fonts, icons, buttons and cards, and `npm run preview:shots`, which makes pictures of every screen (ADR-0054). Guns,
-    muzzle flash, impacts, particles, shields, drones, crystal and shake: the web's `FxEngine` runs in the app on Skia (ADR-0055); its calls were counted in the web build, its speed on a phone is open. Still missing
-    against the web: ammo cells in the HUD, the large countdown, and the lobby stage (#74).
-  - **Not proven:** nothing has run on a phone. **Owner:** go through the short list in `docs/phone-test.md` with two phones, write the answers into #80.
+    muzzle flash, impacts, particles, shields, drones, crystal and shake: the web's `FxEngine` runs in the app on Skia (ADR-0055); its calls were counted in the web build, its speed on a phone is open.
+  - Lobby stage: built (ADR-0057), with every host setting, characters, QR code, sheets and the last results. All looked at as pictures from the preview; the stage, teams, settings, player and character sheets also on a slow Android emulator.
+  - **Not proven:** this version has not run on a phone (an earlier test build has, on the owner's Android phone). **Owner:** go through the short list in `docs/phone-test.md` with two phones, write the answers into #80.
 - **#100 new name Light Ops: built (2026-12-29), waits for the owner's approval.** Every text players see, the app ID `com.lightops.app` on both
   platforms, and `lightops-<version>.apk`. Internal names stay (ADR-0045). For Android it is a new app: the next release tells people with v1.0.1 to
   install Light Ops, then remove the old app. Installed web apps go on at the same address with their data. To check on phones: v1.0.1 and Light Ops
@@ -97,8 +97,8 @@ handoff's docs.
   back within 60 s; a second window leaves a playing one alone (ADR-0039). Branch `claude/issue-4-resume-session`. To check on
   phones: swipe the installed app away during a match and open it again (Android and iPhone).
 - **#74 lobby as a stage: built in the web app (2026-12-30, ADR-0056), branch `claude/issue-74-lobby-stage`.** All players stand together as characters, you in front; grey until scanned,
-  thumbs up when ready; everything on one screen, also with 8 players at 568×320. New optional number `look` in the protocol: deploy order does not matter. Next: the same stage in the native
-  app. Not proven: real phones (text over the arena in sunlight, loading on a slow network, screen readers).
+  thumbs up when ready; everything on one screen, also with 8 players at 568×320. New optional number `look` in the protocol: deploy order does not matter. The native app has the same
+  stage (ADR-0057). Not proven: real phones (text over the arena in sunlight, loading on a slow network, screen readers).
 - **New owner requests (2026-12-23):** #73 logo (needs the owner's pick of a direction first), #76 update notice in
   the native app (P1; the version contract is in `docs/release.md`).
 - **#68 polish of the game assets: merged (2026-12-23).** Rail Lance stock, Nova Cannon turbine, muzzle

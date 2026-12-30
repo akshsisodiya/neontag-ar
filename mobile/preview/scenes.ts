@@ -95,20 +95,63 @@ export const SCENES: Scene[] = [
       await p.shot('advanced');
     },
   },
-  lobby('host-1', { players: 1, scanned: false }),
-  lobby('host-2', { players: 2, scanned: false, others: [{ scanned: false, ready: false }] }, 'lobby-host.png'),
-  lobby('host-4', { players: 4, others: MIXED }),
-  lobby('host-8', { players: 8, others: MIXED }),
-  lobby('host-teams-8', { players: 8, settings: { mode: 'teams' }, others: MIXED }),
+  lobby('host-1', { players: 1 }),
+  lobby('host-2', { players: 2, scanned: false, others: [{}] }, 'lobby-host.png'),
+  lobby('host-4', { players: 4, others: MIXED }, 'lobby-stage-4.png'),
+  lobby('host-8', { players: 8, others: MIXED }, 'lobby-stage-8.png'),
+  lobby('host-teams-8', { players: 8, settings: { mode: 'teams' }, others: MIXED }, 'lobby-stage-teams.png'),
+  lobby('host-teams-2', { players: 2, settings: { mode: 'teams' }, scanned: false }),
   lobby('guest-2', { players: 2, host: false, scanned: false }, 'lobby-guest.png'),
   lobby('guest-4', { players: 4, host: false, settings: { place: 'private' }, others: MIXED }),
   lobby('guest-8', { players: 8, host: false, others: MIXED }),
   {
-    name: 'lobby-end',
+    name: 'lobby-notch',
+    async run(p) {
+      p.device.insets = { top: 0, bottom: 21, left: 47, right: 47 };
+      await p.start();
+      await p.room({ players: 8, others: MIXED });
+      await p.shot('8');
+      await p.press('lobby-settings-edit');
+      await p.shot('settings');
+    },
+  },
+  {
+    name: 'lobby-sheets',
+    web: { invite: 'lobby-invite.png', look: 'lobby-character.png' },
+    async run(p) {
+      await p.start({ motionRefused: false });
+      await p.room({ players: 6, others: MIXED });
+      const sheet = async (button: string, id: string, name: string): Promise<void> => {
+        await p.press(button);
+        await p.shot(name);
+        await p.press(`${id}-close`);
+      };
+      await sheet('lobby-invite', 'lobby-invite-sheet', 'invite');
+      await sheet('lobby-motion', 'lobby-motion-sheet', 'motion');
+      await sheet('lobby-settings-edit', 'lobby-settings', 'settings');
+      const players = document.querySelectorAll<HTMLElement>('[data-testid="lobby-player"]');
+      players[0].click();
+      await p.wait(500);
+      await p.shot('look');
+      await p.press('lobby-look-sheet-close');
+      for (const [i, name] of [[1, 'player'], [3, 'unscanned']] as const) {
+        document.querySelectorAll<HTMLElement>('[data-testid="lobby-player"]')[i].click();
+        await p.wait(400);
+        await p.shot(name);
+        await p.press('lobby-player-sheet-close');
+      }
+    },
+  },
+  {
+    name: 'lobby-rules',
     async run(p) {
       await p.start();
-      await p.room({ players: 4, others: MIXED });
-      p.scrollToEnd();
+      await p.room({ players: 3, host: false });
+      await p.press('lobby-ready');
+      await p.press('dialog-ok');
+      await p.wait(700);
+      await p.shot('ready');
+      await p.press('lobby-settings-edit');
       await p.shot();
     },
   },
@@ -300,7 +343,9 @@ export const SCENES: Scene[] = [
     name: 'drawing-test',
     async run(p) {
       await p.start();
-      await p.press('home-archeck', 1500);
+      await p.press('home-settings');
+      await p.press('settings-advanced');
+      await p.press('settings-archeck', 1500);
       await p.press('ar-drawing-toggle', 0);
       let at = 0;
       for (const t of [900, 2500, 4400, 7300, 10_450]) {
@@ -378,6 +423,19 @@ export const SCENES: Scene[] = [
       await p.shot();
       p.scrollToEnd();
       await p.shot('end');
+    },
+  },
+  {
+    name: 'results-last',
+    async run(p) {
+      await p.start();
+      await p.match({ players: 3, settings: { killLimit: 5, durationSec: 120 } });
+      await p.wait(118_000);
+      await p.shot('after');
+      await p.press('results-lobby');
+      await p.shot('lobby');
+      await p.press('lobby-results');
+      await p.shot();
     },
   },
   {

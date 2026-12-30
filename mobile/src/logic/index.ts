@@ -101,3 +101,4 @@ export * from '../../../client/src/ui/routing';
 export * from '../../../client/src/ui/lobby/looks';
 export * from '../../../client/src/ui/lobby/squad';
 export * from '../../../client/src/ui/lobby/lobbyView';
+export { qrGeometry } from '../../../client/src/ui/qrGeometry';

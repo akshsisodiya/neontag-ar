@@ -55,6 +55,7 @@ export function HomeScreen() {
               autoCapitalize="words"
               autoCorrect={false}
               returnKeyType="done"
+              disableFullscreenUI
               maxFontSizeMultiplier={1.4}
               testID="home-name"
             />
@@ -202,6 +203,7 @@ function CodeField({ value, onChange, onSubmit }: { value: string; onChange(raw:
         autoCorrect={false}
         spellCheck={false}
         returnKeyType="go"
+        disableFullscreenUI
         testID="home-code"
       />
     </View>

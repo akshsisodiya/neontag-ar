@@ -65,7 +65,7 @@ interface CanvasGradient {
   addColorStop(offset: number, color: string): void;
 }
 
-type GlobalCompositeOperation = 'source-over' | 'source-in' | 'destination-in' | 'destination-out' | 'destination-over' | 'copy' | 'multiply' | 'color' | 'color-dodge';
+type GlobalCompositeOperation = 'source-over' | 'source-in' | 'destination-in' | 'destination-out' | 'destination-over' | 'copy' | 'multiply' | 'color' | 'color-dodge' | 'hard-light';
 
 interface CanvasRenderingContext2D {
   readonly canvas: HTMLCanvasElement;

@@ -22,7 +22,7 @@ import {
   endReasonLabel,
 } from './format';
 import { isIosDevice } from './install';
-import { qrGeometry } from './qr';
+import { qrGeometry } from './qrGeometry';
 
 function player(id: string, extra: Partial<PlayerState> = {}): PlayerState {
   return {

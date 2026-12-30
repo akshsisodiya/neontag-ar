@@ -161,17 +161,100 @@ it('creates a room with the stored callsign, shares it and starts the match', as
 
   await press('lobby-length-120');
   expect(FakeSocket.last.requests).toContainEqual({ t: 'settings', settings: { durationSec: 120 } });
-  expect(get('lobby-length').props.value).toBe(120);
+  expect(get('lobby-length-120').props.checked).toBe(true);
 
   const players = [player('me'), player('bob', { name: '<b>Bob</b>', ready: true })];
   await update(room({ players }));
   // Names are plain text, whatever is in them.
   expect(words()).toContain('<b>Bob</b>');
-  expect(words()).toContain('2 / 8 · 1 ready');
+  expect(words()).toContain('2/8');
+  expect(words()).toContain('1 of 1 ready');
   await press('lobby-start');
   await press('dialog-ok');
   expect(FakeSocket.last.requests).toContainEqual({ t: 'start' });
   expect(get('lobby-start').props.disabled).toBe(true);
+});
+
+describe('the lobby', () => {
+  const bob = player('bob', { name: 'Bob', ready: true, look: 3 });
+  const requests = (t: string): unknown[] => FakeSocket.last.requests.filter((m) => m.t === t);
+  const tapPlayer = async (label: string): Promise<void> => {
+    const node = find('lobby-player').find((n) => n.props.onPress && String(n.props.accessibilityLabel).startsWith(label));
+    if (!node) throw new Error(`no player ${label}`);
+    await run(() => (node.props.onPress as () => void)());
+  };
+  const enterLobby = async (r: RoomSnapshot): Promise<void> => {
+    await start();
+    await online();
+    await enter(r);
+  };
+
+  it('has every setting for the host, and only facts for the others', async () => {
+    await enterLobby(room({ players: [player('me'), bob] }));
+    await press('lobby-settings-edit');
+    for (const [id, patch] of [
+      ['durationSec-600', { durationSec: 600 }],
+      ['place-private', { place: 'private' }],
+      ['mode-teams', { mode: 'teams' }],
+      ['killLimit-0', { killLimit: 0 }],
+      ['maxHealth-200', { maxHealth: 200 }],
+      ['respawnSec-8', { respawnSec: 8 }],
+      ['bonuses-false', { bonuses: false }],
+    ] as const) {
+      await press(`lobby-setting-${id}`);
+      expect(requests('settings')).toContainEqual({ t: 'settings', settings: patch });
+    }
+    await press('lobby-settings-close');
+    await update(room({ hostId: 'bob', players: [player('me'), bob] }));
+    await press('lobby-settings-edit');
+    expect(words()).toContain('Only Bob, the host, can change them');
+    expect(has('lobby-setting-mode')).toBe(false);
+  });
+
+  it('changes the team', async () => {
+    const teams = { ...room().settings, mode: 'teams' as const };
+    await enterLobby(room({ settings: teams, players: [player('me', { team: 0 }), { ...bob, team: 1 }] }));
+    await press('lobby-team-0');
+    expect(requests('team')).toEqual([]);
+    await press('lobby-team-1');
+    expect(requests('team')).toEqual([{ t: 'team', team: 1 }]);
+  });
+
+  it('removes a player after a tap on the character; only the host can', async () => {
+    await enterLobby(room({ players: [player('me'), bob] }));
+    await tapPlayer('Bob');
+    await press('lobby-kick');
+    expect(requests('kick')).toEqual([{ t: 'kick', playerId: 'bob' }]);
+    expect(has('lobby-player-sheet')).toBe(false);
+    await update(room({ hostId: 'bob', players: [player('me'), bob] }));
+    await tapPlayer('Bob');
+    expect(has('lobby-kick')).toBe(false);
+    // Somebody who leaves takes the sheet along.
+    await update(room({ hostId: 'me', players: [player('me')] }));
+    expect(has('lobby-player-sheet')).toBe(false);
+  });
+
+  it('keeps the chosen character for the next room', async () => {
+    await enterLobby(room({ players: [player('me', { look: 0 }), bob] }));
+    await tapPlayer('me');
+    await press('lobby-look-6');
+    expect(requests('name')).toContainEqual({ t: 'name', name: 'me', look: 6 });
+    await relaunch();
+    await online();
+    await enter(room({ players: [player('me', { look: 0 })] }));
+    expect(requests('name')).toContainEqual({ t: 'name', name: 'me', look: 6 });
+  });
+
+  it('shows the invitation large, and back closes it before it leaves the room', async () => {
+    await enterLobby(room());
+    await press('lobby-qr');
+    expect(get('lobby-invite-sheet')).toBeTruthy();
+    await run(() => hardwareBack());
+    expect([has('lobby-invite-sheet'), has('dialog'), has('screen-lobby')]).toEqual([false, false, true]);
+    // A full room has no place for the QR code on its stage.
+    await update(room({ players: [player('me'), ...['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((id) => player(id))] }));
+    expect([has('lobby-qr'), find('lobby-player-name').length > 0]).toEqual([false, true]);
+  });
 });
 
 it('joins with a code, gets ready, and explains a wrong code', async () => {
@@ -237,7 +320,10 @@ describe('movement in a public place', () => {
     await update(lobby({}, player('me', { ready: true, motion: 'ok' })));
     await pass(10_000);
     expect(reports()).toHaveLength(2);
+    await press('lobby-motion');
     expect(words()).toContain('Shared in the match');
+    await run(() => hardwareBack());
+    expect(has('lobby-motion-sheet')).toBe(false);
     // Leaving the screen stops the sensor.
     expect(motion.running).toBe(true);
     await press('lobby-scan');
@@ -258,15 +344,18 @@ describe('movement in a public place', () => {
     expect(reports()).toEqual([{ t: 'ready', ready: true, motion: false }]);
     await pass(5000);
     expect(motion.calls).toEqual([]);
+    await press('lobby-motion');
     expect(words()).toContain('This phone shares no movement');
   });
 
   it('takes a yes back at once, in the lobby and in the settings', async () => {
     await enterLobby();
+    await press('lobby-motion');
     await press('lobby-movement-allow');
     await pass(1000);
     await update(lobby({}, player('me', { motion: 'ok' })));
     await pass(3000);
+    await press('lobby-motion');
     await press('lobby-movement-deny');
     await pass(300);
     expect([motion.running, reports()[reports().length - 1]]).toEqual([false, { t: 'ready', ready: false, motion: false }]);
@@ -286,11 +375,13 @@ describe('movement in a public place', () => {
     await press('lobby-ready');
     await press('dialog-ok');
     expect(reports()).toEqual([{ t: 'ready', ready: true, motion: false }]);
+    await press('lobby-motion');
     expect(words()).toContain('No movement seen from this phone yet');
   });
 
   it('rests in the background', async () => {
     await enterLobby();
+    await press('lobby-motion');
     await press('lobby-movement-allow');
     await pass(500);
     await run(() => appState.forEach((cb) => cb('background')));
@@ -302,26 +393,28 @@ describe('movement in a public place', () => {
 
   it('neither asks nor starts anything among players only; the host changes the place, the others see it', async () => {
     await enterLobby(lobby({ settings: privately }));
-    expect([get('lobby-place-value').props.children, has('lobby-place'), has('lobby-movement')]).toEqual(['Only players here', false, false]);
+    expect(words()).toContain('Only players here');
+    expect(has('lobby-motion')).toBe(false);
     await press('lobby-ready');
     expect(has('dialog')).toBe(false);
     await pass(5000);
     expect([motion.calls, reports()]).toEqual([[], [{ t: 'ready', ready: true }]]);
     // This player hosts now.
     await update(lobby({ hostId: 'me', settings: privately }));
-    await press('lobby-place-public');
+    await press('lobby-settings-edit');
+    await press('lobby-setting-place-public');
     expect(FakeSocket.last.requests).toContainEqual({ t: 'settings', settings: { place: 'public' } });
-    expect(get('lobby-place').props.value).toBe('public');
+    expect(get('lobby-setting-place').props.value).toBe('public');
     await pass(3000);
-    expect(get('lobby-place').props.value).toBe('private');
+    expect(get('lobby-setting-place').props.value).toBe('private');
   });
 
   it('asks the host at Start, and marks who has to be confirmed by tap', async () => {
     await enterLobby(room({ players: [player('me', { protocol: 3 }), player('bo', { ready: true }), player('cy', { ready: true, motion: 'ok' }), player('di')] }));
-    const marked = (): string[] => find('lobby-player').map((n) => n.props.accessibilityLabel as string).filter((l) => l?.includes('Confirm by tap')).map((l) => l.split(',')[0]);
+    const marked = (): string[] => find('lobby-player').map((n) => n.props.accessibilityLabel as string).filter((l) => l?.includes('confirm by tap')).map((l) => l.split(',')[0]);
     expect([...new Set(marked())]).toEqual(['bo', 'di']);
     await pass(4100);
-    expect([...new Set(marked())]).toEqual(['me', 'bo', 'di']);
+    expect([...new Set(marked())]).toEqual(['bo', 'di']);
     await press('lobby-start');
     expect(FakeSocket.last.requests).not.toContainEqual({ t: 'start' });
     await press('dialog-cancel');
@@ -723,8 +816,8 @@ it('names every button for screen readers and keeps touch targets at 44 pt', asy
     expect(buttons.length).toBeGreaterThan(0);
     for (const b of buttons) {
       expect(b.props.accessibilityLabel).toBeTruthy();
-      const flat = (Array.isArray(b.props.style) ? b.props.style.flat(Infinity) : [b.props.style]) as Array<{ minHeight?: number } | undefined>;
-      expect(Math.max(...flat.map((s) => s?.minHeight ?? 0))).toBeGreaterThanOrEqual(44);
+      const flat = (Array.isArray(b.props.style) ? b.props.style.flat(Infinity) : [b.props.style]) as Array<{ minHeight?: number; height?: number } | undefined>;
+      expect(Math.max(...flat.map((s) => Math.max(s?.minHeight ?? 0, Number(s?.height) || 0)))).toBeGreaterThanOrEqual(44);
     }
   };
   check();

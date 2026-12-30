@@ -11,12 +11,14 @@ its system version. No photos of people. Do not go on after a **STOP** point tha
 4. *Practice*: a gun is in your hand and three drones appear. They stay in their place when you turn around.
 5. Hold FIRE with one thumb and tap RELOAD with the other. Both work.
 6. **Hold the outer edge of FIRE and roll your thumb inwards, ten times.** The menu must not open and FIRE must not stop. (Android with back gestures)
-7. Swipe up from the bottom edge once. An iPhone stays in the game and shows only the bar; a second swipe leaves. Android may leave at once.
+7. Swipe up from the bottom edge once. An iPhone stays in the game and shows only the bar; a second swipe leaves. Android shows its bars for a moment.
 8. Open the menu, then swipe from the side (Android): the menu closes.
 9. Settings on the phone: make the text large. In practice nothing is cut off.
 
 ## 2. A match together (15 minutes)
 1. One phone makes a room, the other joins with the code. Place: *Public place*. The app asks "Share your movement?". Say *Allow* on both. **STOP if you cannot join.**
+   In the lobby both players stand on the arena as characters: grey before the outfit scan, in the colour of the top after it, thumbs up when ready.
+   Scan the QR code with the other phone's camera once. Tap your own character and choose another one: the other phone shows it too.
 2. Start. In the countdown hold the phone up and tilt it.
 3. Aim at the other person from about 3 metres. If the game asks "Name?", tap **X**. **Then press FIRE at once: the first press must count.**
 4. When it asks again, press FIRE for yes. The right name is above the head.
@@ -25,7 +27,8 @@ its system version. No photos of people. Do not go on after a **STOP** point tha
 7. One player leaves the app for 10 seconds and comes back. The match goes on, and the sound is back.
 8. Take a phone call, end it, and play on. The sound is back.
 9. End the match. In the results both names can be read completely.
-10. Play once more and say *Don't allow*. Names now come only after a tap.
+10. Back in the lobby, the cup at the top shows the last results again.
+11. Play once more and say *Don't allow*. Names now come only after a tap.
 
 ## 3. At the end
 - Is the phone hot? How much battery did 15 minutes take?

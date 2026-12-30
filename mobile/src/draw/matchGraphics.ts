@@ -4,12 +4,11 @@
 // after it (FxEngine.releaseSprites). resetMatchGraphics() frees everything.
 
 import { FxEngine, GfxStore, type AnyWeaponId } from '../logic';
-import { HUD_PICTURES, MANIFESTS, PICTURES, pictureUri } from './pictures';
+import { HUD_PICTURES, MANIFESTS, PICTURES } from './pictures';
+import { readPicture } from './readPicture';
 import { loadSkia, type SkiaModule } from './skia';
 import { ScreenCanvas, SkiaGraphics, type SkiaPicture } from './skiaCanvas';
 
-/** The library reports only some failures on Android: a picture that is not in the app would be waited for without end. */
-const READ_TIMEOUT_MS = 15_000;
 /** The library starts a thread for each file. */
 const AT_ONCE = 4;
 const TOTAL = PICTURES.size + HUD_PICTURES.size;
@@ -96,7 +95,7 @@ export class MatchGraphics {
   }
 
   private async decode(asset: number): Promise<SkiaPicture> {
-    const data = await readData(this.skia, asset);
+    const data = await readPicture(this.skia, asset);
     try {
       if (this.native.disposed) throw new Error('not needed any more');
       return this.native.decode(data);
@@ -107,30 +106,6 @@ export class MatchGraphics {
 }
 
 const reason = (e: unknown): string => (e instanceof Error ? e.message : String(e));
-
-type Data = Awaited<ReturnType<SkiaModule['Skia']['Data']['fromURI']>>;
-
-function readData(skia: SkiaModule, asset: number): Promise<Data> {
-  return new Promise((resolve, reject) => {
-    let late = false;
-    const timer = setTimeout(() => {
-      late = true;
-      reject(new Error('the file cannot be read'));
-    }, READ_TIMEOUT_MS);
-    const done = (): void => clearTimeout(timer);
-    skia.Skia.Data.fromURI(pictureUri(asset)).then(
-      (data) => {
-        done();
-        if (late) data.dispose();
-        else resolve(data);
-      },
-      (e: unknown) => {
-        done();
-        reject(e);
-      },
-    );
-  });
-}
 
 // --- the one of the app ------------------------------------------------------------------------------------------------------------------
 

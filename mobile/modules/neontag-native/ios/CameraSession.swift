@@ -19,7 +19,7 @@ final class CameraSession: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
   typealias Started = (Result<CameraInfo, CameraFailure>) -> Void
 
   /// The first frame has to arrive in this time, spent in the foreground.
-  private static let startTimeout = 8.0
+  private static let startTimeout = 20.0
   private static let orientationPollInterval = 0.25
 
   /// Belongs to the session from the beginning, so showing it never waits for the camera. Main thread, except for its

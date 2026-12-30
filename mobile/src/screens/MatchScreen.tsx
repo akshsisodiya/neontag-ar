@@ -9,7 +9,7 @@ import { useMatch } from '../app/useMatch';
 import { GameCanvas } from '../draw/GameCanvas';
 import { color } from '../theme/tokens';
 import { Message, SessionMessage } from '../ui/ArStage';
-import { Button } from '../ui/components';
+import { Button, IconButton } from '../ui/components';
 import { MatchHudView } from './match/MatchHudView';
 import { MenuSheet } from './match/MenuSheet';
 import { Picture } from './match/Picture';
@@ -21,7 +21,13 @@ export function MatchScreen() {
   return room.phase === 'ended' ? <Results room={room} /> : <LiveMatch />;
 }
 
-/** The match goes on without this phone, so the game runs from the start: clock, hits and scores are there while the camera still loads. */
+/** From the lobby. */
+export function LastResultsScreen() {
+  const { room } = useApp().services.store;
+  return room ? <Results room={room} last /> : null;
+}
+
+/** The match goes on without this phone, so the game runs from the start; the HUD appears with the first picture and then stays. */
 function LiveMatch() {
   const app = useApp();
   const { services } = app;
@@ -29,6 +35,9 @@ function LiveMatch() {
   const [menu, setMenu] = useState(false);
   const [broken, setBroken] = useState(false);
   const open = !menu && app.dialog === null;
+  // Before that the HUD would show an empty health bar and a FIRE button that does nothing, behind the message.
+  const [seen, setSeen] = useState(false);
+  if (ar.running && !seen) setSeen(true);
   const { hud, session } = useMatch(services, 'online', ar.running && !broken, open);
   const window = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -54,13 +63,18 @@ function LiveMatch() {
     <View style={styles.root} onLayout={({ nativeEvent: { layout } }) => setSize({ w: layout.width, h: layout.height })} testID="screen-match">
       <View style={StyleSheet.absoluteFill} accessibilityElementsHidden={menu} importantForAccessibility={menu ? 'no-hide-descendants' : 'auto'}>
         <Picture hud={hud} />
-        {session && !broken ? (
+        {session && seen && !broken ? (
           <>
             <GameCanvas createPainter={session.createPainter} onError={onDrawError} testID="match-drawing" />
             <MatchHudView session={session} w={size.w} h={size.h} insets={insets} leftHanded={services.settings.leftHanded} open={open} onMenu={openMenu} />
           </>
         ) : null}
         <SafeAreaView style={StyleSheet.absoluteFill} pointerEvents="box-none">
+          {seen ? null : (
+            <View style={styles.bar}>
+              <IconButton icon="hudMenu" label="Menu" variant="panel" onPress={openMenu} testID="open-menu" />
+            </View>
+          )}
           {broken ? (
             <Message title="The match cannot be drawn" text="Try again. If it keeps failing, restart the app: you come back into this match.">
               <Button label="Try again" variant="primary" onPress={() => setBroken(false)} testID="retry" />
@@ -78,4 +92,5 @@ function LiveMatch() {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: color.bg },
+  bar: { position: 'absolute', right: 16, top: 10, zIndex: 1 },
 });

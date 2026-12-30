@@ -6,6 +6,8 @@ import { AccessibilityInfo, Animated, Easing, type StyleProp, type ViewProps, ty
 /** Until the system has answered: no movement. */
 let reduced = true;
 
+export const lessMotion = (): boolean => reduced;
+
 /** Asks the system once and follows changes. Call it while the app is shown. */
 export function watchReduceMotion(): () => void {
   let heard = false;

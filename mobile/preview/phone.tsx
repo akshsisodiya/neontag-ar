@@ -6,6 +6,7 @@ import { DEFAULT_LOCAL_SETTINGS, DEFAULT_SETTINGS, storeSettings, type GameSetti
 import { SERVER_STORAGE_KEY } from '../src/app/services';
 import { advance, settle } from './clock';
 import { device } from './device';
+import { drawViews } from './fakes/SkiaPictureView';
 import { NeonTagMotion, NeonTagStorage, NeonTagVision, outfit } from './fakes/native';
 import { Bot, everybody, net } from './server';
 
@@ -55,6 +56,7 @@ export class Phone {
     await advance(ms, () => {
       device.drawing = true;
     });
+    drawViews();
   }
 
   find(testID: string): HTMLElement {

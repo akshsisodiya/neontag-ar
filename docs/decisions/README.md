@@ -61,6 +61,8 @@ product owner's decision (see the open-decisions table in `docs/STATUS.md` and t
 | [0053](0053-edge-gestures-while-playing.md) | The app holds back the system's edge gestures while playing | Accepted |
 | [0054](0054-fonts-icons-and-preview-of-the-native-app.md) | The native app has the web app's fonts and icons, and its screens can be looked at without a phone | Accepted |
 | [0055](0055-the-web-effects-run-in-the-native-app.md) | The web app's effects engine draws the match in the native app too | Accepted; speed on phones not measured |
+| [0056](0056-squad-stage-lobby-and-characters.md) | The lobby is a stage; every player has a character | Accepted |
+| [0057](0057-native-lobby-stage-on-skia.md) | The native lobby draws the stage on Skia, with views over it | Accepted; not yet on a phone |
 
 ## Template
 ```markdown

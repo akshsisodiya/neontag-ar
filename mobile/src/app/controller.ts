@@ -12,6 +12,7 @@ import {
   sanitizeName,
   saveSignature,
   SERVER_RESTART_TEXT,
+  wantsOtherLook,
   type ClientMessage,
   type ErrorCode,
   type ModelVariant,
@@ -29,6 +30,8 @@ export type AppRoute =
   | { name: 'practice' }
   | { name: 'scan'; returnTo: 'home' | 'lobby' }
   | { name: 'lobby' }
+  /** The last match's results, opened from the lobby. */
+  | { name: 'results' }
   | { name: 'match' };
 
 export type ToastKind = 'info' | 'error' | 'success';
@@ -64,6 +67,8 @@ function toWebRoute(r: AppRoute, phase: Phase | null): Route {
       return { name: 'lobby' };
     case 'scan':
       return { name: 'calibrate', returnTo: r.returnTo };
+    case 'results':
+      return { name: 'results' };
     case 'practice':
       return { name: 'game', mode: 'practice' };
     case 'match':
@@ -159,7 +164,7 @@ export class AppController {
   // --- navigation ------------------------------------------------------------------------------------------
 
   navigate(route: AppRoute): void {
-    const needsRoom = route.name === 'lobby' || route.name === 'match';
+    const needsRoom = route.name === 'lobby' || route.name === 'results' || route.name === 'match';
     this.route = needsRoom && !this.services.store.room ? { name: 'home' } : route;
     this.dialog = null;
     this.changed();
@@ -184,6 +189,9 @@ export class AppController {
       case 'lobby':
       case 'match':
         this.askLeave();
+        return true;
+      case 'results':
+        this.navigate({ name: 'lobby' });
         return true;
       case 'archeck':
         this.navigate({ name: 'settings' });
@@ -300,6 +308,14 @@ export class AppController {
       return false;
     }
     this.showToast('Outfit saved', 'success');
+    return true;
+  }
+
+  /** My character in the lobby; also for the next room. */
+  pickLook(look: number): boolean {
+    const me = this.services.store.me();
+    if (!me || !this.send({ t: 'name', name: me.name, look })) return false;
+    this.services.saveSettings({ look });
     return true;
   }
 
@@ -422,6 +438,9 @@ export class AppController {
     const saved = loadSavedSignature(storage);
     const me = store.me();
     if (saved && me && !me.signature) conn.send({ t: 'signature', signature: saved.signature, swatch: saved.swatch });
+    // And the character picked earlier on this phone.
+    const { look } = this.services.settings;
+    if (me && wantsOtherLook(me, look)) conn.send({ t: 'name', name: me.name, look });
   }
 
   private onLeft(reason: RoomEndReason): void {
@@ -431,7 +450,7 @@ export class AppController {
     this.lastPhase = null;
     // Settings, AR check and a scan started from Home do not need the room.
     const r = this.route;
-    if (r.name === 'lobby' || r.name === 'match' || (r.name === 'scan' && r.returnTo === 'lobby')) this.navigate({ name: 'home' });
+    if (r.name === 'lobby' || r.name === 'results' || r.name === 'match' || (r.name === 'scan' && r.returnTo === 'lobby')) this.navigate({ name: 'home' });
     this.showToast(msg.text, msg.kind, reason === 'restarted' ? RESTART_TOAST_MS : TOAST_MS);
   }
 

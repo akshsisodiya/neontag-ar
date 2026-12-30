@@ -98,7 +98,8 @@ export function hudLayout(w: number, h: number, safe: Insets, leftHanded: boolea
     },
     weapon: fromWeapon(0, weaponTop, weaponW, weaponH),
     status: { x: left, y: top, w: statusW, h: STATUS_H },
-    practice: { x: left, y: top, w: Math.min(250, w / 2 - 84 - left), h: 58 },
+    // Practice has no clock in the middle.
+    practice: { x: left, y: top, w: 250, h: 58 },
     clock: { x: w / 2 - 80, y: top, w: 160, h: 32 },
     ping: { x: w - right - TOP_BUTTON - GAP - 86, y: top, w: 86, h: TOP_BUTTON },
     feed: { x: w - right - feedW, y: top + TOP_BUTTON + GAP, w: feedW, h: FEED.rows * FEED.h + (FEED.rows - 1) * FEED.gap },

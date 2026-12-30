@@ -3,7 +3,7 @@
 import { readdirSync } from 'fs';
 import { Image } from 'react-native';
 import { basename, join } from 'path';
-import { HUD_PICTURES, MANIFESTS, PICTURES, pictureUri } from '../src/draw/pictures';
+import { HUD_PICTURES, LOBBY_PICTURES, MANIFESTS, PICTURES, pictureUri } from '../src/draw/pictures';
 
 const assets = join(__dirname, '../../client/src/assets');
 const files = (dir: string, end: string): string[] => readdirSync(join(assets, dir)).filter((f) => f.endsWith(end)).sort();
@@ -23,4 +23,9 @@ it('gives addresses that iPhones accept: the bundler puts the files into a folde
   jest.spyOn(Image, 'resolveAssetSource').mockReturnValue({ uri: 'file:///app/assets/[metro-watchFolders]/2/assets/gfx/fx.ring.webp', width: 1, height: 1, scale: 1 });
   expect(pictureUri(1)).toBe('file:///app/assets/%5Bmetro-watchFolders%5D/2/assets/gfx/fx.ring.webp');
   jest.restoreAllMocks();
+});
+
+it('has every picture of the lobby', () => {
+  expect([...LOBBY_PICTURES.keys()].map((w) => `${w}.webp`).sort()).toEqual(files('lobby', '.webp'));
+  for (const [name, asset] of LOBBY_PICTURES) expect(basename(pictureUri(asset))).toBe(`${name}.webp`);
 });

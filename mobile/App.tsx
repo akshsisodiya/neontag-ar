@@ -8,7 +8,7 @@ import { preloadMatchGraphics } from './src/draw/matchGraphics';
 import { ArCheckScreen } from './src/screens/ArCheckScreen';
 import { HomeScreen } from './src/screens/HomeScreen';
 import { LobbyScreen } from './src/screens/LobbyScreen';
-import { MatchScreen } from './src/screens/MatchScreen';
+import { LastResultsScreen, MatchScreen } from './src/screens/MatchScreen';
 import { PracticeScreen } from './src/screens/PracticeScreen';
 import { ScanScreen } from './src/screens/ScanScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
@@ -31,6 +31,8 @@ function CurrentScreen() {
       return <ScanScreen />;
     case 'lobby':
       return <LobbyScreen />;
+    case 'results':
+      return <LastResultsScreen />;
     case 'match':
       return <MatchScreen />;
   }

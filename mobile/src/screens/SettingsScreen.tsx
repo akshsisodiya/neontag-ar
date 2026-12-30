@@ -77,6 +77,7 @@ export function SettingsScreen() {
                 spellCheck={false}
                 keyboardType="url"
                 returnKeyType="done"
+                disableFullscreenUI
                 maxFontSizeMultiplier={1.4}
                 testID="settings-server"
               />

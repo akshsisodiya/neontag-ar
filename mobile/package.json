@@ -15,6 +15,7 @@
     "apk:debug": "cd android && ./gradlew :app:assembleDebug"
   },
   "dependencies": {
+    "qrcode-generator": "2.0.4",
     "react": "19.3.0",
     "react-native": "0.89.1",
     "react-native-safe-area-context": "^5.5.2",

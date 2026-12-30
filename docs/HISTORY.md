@@ -3,6 +3,16 @@
 Newest first. One entry per working session: what was done, why, and what is next. Keep it short and link
 to ADRs / designs for details.
 
+## 2026-12-30 (#79 and #74 together: the lobby stage in the native app, faults from the emulator)
+- The branches with the look, the effects and the web's lobby are merged. The native lobby is new: the same stage, characters, words, QR code, sheets and host settings as on the web (ADR-0057). The last results can be opened again.
+- Faults seen on the emulator and fixed: the system's bars came back and left an empty strip; the HUD showed 0 HP and a lit FIRE button while the camera started; 10 s were too short for the first camera start; the keyboard
+  covered the whole screen in landscape.
+- The preview now also shows drawings that are made only once; before, they were missing in its pictures.
+- The HUD also waits for its first values ("Getting ready…"): the first drawing took up to a minute on the emulator, with 0 HP on the screen.
+- Checks: typecheck of both, unit tests, Jest, 7 E2E tests (lobby, multiplayer, practice, graphics), Kotlin unit tests, Android debug build, both bundles with the lobby pictures. On the emulator: Home, lobby, results,
+  Practice with gun, drones and one hit. Never caught there: muzzle flash and bolts (too slow; seen only in the preview's pictures). An online match there stops at person detection, whose first picture takes over a minute.
+- Not proven: real phones; anything on an iPhone, the new camera time in Swift included (not compiled here). Next: test build, `docs/phone-test.md`.
+
 ## 2026-12-30 (#79 look of the native app, part 2: guns and shooting)
 - The web app's `FxEngine` draws the match in the native app, on a Canvas 2D made of Skia calls (ADR-0055; replaces the line drawing of ADR-0051). Guns with recoil, moving parts, reload and switch, muzzle flash, bolts,
   impacts, damage numbers, kills, shields, drones, crystal, shake, vignette, scope: the same code and pictures as on the web. The weapon panel shows the weapon.

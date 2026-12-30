@@ -1073,16 +1073,20 @@ vision contract are in `docs/design/native-app.md`; setup is in `mobile/README.m
   MediaPipe runs natively in VIDEO mode on its own thread; JS reads only the newest result.
 - **Motion sensor:** `NativeMotionSensor` implements `MotionSensorApi` (§5.10) and `AbsoluteRotations` (`MatchPorts.compass`; Android only). Times are on the `performance.now()` clock,
   as those of the camera pictures. It rests in the background.
-- **Movement in a public place** (ADR-0050): the app asks by itself at the first Ready or Start, in the lobby card or in Settings; nothing is shared without a yes (`motionRefused(services)`).
+- **Movement in a public place** (ADR-0050): the app asks by itself at the first Ready or Start, in the lobby's *Motion* sheet or in Settings; nothing is shared without a yes (`motionRefused(services)`).
   `LobbyMovement` reports `ready` with `motion` as the web lobby does; the sensors run in the lobby only in a public place and after a yes.
 - **Outfit descriptor:** `neontag_frame.cpp` computes the values of `descriptor.ts` (§5.3), so web and native players can compare outfits.
-- **Screens:** Home, Settings (detection model, share movement, sound, vibration, server, app version, links to the privacy and support pages), Lobby (code, share, players, ready / start, match length, place, movement question, "Confirm by tap", own team),
+- **Screens:** Home, Settings (detection model, share movement, sound, vibration, server, app version, links to the privacy and support pages), Lobby (below), last results (from the lobby),
   outfit scan (landscape only), AR check (with turn, tilt, roll and compass; for testers, under Settings → Advanced, as is the server address), practice, and the match with its results.
 - **Look:** the colours of §7.6 and the web app's fonts in `mobile/src/theme/tokens.ts`; its line icons (`client/src/ui/icons.ts`) as a font (ADR-0054). User-provided strings go into React Native `Text` only.
   Sizes, places and words of every screen follow the web app's CSS; short movements (`ui/motion.tsx`) stop when the phone asks for less motion.
+- **Lobby** (ADR-0057): the stage of §7.2 with the same places (`layoutStage`), words (`lobbyView.ts`), characters and pictures; the numbers of `lobby.css` are in `src/screens/lobby/`. The stage, the heads and the QR code
+  are drawn on Skia (`StillCanvas`, only when something changes; `LobbyPictures` paints the top in the player's colour and keeps 9 million pixels at most); buttons and words are React Native views. Without Skia or a picture the
+  lobby works with plain figures. Sheets (`ui/Sheet.tsx`; X, *Done*, a tap beside it or back closes them): invitation, settings (all of them; facts for guests), player (host: *Remove from room*), own character
+  (saved as `look`, sent again in the next room), movement. *Leave* and back ask first.
 - **Practice** (ADR-0051): three drones and bonus targets, no room or connection needed. `practicePeople: false`: people in the picture are nothing, the detector does not run. Stands still in the menu, in the
   background and while the camera is away. Without a motion sensor the drones move on the screen. Menu: sound, vibration, side of the FIRE button (`leftHanded`), leave; the back button opens and closes it.
-- **Online match** (ADR-0052): the engine runs from the countdown to the end, also while the camera or the detector still loads; until then, in the menu and under a question the buttons do nothing.
+- **Online match** (ADR-0052): the engine runs from the countdown to the end, also while the camera or the detector still loads. HUD and drawing appear with the first analysed picture and then stay; until then there is the message and the menu button.
   Clock, team scores, ping, kill feed (3 rows), "RECONNECTING…". Public place: "Anna?" below the crosshair, FIRE says YES, X says no and takes a name back; a hint to tilt the phone in the countdown, only for
   players who share movement. Who has not answered the movement question yet is asked when the match begins. Menu: also sharing movement (public place), *End match* (host), leave after a question.
   In the background the engine rests, as on the web. Results as in §7.2, the jingle plays once.
@@ -1091,8 +1095,8 @@ vision contract are in `docs/design/native-app.md`; setup is in `mobile/README.m
   `matchGraphics.ts` holds engine and pictures for as long as the app runs, `NativeMatchFx.ts` connects them to a match. `graphicsStatus()` (`loading`, `ready`, `incomplete`, `broken`, with a text) is shown in Settings and in the
   AR check, whose drawing test plays a crowded match. Below 42 frames per second for 4 s: `engine.plain`. Nothing on people without a name in a public place (the engine leaves them out).
 - **HUD** (`src/screens/match/`): the layout of §7.6 from 568 × 320 dp upwards, inside the safe areas. FIRE is held; a second finger can use the other buttons meanwhile.
-  While nothing covers the HUD, the system's edge gestures do not start under the thumbs (`NeonTagEdges`, ADR-0053). The weapon panel shows ammunition as cells and keeps
-  a corner for the weapon's picture (`WeaponPicture`). Results: the table stands beside the outcome from 705 dp on, below it on smaller phones, so that names of 16 letters fit.
+  While nothing covers the HUD, the system's edge gestures do not start under the thumbs (`NeonTagEdges`, ADR-0053). The weapon panel shows ammunition as cells and shows
+  the weapon's picture (`WeaponPicture`). Results: the table stands beside the outcome from 705 dp on, below it on smaller phones, so that names of 16 letters fit.
 - **Vibration:** the patterns of `audio/Haptics.ts` through `NeonTagHaptics.vibrate`.
 - **Not built yet:** store setup (issues #79 to #90), update notice (#76).
 - **Versions and releases** (Android, ADR-0042): version name `<line>.<version code>`, tag `v` + version name, both from the release workflow;

@@ -992,6 +992,7 @@ export class SkiaGraphics {
       ['multiply', some(B.Multiply)],
       ['color', some(B.Color)],
       ['color-dodge', some(B.ColorDodge)],
+      ['hard-light', some(B.HardLight)],
       ['clear', some(B.Clear)],
     ]);
     this.fill = new Ink(this, false);

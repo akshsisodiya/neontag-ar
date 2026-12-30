@@ -257,5 +257,7 @@ it('a drawing library that does not work gives a message instead of a dead scree
   expect(warn).toHaveBeenCalledWith('Practice drawing failed', expect.any(Error));
   skia.PictureRecorder = real;
   await press('retry');
+  await layOut('screen-practice');
+  await wait(100);
   expect(has('hud')).toBe(true);
 });
