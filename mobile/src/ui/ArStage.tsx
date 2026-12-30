@@ -7,7 +7,7 @@ import type { ArSession } from '../app/useArSession';
 import { nativeCameraHelp } from '../platform/cameraHelp';
 import { color, radius } from '../theme/tokens';
 import { CameraPreview, type NativeCameraError } from '../vision';
-import { Button, Card, LiveText, T } from './components';
+import { Button, Card, IconButton, LiveText, T } from './components';
 
 interface ArStageProps {
   session: ArSession;
@@ -36,7 +36,7 @@ export function ArStage({ session, title, onBack, onSize, overlay, children, tes
       </View>
       <SafeAreaView style={styles.safe} pointerEvents="box-none">
         <View style={styles.bar} pointerEvents="box-none">
-          <Button label="Back" variant="panel" onPress={onBack} testID="back" />
+          <IconButton icon="close" label="Back" variant="panel" onPress={onBack} testID="back" />
           <View style={styles.title}>
             <T variant="kicker" accessibilityRole="header" style={styles.titleText}>
               {title}
@@ -46,6 +46,7 @@ export function ArStage({ session, title, onBack, onSize, overlay, children, tes
           <Button
             label={session.facing === 'user' ? 'Back camera' : 'Selfie camera'}
             accessibilityLabel={session.facing === 'user' ? 'Use the back camera' : 'Use the selfie camera'}
+            icon="swap"
             variant="panel"
             onPress={session.flip}
             testID="flip"

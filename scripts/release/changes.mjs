@@ -13,6 +13,7 @@ const NOT_SHIPPED = [
   /\.test\.tsx?$/,
   /(^|\/)__tests__\//,
   /^server\/test\//,
+  /^mobile\/(preview|scripts)\//,
   /^mobile\/ios\//,
   /^mobile\/modules\/[^/]+\/ios\//,
   /^mobile\/modules\/[^/]+\/android\/src\/test\//,

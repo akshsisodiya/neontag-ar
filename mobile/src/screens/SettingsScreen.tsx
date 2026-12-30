@@ -3,8 +3,8 @@ import { Linking, StyleSheet, TextInput, View } from 'react-native';
 import { useApp } from '../app/AppContext';
 import { MOTION_WHY, type ModelVariant } from '../logic';
 import { DEFAULT_SERVER, PRIVACY_URL, SUPPORT_URL, parseServer } from '../platform/server';
-import { color, radius } from '../theme/tokens';
-import { Button, Card, Columns, LiveText, Page, Segmented, T, TARGET } from '../ui/components';
+import { color, font, radius } from '../theme/tokens';
+import { Button, Card, Columns, Kicker, LiveText, Page, Segmented, T, TARGET } from '../ui/components';
 
 const MODELS: ReadonlyArray<{ value: ModelVariant; label: string }> = [
   { value: 'lite', label: 'Lite' },
@@ -41,12 +41,12 @@ export function SettingsScreen() {
         left={
           <>
             <Card>
-              <T variant="kicker">Detection quality</T>
+              <Kicker icon="skeleton" label="Detection quality" />
               <Segmented label="Detection quality" options={MODELS} value={settings.model} onChange={(m) => app.setModel(m)} testID="settings-model" />
               <T variant="note">Lite is fast. Full finds people further away and needs a fast phone. AR check on the start screen shows the difference.</T>
             </Card>
             <Card>
-              <T variant="kicker">Share movement in a public place</T>
+              <Kicker icon="phone" label="Share movement in a public place" />
               <Segmented
                 label="Share movement"
                 options={MOVEMENT}
@@ -57,9 +57,9 @@ export function SettingsScreen() {
               <T variant="note">{MOTION_WHY}</T>
             </Card>
             <Card>
-              <T variant="kicker">Sound</T>
+              <Kicker icon="sound" label="Sound" />
               <Segmented label="Sound" options={ON_OFF} value={settings.muted ? 'off' : 'on'} onChange={(v) => app.setMuted(v === 'off')} testID="settings-sound" />
-              <T variant="kicker">Vibration</T>
+              <Kicker icon="vibrate" label="Vibration" />
               <Segmented label="Vibration" options={ON_OFF} value={settings.haptics ? 'on' : 'off'} onChange={(v) => app.setHaptics(v === 'on')} testID="settings-haptics" />
             </Card>
             <Card>
@@ -69,15 +69,15 @@ export function SettingsScreen() {
                 </T>
               ) : null}
               <View style={styles.row}>
-                <Button label="Privacy" onPress={() => open(PRIVACY_URL)} testID="settings-privacy" />
-                <Button label="Support" onPress={() => open(SUPPORT_URL)} testID="settings-support" />
+                <Button label="Privacy" icon="info" onPress={() => open(PRIVACY_URL)} testID="settings-privacy" />
+                <Button label="Support" icon="hand" onPress={() => open(SUPPORT_URL)} testID="settings-support" />
               </View>
             </Card>
           </>
         }
         right={
           <Card>
-            <T variant="kicker">Game server</T>
+            <Kicker icon="link" label="Game server" />
             <TextInput
               style={[styles.input, invalid && styles.invalid]}
               value={address}
@@ -120,7 +120,7 @@ export function SettingsScreen() {
 const styles = StyleSheet.create({
   fill: { flexGrow: 1 },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  input: { minHeight: TARGET, paddingHorizontal: 12, paddingVertical: 8, borderRadius: radius.md, borderWidth: 1, borderColor: color.line2, backgroundColor: color.field, color: color.text, fontSize: 14 },
+  input: { minHeight: TARGET, paddingHorizontal: 12, paddingVertical: 8, borderRadius: radius.md, borderWidth: 1, borderColor: color.line2, backgroundColor: color.field, color: color.text, fontFamily: font.medium, fontSize: 14 },
   invalid: { borderColor: color.danger },
   error: { color: color.danger },
 });

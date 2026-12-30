@@ -1,6 +1,6 @@
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { useApp } from '../../app/AppContext';
-import { Button, Card, Segmented, T } from '../../ui/components';
+import { Button, Card, Kicker, Segmented, T } from '../../ui/components';
 
 const ON_OFF = [
   { value: 'on', label: 'On' },
@@ -41,31 +41,31 @@ export function MenuSheet({ title, online = false, leaveLabel, onResume, onLeave
           {online ? <T variant="note">The match goes on: the others can still tag you.</T> : null}
           <View style={styles.row}>
             <View style={styles.setting}>
-              <T variant="kicker">Sound</T>
+              <Kicker icon="sound" label="Sound" />
               <Segmented label="Sound" options={ON_OFF} value={settings.muted ? 'off' : 'on'} onChange={(v) => app.setMuted(v === 'off')} testID="menu-sound" />
             </View>
             <View style={styles.setting}>
-              <T variant="kicker">Vibration</T>
+              <Kicker icon="vibrate" label="Vibration" />
               <Segmented label="Vibration" options={ON_OFF} value={settings.haptics ? 'on' : 'off'} onChange={(v) => app.setHaptics(v === 'on')} testID="menu-haptics" />
             </View>
           </View>
           <View style={styles.row}>
             <View style={styles.setting}>
-              <T variant="kicker">Fire button</T>
+              <Kicker icon="hand" label="Fire button" />
               <Segmented label="Fire button" options={HANDS} value={settings.leftHanded ? 'left' : 'right'} onChange={(v) => app.setLeftHanded(v === 'left')} testID="menu-hand" />
             </View>
             {online && store.room?.settings.place === 'public' ? (
               <View style={styles.setting}>
-                <T variant="kicker">Share movement</T>
+                <Kicker icon="phone" label="Share movement" />
                 <Segmented label="Share movement" options={SHARING} value={movement === 'unknown' ? null : movement} onChange={(v) => app.setMovement(v === 'granted')} testID="menu-movement" />
               </View>
             ) : null}
           </View>
-          {onRecenter ? <Button label="Bring the targets back in front of me" onPress={onRecenter} testID="menu-recenter" /> : null}
-          {online && store.isHost() ? <Button label="End match for everyone" disabled={conn.status !== 'open'} onPress={() => app.askEndMatch()} testID="menu-end" /> : null}
+          {onRecenter ? <Button label="Bring the targets back in front of me" icon="crosshair" onPress={onRecenter} testID="menu-recenter" /> : null}
+          {online && store.isHost() ? <Button label="End match for everyone" variant="danger" icon="close" disabled={conn.status !== 'open'} onPress={() => app.askEndMatch()} testID="menu-end" /> : null}
           <View style={styles.row}>
-            <Button label={leaveLabel} onPress={onLeave} testID="menu-leave" style={styles.setting} />
-            <Button label="Resume" variant="primary" onPress={onResume} testID="menu-resume" style={styles.setting} />
+            <Button label={leaveLabel} icon="exit" onPress={onLeave} testID="menu-leave" style={styles.setting} />
+            <Button label="Resume" icon="play" variant="primary" onPress={onResume} testID="menu-resume" style={styles.setting} />
           </View>
         </Card>
       </ScrollView>

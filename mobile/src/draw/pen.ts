@@ -1,12 +1,13 @@
 // Lines, shapes and short texts on the canvas of the current frame, by CSS colour. Makes each paint and text once, keeps a fixed number of
 // them and frees the rest, so nothing piles up during a match.
 
+import { font } from '../theme/tokens';
 import type { SkCanvas, SkiaModule, SkPaint, SkParagraph, SkRect } from './skia';
 
 const MAX_PAINTS = 48;
 const MAX_TEXTS = 64;
-/** Longer names end in "…". */
-const TEXT_MAX_W = 200;
+/** Times the letter size: longer texts end in "…". */
+const TEXT_MAX_W = 16;
 
 interface PaintEntry {
   paint: SkPaint;
@@ -88,9 +89,12 @@ export class Pen {
     this.on.drawRRect(this.rounded, this.stroke(edge, 1, edgeAlpha));
   }
 
-  /** One line of text; `size` in dp. Uses the phone's fonts, so names in any script are shown. */
-  label(text: string, size: number, css: string): Label {
-    const key = `${css}|${size}|${text}`;
+  /**
+   * One line of text; `size` in dp. Names and numbers in the display font, `caption`: small words in the font of the screens. Names in
+   * scripts that these do not have come out in the phone's own fonts.
+   */
+  label(text: string, size: number, css: string, caption = false): Label {
+    const key = `${caption ? 'c' : ''}${css}|${size}|${text}`;
     const known = this.labels.get(key);
     if (known) {
       // The oldest entry goes first when the store is full: this one is the newest now.
@@ -98,16 +102,20 @@ export class Pen {
       this.labels.set(key, known);
       return known;
     }
-    const { Skia, FontWeight } = this.skia;
-    const builder = Skia.ParagraphBuilder.Make({
-      maxLines: 1,
-      ellipsis: '…',
-      textStyle: { color: Skia.Color(css), fontSize: size, fontStyle: { weight: FontWeight.SemiBold }, letterSpacing: size * 0.06 },
-    });
+    const { Skia, FontWeight, fonts } = this.skia;
+    const textStyle = {
+      color: Skia.Color(css),
+      fontFamilies: [caption ? font.semibold : font.display],
+      fontSize: size,
+      fontStyle: { weight: FontWeight.SemiBold },
+      letterSpacing: size * 0.06,
+    };
+    const builder = Skia.ParagraphBuilder.Make({ maxLines: 1, ellipsis: '…', textStyle }, fonts);
     // On phones a builder has no dispose(), although the types say so: the garbage collector frees it.
     const paragraph = builder.addText(text).build();
-    paragraph.layout(TEXT_MAX_W);
-    const label = { paragraph, w: Math.min(TEXT_MAX_W, Math.ceil(paragraph.getLongestLine())), h: paragraph.getHeight() };
+    const most = Math.max(200, TEXT_MAX_W * size);
+    paragraph.layout(most);
+    const label = { paragraph, w: Math.min(most, Math.ceil(paragraph.getLongestLine())), h: paragraph.getHeight() };
     trim(this.labels, MAX_TEXTS - 1, (l) => l.paragraph.dispose());
     this.labels.set(key, label);
     return label;

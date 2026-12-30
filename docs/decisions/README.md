@@ -59,6 +59,7 @@ product owner's decision (see the open-decisions table in `docs/STATUS.md` and t
 | [0051](0051-match-screen-of-the-app.md) | The match screen of the native app: simple drawing, HUD, touch, practice | Accepted |
 | [0052](0052-online-match-and-sound-in-the-app.md) | Online match in the native app; sounds as files from the web app's recipes | Accepted |
 | [0053](0053-edge-gestures-while-playing.md) | The app holds back the system's edge gestures while playing | Accepted |
+| [0054](0054-fonts-icons-and-preview-of-the-native-app.md) | The native app has the web app's fonts and icons, and its screens can be looked at without a phone | Accepted |
 
 ## Template
 ```markdown

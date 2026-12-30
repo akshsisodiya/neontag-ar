@@ -62,6 +62,7 @@ export function verifyApk(file, expected) {
   const names = readFileSync(file);
   if (!names.includes('assets/third-party-notices.txt')) found.push('the notices for software by others are missing');
   if (!names.includes('assets/sounds/hit.wav')) found.push('the sounds are missing');
+  if (!names.includes('assets/fonts/LightOpsIcons.ttf')) found.push('the fonts are missing');
   if (found.length > 0) throw new Error(`This APK must not be published: ${found.join('; ')}`);
   return apk;
 }

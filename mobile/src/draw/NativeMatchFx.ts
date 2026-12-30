@@ -369,7 +369,7 @@ export class NativeMatchFx implements PortFx {
       // The plate with its edge, beside it the bonus weapon, below it the line to the head and the corners around the body.
       let x0 = box.cx - box.w / 2 - 2;
       let x1 = box.cx + box.w / 2 + 2;
-      if (label.special && label.alive) x1 += 4 + pen.label(weaponShortName(label.special), SPECIAL_SIZE, WARN).w + 10;
+      if (label.special && label.alive) x1 += 4 + pen.label(weaponShortName(label.special), SPECIAL_SIZE, WARN, true).w + 10;
       if (!label.alive) x1 = Math.max(x1, box.cx - box.w / 2 + 8 * plateScale(t.body.scale) + outLabel(pen, label).w + 2);
       let y0 = box.bottom + box.dy - box.h - 2;
       let y1 = box.bottom + box.dy + 2;
@@ -457,7 +457,7 @@ export class NativeMatchFx implements PortFx {
       pen.bar(x, y + barH + 3 * s, barW * clamp01(label.shield.frac), 2 * s, ACCENT, 0.55 + 0.45 * clamp01(label.shield.timeFrac));
     }
     if (label.special) {
-      const tag = pen.label(weaponShortName(label.special), SPECIAL_SIZE, WARN);
+      const tag = pen.label(weaponShortName(label.special), SPECIAL_SIZE, WARN, true);
       pen.panel(left + box.w + 4, top + h / 2 - 8, tag.w + 10, 16, 4, PANEL_BG, PANEL_LINE);
       pen.text(tag, left + box.w + 9, top + h / 2);
     }
@@ -534,7 +534,7 @@ export class NativeMatchFx implements PortFx {
     if (state === 'idle') return;
     const caption = crosshairCaption(state, targets.find((t) => t.aimed)?.label ?? null);
     if (caption === '') return;
-    const label = pen.label(caption, 9.5, state === 'enemy' ? TEXT_2 : color);
+    const label = pen.label(caption, 9.5, state === 'enemy' ? TEXT_2 : color, true);
     pen.panel(cx - label.w / 2 - 7, cy + 33, label.w + 14, 18, 6, PANEL_BG, PANEL_LINE);
     pen.text(label, cx - label.w / 2, cy + 42);
   }
@@ -577,7 +577,7 @@ function nameSize(s: number): number {
 
 /** In the place of the health bar; it can be wider than the plate. */
 function outLabel(pen: Pen, { respawnInMs }: TargetLabel): Label {
-  return pen.label(respawnInMs === null ? 'ELIMINATED' : `ELIMINATED · ${Math.max(0, Math.ceil(respawnInMs / 1000))}s`, 9, DANGER);
+  return pen.label(respawnInMs === null ? 'ELIMINATED' : `ELIMINATED · ${Math.max(0, Math.ceil(respawnInMs / 1000))}s`, 9, DANGER, true);
 }
 
 /** What the person is, by shape: friend, practice target, protected, else their colour. */

@@ -5,7 +5,7 @@ import type { SocketLike } from '../src/logic';
 import { parseServer, socketUrl } from '../src/platform/server';
 import { singleWindowSlotLock } from '../src/platform/slotLock';
 import { createStorage } from '../src/platform/storage';
-import { color, radius } from '../src/theme/tokens';
+import { named, radius } from '../src/theme/tokens';
 
 function memoryStorage() {
   const map = new Map<string, string>();
@@ -65,7 +65,7 @@ it('accepts server addresses and refuses clear text in release builds', () => {
 it('keeps the theme equal to the web design tokens', () => {
   const css = readFileSync(path.join(__dirname, '../../client/src/ui/styles.css'), 'utf8');
   const names: Record<string, string> = { accentSoft: 'accent-soft', accentLine: 'accent-line', accentFill: 'accent-fill', onAccent: 'on-accent', onAccent2: 'on-accent-2', warnLine: 'warn-line', dangerLine: 'danger-line', hudPanel: 'hud-panel', hudBorder: 'hud-border' };
-  for (const [key, value] of Object.entries(color)) {
+  for (const [key, value] of Object.entries(named)) {
     const name = names[key] ?? key.replace(/(\d)$/, '-$1');
     expect(css).toContain(`--${name}: ${value};`);
   }

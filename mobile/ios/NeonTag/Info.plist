@@ -78,5 +78,13 @@
 	<string>Dark</string>
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<true/>
+	<key>UIAppFonts</key>
+	<array>
+		<string>Inter-Medium.ttf</string>
+		<string>Inter-Regular.ttf</string>
+		<string>Inter-SemiBold.ttf</string>
+		<string>InterTight-SemiBold.ttf</string>
+		<string>LightOpsIcons.ttf</string>
+	</array>
 </dict>
 </plist>

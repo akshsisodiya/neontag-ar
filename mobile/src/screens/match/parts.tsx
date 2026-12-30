@@ -28,8 +28,9 @@ import {
   type AnyWeaponId,
   type HudView,
 } from '../../logic';
-import { color, radius } from '../../theme/tokens';
+import { color, font, radius } from '../../theme/tokens';
 import { LiveText, T } from '../../ui/components';
+import { Icon } from '../../ui/Icon';
 import type { Rect } from './layout';
 
 /** The HUD's places are fixed, so its text grows only a little with the system's text size. */
@@ -183,7 +184,7 @@ export function WeaponPanel({ hud, rect }: { hud: HudStore; rect: Rect }) {
   return (
     <Panel rect={rect} accessibilityLabel={`${weaponName(weapon)}, ${ammo} of ${magazine} rounds${reload >= 0 ? ', reloading' : ''}`} testID="hud-weapon">
       <H style={[styles.name, special && { color: color.warn }]}>{weaponTitle(weapon)}</H>
-      <H style={styles.small}>{pips || weaponCaption(weapon)}</H>
+      <H style={styles.tiny}>{pips || weaponCaption(weapon).toUpperCase()}</H>
       <View style={styles.row}>
         <H style={[styles.big, low && { color: color.danger }]}>{ammo}</H>
         <H style={styles.small}>{`/ ${magazine}`}</H>
@@ -216,6 +217,7 @@ export function FireButton({ hud, rect, actions }: { hud: HudStore; rect: Rect; 
       style={[styles.fire, idle && styles.fireIdle, held && styles.fireHeld]}
       testID="hud-fire">
       <View style={[styles.fireRing, idle && styles.fireIdle]} />
+      <Icon name="hudFire" size={26} ink={idle ? color.text3 : color.text} />
       <H style={[styles.fireText, idle && { color: color.text3 }]}>{label}</H>
     </Control>
   );
@@ -232,10 +234,11 @@ export function ActionButtons({ hud, scope, reload, change, actions }: { hud: Hu
   return (
     <>
       <Control rect={scope} label={scoped ? 'Scope off' : `Scope, ${scopeZoom} times`} selected={scoped} disabled={dead} onActivate={() => actions.press('scope')} testID="hud-scope">
-        <H style={styles.action}>{scopeLabel(zoom, scopeZoom)}</H>
-        <H style={styles.tiny}>SCOPE</H>
+        <Icon name="hudScope" size={20} ink={scoped ? color.accent : color.button} />
+        <H style={styles.tiny}>{scopeLabel(zoom, scopeZoom)}</H>
       </Control>
       <Control rect={reload} label="Reload" selected={reloading} disabled={dead} onActivate={() => actions.press('reload')} testID="hud-reload">
+        <Icon name="hudReload" size={20} ink={reloading ? color.accent : color.button} />
         <H style={styles.tiny}>RELOAD</H>
       </Control>
       <Control
@@ -244,8 +247,8 @@ export function ActionButtons({ hud, scope, reload, change, actions }: { hud: Hu
         disabled={dead}
         onActivate={() => actions.press('switch')}
         testID="hud-switch">
-        <H style={styles.tiny}>SWITCH</H>
-        <H style={[styles.tiny, { color: badge ? color.warn : color.text }]}>{badge || weaponShortName(next)}</H>
+        <Icon name="hudSwap" size={20} ink={badge ? color.warn : color.button} />
+        <H style={[styles.tiny, badge !== '' && { color: color.warn }]}>{badge || weaponShortName(next)}</H>
       </Control>
     </>
   );
@@ -254,7 +257,7 @@ export function ActionButtons({ hud, scope, reload, change, actions }: { hud: Hu
 export function MenuButton({ rect, onActivate }: { rect: Rect; onActivate(): void }) {
   return (
     <Control rect={rect} label="Menu" onActivate={onActivate} testID="hud-menu">
-      <H style={styles.tiny}>MENU</H>
+      <Icon name="hudMenu" size={20} ink={color.iconStrong} />
     </Control>
   );
 }
@@ -288,7 +291,7 @@ export function Feed({ hud, rect }: { hud: HudStore; rect: Rect }) {
             accessibilityLabel={`${killer.name} tagged ${victim.name}`}
             style={[styles.panel, styles.feedRow, involvesMe && { borderColor: color.accentLine }]}>
             <H style={[styles.feedName, { color: killer.color }]}>{killer.name}</H>
-            <H style={styles.small}>→</H>
+            <Icon name="hudArrow" size={14} ink={color.text3} />
             <H style={[styles.feedName, { color: victim.color }]}>{victim.name}</H>
             <H style={styles.small}>{`${weaponShortName(weapon)}${headshot ? ' ◎' : ''}`}</H>
           </View>
@@ -326,7 +329,7 @@ export function Ask({ hud, rect, no, onNo }: { hud: HudStore; rect: Rect; no: Re
         {open ? <H style={[styles.name, { color: color.accent }]}>?</H> : null}
       </Panel>
       <Control rect={no} label={`Not ${name}`} onActivate={onNo} testID="hud-dismiss">
-        <H style={styles.action}>✕</H>
+        <Icon name="hudClose" ink={color.iconStrong} />
       </Control>
     </>
   );
@@ -389,13 +392,12 @@ export function Banner({ hud }: { hud: HudStore }) {
 
 const styles = StyleSheet.create({
   text: { color: color.text, fontVariant: ['tabular-nums'] },
-  small: { color: color.text3, fontSize: 10.5, lineHeight: 14, fontWeight: '600', letterSpacing: 0.4 },
-  tiny: { color: color.text2, fontSize: 9.5, lineHeight: 13, fontWeight: '600', letterSpacing: 0.5 },
-  kicker: { fontSize: 10.5, lineHeight: 14, fontWeight: '600', letterSpacing: 1.2 },
-  name: { fontSize: 13, lineHeight: 17, fontWeight: '600' },
-  numbers: { fontSize: 12, lineHeight: 16, fontWeight: '600' },
-  big: { fontSize: 20, lineHeight: 24, fontWeight: '600' },
-  action: { fontSize: 14, lineHeight: 18, fontWeight: '600' },
+  small: { color: color.text3, fontFamily: font.semibold, fontSize: 10.5, lineHeight: 14, letterSpacing: 0.4 },
+  tiny: { color: color.text2, fontFamily: font.semibold, fontSize: 9.5, lineHeight: 13, letterSpacing: 0.76 },
+  kicker: { fontFamily: font.semibold, fontSize: 10.5, lineHeight: 14, letterSpacing: 1.2 },
+  name: { fontFamily: font.display, fontSize: 14, lineHeight: 18 },
+  numbers: { fontFamily: font.display, fontSize: 13, lineHeight: 16 },
+  big: { fontFamily: font.display, fontSize: 21, lineHeight: 24 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   end: { marginLeft: 'auto' },
   panel: { backgroundColor: color.hudPanel, borderColor: color.hudBorder, borderWidth: 1, borderRadius: radius.md, paddingHorizontal: 12, justifyContent: 'center', overflow: 'hidden' },
@@ -407,21 +409,21 @@ const styles = StyleSheet.create({
   ping: { alignItems: 'flex-end', justifyContent: 'center' },
   feed: { alignItems: 'flex-end', gap: 1, overflow: 'hidden' },
   feedRow: { flexDirection: 'row', alignItems: 'center', gap: 5, height: 20, maxWidth: '100%', borderRadius: 10, paddingHorizontal: 8 },
-  feedName: { fontSize: 11, lineHeight: 14, fontWeight: '600', flexShrink: 1 },
+  feedName: { fontFamily: font.semibold, fontSize: 11, lineHeight: 14, flexShrink: 1 },
   hint: { alignItems: 'center', justifyContent: 'center' },
   hintText: { color: color.text, backgroundColor: color.hudPanel, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 2, overflow: 'hidden' },
   ask: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 3 },
   askName: { flexShrink: 1 },
   clockColumn: { position: 'absolute', alignItems: 'center', gap: 4 },
   pill: { height: 32, borderRadius: 16 },
-  control: { alignItems: 'center', justifyContent: 'center', borderRadius: 14, borderWidth: 1, borderColor: color.hudBorder, backgroundColor: color.hudPanel },
+  control: { alignItems: 'center', justifyContent: 'center', gap: 4, borderRadius: 14, borderWidth: 1, borderColor: color.hudBorder, backgroundColor: color.hudPanel },
   controlOn: { borderColor: color.accent, backgroundColor: color.accentSoft },
   off: { opacity: 0.45 },
   fire: { borderRadius: 48, borderWidth: 1.5, borderColor: color.accent },
   fireRing: { position: 'absolute', left: 8, right: 8, top: 8, bottom: 8, borderRadius: 40, borderWidth: 1, borderColor: color.accentLine },
   fireIdle: { borderColor: color.line3 },
   fireHeld: { backgroundColor: 'rgba(143, 211, 202, 0.32)' },
-  fireText: { fontSize: 15, lineHeight: 20, fontWeight: '600', letterSpacing: 1 },
+  fireText: { fontFamily: font.semibold, fontSize: 11, lineHeight: 14, letterSpacing: 2 },
   chip: { paddingHorizontal: 12, borderRadius: radius.md },
   notices: { justifyContent: 'flex-end', alignItems: 'flex-start', gap: 4, overflow: 'hidden' },
   noticesEnd: { alignItems: 'flex-end' },

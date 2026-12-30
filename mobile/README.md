@@ -38,6 +38,19 @@ npm test            # one test starts the real game server, so it needs the pack
 **Sounds.** `modules/neontag-native/media/sounds/*.wav` are made from the web app's recipes (`client/src/audio/Sfx.ts`). After a change of a recipe run
 `npm run sounds` in the repository root (needs Playwright's Chromium), listen to the files and commit them.
 
+## Look at the screens without a phone
+```bash
+npm run preview:shots                        # all scenes at 844x390 and 568x320, about 80 seconds
+npm run preview:shots -- --only fire,home    # scenes whose names start like this
+```
+It renders the app's real screens in Chromium (React Native Web, real Skia as WebAssembly, the real game server in the page, a still photo as the camera) and writes the pictures to `build/preview/`:
+`sheet-web.png` has the web app beside them, `sheet-fire-*.png` the moments after a shot. A new scene is one entry in `preview/scenes.ts`; what the pretended phone can do is in `preview/phone.tsx`. Time stands
+still between the steps, so the same code gives the same pictures. **Look at them after every change of a screen.** They do not show how a phone lays out text, native views, speed, or names in scripts that the
+app's fonts do not have (little boxes in the drawing; phones show them).
+
+Fonts and icons: `npm run fonts` makes them from the web app's (`scripts/fonts/make-fonts.mjs` says what it needs). Use `font` of `src/theme/tokens.ts` without `fontWeight`, and `<Icon name="…">` of
+`src/ui/Icon.tsx`.
+
 ## Run on an Android phone
 
 Switch on USB debugging, connect the phone, then in `mobile/`:

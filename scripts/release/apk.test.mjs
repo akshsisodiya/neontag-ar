@@ -107,7 +107,7 @@ describe('verify-apk.mjs', () => {
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
   /** Runs the script with build tools that only print what the real ones would say. */
-  const verify = ({ signer = signerText(cert), signed = true, aligned = true, content = 'assets/third-party-notices.txt assets/sounds/hit.wav' } = {}) => {
+  const verify = ({ signer = signerText(cert), signed = true, aligned = true, content = 'assets/third-party-notices.txt assets/sounds/hit.wav assets/fonts/LightOpsIcons.ttf' } = {}) => {
     const tools = join(root, 'build-tools', '37.0.0');
     mkdirSync(tools, { recursive: true });
     const tool = (name, output, ok) => {
@@ -126,7 +126,7 @@ describe('verify-apk.mjs', () => {
 
   it('describes a good APK', () => {
     expect(verify()).toMatchObject({ status: 0, written: true });
-    expect(JSON.parse(readFileSync(join(root, 'out.json'), 'utf8'))).toMatchObject({ tag: 'v1.0.7', certificateSha256: cert, apk: { name: 'lightops-1.0.7.apk', size: 52 } });
+    expect(JSON.parse(readFileSync(join(root, 'out.json'), 'utf8'))).toMatchObject({ tag: 'v1.0.7', certificateSha256: cert, apk: { name: 'lightops-1.0.7.apk', size: 83 } });
   });
 
   it.each([
@@ -135,6 +135,7 @@ describe('verify-apk.mjs', () => {
     ['no alignment', { aligned: false }, '16 KB'],
     ['no notices', { content: 'apk' }, 'notices for software by others are missing'],
     ['no sounds', { content: 'apk' }, 'the sounds are missing'],
+    ['no fonts', { content: 'apk' }, 'the fonts are missing'],
   ])('stops and writes nothing: %s', (_, how, message) => {
     expect(verify(how)).toMatchObject({ status: 1, written: false, stderr: expect.stringContaining(message) });
   });

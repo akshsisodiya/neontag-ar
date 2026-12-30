@@ -37,6 +37,7 @@ import {
 } from './hudFormat';
 import { HudRows, type NoticeRow } from './hudRows';
 import type { HudView, KillFeedEntry, MotionHudView } from './hudView';
+import { HUD_ICONS as ICONS } from '../ui/icons';
 import { WEAPON_PICTURES, weaponPictureUrl } from './weaponPictures';
 
 export interface HudCallbacks {
@@ -78,16 +79,7 @@ export function icon(paths: string[], cls = 'nt-icon'): SVGSVGElement {
   return svg;
 }
 
-export const ICONS = {
-  reload: ['M19.5 12a7.5 7.5 0 1 1-2.2-5.3', 'M19.5 4.5v4h-4'],
-  swap: ['M4 9h13l-3-3', 'M20 15H7l3 3'],
-  scope: ['M12 2.5v4', 'M12 17.5v4', 'M2.5 12h4', 'M17.5 12h4', 'M12 4.5a7.5 7.5 0 1 0 0 15a7.5 7.5 0 1 0 0-15'],
-  menu: ['M5 7h14', 'M5 12h14', 'M5 17h14'],
-  close: ['M6 6l12 12', 'M18 6L6 18'],
-  fire: ['M12 1.5v5', 'M12 17.5v5', 'M1.5 12h5', 'M17.5 12h5', 'M12 7a5 5 0 1 0 0 10a5 5 0 1 0 0-10'],
-  /** Kill feed "A → B" (drawn in a 16×8 box, see feedArrow()). */
-  arrow: ['M1 4h12', 'M10 1l3 3-3 3'],
-};
+export { ICONS };
 
 /** The kill-feed arrow between killer and victim (announced as "tagged"). */
 function feedArrow(): SVGSVGElement {

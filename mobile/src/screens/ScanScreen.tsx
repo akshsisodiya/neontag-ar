@@ -123,6 +123,7 @@ export function ScanScreen() {
             <View style={styles.row}>
               <Button
                 label="Save"
+                icon="check"
                 variant="primary"
                 style={styles.fill}
                 testID="scan-save"
@@ -130,7 +131,7 @@ export function ScanScreen() {
                   if (app.saveOutfit(result)) leave();
                 }}
               />
-              <Button label="Rescan" style={styles.fill} testID="scan-again" onPress={() => setResult(null)} />
+              <Button label="Rescan" icon="shirt" style={styles.fill} testID="scan-again" onPress={() => setResult(null)} />
             </View>
           </View>
         ) : (

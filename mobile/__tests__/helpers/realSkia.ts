@@ -18,12 +18,12 @@ export async function loadRealSkia(): Promise<RealSkia> {
   const kit = await init({ wasmBinary: readFileSync(require.resolve('canvaskit-wasm/bin/full/canvaskit.wasm')) });
   const { JsiSkApi } = require('react-native-skia/src/skia/web') as { JsiSkApi(kit: unknown): Skia };
 
-  // WebAssembly has no system fonts and insists on a font list: an empty one, so texts are laid out but not visible.
   const Skia = JsiSkApi(kit);
-  const fonts = Skia.TypefaceFontProvider.Make();
   const texts: string[] = [];
   const make = Skia.ParagraphBuilder.Make.bind(Skia.ParagraphBuilder);
-  Skia.ParagraphBuilder.Make = (style) => {
+  // On a phone the system's fonts are always there. WebAssembly has none and insists on a list.
+  const none = Skia.TypefaceFontProvider.Make();
+  Skia.ParagraphBuilder.Make = (style, fonts = none) => {
     const builder = make(style, fonts);
     // As on phones, where the native builder does not have it.
     Object.assign(builder, { dispose: undefined });

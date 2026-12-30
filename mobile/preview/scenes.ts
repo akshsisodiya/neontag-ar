@@ -1,0 +1,326 @@
+// The pictures that `npm run preview:shots` makes. A new scene: one more entry here.
+
+import type { Phone, RoomOptions } from './phone';
+import type { WeaponId } from '../src/logic';
+
+export interface Scene {
+  name: string;
+  /** Pictures of the web app to compare with (docs/screenshots): name of the shot → file. '' is the shot without a name. */
+  web?: Record<string, string>;
+  /** Default: all of SIZES in shots.mjs. */
+  sizes?: string[];
+  run(p: Phone): Promise<void>;
+}
+
+const lobby = (name: string, options: RoomOptions, web?: string): Scene => ({
+  name: `lobby-${name}`,
+  web: web ? { '': web } : undefined,
+  async run(p) {
+    await p.start({ motionRefused: false });
+    await p.room(options);
+    await p.shot();
+  },
+});
+
+const MIXED: RoomOptions['others'] = [{}, { ready: false }, { scanned: false, ready: false }, { offline: true }, {}, { scanned: false }, {}];
+
+/** Milliseconds after the shot. */
+const FIRE_MOMENTS = [0, 33, 66, 100, 150, 250, 400];
+/** How often SWITCH has to be pressed from the weapon of the start. */
+const WEAPONS: Record<WeaponId, number> = { blaster: 0, rifle: 1, rail: 2 };
+
+const fire = (weapon: WeaponId): Scene => ({
+  name: `fire-${weapon}`,
+  web: weapon === 'blaster' ? { '066': 'game-host-hit.png' } : undefined,
+  async run(p) {
+    await p.start();
+    await p.match();
+    for (let i = 0; i < WEAPONS[weapon]; i++) {
+      p.tap('hud-switch');
+      await p.wait(600);
+    }
+    await p.shot('before');
+    p.fire();
+    let at = 0;
+    for (const t of FIRE_MOMENTS) {
+      await p.wait(t - at + (t === 0 ? 17 : 0));
+      at = t;
+      await p.shot(String(t).padStart(3, '0'));
+    }
+  },
+});
+
+/** Bob shoots until this phone's player is out. */
+async function die(p: Phone): Promise<void> {
+  for (let i = 0; i < 10; i++) {
+    p.bots[0].shoot(p.id, 'rifle', 'head');
+    await p.wait(170);
+  }
+}
+/** Shoots with the rifle until Bob is out; ends right after the last hit. */
+async function killBob(p: Phone): Promise<void> {
+  p.tap('hud-switch');
+  await p.wait(600);
+  p.finger('hud-fire', true);
+  for (let i = 0; i < 200 && p.bots[0].room?.players.find((q) => q.id === p.bots[0].id)?.alive !== false; i++) await p.wait(17);
+  p.finger('hud-fire', false);
+}
+
+export const SCENES: Scene[] = [
+  {
+    name: 'home',
+    web: { '': 'home.png' },
+    async run(p) {
+      await p.start({ name: '' });
+      await p.shot('empty');
+      await p.type('home-name', 'Alice');
+      await p.shot();
+      await p.type('home-code', 'Y5W');
+      await p.shot('code');
+    },
+  },
+  {
+    name: 'settings',
+    async run(p) {
+      await p.start();
+      await p.press('home-settings');
+      await p.shot();
+      p.scrollToEnd();
+      await p.shot('end');
+    },
+  },
+  lobby('host-1', { players: 1, scanned: false }),
+  lobby('host-2', { players: 2, scanned: false, others: [{ scanned: false, ready: false }] }, 'lobby-host.png'),
+  lobby('host-4', { players: 4, others: MIXED }),
+  lobby('host-8', { players: 8, others: MIXED }),
+  lobby('host-teams-8', { players: 8, settings: { mode: 'teams' }, others: MIXED }),
+  lobby('guest-2', { players: 2, host: false, scanned: false }, 'lobby-guest.png'),
+  lobby('guest-4', { players: 4, host: false, settings: { place: 'private' }, others: MIXED }),
+  lobby('guest-8', { players: 8, host: false, others: MIXED }),
+  {
+    name: 'lobby-end',
+    async run(p) {
+      await p.start();
+      await p.room({ players: 4, others: MIXED });
+      p.scrollToEnd();
+      await p.shot();
+    },
+  },
+  {
+    name: 'dialog',
+    async run(p) {
+      await p.start();
+      await p.room({ settings: { place: 'public' } });
+      p.startMatch();
+      await p.wait(200);
+      await p.shot();
+    },
+  },
+  {
+    name: 'scan',
+    web: { result: 'scan-upright-result.png' },
+    async run(p) {
+      p.device.photo = 'empty_room';
+      await p.start();
+      await p.press('home-scan', 600);
+      await p.shot('nobody');
+      p.device.photo = 'solo_landscape';
+      await p.wait(350);
+      await p.shot('progress');
+      await p.wait(9000);
+      await p.shot('result');
+    },
+  },
+  {
+    name: 'archeck',
+    async run(p) {
+      p.device.photo = 'duo_landscape';
+      await p.start();
+      await p.press('home-archeck', 1500);
+      await p.shot();
+    },
+  },
+  {
+    name: 'countdown',
+    web: { '3': 'public-countdown-568x320.png' },
+    async run(p) {
+      await p.start();
+      await p.room({ settings: { place: 'private' } });
+      p.startMatch();
+      await p.wait(600);
+      await p.shot('3');
+      await p.wait(2650);
+      await p.shot('go');
+    },
+  },
+  {
+    name: 'aim',
+    web: { '': 'game-host-aim.png' },
+    async run(p) {
+      await p.start();
+      await p.match();
+      await p.shot();
+    },
+  },
+  {
+    name: 'aim-teams',
+    async run(p) {
+      p.device.photo = 'duo_landscape';
+      await p.start();
+      await p.match({ players: 4, settings: { mode: 'teams', durationSec: 600 } });
+      await p.shot();
+    },
+  },
+  {
+    name: 'aim-left-handed',
+    async run(p) {
+      await p.start({ leftHanded: true });
+      await p.match();
+      await p.shot();
+    },
+  },
+  {
+    name: 'aim-notch',
+    sizes: ['844x390'],
+    async run(p) {
+      p.device.insets = { top: 0, bottom: 21, left: 47, right: 47 };
+      await p.start();
+      await p.match();
+      await p.shot();
+    },
+  },
+  {
+    name: 'public-ask',
+    web: { '': 'public-ask.png' },
+    async run(p) {
+      await p.start({ motionRefused: true });
+      await p.match({ players: 4, scanned: false, settings: { place: 'public' }, others: [{ scanned: false }, { scanned: false }, { scanned: false }] });
+      await p.shot();
+    },
+  },
+  fire('blaster'),
+  fire('rifle'),
+  fire('rail'),
+  {
+    name: 'kill',
+    web: { '': 'game-host-kill.png' },
+    async run(p) {
+      await p.start();
+      await p.match();
+      await killBob(p);
+      await p.wait(60);
+      await p.shot();
+      await p.wait(240);
+      await p.shot('300');
+      await p.wait(700);
+      await p.shot('1000');
+    },
+  },
+  {
+    name: 'hurt',
+    web: { '': 'game-guest-hurt.png' },
+    async run(p) {
+      await p.start();
+      await p.match();
+      for (let i = 0; i < 4; i++) {
+        p.bots[0].shoot(p.id, 'blaster');
+        await p.wait(i < 3 ? 400 : 60);
+      }
+      await p.shot();
+      await p.wait(1500);
+      await p.shot('after');
+    },
+  },
+  {
+    name: 'dead',
+    web: { '': 'game-guest-dead.png' },
+    async run(p) {
+      await p.start();
+      await p.match();
+      await die(p);
+      await p.wait(400);
+      await p.shot();
+    },
+  },
+  {
+    name: 'scope',
+    async run(p) {
+      await p.start();
+      await p.match();
+      p.tap('hud-switch');
+      await p.wait(600);
+      p.tap('hud-switch');
+      await p.wait(600);
+      p.tap('hud-scope');
+      await p.wait(600);
+      await p.shot();
+      p.fire();
+      await p.wait(50);
+      await p.shot('fire');
+    },
+  },
+  {
+    name: 'reload',
+    async run(p) {
+      await p.start();
+      await p.match();
+      p.fire();
+      await p.wait(500);
+      p.tap('hud-reload');
+      await p.wait(500);
+      await p.shot();
+    },
+  },
+  {
+    name: 'menu',
+    async run(p) {
+      await p.start();
+      await p.match();
+      p.tap('hud-menu');
+      await p.wait(400);
+      await p.shot();
+    },
+  },
+  {
+    name: 'offline',
+    async run(p) {
+      await p.start();
+      await p.match();
+      p.net.drop();
+      await p.wait(1500);
+      await p.shot();
+    },
+  },
+  {
+    name: 'results',
+    web: { '': 'results.png' },
+    async run(p) {
+      await p.start();
+      await p.match({ players: 4 });
+      await killBob(p);
+      for (let i = 0; i < 3; i++) p.bots[1].shoot(p.id, 'blaster');
+      await p.wait(500);
+      p.net.sockets.forEach((s) => s.send(JSON.stringify({ t: 'end' })));
+      await p.wait(4000);
+      await p.shot();
+      p.scrollToEnd();
+      await p.shot('end');
+    },
+  },
+  {
+    name: 'practice',
+    web: { '': 'practice-drones.png', bonus: 'practice-bonus-cache.png' },
+    async run(p) {
+      p.device.photo = 'empty_room';
+      p.motion.steady = { x: 0.5, y: -0.5, z: 0.5, w: 0.5 };
+      await p.start();
+      await p.press('home-practice', 3500);
+      await p.shot();
+      p.fire();
+      await p.wait(50);
+      await p.shot('fire');
+      await p.wait(4500);
+      await p.shot('bonus');
+    },
+  },
+];

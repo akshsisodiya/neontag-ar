@@ -64,6 +64,8 @@ handoff's docs.
   - Motion sensor (`NeonTagMotion`; iPhone without compass). The app asks before it shares movement (ADR-0050). Nothing is sent without a yes.
   - Tested: a match of the app's own code against a second phone through the real server in a public place, with pretended camera, sensors and drawing.
   - Edge gestures of the system do not start under the thumbs while playing (`NeonTagEdges`, ADR-0053).
+  - The owner found the look not good enough (2026-12-30). Done: the web app's fonts, icons, buttons and cards, and `npm run preview:shots`, which makes pictures of every screen (ADR-0054). Still missing
+    against the web: gun, sprites, particles and shake in the drawing, weapon pictures and ammo cells in the HUD, the large countdown, and the lobby stage (#74).
   - **Not proven:** nothing has run on a phone. **Owner:** go through the short list in `docs/phone-test.md` with two phones, write the answers into #80.
 - **#100 new name Light Ops: built (2026-12-29), waits for the owner's approval.** Every text players see, the app ID `com.lightops.app` on both
   platforms, and `lightops-<version>.apk`. Internal names stay (ADR-0045). For Android it is a new app: the next release tells people with v1.0.1 to

@@ -325,7 +325,7 @@ describe('the end', () => {
     expect(FakeSocket.last.requests).toContainEqual({ t: 'end' });
     await update({ phase: 'ended', phaseEndsAt: null, results: results('me') });
     expect(has('screen-results')).toBe(true);
-    for (const text of ['You win!', 'Ended by the host', 'Victory · 1st of 2', 'Me you ', '125', '50%']) expect(words()).toContain(text);
+    for (const text of ['You win!', 'Ended by the host', 'Victory · 1st of 2', 'Me You ', '125', '50%']) expect(words()).toContain(text);
     expect(vision.detecting).toBe(false);
     await wait(500);
     await update({});

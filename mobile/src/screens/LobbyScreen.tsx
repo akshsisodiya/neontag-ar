@@ -1,7 +1,7 @@
 // Room code, share, players, ready / start, match length, own outfit and team.
 
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, Share, StyleSheet, View } from 'react-native';
+import { Pressable, Share, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useApp } from '../app/AppContext';
 import {
   MAX_PLAYERS,
@@ -27,8 +27,8 @@ import {
   type TeamId,
 } from '../logic';
 import { LobbyMovement } from '../motion';
-import { color, radius } from '../theme/tokens';
-import { Button, Card, Columns, Page, Segmented, T, TARGET, Tag } from '../ui/components';
+import { color, font, radius } from '../theme/tokens';
+import { Button, Card, Columns, IconButton, Kicker, Page, Segmented, T, TARGET, Tag } from '../ui/components';
 
 /** A second tap on Start would only earn an error. */
 const START_LOCK_MS = 2000;
@@ -57,6 +57,8 @@ function Lobby({ room }: { room: RoomSnapshot }) {
   const me = store.me();
   const host = store.isHost();
   const online = conn.status === 'open';
+  // On small phones the code needs the room of the word.
+  const wide = useWindowDimensions().width >= 640;
   const [starting, setStarting] = useState(false);
   const [pending] = useState<PendingSettings>({});
   const [, renderAgain] = useState(0);
@@ -115,7 +117,7 @@ function Lobby({ room }: { room: RoomSnapshot }) {
   const teams = room.settings.mode === 'teams';
 
   return (
-    <Page title="Lobby" back={{ label: 'Leave', onPress: () => app.askLeave() }} tag={host ? 'You host' : undefined} testID="screen-lobby">
+    <Page title="Lobby" back={{ label: 'Leave', exit: true, onPress: () => app.askLeave() }} tag={host ? 'You host' : undefined} testID="screen-lobby">
       <Columns
         left={
           <>
@@ -130,12 +132,13 @@ function Lobby({ room }: { room: RoomSnapshot }) {
                   <T variant="kicker">Room code</T>
                   <T style={styles.code} numberOfLines={1} adjustsFontSizeToFit>{room.code}</T>
                 </Pressable>
-                <Button label="Share" variant="accent" onPress={share} testID="lobby-share" />
+                {wide ? <Button label="Share" icon="share" variant="accent" onPress={share} testID="lobby-share" /> : <IconButton icon="share" label="Share" onPress={share} testID="lobby-share" />}
               </View>
             </Card>
             {host ? (
               <Button
                 label="Start match"
+                icon="play"
                 aside={!online ? 'Reconnecting…' : (block ?? `${room.players.length} players · ${ready} ready`)}
                 variant="primary"
                 disabled={!online || block !== null || starting}
@@ -145,6 +148,7 @@ function Lobby({ room }: { room: RoomSnapshot }) {
             ) : (
               <Button
                 label={me?.ready ? 'Ready!' : 'I’m ready'}
+                icon="check"
                 aside={me?.ready ? 'Tap to cancel' : 'Tap when you are set'}
                 variant={me?.ready ? 'accent' : 'primary'}
                 selected={me?.ready ?? false}
@@ -159,10 +163,7 @@ function Lobby({ room }: { room: RoomSnapshot }) {
         right={
           <>
             <Card>
-              <View style={styles.between}>
-                <T variant="kicker">Match length</T>
-                {host ? null : <T variant="note">Set by the host</T>}
-              </View>
+              <Kicker icon="timer" label="Match length" note={host ? undefined : 'Set by the host'} />
               {host ? (
                 <Segmented label="Match length" options={LENGTHS} value={settings.durationSec} disabled={!online} onChange={(v) => setSetting('durationSec', v)} testID="lobby-length" />
               ) : (
@@ -172,10 +173,7 @@ function Lobby({ room }: { room: RoomSnapshot }) {
               )}
             </Card>
             <Card>
-              <View style={styles.between}>
-                <T variant="kicker">Place</T>
-                {host ? null : <T variant="note">Set by the host</T>}
-              </View>
+              <Kicker icon="users" label="Place" note={host ? undefined : 'Set by the host'} />
               {host ? (
                 <Segmented label="Place" options={PLACES} value={settings.place} disabled={!online} onChange={(v) => setSetting('place', v)} testID="lobby-place" />
               ) : (
@@ -186,12 +184,7 @@ function Lobby({ room }: { room: RoomSnapshot }) {
               <T variant="note">{placeRule(settings.place)}</T>
             </Card>
             {room.settings.place === 'public' ? <MovementCard works={movement.works} /> : null}
-            <View style={styles.between}>
-              <T variant="kicker" accessibilityRole="header">
-                Players
-              </T>
-              <T variant="note" testID="lobby-count">{`${room.players.length} / ${MAX_PLAYERS} · ${ready} ready`}</T>
-            </View>
+            <Kicker label="Players" note={`${room.players.length} / ${MAX_PLAYERS} · ${ready} ready`} noteTestID="lobby-count" />
             <Card style={styles.list} testID="lobby-players">
               {room.players.map((p, i) => (
                 <PlayerRow key={p.id} player={p} first={i === 0} isMe={p.id === store.myId} isHost={p.id === room.hostId} scanMatters={outfitScanMatters(room.players.length)} byTap={confirmedByTapOnly(p, room, hostSettled)} />
@@ -204,6 +197,7 @@ function Lobby({ room }: { room: RoomSnapshot }) {
             ) : null}
             <Button
               label={me?.signature ? 'Rescan my outfit' : 'Scan my outfit'}
+              icon="shirt"
               variant={me?.signature ? 'ghost' : 'accent'}
               onPress={() => app.navigate({ name: 'scan', returnTo: 'lobby' })}
               testID="lobby-scan"
@@ -230,12 +224,12 @@ function MovementCard({ works }: { works: boolean | null }) {
         : MOTION_WHY;
   return (
     <Card testID="lobby-movement">
-      <View style={styles.between}>
-        <T variant="kicker">Your movement</T>
-        <T variant="note" testID="lobby-movement-state">
-          {answer === 'granted' ? 'Shared in the match' : answer === 'denied' ? 'Not shared' : 'Your choice'}
-        </T>
-      </View>
+      <Kicker
+        icon="phone"
+        label="Your movement"
+        note={answer === 'granted' ? 'Shared in the match' : answer === 'denied' ? 'Not shared' : 'Your choice'}
+        noteTestID="lobby-movement-state"
+      />
       <T variant="note">{text}</T>
       <View style={styles.row}>
         {answer === 'granted' ? null : <Button label="Allow" onPress={() => app.setMovement(true)} testID="lobby-movement-allow" />}
@@ -296,9 +290,8 @@ function PlayerRow({ player: p, first, isMe, isHost, scanMatters, byTap }: Playe
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  between: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
   codeBox: { flex: 1, minHeight: TARGET },
-  code: { color: color.text, fontSize: 32, lineHeight: 40, fontWeight: '600', letterSpacing: 5 },
+  code: { color: color.text, fontFamily: font.display, fontSize: 34, lineHeight: 42, letterSpacing: 5 },
   list: { padding: 0, gap: 0 },
   player: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12, paddingVertical: 8, minHeight: TARGET + 8 },
   divider: { borderTopWidth: 1, borderTopColor: color.line },

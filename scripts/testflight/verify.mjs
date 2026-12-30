@@ -11,7 +11,7 @@ import { PACKAGE_ID } from '../release/contract.mjs';
 /** Apple accepts uploads built with this iOS SDK or a newer one (since 2026-04-28). */
 export const MIN_SDK = 26;
 /** Without one of these the app starts white, cannot find people, is refused, has no sound, or lacks the licence texts of the drawing library (ADR-0048). */
-export const NEEDED_FILES = ['NeonTagNotices.bundle/third-party-notices.txt', 'main.jsbundle', 'PrivacyInfo.xcprivacy', 'Assets.car', 'LaunchScreen.storyboardc', 'NeonTagModels.bundle/pose_landmarker_lite.task', 'NeonTagModels.bundle/pose_landmarker_full.task', 'NeonTagSounds.bundle/hit.wav'];
+export const NEEDED_FILES = ['NeonTagNotices.bundle/third-party-notices.txt', 'main.jsbundle', 'PrivacyInfo.xcprivacy', 'Assets.car', 'LaunchScreen.storyboardc', 'NeonTagModels.bundle/pose_landmarker_lite.task', 'NeonTagModels.bundle/pose_landmarker_full.task', 'NeonTagSounds.bundle/hit.wav', 'LightOpsIcons.ttf', 'Inter-SemiBold.ttf'];
 export const COLLECTED = ['GameplayContent', 'OtherUsageData', 'PerformanceData'];
 
 /** What is wrong with an app. `app`: { info, privacy, files, archs }, `expected`: { version, build }. */

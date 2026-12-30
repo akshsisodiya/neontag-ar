@@ -17,7 +17,7 @@ import {
   type Standing,
 } from '../../logic';
 import { color } from '../../theme/tokens';
-import { Button, Card, Columns, MAX_FONT_SCALE, Page, T } from '../../ui/components';
+import { Button, Card, Columns, MAX_FONT_SCALE, Page, T, Tag } from '../../ui/components';
 
 /** A second tap would only earn an error. */
 const LOBBY_LOCK_MS = 2000;
@@ -54,7 +54,7 @@ export function Results({ room }: { room: RoomSnapshot }) {
   const mine = results?.standings.find((s) => s.playerId === myId);
   const online = conn.status === 'open';
   return (
-    <Page title="Match over" back={{ label: 'Leave', onPress: () => app.askLeave() }} testID="screen-results">
+    <Page title="Match over" back={{ label: 'Leave', exit: true, onPress: () => app.askLeave() }} testID="screen-results">
       <View style={styles.page}>
         <Columns
           left={
@@ -73,6 +73,7 @@ export function Results({ room }: { room: RoomSnapshot }) {
             store.isHost() ? (
               <Button
                 label="Back to lobby"
+                icon="users"
                 aside={online ? 'For everyone' : 'Reconnecting…'}
                 variant="primary"
                 disabled={!online || locked}
@@ -146,9 +147,7 @@ function Row({ s, me, bonuses, scale }: { s: Standing; me: boolean; bonuses: boo
           {s.name}
         </T>
         {me ? (
-          <T variant="kicker" style={{ color: color.accent }}>
-            you
-          </T>
+          <Tag label="You" tone="accent" />
         ) : null}
       </View>
       {numbers.map((n, i) => (

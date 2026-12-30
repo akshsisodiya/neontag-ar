@@ -3,6 +3,13 @@
 Newest first. One entry per working session: what was done, why, and what is next. Keep it short and link
 to ADRs / designs for details.
 
+## 2026-12-30 (#79 look of the native app, part 1: fonts, icons, pictures of every screen)
+- The owner's test: the app looks awful, guns and shot effects are missing, there is no lobby stage. Nobody had looked at the native screens before. `npm run preview:shots` in `mobile/` now renders the real ones in
+  Chromium, beside the web app's pictures (ADR-0054).
+- The web app's fonts and icons are in the native app; buttons, cards, tags, chips, messages and the page background follow the web's CSS. Home has the logo and four cells for the code.
+- Found by looking: "ELIMINATED" was cut to "ELIMINAT…"; the lobby shows no player without scrolling.
+- Not proven: fonts and icons on real phones and in an Xcode or Gradle build. Next: match drawing and HUD like the web, lobby stage (#74).
+
 ## 2026-12-29 (#79 fixes after the review of the match in the native app)
 - **The first press after X was lost**, usually FIRE. React Native never reports the end of a touch whose view was removed. The HUD's root now takes every touch itself (`box-only`), and a finger that comes with a
   known number counts as new. The tests did not see it, because their fingers always ended; now they check both.
