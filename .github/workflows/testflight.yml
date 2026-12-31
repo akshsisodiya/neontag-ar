@@ -1,0 +1,171 @@
+# Builds the iPhone app and sends it to TestFlight (ADR-0047, docs/testflight.md). Started by hand, on main only.
+# On a pull request that touches the iPhone app or this pipeline it only builds the unsigned archive for real iPhones: no secrets.
+#
+# The build runs the code of many npm and CocoaPods packages, so it never sees the key. The jobs that see the key install no packages
+# and use no actions but GitHub's own. Do not rename this file: the number of the run is the build number, and a new name starts at 1.
+name: TestFlight
+
+on:
+  workflow_dispatch:
+    inputs:
+      upload:
+        description: Send the build to TestFlight (without the tick it is a trial run that only builds, signs and checks)
+        type: boolean
+        default: true
+  pull_request:
+    paths:
+      - '.github/workflows/testflight.yml'
+      - 'scripts/testflight/**'
+      - 'scripts/release/cli.mjs'
+      - 'scripts/release/contract.mjs'
+      - 'scripts/fetch-assets.mjs'
+      - 'mobile/android/gradle.properties'
+      - 'mobile/ios/**'
+      - 'mobile/modules/neontag-native/ios/**'
+      - 'mobile/modules/neontag-native/cpp/**'
+      - 'mobile/modules/neontag-native/media/**'
+      - 'mobile/modules/neontag-native/notices/**'
+      - 'mobile/modules/neontag-native/*.podspec'
+      - 'mobile/package.json'
+      - 'mobile/package-lock.json'
+      - 'mobile/Gemfile*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testflight-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      build: ${{ steps.version.outputs.build }}
+    steps:
+      - uses: actions/checkout@1af3b93b6815bc44a9784bd300feb67ff0d1eeb3 # v6.0.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6.0.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - id: version
+        run: node scripts/testflight/version.mjs
+
+  check:
+    name: Check the setup
+    needs: version
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    # The same environment as the Android signing key: only runs on main may use it (docs/release.md).
+    environment: &key-environment
+      name: release
+      deployment: false # no entry beside Render's in the repository's list of deployments
+    steps:
+      - uses: actions/checkout@1af3b93b6815bc44a9784bd300feb67ff0d1eeb3 # v6.0.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6.0.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Secrets, key, app and build number
+        env: &secrets
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+          VERSION: ${{ needs.version.outputs.version }}
+          BUILD: ${{ needs.version.outputs.build }}
+          UPLOAD: ${{ inputs.upload }}
+        run: node scripts/testflight/check.mjs
+
+  archive:
+    name: Build the archive, unsigned
+    needs: [version, check]
+    # `check` is skipped on pull requests; everywhere else it has to pass.
+    if: ${{ !cancelled() && needs.version.result == 'success' && (needs.check.result == 'success' || github.event_name == 'pull_request') }}
+    runs-on: macos-26
+    timeout-minutes: 90
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      BUILD: ${{ needs.version.outputs.build }}
+    steps:
+      - uses: actions/checkout@1af3b93b6815bc44a9784bd300feb67ff0d1eeb3 # v6.0.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6.0.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            mobile/package-lock.json
+      - run: xcodebuild -version
+      - name: Install the pose models
+        run: npm ci
+      - run: npm ci
+        working-directory: mobile
+      - name: Install CocoaPods
+        working-directory: mobile
+        run: |
+          bundle config set --local path vendor/bundle
+          bundle install
+      - name: Install the pods
+        working-directory: mobile/ios
+        run: bundle exec pod install
+      # Unsigned on purpose: signing happens in the next job. Signing here would also ask for a development profile, which Apple
+      # refuses to an account without a registered iPhone.
+      - name: Archive for iPhones
+        working-directory: mobile/ios
+        run: >-
+          xcodebuild archive -workspace NeonTag.xcworkspace -scheme NeonTag -configuration Release
+          -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/LightOps.xcarchive"
+          MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD" CODE_SIGNING_ALLOWED=NO -quiet
+      - name: Check the archive
+        run: node scripts/testflight/verify.mjs archive "$RUNNER_TEMP/LightOps.xcarchive"
+      # A tar file, because artifacts lose symbolic links and file permissions.
+      - name: Pack
+        if: github.event_name == 'workflow_dispatch'
+        run: tar -czf "$RUNNER_TEMP/LightOps.xcarchive.tar.gz" -C "$RUNNER_TEMP" LightOps.xcarchive
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: unsigned-archive
+          path: ${{ runner.temp }}/LightOps.xcarchive.tar.gz
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
+
+  deliver:
+    name: Sign and send
+    needs: [version, check, archive]
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-26
+    timeout-minutes: 45
+    environment: *key-environment
+    steps:
+      - uses: actions/checkout@1af3b93b6815bc44a9784bd300feb67ff0d1eeb3 # v6.0.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6.0.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: unsigned-archive
+          path: ${{ runner.temp }}/unsigned
+      - name: Unpack
+        run: tar -xzf "$RUNNER_TEMP/unsigned/LightOps.xcarchive.tar.gz" -C "$RUNNER_TEMP"
+      - name: Sign, check, send
+        env: *secrets
+        run: node scripts/testflight/deliver.mjs "$RUNNER_TEMP/LightOps.xcarchive"
+      - name: Remove every key file
+        if: always()
+        run: rm -rf "$RUNNER_TEMP"/lightops-key-*

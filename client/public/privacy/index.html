@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Privacy — Light Ops</title>
+    <meta name="description" content="What Light Ops sends, to whom, and what stays on your phone." />
+    <meta name="theme-color" content="#0D0F11" />
+    <meta name="color-scheme" content="dark" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png" />
+    <style>
+      html { background: #0d0f11; color: #c9d0d4; font: 400 16px/1.6 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+      body { max-width: 42rem; margin: 0 auto; padding: max(24px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(40px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left)); }
+      h1, h2, strong { color: #f1f3f4; }
+      h1 { margin: 20px 0 4px; font-size: 26px; line-height: 1.25; }
+      h2 { margin: 28px 0 6px; font-size: 18px; }
+      li { margin: 6px 0; }
+      a { color: #8fd3ca; }
+      nav a { display: inline-block; padding: 10px 16px 10px 0; }
+      .small { color: #9aa3aa; font-size: 14px; }
+    </style>
+  </head>
+  <body>
+    <nav aria-label="Pages"><a href="/">Light Ops</a><a href="/support/">Support</a></nav>
+    <main>
+      <h1>Privacy</h1>
+      <p class="small">For the Light Ops web app and the Android and iPhone apps. Last changed: 29 December 2026.</p>
+      <p><strong>In short:</strong> no account, no advertising, no tracking. The camera picture never leaves your phone. What a match needs goes through our server, which keeps it in memory only while the room is open. The part of the app that finds people in the picture is made by Google and sends Google technical statistics.</p>
+
+      <h2>What stays on your phone</h2>
+      <ul>
+        <li><strong>The camera picture.</strong> Your phone looks for people in it by itself. The picture is not sent, and the game does not save it. The game does not use the microphone or your location.</li>
+        <li><strong>Settings, your player name, your answers to the game's questions, your outfit scan</strong> (a list of colour numbers, not a photo) and a key that brings you back into your last room. To delete them, remove the app or clear this website's data in your browser. If your phone makes backups, they may contain this data.</li>
+      </ul>
+
+      <h2>What goes to the game server and the other players</h2>
+      <ul>
+        <li>The <strong>player name</strong> you type. It does not have to be your real name. And the <strong>figure</strong> that stands for you in the lobby, as a number: the game gives you one, or you pick another.</li>
+        <li>The <strong>colours of your outfit</strong> after a scan, as numbers and one sample colour, so that the others' phones can recognise you.</li>
+        <li><strong>What you do in the game:</strong> room, team, shots, hits, scores.</li>
+        <li><strong>How your phone turns and tilts, and its compass direction,</strong> only in a match in a public place. It helps to tell players apart. It is not a location. The Android and iPhone apps ask you first: without a yes it is not sent, and you can change your answer in Settings. The iPhone app sends no compass direction. In the web app iPhones ask you first, and if you say no, it is not sent. On some other phones the browser does not ask, and it is sent without a question. If the host of the room sets <em>Place</em> to "Only players here", it is not sent from any phone.</li>
+      </ul>
+      <p>The server passes this on to the players in your room. It holds it in memory, not in a database or a file, and forgets a room at the latest about two minutes after everybody has left or lost the connection. Movement is passed on and not kept. The server's log contains room codes with times and technical errors. It does not write player names, outfit colours, movement or IP addresses into the log.</p>
+      <p>The server also keeps your IP address in memory while you are connected, to stop one place from flooding it, and forgets it a minute or two after you are gone. If an address reaches a limit, the log gets a short code instead of the address. The code does not contain the address, and it changes at every start of the server.</p>
+      <p>Our server runs at the hosting company Render, in Singapore. As with every website, Render handles your IP address to deliver the data and may keep technical records of its own. See <a href="https://render.com/privacy" rel="noopener">Render's privacy policy</a>.</p>
+
+      <h2>What goes to Google</h2>
+      <p>To find people in the picture, the game uses MediaPipe, a software library made by Google. The library sends Google statistics about its own use: for example its version, the kind of phone system, the name and version of the app, how often it ran and how long that took. The pictures and what was found in them are not part of that. Google also sees your IP address, as every server does. We do not receive these statistics, and the library has no switch to turn them off. See <a href="https://developers.google.com/edge/mediapipe/solutions/privacy" rel="noopener">Google's notice about MediaPipe</a> and <a href="https://policies.google.com/privacy" rel="noopener">Google's privacy policy</a>.</p>
+
+      <h2>Test versions</h2>
+      <ul>
+        <li><strong>iPhone (TestFlight):</strong> Apple gives us crash reports, how often the test app was opened, and the feedback and screenshots that you send. If you were invited by email, we also see your name and email address there. See <a href="https://www.apple.com/legal/privacy/data/en/test-flight/" rel="noopener">Apple's notice about TestFlight</a>.</li>
+        <li><strong>Android (GitHub):</strong> you download the app from GitHub, where GitHub's privacy statement applies.</li>
+        <li><strong>Movement test page:</strong> on this separate page the movement of the test phones goes through our server to the phone that films, and is not kept on the server. The recording is saved only on the filming phone, without pictures.</li>
+      </ul>
+
+      <h2>Questions</h2>
+      <p>There is no account and no stored profile that we could look up or delete. For questions, see the <a href="/support/">support page</a>.</p>
+    </main>
+  </body>
+</html>

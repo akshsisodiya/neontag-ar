@@ -158,17 +158,13 @@ export class ScreenFx {
     const cy = this.h / 2;
     const half = (sprite.width / this.dpr / 2) * scale;
     ctx.globalAlpha = k;
-    ctx.drawImage(sprite, cx - half, cy - half, half * 2, half * 2);
-    // Cover everything outside the sprite square.
+    // One shape with a round hole: rectangles side by side show bright seams where they end between two pixels.
     ctx.fillStyle = 'rgba(13,15,17,0.92)';
-    const l = cx - half;
-    const r = cx + half;
-    const t = cy - half;
-    const b = cy + half;
-    if (t > 0) ctx.fillRect(-20, -20, this.w + 40, t + 20);
-    if (b < this.h) ctx.fillRect(-20, b, this.w + 40, this.h - b + 20);
-    if (l > 0) ctx.fillRect(-20, t, l + 20, b - t);
-    if (r < this.w) ctx.fillRect(r, t, this.w - r + 20, b - t);
+    ctx.beginPath();
+    ctx.rect(-20, -20, this.w + 40, this.h + 40);
+    ctx.arc(cx, cy, R * scale, 0, Math.PI * 2);
+    ctx.fill('evenodd');
+    ctx.drawImage(sprite, cx - half, cy - half, half * 2, half * 2);
     // Accent rim.
     ctx.beginPath();
     ctx.arc(cx, cy, R * scale, 0, Math.PI * 2);
@@ -198,14 +194,7 @@ export class ScreenFx {
     const g = get2d(c);
     g.scale(dpr, dpr);
     const m = size / 2;
-    // Dark outside the lens, soft inner vignette towards the rim.
-    g.fillStyle = 'rgba(13,15,17,0.92)';
-    g.fillRect(0, 0, size, size);
-    g.globalCompositeOperation = 'destination-out';
-    g.beginPath();
-    g.arc(m, m, R, 0, Math.PI * 2);
-    g.fill();
-    g.globalCompositeOperation = 'source-over';
+    // Soft inner vignette towards the rim.
     const vg = g.createRadialGradient(m, m, R * 0.55, m, m, R);
     vg.addColorStop(0, 'rgba(0,0,0,0)');
     vg.addColorStop(0.75, 'rgba(0,0,0,0.18)');

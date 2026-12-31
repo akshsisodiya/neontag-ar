@@ -18,6 +18,7 @@ import {
   pressFire,
   screenshot,
   setPlace,
+  startMatch,
   waitForDebug,
   waitRoute,
   type Player,
@@ -34,8 +35,11 @@ const ANDROID_LANDSCAPE = { width: 740, height: 360 } as const;
  * not resize a fullscreen window: leave fullscreen first (as the system does when the phone rotates).
  */
 async function turn(page: Page, size: { width: number; height: number }): Promise<void> {
-  await page.evaluate(() => (document.fullscreenElement ? document.exitFullscreen() : undefined));
-  await page.setViewportSize(size);
+  // Fullscreen can still be on its way after the tap: try again then.
+  await expect(async () => {
+    await page.evaluate(() => (document.fullscreenElement ? document.exitFullscreen() : undefined));
+    await page.setViewportSize(size);
+  }).toPass({ timeout: 10_000 });
 }
 
 async function promptShown(page: Page): Promise<boolean> {
@@ -251,7 +255,7 @@ test('rotate prompt: an online match goes on while the guest holds the phone upr
     const guestId = await myPlayerId(g);
     await setPlace(h, 'private');
 
-    await h.getByTestId('lobby-start').click();
+    await startMatch(h);
     await turn(h, ANDROID_LANDSCAPE);
     await Promise.all([waitRoute(h, 'game'), waitRoute(g, 'game')]);
     await waitForDebug(h, (s) => s.phase === 'playing', 'the match runs on the host', 20_000);

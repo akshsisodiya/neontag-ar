@@ -1,16 +1,21 @@
 // Everything the screens share, created once (the native counterpart of client/src/main.ts).
 
 import { AppState } from 'react-native';
-import { NeonTagStorage, NeonTagVision } from '../../modules/neontag-native/src';
+import { NeonTagHaptics, NeonTagMotion, NeonTagSound, NeonTagStorage, NeonTagVision } from '../../modules/neontag-native/src';
+import { NativeSfx } from '../audio/NativeSfx';
 import {
+  ClockSync,
   Connection,
+  Haptics,
   RoomStore,
+  feedServerClock,
   loadSettings,
   sanitizeSettingsPatch,
   storeSettings,
   type KeyValueStorage,
   type LocalSettings,
 } from '../logic';
+import { MotionAnswer, NativeMotionSensor } from '../motion';
 import { DEFAULT_SERVER, parseServer, socketUrl } from '../platform/server';
 import { singleWindowSlotLock } from '../platform/slotLock';
 import { nativeSocket } from '../platform/socket';
@@ -34,6 +39,14 @@ export interface Services {
   saveSettings(patch: Partial<LocalSettings>): void;
   readonly conn: Connection;
   readonly store: RoomStore;
+  readonly haptics: Haptics;
+  readonly sfx: NativeSfx;
+  /** Server time of performance.now() readings, for comparing movement in a public place (ADR-0044). */
+  readonly clock: ClockSync;
+  /** The phone's rotation; also MatchPorts.compass. Whether it may be shared: motionRefused(services). */
+  readonly motion: NativeMotionSensor;
+  /** The player's answer about sharing movement. Only AppController changes it. */
+  readonly motionAnswer: MotionAnswer;
   readonly camera: NativeCamera;
   readonly vision: NativeVisionPipeline;
   dispose(): void;
@@ -58,26 +71,65 @@ export function createServices(version: AppVersion | null = null): Services {
   });
   const camera = new NativeCamera(NeonTagVision);
   const vision = new NativeVisionPipeline(NeonTagVision, camera, { model: settings.model });
+  const haptics = new Haptics({
+    vibrate: (pattern) => {
+      NeonTagHaptics.vibrate(typeof pattern === 'number' ? [pattern] : pattern);
+      return true;
+    },
+  });
+  haptics.setEnabled(settings.haptics);
+  const sfx = new NativeSfx(NeonTagSound);
+  sfx.setMuted(settings.muted);
+  const clock = new ClockSync();
+  const clockFeed = feedServerClock(conn, clock);
+  const saveSettings = (patch: Partial<LocalSettings>): void => {
+    Object.assign(settings, sanitizeSettingsPatch(patch));
+    storeSettings(settings, storage);
+    haptics.setEnabled(settings.haptics);
+    sfx.setMuted(settings.muted);
+  };
+  const motionAnswer = new MotionAnswer({ settings, saveSettings, storage });
+  const motion = new NativeMotionSensor(NeonTagMotion, () => NeonTagVision.nowMs(), () => motionAnswer.value);
+  let wasAway = false;
   const appState = AppState.addEventListener('change', (state) => {
-    if (state === 'active') conn.nudge();
+    if (state === 'active') {
+      if (wasAway) {
+        wasAway = false;
+        // While the phone slept its clocks may have stopped.
+        clockFeed.restart();
+        motion.resume();
+        sfx.setAway(false);
+      }
+      conn.nudge();
+      return;
+    }
     // The system may end the app in the background without another event.
-    else store.stampSession();
+    store.stampSession();
+    if (state === 'background') {
+      wasAway = true;
+      motion.suspend();
+      sfx.setAway(true);
+    }
   });
   return {
     version,
     storage,
     server,
     settings,
-    saveSettings(patch) {
-      Object.assign(settings, sanitizeSettingsPatch(patch));
-      storeSettings(settings, storage);
-    },
+    saveSettings,
     conn,
     store,
+    clock,
+    motion,
+    motionAnswer,
+    haptics,
+    sfx,
     camera,
     vision,
     dispose() {
       appState.remove();
+      clockFeed.stop();
+      motion.stop();
       vision.dispose();
       camera.stop();
       conn.close();

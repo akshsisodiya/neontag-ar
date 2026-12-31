@@ -2,10 +2,11 @@
 
 const SITE = 'https://neontag-ar.onrender.com';
 
-/** What testers have to know. Remove the first line together with the placeholder match screen (#79). */
+/** What testers have to know. */
 const LIMITS = [
-  'The app cannot shoot yet: in a match you are a target only. To play a full match, use the web app.',
-  'Pose detection in the app is new and has not been tried on many phones. Tell us what you see.',
+  'This is a beta: matches in the app are new and have not been tried on many phones. Tell us what you see.',
+  'In a public place the app asks before it shares how your phone moves. Without it the others confirm you with a tap.',
+  'The graphics are simpler than in the web app.',
 ];
 
 /** One line of plain text for Markdown: no formatting, HTML, links or mentions. */
@@ -53,6 +54,8 @@ export async function collectChanges(commits, github, log = console.log) {
 }
 
 const MAX_CHANGES = 30;
+/** The APK contains this file too (ADR-0048). */
+export const NOTICES = 'mobile/modules/neontag-native/notices/third-party-notices.txt';
 
 /** `keyChanged`: signed with another key than the release before, so Android refuses it as an update.
  * `replacesTag`: the release people have, when it has another application ID (ADR-0045); its app, NeonTag AR, stays on the phone beside this one. */
@@ -96,5 +99,7 @@ ${LIMITS.map((l) => `- ${l}`).join('\n')}
 | SHA-256 of the APK | \`${metadata.apk.sha256}\` |
 | SHA-256 of the signing certificate | \`${metadata.certificateSha256}\` |
 | Built from | ${metadata.commit} |
+
+[Notices for the drawing software by others in this app](${github}/blob/${metadata.commit}/${NOTICES})
 `;
 }

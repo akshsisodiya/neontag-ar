@@ -8,6 +8,7 @@ import {
   DESCRIPTOR_LENGTH,
   HIT_ZONES,
   KILL_POINTS,
+  LOOK_COUNT,
   MAX_NAME_LENGTH,
   PLAYER_COLORS,
   ROOM_CODE_ALPHABET,
@@ -288,6 +289,18 @@ export function firstFreeColor(used: Iterable<string>): string {
   const taken = new Set(used);
   for (const c of PLAYER_COLORS) if (!taken.has(c)) return c;
   return PLAYER_COLORS[0] ?? '#FFFFFF';
+}
+
+/** A lobby character that exists (ADR-0056). */
+export function isValidLook(look: unknown): look is number {
+  return typeof look === 'number' && Number.isInteger(look) && look >= 0 && look < LOOK_COUNT;
+}
+
+/** The first character nobody in the room has, so that players who never pick one look different. */
+export function firstFreeLook(used: Iterable<number | undefined>): number {
+  const taken = new Set(used);
+  for (let look = 0; look < LOOK_COUNT; look++) if (!taken.has(look)) return look;
+  return 0;
 }
 
 /** Team for a newly joining player: the smaller team, team 0 on a tie. */

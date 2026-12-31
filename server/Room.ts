@@ -80,9 +80,11 @@ import {
   createShotBucket,
   defaultPlayerName,
   firstFreeColor,
+  firstFreeLook,
   isAnyWeaponId,
   isBonusWeaponId,
   isHitZone,
+  isValidLook,
   isValidSettingsPatch,
   isValidSignature,
   isValidSwatch,
@@ -385,6 +387,7 @@ export class Room {
       shield: null,
       special: null,
       motion: 'none',
+      look: firstFreeLook([...this.records.values()].map((r) => r.state.look)),
     };
     this.records.set(id, {
       state,
@@ -504,7 +507,7 @@ export class Room {
     if (!rec) return err('NOT_IN_ROOM', 'You are not in this room');
     switch (msg.t) {
       case 'name':
-        return this.setName(rec, msg.name);
+        return this.setName(rec, msg.name, msg.look);
       case 'ready':
         return this.setReady(rec, msg.ready, msg.motion);
       case 'team':
@@ -534,11 +537,14 @@ export class Room {
     }
   }
 
-  private setName(rec: PlayerRecord, raw: unknown): RoomError | null {
+  private setName(rec: PlayerRecord, raw: unknown, look?: number): RoomError | null {
+    if (look !== undefined && !isValidLook(look)) return err('BAD_REQUEST', 'Unknown look');
     // An empty / invisible new name keeps the current one.
     const name = uniqueName(sanitizeName(raw, rec.state.name), this.namesExcept(rec.state.id));
-    if (name !== rec.state.name) {
+    const nextLook = look ?? rec.state.look;
+    if (name !== rec.state.name || nextLook !== rec.state.look) {
       rec.state.name = name;
+      rec.state.look = nextLook;
       this.broadcastPlayerUpdate(rec);
     }
     return null;

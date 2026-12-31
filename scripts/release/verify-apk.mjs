@@ -58,6 +58,11 @@ export function verifyApk(file, expected) {
   const found = problems(apk, parseSigner(signed.stdout), expected);
   // Phones with 16 KB memory pages load libraries straight from the APK only when they are aligned.
   if (spawnSync(buildTool('zipalign'), ['-c', '-P', '16', '4', file]).status !== 0) found.push('not aligned to 16 KB pages');
+  // The licences of the drawing library ask for their text in every copy (ADR-0048). A ZIP file has the names of its files as plain text.
+  const names = readFileSync(file);
+  if (!names.includes('assets/third-party-notices.txt')) found.push('the notices for software by others are missing');
+  if (!names.includes('assets/sounds/hit.wav')) found.push('the sounds are missing');
+  if (!names.includes('assets/fonts/LightOpsIcons.ttf')) found.push('the fonts are missing');
   if (found.length > 0) throw new Error(`This APK must not be published: ${found.join('; ')}`);
   return apk;
 }

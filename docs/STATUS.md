@@ -1,6 +1,6 @@
 # Project status
 
-_Last updated: 2026-12-29. Update this file at every milestone (see `CLAUDE.md` → Rules)._
+_Last updated: 2026-12-30. Update this file at every milestone (see `CLAUDE.md` → Rules)._
 
 ## Where we are
 The game is called **Light Ops** since 2026-12-29 (before: NeonTag AR; #100, ADR-0045).
@@ -27,8 +27,7 @@ production build OK, E2E 4/4 (35.8 s).
 ## Next steps (in order)
 The tasks themselves are GitHub issues #2–#44 (ADR-0016); this is only the outline.
 1. Done 2026-12-19: pull request #1 merged into `main` (#2); unblocked issues moved to `ready`.
-2. Phase 1 hardening left over from the review: TRUST_PROXY #3, per-IP limits #5, kick ban across reloads
-   #6.
+2. Phase 1 hardening left over from the review: kick ban across reloads #6 (#3, #5 and #22 are built, ADR-0046).
 3. Deployment: Render free plan (ADR-0026, `render.yaml`); the owner connects the repository once (#18, #20 —
    Render runbook in `docs/deployment.md`). Then CI (#17). `deploy/oci/` stays as a tested Oracle alternative.
 4. Phase 2: accounts, friends and direct invites — `docs/design/accounts-friends-invites.md`, ADR-0013
@@ -57,12 +56,35 @@ handoff's docs.
   HUD, outfit scan, every canvas effect, the app icons and theme colour; Inter / Inter Tight are bundled and
   precached. Branch `claude/issue-57-ui-refresh`; E2E screenshots in `docs/screenshots/` are regenerated.
   The owner saw it on a phone and likes it; measurements on real phones stay with #8 / #20.
+- **#79 match in the native app: built (2026-12-29), waits for GitHub's builds and real phones.** All on `claude/issue-79-match`, together with the server limits (#5) and TestFlight (#89). The app plays
+  practice and full matches in the same rooms as the web app, also in a public place.
+  - Drawing library react-native-skia (ADR-0048). **Go or no-go:** the *Android* and *iOS* jobs of the pull request. The APK grew from 88.7 to 113.1 MB, plus 0.7 MB of sounds. On phones: AR check →
+    *Drawing test*, note the numbers.
+  - The match runs in `MatchEngine`, without a browser; `GameController` is the browser shell (ADR-0049). HUD, one view for all fingers (ADR-0051), online match and sounds (ADR-0052).
+  - Look (2026-12-30, after the owner's test): all screens and the HUD follow the web app (ADR-0054), checked with `npm run preview:shots`.
+  - Motion sensor (`NeonTagMotion`; iPhone without compass). The app asks before it shares movement (ADR-0050). Nothing is sent without a yes.
+  - Tested: a match of the app's own code against a second phone through the real server in a public place, with pretended camera, sensors and drawing.
+  - Edge gestures of the system do not start under the thumbs while playing (`NeonTagEdges`, ADR-0053).
+  - The owner found the look not good enough (2026-12-30). Done: the web app's fonts, icons, buttons and cards, and `npm run preview:shots`, which makes pictures of every screen (ADR-0054). Guns,
+    muzzle flash, impacts, particles, shields, drones, crystal and shake: the web's `FxEngine` runs in the app on Skia (ADR-0055); its calls were counted in the web build, its speed on a phone is open.
+  - Lobby stage: built (ADR-0057), with every host setting, characters, QR code, sheets and the last results. All looked at as pictures from the preview; the stage, teams, settings, player and character sheets also on a slow Android emulator.
+  - Review of all pictures (2026-12-30, ADR-0058): the HUD waits for the gun, bolts can be seen, names are not behind the clock (web too), the lobby opens with its picture, less memory.
+  - **Shooting on Android was seen on the emulator only with help** (2026-12-30): gun, drones, hits and a drone breaking apart as built; muzzle flash and bolts with the clock of the effects slowed by a test patch; a whole
+    match with a fixed body pose instead of person detection. Details: `docs/design/native-app.md` → what was checked. Speed, person detection, sound and vibration are open: ask the owner for a screen recording of the first match.
+  - **Not proven:** this version has not run on a phone (an earlier test build has, on the owner's Android phone). **Owner:** go through the short list in `docs/phone-test.md` with two phones, write the answers into #80.
 - **#100 new name Light Ops: built (2026-12-29), waits for the owner's approval.** Every text players see, the app ID `com.lightops.app` on both
   platforms, and `lightops-<version>.apk`. Internal names stay (ADR-0045). For Android it is a new app: the next release tells people with v1.0.1 to
   install Light Ops, then remove the old app. Installed web apps go on at the same address with their data. To check on phones: v1.0.1 and Light Ops
   side by side; whether the name under the icon of an installed web app changes. The invite links and the server address still say neontag.
+- **#3, #5, #22 server limits and restart notice: built (2026-12-29), ADR-0046.** The server knows the player's address behind Render or Caddy, limits connections, new
+  rooms and wrong codes per address (generously, for mobile operators), and players read that the server is updating instead of "you were away too long".
+  **After the deploy:** `npm run check:client-address -- https://neontag-ar.onrender.com` has to say "Good" (`docs/deployment.md` → "Client addresses behind a proxy").
+- **#89 iPhone app to TestFlight: built (2026-12-29), waits for the owner's key.** Workflow *TestFlight*, started by hand; steps for the owner in
+  `docs/testflight.md`; ADR-0047. Pages `/privacy/` and `/support/`. The app can play full matches (#79). Try one on an iPhone (#80) before inviting external testers.
+  **Not proven:** signing and upload have never run. The Release archive for iPhones is built for the first time by the pull request.
+  Still open in #89: Play internal testing, screenshots, app size, update notice in store builds.
 - **#91 who is a player: built for a beta (2026-12-24), ADR-0044.** The owner decided not to wait for Test A. New room setting *Place*: in a public place (default) a name needs the
-  movement of that player's phone or a tap on "Anna?"; "Only players here" is the old behaviour. Web app and server; players of the native app are confirmed by tap, and rooms it hosts are always public.
+  movement of that player's phone or a tap on "Anna?"; "Only players here" is the old behaviour. Web app, native app and server.
   **Nothing is proven on real phones**: the limits come from simulations, a two-phone try of the test page looked good by eye only. What beta players should know and report:
   README → "Beta: playing in a public place". To switch the default back: ADR-0044 → "Switching back".
   **Owner:** collect the reports. Open: may a name confirmed by tap survive a close crossing when the two wear clearly different outfits?
@@ -70,14 +92,17 @@ handoff's docs.
 - **#75 APK in GitHub releases: merged (2026-12-23, pull request #92); v1.0.1 was published on 2026-12-24 (#93).** Every feature on `main` publishes a signed
   APK (ADR-0042, `docs/release.md`). Not tried yet: updating the app on a phone from one release to the next.
 - **#67 base of the native Android and iOS app: merged (2026-12-23, pull request #78).** React Native app in `mobile/` (ADR-0040, ADR-0041,
-  `docs/design/native-app.md`, setup in `mobile/README.md`). It creates and joins rooms and has lobby, outfit scan, AR check and settings; it cannot
-  play a match yet. Android builds and was seen running on a slow emulator; pose detection has not run on any phone. The
+  `docs/design/native-app.md`, setup in `mobile/README.md`). It creates and joins rooms and has lobby, outfit scan, AR check and settings; the match
+  came with #79. Android builds and was seen running on a slow emulator; pose detection has not run on any phone. The
   *Mobile* workflow is green on GitHub, including the first Xcode build (simulator). The rest of the native work is issues #79 to #90 (#79 match
   screen, #90 `Podfile.lock`).
 - **#4 rejoin after a relaunch: merged (2026-12-23).** An installed app that was closed or killed takes its slot
   back within 60 s; a second window leaves a playing one alone (ADR-0039). Branch `claude/issue-4-resume-session`. To check on
   phones: swipe the installed app away during a match and open it again (Android and iPhone).
-- **New owner requests (2026-12-23):** #73 logo, #74 lobby redesign (both need the owner's pick of a direction first), #76 update notice in
+- **#74 lobby as a stage: built in the web app (2026-12-30, ADR-0056), branch `claude/issue-74-lobby-stage`.** All players stand together as characters, you in front; grey until scanned,
+  thumbs up when ready; everything on one screen, also with 8 players at 568×320. New optional number `look` in the protocol: deploy order does not matter. The native app has the same
+  stage (ADR-0057). Not proven: real phones (text over the arena in sunlight, loading on a slow network, screen readers).
+- **New owner requests (2026-12-23):** #73 logo (needs the owner's pick of a direction first), #76 update notice in
   the native app (P1; the version contract is in `docs/release.md`).
 - **#68 polish of the game assets: merged (2026-12-23).** Rail Lance stock, Nova Cannon turbine, muzzle
   bursts, reloads, reward notices, bonus tag, shield frame and drone outline (ADR-0037, note of 2026-12-23). Branch
@@ -91,12 +116,18 @@ handoff's docs.
   - #58 decided and closed (2026-12-22): React Native (ADR-0040);
   - #59 native iOS / Android apps: the base (#67) is merged, the rest are issues #79 to #90.
 - **Waiting for the owner:**
+  - TestFlight (#89): key at Apple, four secrets on GitHub, start the workflow (`docs/testflight.md`, about 20 minutes once);
+  - MediaPipe sends usage statistics to Google on every platform (ADR-0047). The privacy page says so. Google asks app makers to get consent where the law
+    needs it: decide whether to ask players, best with legal advice, before external testers or a store release;
+  - browsers without a permission question for the motion sensors send movement in a public place without asking (ADR-0047; the privacy page says so): decide
+    whether the web app should ask itself or get a switch;
+  - a contact that is not a public GitHub issue, for privacy questions and as the feedback address in App Store Connect;
   - approval of the new name's change (#100), and whether to have the name checked (D9);
   - Test A with real phones (#94, `docs/motion-test.md`), then the decision on #91;
   - #56's 13 balance questions (defaults are implemented);
   - real-phone checks #8 and #20: iPhone black borders (ADR-0030), drone field of view (ADR-0031), rotate prompt
     and Android lock (ADR-0033), install sheet and update prompt.
-- **Other ready backlog** (`ready` label): #3 TRUST_PROXY, #5 per-IP limits, #17 CI,
+- **Other ready backlog** (`ready` label): #17 CI,
   and the rest.
 - **Process used in this project:** every task is an issue → branch → pull request with `Closes #n` → the owner
   merges (ADR-0016). Larger tasks ran as multi-agent workflows: implement → independent reviewers → repair →
@@ -110,14 +141,14 @@ handoff's docs.
     large ones at once. Watch this at 5-10 m;
   - with made-up recordings of perfectly following hands the first row, which counts front and side views, reaches only 33 to 55 % (the noise is guessed): a STOP there alone is not the end;
   - a restart of the server ends a running test; the recording on the filming phone goes on.
-- Native app (#67, ADR-0040, ADR-0041), not yet tried on a real phone:
+- Native app (#67, ADR-0040, ADR-0041): the owner tried an earlier build on one Android phone (2026-12-30) and found the look not good enough; the version with guns and the lobby stage has not run on a phone:
   - camera, detection speed, GPU use and the fit of picture and skeleton are unproven; iOS compiles in CI but has run on no iPhone;
   - on a very slow emulator a white screen and a Home screen that ignored taps were seen and not explained (`docs/design/native-app.md`);
-  - no match HUD: a native player in a match is a target that cannot shoot; the outfit scan is landscape only; invite links open the web app;
+  - no heartbeat sound at low health; the outfit scan is landscape only; invite links open the web app;
   - needs Android 9 or iOS 15.1. React Native's Android libraries come from `repo.reactnative.dev`, which cloud sessions block by default.
 - Game assets (#66, ADR-0037), not yet seen on a real phone: check frame rate in a busy fight (drawing costs up to about
   1.6 times as much as before with everything on screen, measured on a software canvas) and memory on older iPhones.
-  On 568×320 the rifle, rail and Nova sit partly behind the RELOAD button. When sprites fail to load, no gun is drawn.
+  On 568×320 the rifle, rail and Nova sit partly behind the RELOAD button. When sprites fail to load, a plain barrel stands in (ADR-0058).
 - Graphite UI (#57, ADR-0035): mockup details that need new data are not built (distance to the target and the
   shield amount by the crosshair / nameplate, the team-place line in the vitals panel, the colour name on the scan result). HUD panels have no backdrop blur over the camera (cost). The
   HUD now stacks SCOPE and RELOAD beside FIRE and puts SWITCH next to the weapon panel; the outfit-scan panel on
@@ -131,7 +162,7 @@ handoff's docs.
   - The engineering defaults for 11 open owner questions are listed on #56. Not yet played on real phones.
 - Landscape-only (#52, ADR-0033): Android locks (manifest; fullscreen + lock in a tab); iPhone shows a
   turn-sideways prompt (no lock API), with a hint to turn off Portrait Orientation Lock. Not yet verified on real
-  devices. Match length is now picked up front in the lobby (#53); it is no longer in the Edit panel.
+  devices. Match length is picked up front in the lobby (#53), on small phones in the settings sheet.
 - New on 2026-12-19 (#45–#47, #49, #50; ADRs 0027–0031), not yet verified on a real phone:
   - iPhone "Add to Home Screen" sheet (ADR-0029). Browser detection reads the user agent, so a new in-app
     browser can be misclassified. The steps follow current Safari, which hides Share behind "•••".
@@ -162,10 +193,8 @@ handoff's docs.
 - The damage vignette is tinted with the attacker's colour (deliberate, strong for big hits).
 - Kill-feed rows can briefly cover a nameplate when a head is at the very top of the frame.
 - On localhost the lobby QR / invite link points to localhost; use the server's Network URL on a LAN.
-- No real client IP behind hosting proxies yet, and the failed-join limiter is per connection (reconnecting
-  resets it) — hardening planned in `docs/deployment.md`. Until then (ADR-0017) an attacker holding many idle
-  sockets can still fill MAX_ROOMS at the global create rate (10 rooms/s), and a kicked player can rejoin
-  after a reload.
+- Limits per address (ADR-0046) are not proven on the live server until the check above ran there. An attacker with many addresses can still fill MAX_ROOMS, somebody
+  who floods from an operator's shared address blocks new rooms and joins for its other customers, and a kicked player can rejoin after a reload (#6).
 - Fixed in the review + fix pass (2026-12-18): room-creation flood (lonely-room TTL, global create bucket,
   ADR-0017); snapshot amplification (ADR-0018); rifle shots dropped under jitter (token bucket, ADR-0019);
   Leave during a failed resume leaving Home stuck; reconnect backoff not reset after pong timeouts; kick ban

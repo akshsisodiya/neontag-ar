@@ -4,17 +4,20 @@
 import {
   friendlyError,
   isValidRoomCode,
+  MOTION_WHY,
   leftMessage,
   loadSavedSignature,
   normalizeRoomCode,
   phaseNavigation,
   sanitizeName,
   saveSignature,
+  SERVER_RESTART_TEXT,
+  wantsOtherLook,
   type ClientMessage,
   type ErrorCode,
-  type LeftReason,
   type ModelVariant,
   type Phase,
+  type RoomEndReason,
   type Route,
   type SignatureResult,
 } from '../logic';
@@ -24,8 +27,11 @@ export type AppRoute =
   | { name: 'home' }
   | { name: 'settings' }
   | { name: 'archeck' }
+  | { name: 'practice' }
   | { name: 'scan'; returnTo: 'home' | 'lobby' }
   | { name: 'lobby' }
+  /** The last match's results, opened from the lobby. */
+  | { name: 'results' }
   | { name: 'match' };
 
 export type ToastKind = 'info' | 'error' | 'success';
@@ -41,6 +47,8 @@ export interface Dialog {
   okLabel: string;
   cancelLabel: string;
   onOk(): void;
+  /** The cancel button. The back button closes the dialog without an answer. */
+  onCancel?(): void;
 }
 
 /** A create / join that could not be sent for this long (no connection) is given up. The public server sleeps when nobody
@@ -49,6 +57,7 @@ export const REQUEST_TIMEOUT_MS = 75_000;
 /** After this long without a connection the player is told why it can take a while. */
 const SLOW_REQUEST_MS = 5_000;
 const TOAST_MS = 4000;
+const RESTART_TOAST_MS = 8000;
 const NOT_CONNECTED = 'Not connected — try again in a moment';
 
 /** The web app's routes, so its tested phase rules (ui/routing.ts) decide here too. */
@@ -58,6 +67,10 @@ function toWebRoute(r: AppRoute, phase: Phase | null): Route {
       return { name: 'lobby' };
     case 'scan':
       return { name: 'calibrate', returnTo: r.returnTo };
+    case 'results':
+      return { name: 'results' };
+    case 'practice':
+      return { name: 'game', mode: 'practice' };
     case 'match':
       // One screen shows the running match and its result.
       return phase === 'ended' ? { name: 'results' } : { name: 'game', mode: 'online' };
@@ -83,7 +96,7 @@ function errorText(code: ErrorCode): string {
   return code === 'VERSION_MISMATCH' ? 'This version of Light Ops is too old — install the newest one' : friendlyError(code);
 }
 
-function leftText(reason: LeftReason, code: string | null): { text: string; kind: ToastKind } {
+function leftText(reason: RoomEndReason, code: string | null): { text: string; kind: ToastKind } {
   if (reason === 'replaced') return { text: 'You continued this game on another device', kind: 'info' };
   return leftMessage(reason, code);
 }
@@ -98,6 +111,8 @@ export class AppController {
   requestKind: 'create' | 'join' | null = null;
   /** The request has been waiting for a connection for a while: the server may be waking up. */
   requestSlow = false;
+  /** The screen's own answer to the back button (its menu). Set by the screen while it is shown. */
+  onBack: (() => void) | null = null;
 
   private version = 0;
   private readonly listeners = new Set<() => void>();
@@ -121,6 +136,7 @@ export class AppController {
       conn.onStatus(() => this.changed()),
       store.onWelcome(({ resumed }) => this.onWelcome(resumed)),
       store.onLeft((reason) => this.onLeft(reason)),
+      store.onServerRestart(() => this.showToast(SERVER_RESTART_TEXT, 'info', RESTART_TOAST_MS)),
       store.onError((code) => {
         // An expired session is reported by onLeft; NOT_IN_ROOM outside a room is a late echo.
         if (code === 'SESSION_EXPIRED' || (code === 'NOT_IN_ROOM' && !store.room)) return;
@@ -148,7 +164,7 @@ export class AppController {
   // --- navigation ------------------------------------------------------------------------------------------
 
   navigate(route: AppRoute): void {
-    const needsRoom = route.name === 'lobby' || route.name === 'match';
+    const needsRoom = route.name === 'lobby' || route.name === 'results' || route.name === 'match';
     this.route = needsRoom && !this.services.store.room ? { name: 'home' } : route;
     this.dialog = null;
     this.changed();
@@ -160,6 +176,10 @@ export class AppController {
       this.closeDialog();
       return true;
     }
+    if (this.onBack) {
+      this.onBack();
+      return true;
+    }
     switch (this.route.name) {
       case 'home':
         return false;
@@ -169,6 +189,12 @@ export class AppController {
       case 'lobby':
       case 'match':
         this.askLeave();
+        return true;
+      case 'results':
+        this.navigate({ name: 'lobby' });
+        return true;
+      case 'archeck':
+        this.navigate({ name: 'settings' });
         return true;
       default:
         this.navigate({ name: 'home' });
@@ -192,10 +218,30 @@ export class AppController {
     this.changed();
   }
 
+  /** Host only: the server refuses it from anybody else. */
+  askEndMatch(): void {
+    this.dialog = {
+      title: 'End the match for everyone?',
+      text: 'The results show the scores so far.',
+      okLabel: 'End match',
+      cancelLabel: 'Play on',
+      onOk: () => {
+        this.send({ t: 'end' });
+      },
+    };
+    this.changed();
+  }
+
   confirmDialog(): void {
     const d = this.dialog;
     this.closeDialog();
     d?.onOk();
+  }
+
+  cancelDialog(): void {
+    const d = this.dialog;
+    this.closeDialog();
+    d?.onCancel?.();
   }
 
   closeDialog(): void {
@@ -203,14 +249,14 @@ export class AppController {
     this.changed();
   }
 
-  showToast(text: string, kind: ToastKind = 'info'): void {
+  showToast(text: string, kind: ToastKind = 'info', ms = TOAST_MS): void {
     if (this.toastTimer) clearTimeout(this.toastTimer);
     this.toast = { id: ++this.toastId, text, kind };
     this.toastTimer = setTimeout(() => {
       this.toastTimer = null;
       this.toast = null;
       this.changed();
-    }, TOAST_MS);
+    }, ms);
     this.changed();
   }
 
@@ -265,10 +311,64 @@ export class AppController {
     return true;
   }
 
+  /** My character in the lobby; also for the next room. */
+  pickLook(look: number): boolean {
+    const me = this.services.store.me();
+    if (!me || !this.send({ t: 'name', name: me.name, look })) return false;
+    this.services.saveSettings({ look });
+    return true;
+  }
+
   // --- settings --------------------------------------------------------------------------------------------
 
   saveName(name: string): void {
     this.services.saveSettings({ name });
+    this.changed();
+  }
+
+  setMuted(muted: boolean): void {
+    this.services.saveSettings({ muted });
+    this.changed();
+  }
+
+  setHaptics(haptics: boolean): void {
+    this.services.saveSettings({ haptics });
+    this.changed();
+  }
+
+  setLeftHanded(leftHanded: boolean): void {
+    this.services.saveSettings({ leftHanded });
+    this.changed();
+  }
+
+  /** The player's answer: may the others get the movement of this phone during a match in a public place? */
+  setMovement(shared: boolean): void {
+    this.services.motionAnswer.save(shared);
+    this.changed();
+  }
+
+  /**
+   * Public place and never answered: asks first, then goes on with either answer. The phone itself does not ask for these sensors, so
+   * nothing may be sent before this question got a yes (ADR-0050).
+   */
+  afterMovementQuestion(next: () => void): void {
+    const { store, motion } = this.services;
+    if (store.room?.settings.place !== 'public' || motion.permission !== 'unknown') {
+      next();
+      return;
+    }
+    const answer = (shared: boolean) => (): void => {
+      this.setMovement(shared);
+      next();
+    };
+    this.dialog = {
+      title: 'Share your movement?',
+      text: `${MOTION_WHY} Without it the others confirm you with a tap. You can change this at any time in the match menu or in Settings.`,
+      okLabel: 'Allow',
+      cancelLabel: 'Don’t allow',
+      onOk: answer(true),
+      onCancel: answer(false),
+    };
     this.changed();
   }
 
@@ -322,6 +422,8 @@ export class AppController {
     const prev = this.lastPhase;
     const phase = store.room?.phase ?? null;
     this.lastPhase = phase;
+    // Every question of a running match is out of date with its end.
+    if (phase === 'ended' && prev !== phase) this.dialog = null;
     this.follow(phaseNavigation(prev, phase, toWebRoute(this.route, prev), false));
     this.changed();
   }
@@ -336,17 +438,20 @@ export class AppController {
     const saved = loadSavedSignature(storage);
     const me = store.me();
     if (saved && me && !me.signature) conn.send({ t: 'signature', signature: saved.signature, swatch: saved.swatch });
+    // And the character picked earlier on this phone.
+    const { look } = this.services.settings;
+    if (me && wantsOtherLook(me, look)) conn.send({ t: 'name', name: me.name, look });
   }
 
-  private onLeft(reason: LeftReason): void {
+  private onLeft(reason: RoomEndReason): void {
     const msg = leftText(reason, this.lastCode);
-    // Not after being removed: the server refuses to let the player in again.
-    this.joinCode = this.lastCode && reason !== 'kicked' ? this.lastCode : '';
+    // Not after being removed (the server refuses to let the player in again) or after a server restart (the room is gone).
+    this.joinCode = this.lastCode && reason !== 'kicked' && reason !== 'restarted' ? this.lastCode : '';
     this.lastPhase = null;
     // Settings, AR check and a scan started from Home do not need the room.
     const r = this.route;
-    if (r.name === 'lobby' || r.name === 'match' || (r.name === 'scan' && r.returnTo === 'lobby')) this.navigate({ name: 'home' });
-    this.showToast(msg.text, msg.kind);
+    if (r.name === 'lobby' || r.name === 'results' || r.name === 'match' || (r.name === 'scan' && r.returnTo === 'lobby')) this.navigate({ name: 'home' });
+    this.showToast(msg.text, msg.kind, reason === 'restarted' ? RESTART_TOAST_MS : TOAST_MS);
   }
 
   private follow(target: Route | null): void {

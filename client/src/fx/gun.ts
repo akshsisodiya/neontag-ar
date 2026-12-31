@@ -1,7 +1,7 @@
 // First-person weapon view. Each weapon is a stack of pre-rendered layers (gfx.ts, #66: body, slide, energy cell, ...),
 // scaled once for the current screen size and animated with cheap 2D transforms: the whole gun (idle sway, recoil
 // springs, reload dip, switch lower/raise, death drop) and each layer by the tracks in its manifest (slide kick, cell
-// swap). While the sprites of a weapon are loading, or when they failed, no gun is drawn, but everything that hangs on
+// swap). While the sprites of a weapon are loading for longer than a moment, or when they failed, a plain barrel is drawn, and everything that hangs on
 // it (muzzle position, recoil, burst, tracer origin) works from the manifest, which is part of the bundle.
 //
 // The decoded images are given back once a gun is copied into its canvases (about 9 MB for all guns). A change of the
@@ -20,7 +20,7 @@ import type { ColorEntry, ColorTable } from './color';
 import type { Spring } from './easing';
 import { clamp, clamp01, easeInCubic, easeInOutCubic, easeOutCubic, springStep } from './easing';
 import type { GfxKey, GfxLayer, GfxManifest, GfxPose, GfxStore } from './gfx';
-import { bakeGfx, createGfxPose, gfx, sampleTrack, trackEnd } from './gfx';
+import { bakeGfx, createGfxPose, sampleTrack, trackEnd } from './gfx';
 import type { Rng } from './rng';
 import type { SpriteCache } from './sprites';
 import { drawSheet } from './sprites';
@@ -67,6 +67,19 @@ const DEFAULT_POSE = { dipX: 0.06, dipY: 0.34, rot: -0.42 };
 const DEFAULT_MUZZLE = [0.17, 0.35] as const;
 const DEFAULT_GRIP = [0.45, 0.82] as const;
 
+/**
+ * How near the guns come to the vertical centre line, read from their pictures at rest: [from this far below the centre on, distance], as
+ * fractions of the reference size, top first. A new picture of a gun needs new numbers (at the caption's height, 0.15 to 0.4).
+ */
+const REACH: Record<AnyWeaponId, ReadonlyArray<readonly [number, number]>> = {
+  blaster: [[0.29, 0.185], [0.31, 0.147]],
+  rifle: [[0.17, 0.27], [0.27, 0.08]],
+  rail: [[0.21, 0.17], [0.25, 0.016]],
+  nova: [[0.23, 0.19], [0.29, 0.076], [0.33, 0.041]],
+};
+/** Idle sway, and a little air. */
+const REACH_GAP = 5;
+
 interface RecoilProfile {
   /** Peak backwards kick as a fraction of the gun reference size. */
   kick: number;
@@ -99,6 +112,9 @@ const LIT_RADIUS = 0.34;
 /** Pauses before the images of a gun are asked for again, each after the store itself has given up (ms). */
 const RECOVER_MS: readonly number[] = [5000, 15000, 45000];
 
+/** A gun that is still loading after this time: the plain barrel stands in (ms). */
+const STAND_IN_MS = 600;
+
 /** Attempts to get the images of a gun that failed. */
 interface Recovery {
   tries: number;
@@ -113,7 +129,10 @@ interface Recovery {
  */
 export function gunReferenceSize(w: number, h: number): number {
   const landscape = clamp01(w / Math.max(1, h) - 1); // 0 for portrait / square screens, 1 from 2:1 on
-  return clamp((0.64 - 0.14 * landscape) * Math.min(w, h), 170, 420);
+  const side = Math.min(w, h);
+  // The lowest phones: the buttons beside the gun do not shrink with the screen.
+  const low = 1 - 0.13 * landscape * clamp01((360 - side) / 40);
+  return clamp((0.64 - 0.14 * landscape) * side * low, 150, 420);
 }
 
 /** Reload pose 0..1 (0 = ready, 1 = fully lowered) for reload progress p. */
@@ -169,6 +188,8 @@ export class GunView {
   /** Start and current opacity of the fade-in (see FADE_IN_MS). */
   private fadeT0 = -Infinity;
   private fade = 1;
+  /** Since when the shown gun has nothing to draw (NaN: it has). */
+  private emptySince = NaN;
   private lastFireT = -Infinity;
   private reloadT0 = -Infinity;
   private reloadMs = 0;
@@ -205,7 +226,7 @@ export class GunView {
     private readonly colors: ColorTable,
     private readonly spritesCache: SpriteCache,
     private readonly rng: Rng,
-    private readonly store: GfxStore = gfx,
+    private readonly store: GfxStore,
   ) {
     this.accents = {
       blaster: colors.get(WEAPONS.blaster.accent),
@@ -244,7 +265,7 @@ export class GunView {
 
   /**
    * Looks after guns whose images could not be loaded: keeps what there is in good shape, frees the images that did
-   * arrive and asks for all of them again, a limited number of times. A gun without copies stays invisible until then.
+   * arrive and asks for all of them again, a limited number of times. A gun without copies has a stand-in until then.
    */
   private recover(now: number): void {
     if (!this.incomplete) return;
@@ -607,6 +628,14 @@ export class GunView {
     ctx.globalAlpha = 1;
   }
 
+  /** Free px beside the centre line, above `below` px under the centre: there the gun at rest covers nothing. */
+  room(below: number): number {
+    let free = Infinity;
+    if (!this.visible) return free;
+    for (const [top, left] of REACH[this.shown]) if (below + REACH_GAP > top * this.ref) free = left * this.ref - REACH_GAP;
+    return free;
+  }
+
   get isVisible(): boolean {
     return this.visible;
   }
@@ -632,10 +661,38 @@ export class GunView {
     ctx.translate(this.px, this.py);
     ctx.rotate(this.rot);
     ctx.translate(-sprite.gripX, -sprite.gripY);
+    if (sprite.layers.length > 0) this.emptySince = NaN;
+    else {
+      if (Number.isNaN(this.emptySince)) this.emptySince = now;
+      if (this.store.missed(this.shown) || now - this.emptySince > STAND_IN_MS) this.drawStandIn(ctx, sprite);
+    }
     for (let i = 0; i < sprite.layers.length; i++) this.drawLayer(ctx, sprite.layers[i], now);
     ctx.restore();
 
     if (!burst) this.drawFallbackBurst(ctx, now, muzzleOut);
+  }
+
+  /** A plain barrel for a gun whose pictures cannot be loaded, or not soon: shots must not come out of nothing. */
+  private drawStandIn(ctx: CanvasRenderingContext2D, { gripX, gripY, muzzleX, muzzleY }: GunSprite): void {
+    const G = this.ref;
+    const len = Math.hypot(gripX - muzzleX, gripY - muzzleY) || 1;
+    const ux = (gripX - muzzleX) / len;
+    const uy = (gripY - muzzleY) / len;
+    const endX = gripX + ux * 0.6 * G;
+    const endY = gripY + uy * 0.6 * G;
+    const edge = (x: number, y: number, r: number): void => ctx.lineTo(x - uy * r, y + ux * r);
+    ctx.beginPath();
+    ctx.moveTo(muzzleX - uy * 0.035 * G, muzzleY + ux * 0.035 * G);
+    edge(endX, endY, 0.2 * G);
+    edge(endX, endY, -0.2 * G);
+    edge(muzzleX, muzzleY, -0.035 * G);
+    ctx.closePath();
+    ctx.fillStyle = '#23292D';
+    ctx.fill();
+    ctx.strokeStyle = this.accents[this.shown].css;
+    ctx.lineWidth = 1.5;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
   }
 
   /** Rendered muzzle burst along the shot: strike, full, breaking up. False when it is not loaded. */

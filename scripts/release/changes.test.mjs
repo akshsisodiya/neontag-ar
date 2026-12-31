@@ -13,7 +13,7 @@ describe('isAppChange', () => {
   ])('%s reaches players', (path) => expect(isAppChange(path)).toBe(true));
 
   it.each([
-    'docs/STATUS.md', 'README.md', 'SPEC.md', 'mobile/README.md', 'mobile/__tests__/App.test.tsx', 'mobile/ios/NeonTag/SceneDelegate.swift',
+    'docs/STATUS.md', 'README.md', 'SPEC.md', 'mobile/README.md', 'mobile/__tests__/App.test.tsx', 'mobile/preview/scenes.ts', 'mobile/scripts/fonts/fonts.py', 'mobile/ios/NeonTag/SceneDelegate.swift',
     'mobile/modules/neontag-native/ios/CameraSession.swift', 'mobile/modules/neontag-native/android/src/test/java/A.kt', 'mobile/modules/neontag-native/NeonTagNative.podspec',
     'mobile/Gemfile.lock', 'shared/rules.test.ts', 'server/test/client.ts', 'client/dev/fx.html', 'e2e/pwa.spec.ts', 'scripts/release/plan.mjs',
     '.github/workflows/release.yml', 'assets/blender/render.py', 'deploy/oci/deploy.sh', 'render.yaml',

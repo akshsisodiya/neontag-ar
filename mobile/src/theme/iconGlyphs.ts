@@ -1,0 +1,50 @@
+// Made by scripts/fonts/make-fonts.mjs from client/src/ui/icons.ts: do not edit. The letters of the font LightOpsIcons.
+
+/** Of client/src/ui/icons.ts when the font was made (checked in __tests__/fonts.test.ts). */
+export const ICON_SOURCE = '1d7b351caa1d6599';
+
+export const GLYPHS = {
+  check: '\ue000',
+  close: '\ue001',
+  copy: '\ue002',
+  share: '\ue003',
+  link: '\ue004',
+  play: '\ue005',
+  plus: '\ue006',
+  crosshair: '\ue007',
+  shirt: '\ue008',
+  users: '\ue009',
+  exit: '\ue00a',
+  download: '\ue00b',
+  info: '\ue00c',
+  trophy: '\ue00d',
+  kick: '\ue00e',
+  swap: '\ue00f',
+  settings: '\ue010',
+  sound: '\ue011',
+  vibrate: '\ue012',
+  hand: '\ue013',
+  skeleton: '\ue014',
+  chip: '\ue015',
+  addbox: '\ue016',
+  more: '\ue017',
+  phone: '\ue018',
+  timer: '\ue019',
+  arrow: '\ue01a',
+  chevron: '\ue01b',
+  offline: '\ue01c',
+  hudReload: '\ue01d',
+  hudSwap: '\ue01e',
+  hudScope: '\ue01f',
+  hudMenu: '\ue020',
+  hudClose: '\ue021',
+  hudFire: '\ue022',
+  hudArrow: '\ue023',
+  back: '\ue024',
+  forward: '\ue025',
+  pen: '\ue026',
+  logoRing: '\ue027',
+  logoMark: '\ue028',
+} as const;
+
+export type IconName = keyof typeof GLYPHS;

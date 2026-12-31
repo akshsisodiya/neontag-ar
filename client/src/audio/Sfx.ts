@@ -5,6 +5,8 @@
 // The AudioContext is created lazily in unlock() (iOS only allows starting audio from a user
 // gesture). play() is a silent no-op before unlock, while muted, or where WebAudio does not exist
 // (e.g. node / old browsers) — it never throws.
+//
+// The native app plays files made from these recipes: after a change run `npm run sounds` and commit them (ADR-0052).
 
 import type { SfxEngineApi, SfxName } from '../types';
 
@@ -17,38 +19,7 @@ export interface SfxOptions {
   volume?: number;
 }
 
-export const SFX_NAMES: readonly SfxName[] = [
-  'shot_blaster',
-  'shot_rifle',
-  'shot_rail',
-  'remote_shot',
-  'hit',
-  'headshot',
-  'kill',
-  'blocked',
-  'hurt',
-  'death',
-  'respawn',
-  'reload',
-  'empty',
-  'switch',
-  'countdown',
-  'go',
-  'victory',
-  'defeat',
-  'ui_tap',
-  'ui_join',
-  'scan_done',
-  'shot_nova',
-  'bonus_spawn',
-  'bonus_claim',
-  'bonus_fizzle',
-  'shield_up',
-  'shield_hit',
-  'shield_break',
-  'heal',
-  'reward_end',
-];
+export { SFX_NAMES } from './names';
 
 type WebkitWindow = Window & { webkitAudioContext?: typeof AudioContext };
 

@@ -1,0 +1,154 @@
+// What the lobby says (ADR-0056): the words of its bars and sheets, and the players as the stage needs them. No DOM: the native app uses
+// the same module.
+
+import { MAX_PLAYERS, TEAM_NAMES, type GameSettings } from '../../../../shared/constants';
+import type { PlayerState, RoomSnapshot } from '../../../../shared/protocol';
+import { isLegacyClient } from '../../game/targeting';
+import { confirmedByTapOnly, durationLabel, modeLabel, outfitScanMatters, placeLabel, startBlockReason } from '../format';
+import { lookOf } from './looks';
+import type { StagePlayer } from './squad';
+
+/** Removing a player takes a second tap within this time. */
+export const KICK_SURE_MS = 4000;
+
+/** The room's players for layoutStage(). `hostSettled`: see confirmedByTapOnly(). */
+export function stagePlayers(room: RoomSnapshot, meId: string | null, hostSettled = true): StagePlayer[] {
+  const teams = room.settings.mode === 'teams';
+  return room.players.map((p, i) => ({
+    id: p.id,
+    name: p.name,
+    me: p.id === meId,
+    host: p.id === room.hostId,
+    team: teams ? (p.team ?? 0) : null,
+    look: lookOf(p, i),
+    scanned: p.signature !== null,
+    swatch: p.swatch,
+    ready: p.ready,
+    offline: !p.connected,
+    tap: confirmedByTapOnly(p, room, hostSettled),
+    old: room.settings.bonuses && isLegacyClient(p),
+  }));
+}
+
+/** One player in words, for screen readers: everything the picture and its label show. */
+export function describePlayer(p: StagePlayer): string {
+  const parts = [p.name];
+  if (p.me) parts.push('you');
+  if (p.host) parts.push('host');
+  if (p.team !== null) parts.push(`${TEAM_NAMES[p.team]} team`);
+  if (p.offline) parts.push('offline');
+  else if (!p.host) parts.push(p.ready ? 'ready' : 'not ready');
+  if (!p.scanned) parts.push('scan needed');
+  if (p.tap && !p.me) parts.push('confirm by tap');
+  if (p.old) parts.push('update app');
+  return parts.join(', ');
+}
+
+/** What the sheet of a player explains. */
+export function playerFacts(p: StagePlayer): { title: string; text: string }[] {
+  const facts: { title: string; text: string }[] = [];
+  if (p.offline) facts.push({ title: 'Offline.', text: 'This phone has lost its connection to the room.' });
+  if (!p.scanned) facts.push({ title: 'Scan needed.', text: `Without it the game can only guess who ${p.name} is.` });
+  if (p.tap) facts.push({ title: 'Confirm by tap.', text: `This phone shares no movement. When the game asks “${p.name}?”, press FIRE to say yes.` });
+  if (p.old) facts.push({ title: 'Update app.', text: 'This older app version gets no bonus targets.' });
+  if (facts.length === 0) facts.push({ title: 'All set.', text: 'The outfit is scanned.' });
+  return facts;
+}
+
+/** "4 of 7 ready": the host has no Ready button and does not count. */
+export function readyLine(room: Pick<RoomSnapshot, 'players' | 'hostId'>): string {
+  const guests = room.players.filter((p) => p.id !== room.hostId);
+  return `${guests.filter((p) => p.ready).length} of ${guests.length} ready`;
+}
+
+/** "2 need a scan", or null when nobody does or it does not matter yet. */
+export function scanLine(players: readonly PlayerState[]): string | null {
+  const missing = players.filter((p) => !p.signature).length;
+  if (missing === 0 || !outfitScanMatters(players.length)) return null;
+  return `${missing} need${missing === 1 ? 's' : ''} a scan`;
+}
+
+export interface MainButton {
+  /** start: the host's; ready: "I'm ready"; cancel: ready, a tap takes it back. */
+  action: 'start' | 'ready' | 'cancel';
+  icon: 'play' | 'check';
+  label: string;
+  sub: string;
+  disabled: boolean;
+  /** Filled = the next step. Before the own scan that is the scan. */
+  filled: boolean;
+}
+
+/** The one main button of the bottom bar. `locked`: a Start tap is on its way. */
+export function mainButton(room: RoomSnapshot, me: PlayerState | null, o: { online: boolean; locked: boolean; small: boolean }): MainButton {
+  const host = me !== null && room.hostId === me.id;
+  const scanned = me?.signature != null;
+  const ready = readyLine(room);
+  // The team switch takes its room from this button.
+  const short = ready.replace(' ready', '');
+  if (host) {
+    const block = startBlockReason(room);
+    const scan = scanLine(room.players);
+    return {
+      action: 'start',
+      icon: 'play',
+      label: 'Start match',
+      sub: !o.online ? 'Reconnecting…' : (block ?? (scan ? `${room.settings.mode === 'teams' ? short : ready} · ${scan}` : ready)),
+      disabled: !o.online || block !== null || o.locked,
+      filled: scanned,
+    };
+  }
+  if (me?.ready) {
+    return { action: 'cancel', icon: 'check', label: 'You are ready', sub: !o.online ? 'Reconnecting…' : o.small ? `${short} · tap to cancel` : `${ready} · tap to cancel`, disabled: !o.online, filled: false };
+  }
+  return { action: 'ready', icon: 'check', label: 'I’m ready', sub: !o.online ? 'Reconnecting…' : ready, disabled: !o.online || !me, filled: scanned };
+}
+
+/** The outfit button. */
+export function scanButton(scanned: boolean, small: boolean): { label: string; sub: string } {
+  if (scanned) return { label: 'Rescan outfit', sub: 'Scanned' };
+  return small ? { label: 'Scan outfit', sub: 'Not scanned' } : { label: 'Scan your outfit', sub: 'So the game knows you' };
+}
+
+/** Movement of this phone: allowed; not asked yet; refused; allowed, but no readings (`silent`). */
+export type MotionStatus = 'allowed' | 'ask' | 'refused' | 'silent';
+
+export function motionButton(status: MotionStatus, small: boolean): { label: string; sub: string } {
+  switch (status) {
+    case 'allowed':
+      return { label: 'Motion', sub: 'Allowed' };
+    case 'ask':
+      return { label: 'Motion', sub: small ? 'Not asked' : 'Not asked yet' };
+    case 'refused':
+      return { label: 'Motion off', sub: small ? 'By tap' : 'Confirmed by tap' };
+    case 'silent':
+      return { label: 'Motion', sub: small ? 'No signal' : 'Nothing seen yet' };
+  }
+}
+
+/** Second line of the settings button. The match length only where it has no picker beside it. */
+export function settingsLine(s: GameSettings, withLength: boolean): string[] {
+  return [...(withLength ? [durationLabel(s.durationSec)] : []), modeLabel(s.mode), placeLabel(s.place)];
+}
+
+/** The rules as a guest reads them. */
+export function settingsFacts(s: GameSettings): { label: string; value: string }[] {
+  return [
+    { label: 'Match length', value: durationLabel(s.durationSec) },
+    { label: 'Mode', value: modeLabel(s.mode) },
+    { label: 'Place', value: placeLabel(s.place) },
+    { label: 'Kill limit', value: s.killLimit === 0 ? 'None' : String(s.killLimit) },
+    { label: 'Health', value: String(s.maxHealth) },
+    { label: 'Respawn', value: `${s.respawnSec} s` },
+    { label: 'Bonus targets', value: s.bonuses ? 'On' : 'Off' },
+  ];
+}
+
+export function playerCount(n: number): string {
+  return `${n}/${MAX_PLAYERS}`;
+}
+
+/** The question before the phone's own one, at the first Ready or Start (ADR-0044, ADR-0056). */
+export function motionQuestion(action: 'start' | 'ready'): { title: string; no: string; yes: string } {
+  return action === 'start' ? { title: 'Allow motion access?', no: 'Not now, start without', yes: 'Allow and start' } : { title: 'Allow motion access?', no: 'Not now, ready without', yes: 'Allow and get ready' };
+}

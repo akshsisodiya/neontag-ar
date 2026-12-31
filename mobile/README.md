@@ -6,7 +6,8 @@ The native app: React Native 0.89.1, Hermes, new architecture, TypeScript strict
 - How it is built and why: [`docs/design/native-app.md`](../docs/design/native-app.md),
   [ADR-0040](../docs/decisions/0040-react-native-for-the-native-apps.md),
   [ADR-0041](../docs/decisions/0041-own-vision-module-and-logic-reuse.md).
-- What it can do today: name, create or join a room, lobby, outfit scan, AR check, settings. It cannot play a match yet.
+- What it can do today: name, create or join a room, the lobby stage with characters, outfit scan, AR check, settings, practice against drones, and full matches together
+  with web players. No match has been played on a real phone yet: the list for that is `docs/phone-test.md`.
 
 The app ID is `com.lightops.app`. The Xcode project, modules and Kotlin packages are still called `NeonTag` / `com.neontag.*`
 ([ADR-0045](../docs/decisions/0045-light-ops-name.md)). A development build made before the rename (`com.neontag.ar`) stays on the phone as a
@@ -33,6 +34,22 @@ npm ci
 npm run typecheck
 npm test            # one test starts the real game server, so it needs the packages of the root too
 ```
+
+**Sounds.** `modules/neontag-native/media/sounds/*.wav` are made from the web app's recipes (`client/src/audio/Sfx.ts`). After a change of a recipe run
+`npm run sounds` in the repository root (needs Playwright's Chromium), listen to the files and commit them.
+
+## Look at the screens without a phone
+```bash
+npm run preview:shots                        # all scenes at 844x390, 780x360 and 568x320, about 5 minutes
+npm run preview:shots -- --only fire,home    # scenes whose names start like this
+```
+It renders the app's real screens in Chromium (React Native Web, real Skia as WebAssembly, the real game server in the page, a still photo as the camera) and writes the pictures to `build/preview/`:
+`sheet-web.png` has the web app beside them, `sheet-fire-*.png` the moments after a shot. A new scene is one entry in `preview/scenes.ts`; what the pretended phone can do is in `preview/phone.tsx`. Time stands
+still between the steps, so the same code gives the same pictures. **Look at them after every change of a screen.** They do not show how a phone lays out text, native views or speed. Names in
+other scripts use fonts of the computer in the scenes with `scripts` (elsewhere little boxes); a phone has its own.
+
+Fonts and icons: `npm run fonts` makes them from the web app's (`scripts/fonts/make-fonts.mjs` says what it needs). Use `font` of `src/theme/tokens.ts` without `fontWeight`, and `<Icon name="…">` of
+`src/ui/Icon.tsx`.
 
 ## Run on an Android phone
 
@@ -96,12 +113,23 @@ Version: local builds are version code 1, `1.0.0-dev`. The release workflow pass
 the first two numbers have to be `NEONTAG_VERSION_LINE` in `android/gradle.properties`. A phone that has the released app refuses a build with
 another key or a lower version code: uninstall the app first.
 
+### iPhone
+
+TestFlight builds are made on GitHub, by hand: [`docs/testflight.md`](../docs/testflight.md). The same archive on a Mac, unsigned, after `pod install`, in `ios/`:
+
+```bash
+xcodebuild archive -workspace NeonTag.xcworkspace -scheme NeonTag -configuration Release -destination 'generic/platform=iOS' \
+  -archivePath /tmp/LightOps.xcarchive MARKETING_VERSION=1.0 CURRENT_PROJECT_VERSION=1 CODE_SIGNING_ALLOWED=NO -quiet
+VERSION=1.0 BUILD=1 node ../../scripts/testflight/verify.mjs archive /tmp/LightOps.xcarchive
+```
+
 ## When something fails
 
 - **`Could not resolve com.facebook.react:react-android`, `repo.reactnative.dev` refused:** the network blocks React Native's
   repository of prebuilt libraries. Allow the host. If that is not possible, build React Native from the source in the npm package:
   <https://reactnative.dev/contributing/how-to-build-from-source>. That takes much longer.
 - **`Received status code 429` from Maven Central:** too many requests. Wait a minute and run the command again; finished downloads are kept.
+- **`No space left on device`:** `node_modules` needs about 1 GB, most of it the prebuilt drawing library for all platforms; `pod install` copies 0.5 GB of it again.
 - **`Pose model missing`:** run `npm ci` or `npm run assets` in the repository root.
 - **`Android Gradle plugin` or toolchain errors about Java 17:** install JDK 17 beside JDK 21.
 - **`pod install` stops with `NeonTagNative depends upon React-FabricImage, which does not define modules`:** CocoaPods is building React

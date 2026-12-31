@@ -1,6 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Hits and shots can be felt; no question for the player. Switched off in the game's menu. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <uses-feature android:name="android.hardware.camera.any" android:required="true" />
     <application>
         <!-- The phone maker's OpenCL library, which MediaPipe's GPU path prefers over OpenGL. Android 12 and newer hide it

@@ -1,0 +1,12 @@
+{
+  // A development tool in a browser: with the "DOM" library, unlike the app.
+  "extends": "@react-native/typescript-config",
+  "compilerOptions": {
+    "lib": ["es2023", "dom", "dom.iterable"],
+    "types": ["node"],
+    "typeRoots": ["../node_modules/@types"],
+    "resolveJsonModule": true,
+    "noImplicitOverride": true
+  },
+  "include": ["*.ts", "*.tsx", "fakes", "types"]
+}

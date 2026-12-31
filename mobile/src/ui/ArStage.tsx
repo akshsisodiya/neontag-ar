@@ -6,8 +6,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import type { ArSession } from '../app/useArSession';
 import { nativeCameraHelp } from '../platform/cameraHelp';
 import { color, radius } from '../theme/tokens';
-import { CameraPreview } from '../vision';
-import { Button, Card, LiveText, T } from './components';
+import { CameraPreview, type NativeCameraError } from '../vision';
+import { Button, Card, IconButton, LiveText, T } from './components';
 
 interface ArStageProps {
   session: ArSession;
@@ -36,7 +36,7 @@ export function ArStage({ session, title, onBack, onSize, overlay, children, tes
       </View>
       <SafeAreaView style={styles.safe} pointerEvents="box-none">
         <View style={styles.bar} pointerEvents="box-none">
-          <Button label="Back" variant="panel" onPress={onBack} testID="back" />
+          <IconButton icon="close" label="Back" variant="panel" onPress={onBack} testID="back" />
           <View style={styles.title}>
             <T variant="kicker" accessibilityRole="header" style={styles.titleText}>
               {title}
@@ -46,6 +46,7 @@ export function ArStage({ session, title, onBack, onSize, overlay, children, tes
           <Button
             label={session.facing === 'user' ? 'Back camera' : 'Selfie camera'}
             accessibilityLabel={session.facing === 'user' ? 'Use the back camera' : 'Use the selfie camera'}
+            icon="swap"
             variant="panel"
             onPress={session.flip}
             testID="flip"
@@ -60,18 +61,8 @@ export function ArStage({ session, title, onBack, onSize, overlay, children, tes
 }
 
 /** What keeps the picture or the detection from running, else the screen's own panels. */
-function SessionMessage({ session, children }: { session: ArSession; children: ReactNode }) {
-  if (session.camera === 'failed') {
-    const help = nativeCameraHelp(session.cameraError?.code ?? 'unknown', session.cameraError?.blocked ?? false);
-    return (
-      <Message title={help.title} text={help.text}>
-        {help.settings ? (
-          <Button label="Open settings" variant="primary" onPress={() => void Linking.openSettings()} testID="open-settings" />
-        ) : null}
-        <Button label={help.retryLabel} variant={help.settings ? 'ghost' : 'primary'} onPress={session.retry} testID="retry" />
-      </Message>
-    );
-  }
+export function SessionMessage({ session, children }: { session: ArSession; children?: ReactNode }) {
+  if (session.camera === 'failed') return <CameraFailed error={session.cameraError} retry={session.retry} />;
   if (session.detector === 'failed') {
     return (
       <Message title="Person detection stopped" text="Try again. If it keeps failing, choose Lite in the settings or restart the app.">
@@ -79,18 +70,44 @@ function SessionMessage({ session, children }: { session: ArSession; children: R
       </Message>
     );
   }
-  if (session.camera === 'interrupted') return <Message title="Camera paused" text="It continues when the phone gives the camera back." />;
+  if (session.camera === 'interrupted') return <CameraPaused />;
   if (!session.running) {
     return (
-      <Message title={session.detector === 'loading' ? 'Loading person detection…' : 'Starting the camera…'}>
-        <ActivityIndicator color={color.accent} />
-      </Message>
+      <Waiting title={session.detector === 'loading' ? 'Loading person detection…' : 'Starting the camera…'} />
     );
   }
   return <>{children}</>;
 }
 
-function Message({ title, text, children }: { title: string; text?: string; children?: ReactNode }) {
+export function CameraFailed({ error, retry }: { error: NativeCameraError | null; retry(): void }) {
+  const help = nativeCameraHelp(error?.code ?? 'unknown', error?.blocked ?? false);
+  return (
+    <Message title={help.title} text={help.text}>
+      {help.settings ? <Button label="Open settings" variant="primary" onPress={() => void Linking.openSettings()} testID="open-settings" /> : null}
+      <Button label={help.retryLabel} variant={help.settings ? 'ghost' : 'primary'} onPress={retry} testID="retry" />
+    </Message>
+  );
+}
+
+export function CameraPaused() {
+  return <Message title="Camera paused" text="It continues when the phone gives the camera back." />;
+}
+
+/** One line with a spinner. Its box has one size for every text, so that it stands still while the text changes. */
+export function Waiting({ title }: { title: string }) {
+  return (
+    <View style={styles.center} pointerEvents="box-none">
+      <Card style={styles.waiting} testID="ar-message">
+        <ActivityIndicator color={color.accent} />
+        <LiveText variant="heading" spoken={title} numberOfLines={1} adjustsFontSizeToFit style={styles.waitingText}>
+          {title}
+        </LiveText>
+      </Card>
+    </View>
+  );
+}
+
+export function Message({ title, text, children }: { title: string; text?: string; children?: ReactNode }) {
   return (
     <View style={styles.center} pointerEvents="box-none">
       <Card style={styles.message} testID="ar-message">
@@ -114,5 +131,7 @@ const styles = StyleSheet.create({
   titleText: { color: color.text2 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   message: { maxWidth: 400, borderRadius: radius.lg },
+  waiting: { flexDirection: 'row', alignItems: 'center', gap: 14, width: 316, borderRadius: radius.lg },
+  waitingText: { flex: 1 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
 });

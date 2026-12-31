@@ -3,7 +3,8 @@ import { buildDroneBody, createDroneBody } from '../game/droneBody';
 import type { BonusVisual, HudRenderState, RenderTarget, ScreenPointer, TargetLabel } from '../types';
 import { BONUS_FRAMES, BONUS_HULL_CSS, BonusRenderer, crystalFrame, crystalSpriteSize, placeBonusTag, RING_R, ringAlpha, spinPosition, TAG_H, type TagPlace } from './bonus';
 
-import { GFX_MANIFESTS, GfxStore, type GfxImage } from './gfx';
+import { GfxStore, type GfxImage } from './gfx';
+import { GFX_MANIFESTS, GFX_URLS } from './gfxFiles';
 
 const SPRITE2 = crystalSpriteSize(2);
 const SPRITE1 = crystalSpriteSize(1);
@@ -13,6 +14,7 @@ import { NameplateRenderer, PlateState } from './nameplate';
 import { ColorTable } from './color';
 import { TextCache } from './text';
 import { MockCanvas, makeBody, mockCanvasFactory, type MockContext2D } from './test-helpers';
+import { emptyStore } from './sprites.fixture';
 
 const FRAME = 1000 / 60;
 
@@ -227,7 +229,7 @@ describe('BonusRenderer with the rendered crystal (#66)', () => {
 
   it('switches over when the pictures are decoded; full size when large, half size when small; one grey picture per fizzle', async () => {
     let online = false;
-    const store = new GfxStore(new Map([['crystal', manifest]]), undefined, async () => {
+    const store = new GfxStore(new Map([['crystal', manifest]]), GFX_URLS, async () => {
       if (!online) throw new Error('offline');
       return { width: fw, height: fh } as GfxImage;
     }, async () => undefined);
@@ -260,7 +262,7 @@ describe('BonusRenderer with the rendered crystal (#66)', () => {
 describe('FxEngine with bonus targets and shields', () => {
   function setup() {
     const canvas = new MockCanvas();
-    const engine = new FxEngine(canvas as unknown as HTMLCanvasElement, { createCanvas: mockCanvasFactory, seed: 7 });
+    const engine = new FxEngine(canvas as unknown as HTMLCanvasElement, { createCanvas: mockCanvasFactory, seed: 7, gfx: emptyStore() });
     engine.resize(400, 800, 1);
     const ctx = canvas.getContext('2d') as MockContext2D;
     let t = 10_000;

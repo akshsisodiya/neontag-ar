@@ -153,7 +153,51 @@ export async function setPlace(host: Page, place: 'public' | 'private'): Promise
   const option = host.getByTestId('lobby-setting-place').getByRole('radio', { name: place === 'private' ? 'Only players here' : 'Public place' });
   await option.click();
   await expect(option).toHaveAttribute('aria-checked', 'true');
-  await host.getByTestId('lobby-settings-edit').click();
+  await closeSheet(host);
+}
+
+/** The host starts the match. Chromium has the function that asks for motion access, so the lobby explains it before the first Start. */
+export async function startMatch(host: Page): Promise<void> {
+  await host.getByTestId('lobby-start').click();
+  const yes = host.getByTestId('lobby-motion-yes');
+  await expect.poll(async () => (await yes.isVisible()) || !(await host.getByTestId('lobby-start').isVisible())).toBe(true);
+  if (await yes.isVisible()) await yes.click();
+}
+
+/** Closes the open sheet with its own button. */
+export async function closeSheet(page: Page): Promise<void> {
+  await page.getByTestId('sheet-close').click();
+  await expect(page.locator('.ui-sheet:not(.is-closing)')).toHaveCount(0);
+}
+
+/** The lobby fits its screen: nothing scrolls or is cut off, every button is a full tap target and no button covers another one. */
+export async function checkLobby(page: Page, size: { width: number; height: number }): Promise<void> {
+  const at = `${size.width}x${size.height}`;
+  const [w, h] = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight]);
+  expect(w, at).toBeLessThanOrEqual(size.width);
+  expect(h, at).toBeLessThanOrEqual(size.height);
+  const buttons = await page.locator('.lob').evaluate((lob) =>
+    [...lob.querySelectorAll<HTMLElement>('button')]
+      .filter((b) => b.offsetParent !== null && !b.classList.contains('lob-player'))
+      .map((b) => {
+        const r = b.getBoundingClientRect();
+        return { name: b.dataset.testid ?? b.className, x: r.x, y: r.y, w: r.width, h: r.height };
+      }),
+  );
+  expect(buttons.length).toBeGreaterThan(4);
+  for (const b of buttons) {
+    const what = `${b.name} at ${at}`;
+    expect(b.x, what).toBeGreaterThanOrEqual(0);
+    expect(b.y, what).toBeGreaterThanOrEqual(0);
+    expect(b.x + b.w, what).toBeLessThanOrEqual(size.width);
+    expect(b.y + b.h, what).toBeLessThanOrEqual(size.height);
+    expect(Math.min(b.w, b.h), what).toBeGreaterThanOrEqual(43.9);
+  }
+  for (const [i, a] of buttons.entries())
+    for (const b of buttons.slice(i + 1)) {
+      const over = Math.min(Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x), Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+      expect(over, `${a.name} and ${b.name} at ${at}`).toBeLessThanOrEqual(1.5);
+    }
 }
 
 export async function myPlayerId(page: Page): Promise<string> {

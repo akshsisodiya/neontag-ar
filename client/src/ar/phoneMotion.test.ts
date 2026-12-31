@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MotionSensorApi, MotionState } from '../types';
-import { quatFromEuler, type Quat } from './devicePose';
+import { quat, quatFromEuler, type Quat } from './devicePose';
 import { wrapDegrees } from '../../../shared/motionMatch';
 import { fromWire } from '../../../shared/motionWire';
 import { ClockSync } from './clockSync';
@@ -50,6 +50,26 @@ describe('PhoneMotion', () => {
       expect(Math.abs(diff(after.yaw, before.yaw))).toBeLessThan(1);
       expect(Math.abs(after.pitch - before.pitch)).toBeLessThan(1);
     }
+  });
+
+  it('takes the compass from a second rotation as it does from the browser event, compared at the time it was measured', () => {
+    const { s, m } = make();
+    s.e = [40, 5, -80];
+    m.handle(e(10, 5, -80), true);
+    const browser = read(m).heading as number;
+    const other = make();
+    let send: (q: Quat, at: number) => void = () => undefined;
+    let stopped = false;
+    const times: number[] = [];
+    other.s.e = [40, 5, -80];
+    const readPose = other.s.readPose.bind(other.s);
+    other.s.readPose = (t, out) => (times.push(t), readPose(t, out));
+    const stop = other.m.listen({ onAbsolute: (cb) => ((send = cb), () => (stopped = true)) });
+    send(quatFromEuler(10, 5, -80, quat()), 777);
+    expect([other.m.source, times]).toEqual(['absolute', [777]]);
+    expect(diff(read(other.m).heading as number, browser)).toBeCloseTo(0, 6);
+    stop();
+    expect(stopped).toBe(true);
   });
 
   it('has no compass until one is heard', () => {

@@ -7,6 +7,7 @@ import type {
   BodyAnchor,
   BonusEndReason,
   ClientMessage,
+  LeftReason,
   PlayerState,
   RespawnEvent,
   Reward,
@@ -187,6 +188,11 @@ export interface MotionSensorApi {
   readonly permission: MotionPermission;
   /** The browser has an iOS-style permission API that has not been answered from a user gesture yet. */
   readonly needsGesture: boolean;
+  /**
+   * The phone has no question of its own, so the game asks (native app). `permission` is then the player's answer about sharing
+   * movement: 'unknown' until answered, and only 'granted' allows sharing. The readings themselves work without it.
+   */
+  readonly askedByGame?: boolean;
   /**
    * Asks for permission (when the browser has the API) and starts listening. Call it synchronously as the first
    * statement of a user-gesture handler. Resolves with the state after the permission answer.
@@ -503,6 +509,14 @@ export interface HudRenderState {
   reducedMotion?: boolean;
 }
 
+/** A part of the HUD that lies over the canvas, in CSS px of the canvas. */
+export interface PanelRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
 export interface LocalHitInfo {
   trackId: number;
   anchor: BodyAnchor;
@@ -526,6 +540,8 @@ export interface FxEngineApi {
   prepare(color: string, droneColor?: string | null): void;
   /** The match is over: frees every picture tinted for its players. The next match starts the preparation again. */
   releaseSprites(): void;
+  /** Parts of the HUD that lie over the canvas (clock, scores, health): nameplates stay clear of them. */
+  setPanels(panels: readonly PanelRect[]): void;
   /** Draw one frame. `now` = performance.now(). */
   render(now: number, targets: RenderTarget[], hud: HudRenderState): void;
 
@@ -629,7 +645,12 @@ export interface ConnectionApi {
   readonly rttMs: number;
   /** Estimated current server time (epoch ms). */
   serverNow(): number;
+  /** Why the last connection ended: its close code. null while connected, or when the server did not close it. */
+  readonly lastCloseCode: number | null;
 }
+
+/** Why the player is no longer in the room: the server's reasons, or 'restarted' (the server was updated and lost its rooms). */
+export type RoomEndReason = LeftReason | 'restarted';
 
 /** Client mirror of the server room state. Applies server messages; emits changes. */
 export interface RoomStoreApi {
@@ -692,6 +713,8 @@ export interface LocalSettings {
   leftHanded: boolean;
   /** The player refused motion access: not asked again except by a tap on "Allow" (ADR-0044). */
   motionRefused: boolean;
+  /** The lobby character the player picked (ADR-0056), null = the one the server gives. */
+  look: number | null;
 }
 
 export type Route =

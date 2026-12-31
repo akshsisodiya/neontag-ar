@@ -3,12 +3,12 @@ import { appendFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 /** Runs `main` when the file was started directly, and ends with a message GitHub shows on the run's page. */
-export function runMain(url, main) {
+export function runMain(url, main, title = 'Release') {
   if (!process.argv[1] || pathToFileURL(process.argv[1]).href !== url) return;
   main().catch((e) => {
     // Workflow commands end at a line break; %, CR and LF have to be written like this.
     const text = String(e?.message ?? e).replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
-    console.error(process.env.GITHUB_ACTIONS ? `::error title=Release::${text}` : `Error: ${e?.message ?? e}`);
+    console.error(process.env.GITHUB_ACTIONS ? `::error title=${title}::${text}` : `Error: ${e?.message ?? e}`);
     process.exitCode = 1;
   });
 }

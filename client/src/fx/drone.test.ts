@@ -5,8 +5,9 @@ import { ColorTable } from './color';
 import { DRONE_LARGE_FROM, DRONE_SPRITE, DRONE_SPRITE_LARGE, DroneRenderer, gazeFrame, LEAN_MAX, leanOf, poseOf } from './drone';
 import { FxEngine } from './FxEngine';
 import { ARM_R, ARM_TO, HULL_HALF_H, HULL_HALF_W } from '../game/droneBody';
-import { GFX_MANIFESTS, GfxStore, type GfxImage } from './gfx';
-import { loadedStore } from './sprites.fixture';
+import { GfxStore, type GfxImage } from './gfx';
+import { GFX_MANIFESTS, GFX_URLS } from './gfxFiles';
+import { emptyStore, loadedStore } from './sprites.fixture';
 import { MockCanvas, mockCanvasFactory } from './test-helpers';
 import type { MockContext2D } from './test-helpers';
 
@@ -158,7 +159,7 @@ describe('DroneRenderer with the rendered drone (#66)', () => {
   });
 
   it('replaces the line art once decoded and caches one hull and eye per colour and size', async () => {
-    const store = new GfxStore(new Map([['drone', manifest]]), undefined, async () => ({ width: 8, height: 8 }) as GfxImage);
+    const store = new GfxStore(new Map([['drone', manifest]]), GFX_URLS, async () => ({ width: 8, height: 8 }) as GfxImage);
     const ctx = new MockCanvas(400, 800).getContext('2d') as MockContext2D;
     const c = ctx as unknown as CanvasRenderingContext2D;
     const colors = new ColorTable();
@@ -214,7 +215,7 @@ describe('FxEngine with practice drones', () => {
 
   function setup() {
     const canvas = new MockCanvas();
-    const engine = new FxEngine(canvas as unknown as HTMLCanvasElement, { createCanvas: mockCanvasFactory, seed: 99 });
+    const engine = new FxEngine(canvas as unknown as HTMLCanvasElement, { createCanvas: mockCanvasFactory, seed: 99, gfx: emptyStore() });
     engine.resize(400, 800, 1);
     const ctx = canvas.getContext('2d') as MockContext2D;
     let t = 10_000;

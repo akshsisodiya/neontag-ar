@@ -16,16 +16,11 @@ This document is the contract between modules. Type-level contracts live in
 1. **Home** — enter a name (remembered), then **Create room**, **Join room** (4-character code), or
    **Practice** (solo, offline: every detected person becomes a training dummy). `/?room=ABCD` deep links
    pre-fill the join code.
-2. **Lobby** — shows the big room code (tap to copy), Share button (Web Share API / copy link), a QR code of
-   the join link, the player list (colour, name, host crown, ready tick, outfit swatch, team, connection, "Confirm by tap"),
-   **Scan my outfit** (calibration), **Ready** toggle, the **match length** up front (issue #53: the host picks
-   2 / 3 / 5 / 10 min — `SETTINGS_OPTIONS.durationSec`, default 5 — in one tap on a segmented picker, no Edit
-   needed, sent as the existing `settings` message; guests see the chosen length in large type, read-only), the
-   other host-only match settings behind **Edit** (place: Public place / Only players here (ADR-0044), mode FFA/Teams, kill limit, max health, respawn time; a
-   read-only chip summary otherwise), host-only **Start** (needs ≥ 2 connected players) and kick buttons. The
-   in-game HUD clock starts at the chosen length.
-   Tip text: *"Wear different coloured tops. Everyone should scan their outfit so the game can tell you
-   apart, and from other people in the room."*
+2. **Lobby** (ADR-0056, §7.6.1) — all players stand together on one stage, you in front; labels say name, ready, offline, "Confirm by tap", "Scan needed". Room code (tap to copy), QR code of
+   the join link, share, copy, invite sheet; **Scan outfit** (calibration), **Ready** toggle; the **match length** up front (issue #53: the host picks 2 / 3 / 5 / 10 min —
+   `SETTINGS_OPTIONS.durationSec`, default 5 — in one tap; on small phones in the settings sheet); all host-only match settings in a sheet (length, place: Public place / Only players
+   here (ADR-0044), mode FFA/Teams, kill limit, max health, respawn time, bonus targets), which guests read as rules; host-only **Start** (needs ≥ 2 connected players); a tap on a player
+   shows what the words mean, and lets the host remove them; a tap on yourself changes your character. The in-game HUD clock starts at the chosen length.
 3. **Outfit scan (calibration)** — selfie camera by default (toggle: back camera, "let a friend scan you").
    Live mirrored preview with a skeleton guide; status prompts (step back / come closer / hold still /
    only one person please); progress ring; result swatch; **Save** uploads the signature (`signature` msg).
@@ -99,7 +94,8 @@ client/src/state/**      app agent      RoomStore
 client/src/ui/**         app agent      dom helpers, styles, Home/Lobby/Results screens   (except the two below)
 client/src/ui/screens/GameScreen.ts       game agent
 client/src/ui/screens/CalibrateScreen.ts  game agent
-client/src/game/**       game agent     GameController, WeaponState, PracticeAuthority, HUD
+client/src/game/**       game agent     GameController (browser shell), HUD, overlays; without DOM, shared with mobile/: MatchEngine (the match), matchPorts,
+                         WeaponState, PracticeAuthority, hudView (HUD data), hudRows (kill feed and notices as data), arView (camera pose, projection), droneStage, bonusStage, cleanup
 client/src/main.ts, client/index.html, client/public/(manifest, sw.js, icons)   app agent
 assets/blender/**        art            scripted models and effects behind the sprites in client/src/assets/ (offline, ADR-0037)
 client/dev/**            each agent its own harness page: vision.html, fx.html (dev only, not shipped)
@@ -125,7 +121,7 @@ Fixed module entry points (other modules import exactly these names):
 | `client/src/ar/BodyModel.ts` | `buildBody(landmarks, viewport): BodyShapes \| null`, `hitTestBody(body, p, tolerancePx): BodyHit \| null`, `anchorToScreen(body, anchor): Vec2`, `screenToAnchor(body, p): BodyAnchor` | — |
 | `client/src/ar/descriptor.ts` | `computeDescriptor(img: {data, width, height}, landmarks): number[] \| null`, `descriptorDistance(a, b): number \| null`, `averageDescriptors(list): number[] \| null`, `descriptorSwatch(desc): string` | — |
 | `client/src/ar/Calibration.ts` | `class Calibration` | `CalibrationApi` |
-| `client/src/fx/FxEngine.ts` | `class FxEngine` (`constructor(canvas: HTMLCanvasElement)`) | `FxEngineApi` |
+| `client/src/fx/FxEngine.ts` | `class FxEngine` (`constructor(canvas: HTMLCanvasElement, options?)`: canvas factory and pictures, given by the page and by the native app; `plain`: less to draw, for slow phones) | `FxEngineApi` |
 | `client/src/audio/Sfx.ts` | `class Sfx` | `SfxEngineApi` |
 | `client/src/audio/Haptics.ts` | `class Haptics` | `HapticsApi` |
 | `client/src/net/Connection.ts` | `class Connection` (`constructor(url: string)`) | `ConnectionApi` |
@@ -150,9 +146,13 @@ and the outfit-scan screen provides `calibration()` (`{ status, fraction, done, 
   relative to the project root), flag `--https` (or env `HTTPS=1`) → HTTPS using `TLS_CERT`/`TLS_KEY` files if set,
   otherwise an auto-generated self-signed cert (`selfsigned`, cached in `certs/`; SANs = localhost names,
   127.0.0.1, ::1 and the LAN **IPv4** addresses only — rotating IPv6 addresses would re-issue it), and print LAN URLs
-  (`https://<lan-ip>:<port>`). Graceful shutdown on SIGINT/SIGTERM.
+  (`https://<lan-ip>:<port>`). Graceful shutdown on SIGINT/SIGTERM: game sockets are closed with `CLOSE_SERVER_RESTART` (1012).
+- Client address (`server/clientAddress.ts`, ADR-0046): env `TRUST_PROXY` / flag `--trust-proxy` (off by default; hops, or addresses / CIDRs / `private`) and env
+  `CLIENT_IP_HEADER`. Counted from the right of `X-Forwarded-For`, or read from that header. IPv4-mapped addresses are normalised, IPv6 is grouped by /64. Private, missing,
+  invalid or (in `X-Forwarded-For`) Cloudflare addresses are "unknown". An invalid setting is logged and ignored.
 - Routes: `GET /healthz` → `{ ok: true, rooms, players, uptimeSec, commit }`; `commit` is the full git commit from
   `RENDER_GIT_COMMIT` (set by Render), `null` when it is missing or not a commit id. The release workflow waits for it (ADR-0042).
+  With `?client` also `client: { source: 'socket' | 'forwarded' | 'header' | 'unknown', group: string | null }`: how the caller is seen; `group` is a keyed hash, never the address.
   `/ws` → WebSocket upgrade (`ws` `noServer`, `maxPayload: MAX_MESSAGE_BYTES`); `/motion-test/ws` → relay of the movement test (§4.6); everything else → static files from `STATIC_DIR`:
   correct MIME (`.wasm` application/wasm, `.task` application/octet-stream, `.webmanifest`
   application/manifest+json, `.mjs/.js` text/javascript ...), serve precompressed `.br` / `.gz` siblings when the
@@ -171,7 +171,9 @@ and the outfit-scan screen provides `calibration()` (`{ status, fraction, done, 
   [`MIN_PROTOCOL_VERSION`, `PROTOCOL_VERSION`] (today 1–3) is accepted and stored per player
   (`PlayerState.protocol`; `addPlayer(name, protocol)`, `reconnect(id, protocol)` — a resume may change it);
   anything else → `VERSION_MISMATCH` (message unchanged). Protocol-1 clients play without bonus targets; clients below 3 send and get no movement (§4.7).
-  Too many failed joins per connection → `RATE_LIMITED`. `create` also takes a token from one server-wide
+  Too many failed joins per connection → `RATE_LIMITED`. Per client address (`server/addressLimits.ts`, ADR-0046; unknown = not limited): 400 players in rooms
+  (`create` / `join` → `RATE_LIMITED`, `resume` always passes), 400 game sockets outside a room (over it the oldest of them is cut, a new socket is never refused), 30 movement test
+  sockets (HTTP 429), 30 new rooms and 120 wrong `join` codes at once, refilled at 30 and 120 per minute (`RATE_LIMITED`); failed resumes do not count there. `create` also takes a token from one server-wide
   bucket (`ROOM_CREATE_RATE_PER_SEC`, `ROOM_CREATE_BURST`): empty → `RATE_LIMITED` (ADR-0017). A connection
   whose player was kicked from a room cannot `join` that room again → `INVALID_STATE` ("The host removed you
   from this room").
@@ -360,6 +362,8 @@ comparison and the evaluation use `shared/motionMatch.ts`.
   twice. Skipped, not queued, for a client that does not keep up. Batches exist only until the next `motions`: never stored or logged.
 - `ready {ready, motion?}`: in the lobby `motion` tells whether the phone's sensors deliver; may be repeated with the same `ready`, also by the host. Outside the lobby a
   `ready` with `motion` is ignored without an error (it can cross the Start).
+- `name {name, look?}` (any phase): the new name (sanitised, unique; empty keeps the old one) and the lobby character, a whole number from 0 to `LOOK_COUNT` - 1, else `BAD_REQUEST`.
+  `PlayerState.look`: the first character nobody in the room has, given on joining; absent = a server from before ADR-0056 (it ignores the field in `name`).
 - `PlayerState.motion`: `'ok' | 'none'`, kept between matches. During a public match the batches decide: `'ok'` after 3, `'none'` after 5 s of silence.
 
 ---
@@ -551,7 +555,7 @@ tan(fov / 2) × `Viewport.pxPerVideoPx` (cover scale × zoom); fov estimates alo
 68° others (`?fov=` / `__neontag.setPracticeFov(deg)` override). `project` (pinhole; behind the camera when the
 direction's forward component ≤ 0.05) / `unproject`, `dirFromAzEl` (az clockwise from north), `PoseBuffer` (32
 timestamped quaternions, `sampleAt(t)` = nlerp of the neighbours; never smooth Euler angles: β ≈ 90° is their
-singularity).
+singularity), `pushQuat` for sensors that give a quaternion.
 `ar/MotionSensor.ts` (`MotionSensorApi`, created once in `main.ts` as `ctx.motion`): `request()` calls
 `DeviceOrientationEvent.requestPermission()` synchronously when it exists (call it as the first statement of a click
 handler) and starts listening; `start()` / `stop()` / `clearSamples()`; `readPose(at, out)`; `screenAngle()`.
@@ -563,6 +567,7 @@ samples — desktop / headless Chromium sends one all-null event — or a stall)
 (a steady stream) is the heartbeat, and the stream counts as stalled only after 1 s with neither event; without any
 `devicemotion` data since listening started, the last pose is kept (no stall from silence). `clearSamples()` /
 `stop()` reset samples and heartbeat. The permission answer is advisory: events win.
+`askedByGame` (optional, native app, ADR-0050): the phone has no question of its own; `permission` is the player's answer about sharing and says nothing about the readings.
 
 ---
 
@@ -578,13 +583,14 @@ tabular. Cached text sprites are redrawn once the fonts have loaded (`fx.fontsLo
 
 **Rendered assets (#66, ADR-0037).** Guns, drones, crystal and effect sheets are WebP sprites rendered offline by
 `assets/blender/` (its README is the guide). One asset = `client/src/assets/gfx/<id>.json` + `<id>.<layer>.webp`,
-collected by glob in `fx/gfx.ts`; ids `blaster`, `rifle`, `rail`, `nova`, `drone`, `crystal`, `fx`. Manifest numbers are
+collected by glob in `fx/gfxFiles.ts` (the native app: `mobile/src/draw/pictures.ts`); ids `blaster`, `rifle`, `rail`, `nova`, `drone`, `crystal`, `fx`. Manifest numbers are
 fractions of the reference size (`gunReferenceSize()` for guns); a manifest also holds the muzzle point, reload pose,
 `cell` (where and when an energy cell leaves and locks in) and animation tracks.
 - `main.ts` fetches and decodes them (`gfx.load()`) when Home is up and the browser is idle; failed images are retried after
   2 s and 8 s. The service worker precaches every `.webp` (§7.5).
 - **Never required:** muzzle position, recoil and hit logic use the manifests, which are in the bundle. While pictures are
-  missing, no gun is drawn, and drones, crystal and effects use simple line art.
+  still loading, no gun is drawn, and drones, crystal and effects use simple line art. A gun whose pictures failed once
+  (`gfx.missed(id)`) is a plain barrel until they are there.
 - Colours are multiplied in once per colour. `fx.prepare(color, droneColor?)` (called after `resize`) does this one picture
   per frame for the local player's shots and, in practice, the drones, so the first shot or drone does not wait for it.
 - Memory: a gun's decoded images are freed once it is scaled for the screen and decoded again when the size changes (the
@@ -622,29 +628,29 @@ fractions of the reference size (`gunReferenceSize()` for guns); a manifest also
    hexagon outline); a white 4 px health bar (near-white → sand → coral as it drops) with 1 px segment cuts every
    25 HP and a coral "damage ghost" that drains ~400 ms after a hit; small identity-confidence dots; a 1 px leader
    tick down to the head; size scaled by `clamp(body.scale/90, 0.6, 1.35)`;
-   position smoothed. Dead: grey bar + "ELIMINATED · Ns". Unidentified: small grey "?" pill.
+   position smoothed. Parts of the HUD over the canvas (`setPanels()`, CSS px) push a plate beside the head, or below the panel when the head is behind it (`clearOfPanels` in `fx/plate.ts`, ADR-0058); beside a drone it clears the rotors. `hud.pointers` that would lie under such a part move out from under it (`clearPointer`). Dead: grey bar + "ELIMINATED · Ns". Unidentified: small grey "?" pill.
    Aimed target: thin accent corner brackets (about 50 % alpha) around the body's bounding box. Allies and drones (their eye turns teal): no bracket. Dummies (practice): "DUMMY n";
    drones: "DRONE n". Bonus marks (ADR-0034): a thin teal shield bar under the health bar (shield HP share, dimming as
    its time runs out) plus a line shield glyph (`label.shield`), and a "NOVA" tag on a small sand panel
    (`label.special`; sprite cached per plate).
 4. Particles (matte, batched per colour: thin streaks, small squares and dots, thin rings), tracers (a rendered bolt in
-   the shooter colour, 90-160 ms; the rail draws a beam along the full line, violet like its muzzle burst at the gun and wholly in the
+   the shooter colour, 120-170 ms, already more than half of the way out in its first frame, drawn over the crosshair's caption; the rail draws a beam along the full line, violet like its muzzle burst at the gun and wholly in the
    shooter colour from half its length on), one impact burst per weapon that throws its
    spray back towards the shooter, floating damage numbers in Inter Tight 600
-   (rise + fade 800 ms; headshot = bigger, sand, "HEADSHOT"), opponent muzzle bursts at `body.hands`; an eliminated
+   (rise + fade 800 ms, but not into the target's nameplate; headshot = bigger, sand, "HEADSHOT"), opponent muzzle bursts at `body.hands`; an eliminated
    player's silhouette is hatched and dissolved by a line running over the body, clipped to it on the main canvas; kill stamp
    "ELIMINATED" on a small dark panel with a coral underline ("DESTROYED" + an extra ring for a drone). Then
    `hud.pointers`: a small dark round panel with a line chevron for each active pointer to an off-screen drone; a
    pointer with `kind: 'bonus'` is sand with a small diamond and a progress arc (`progress` = the bonus target's
    life left). The Nova Cannon's tracer and impact are sand whatever the player colour.
 5. Crosshair at screen centre: a thin white gapped cross, a teal centre dot and a dashed ring in the state colour
-   that closes in when locked (idle `#F1F3F4`, enemy `#8FD3CA` + "LOCKED · NAME" on a small dark panel, ally
+   that closes in when locked (idle `#F1F3F4`, enemy `#8FD3CA` + "LOCKED · NAME" on a small dark panel under the cross, moved away from the player's own gun where it would be covered (`GunView.room()`), ally
    `#9FD39A`, unknown `#9AA3AA`, blocked `#8FD3CA` (the shield tone; blue is a team colour), bonus `#E2C48F`, whose tag belongs to the target, item 1), a hairline reload ring, thin hit
    marker "X" (white; sand for headshots; coral + larger on kill; a teal diamond when a bonus shield absorbed the whole hit — `confirmHit(hit, damage, killed, shielded)`).
 6. First-person weapon in the bottom-right corner (mirrored to the bottom-left when `hud.leftHanded`, matching the
    mirrored HUD buttons; slightly smaller on landscape screens): four pre-rendered guns (pistol, rifle, rail, Nova
    Cannon), each a stack of layers scaled once for the screen (`fx/gun.ts`): matte graphite with one small detail in the
-   weapon accent colour; the manifest's tracks move the parts (slide kick, energy-cell swap on reload); recoil kick, a
+   weapon accent colour; a plain barrel while the pictures are missing for more than 0.6 s; the manifest's tracks move the parts (slide kick, energy-cell swap on reload); recoil kick, a
    short muzzle burst at the barrel tip that lights the gun for a moment (consecutive bursts lean to different sides of
    the shot, the rifle's most; the rail's follow the beam), reload dip (rifle and rail show the old and the new
    magazine whole beside the gun), switch lower/raise. Reduced motion:
@@ -685,7 +691,8 @@ with buttons/auto-play; verified by Playwright screenshots.
 ### 7.1 Connection & store
 - `Connection`: ws URL `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`; reconnect with
   exponential backoff (0.5 s → 8 s, jittered) until `close()`; ping every `PING_INTERVAL_MS` → RTT EMA and clock
-  offset (`serverTime − (clientTime + rtt/2)`, median of last 5); `serverNow()`.
+  offset (`serverTime − (clientTime + rtt/2)`, median of last 5); `serverNow()`. `lastCloseCode`: why the last
+  socket was closed, `null` once a new one is open.
 - `RoomStore`: applies `welcome`/`room` (replace snapshot), `shot` (patch target health / alive, shooter
   shots/hits — and, for instant HUD feedback, kills / deaths / respawnAt / protectedUntil; the server's next
   snapshot replaces them), `respawn` (patch), `left` (clear room), emits events. Session persistence
@@ -693,6 +700,9 @@ with buttons/auto-play; verified by Playwright screenshots.
   with `lastConnectedAt`, in `localStorage['neontag.session.last']` (refreshed at most every 5 s with server messages and on
   `pagehide` / hidden); whenever the connection (re)opens and a session exists, send `resume`; on `left` /
   `SESSION_EXPIRED` clear both (`replaced` keeps the relaunch copy).
+- Server restart (#22, ADR-0046): a close with `CLOSE_SERVER_RESTART` while in a room → `onServerRestart` (toast "The server is updating…"), reconnect as usual; when the
+  resume is then refused, `onLeft('restarted')` instead of `'expired'`: Home, its own text, and the join field stays empty. `'restarted'` exists only in the client
+  (`RoomEndReason`), not in the protocol.
 - Relaunch: a window without a session of its own uses the relaunch copy at its first start (not after a reload,
   `sessionStorage['neontag.started']`) while it is younger than `RELAUNCH_MAX_AGE_MS` (grace + 60 s, because browsers store late;
   older: deleted; the server decides), unless it was opened with an invite link to another room. One window per slot: a window in a room holds a
@@ -724,35 +734,46 @@ sheet is open, one guard history entry keeps back inside the app (`ui/historyGua
 sheet, else calls the screen's optional `Screen.onBack()`: lobby / results → "Leave the room?" sheet (results go
 to the lobby when it is open again); game → close confirm / menu, else "Leave the match?" (practice exits);
 calibrate → back to where it came from. On Home with nothing open, back leaves the app as usual.
-Lobby match length (issue #53, `LobbyScreen`): a `lobby-length` card shows the length up front. Host: a segmented
-picker (`lobby-length-picker`, one option per `SETTINGS_OPTIONS.durationSec`, `durationLabel` text) that sends
-`{t:'settings', settings:{durationSec}}` on one tap, disabled while offline. Host taps on any lobby setting show at
-once, rule note included (`withPendingSettings` in `ui/format.ts`): an older snapshot does not flip a newer tap back,
-a snapshot carrying the tapped value confirms it, and after 2.5 s without one (refused / ignored) the room's value is
-shown again; a tap that cannot be sent (offline) is not shown. Arrow keys move the selection and focus with it.
-Guests: the value in large type (`lobby-length-value`, a polite live region) + "Set by the host". The length is not
-repeated in the Edit panel or in the settings chips (`settingsSummary` omits it); the rule note ("… or best after
-N min") still names it. No protocol change; the HUD clock shows `durationSec` during the countdown and counts down
-from `phaseEndsAt` once playing.
-Bonus targets in the lobby (ADR-0034): a "Bonus targets On / Off" picker in the host's Edit panel
-(`lobby-setting-bonuses`, sends `{bonuses}`); the chips say "Bonus targets" / "No bonuses" and, with bonuses, the
-limit as points ("1000 points"); the rule note (`matchRule`) says "First to N points (100 per kill, 25 per bonus) or
-best after T", and discloses the catch-up ("… trailing players find them slightly more often"). Players whose app
-speaks protocol 1 get the tag "Update app · no bonuses" while bonuses are on (`isLegacyClient`). Ready, Start and
-Home's Join call `ctx.motion.request()` first thing in the tap when the browser needs a gesture (iOS), so the
-targets can be world-locked; denied / never asked → screen mode.
-Place (ADR-0044): `lobby-setting-place` in the Edit panel, first chip of the summary, one line on what it means (`placeRule`). In a public place the outfit card says what the
+### 7.6.1 Lobby (ADR-0056, `ui/screens/LobbyScreen.ts`, `ui/lobby/`)
+- `squad.ts` (no DOM, also native): `layoutStage(players, area, measure)` → figures (ground point, picture height, head top, mirrored, depth, ring), labels, scan mark, free places, team
+  zones, QR card. `area` = screen size, free edges between notches and bars, and the gap in the bottom bar where the front player may stand. Compact form below `SMALL_STAGE_WIDTH`
+  (700 px between the edges). 1–4 players: arc, QR card beside; 5–8: wedge. Labels never overlap and stay in the area (tested with random rooms at eight screen sizes).
+- `looks.ts` (no DOM): `lookOf(player, index)`, `figureFor(look, scanned, pose, swatch)` → picture names, colour of the top (`topColor`, dark colours lifted), head height. Unscanned: the
+  grey figure. Ready (not the host, not offline): `ready` pictures. `lobbyView.ts` (no DOM): `stagePlayers(room)`, `describePlayer` (accessible name), `playerFacts`, `mainButton`,
+  `scanButton`, `motionButton`, `settingsLine`, `settingsFacts`. `stage.ts`, `figure.ts`: these numbers as DOM; `pictures.ts`: URLs of `client/src/assets/lobby/*.webp`.
+- Pictures: 640×800 (figures), 2552×1179 (arena), made by `assets/blender/lobby/`; not in the service worker's precache, cached when first shown.
+- The host removes a player with two taps within `KICK_SURE_MS` (ADR-0058). "Scan needed" stands on the blank heads; when one head is too small for the words, all have the icon and the words are in the label (short for all as soon as one label needs it; left out before a name is cut).
+- DOM order = join order; one button per player. Movement (gliding, dropping in, a hop on Ready) only without `prefers-reduced-motion`.
+Match length (issue #53): `lobby-length-picker` for the host at full size sends `{t:'settings', settings:{durationSec}}` on one tap, disabled while offline; in the compact form and for
+everybody in the settings sheet too. Host taps on any lobby setting show at once, rule note included (`withPendingSettings` in `ui/format.ts`): an older snapshot does not flip a newer tap
+back, a snapshot carrying the tapped value confirms it, and after 2.5 s without one (refused / ignored) the room's value is shown again; a tap that cannot be sent (offline) is not shown.
+Arrow keys move the selection and focus with it. Guests: the length is in the line under "Rules"; `lobby-length-value` is a polite live region for screen readers. The HUD clock shows
+`durationSec` during the countdown and counts down from `phaseEndsAt` once playing.
+Bonus targets in the lobby (ADR-0034): `lobby-setting-bonuses` in the settings sheet (sends `{bonuses}`); the rule note (`matchRule`) says "First to N points (100 per kill, 25 per bonus)
+or best after T", and discloses the catch-up ("… trailing players find them slightly more often"). Players whose app speaks protocol 1 get the words "Update app" while bonuses are on
+(`isLegacyClient`).
+Motion access: where the phone would ask (iOS) and nothing was decided yet, the first Ready or Start opens a sheet that says why (`motionQuestion`); "Allow and …" calls
+`ctx.motion.request()` first thing in the tap, "Not now" is remembered like a refusal. Without it the others confirm by tap and bonus targets use screen mode. Home's Join asks too.
+Place (ADR-0044): `lobby-setting-place` in the settings sheet, one line on what it means (`placeRule`). In a public place the bottom bar has a "Motion" button; its sheet says what the
 phone shares and why (`MOTION_WHY`, `ui/motionConsent.ts`) with an "Allow" button where the phone would ask. The sensors are asked for at Join, Ready, Start and "Allow"
 (first thing in the tap). `LocalSettings.motionRefused` remembers a refusal; then only "Allow" and Practice ask. Where no tap is needed the lobby starts the sensors,
 keeps looking whether they deliver (a phone at rest may send nothing) and reports it (`ready` with `motion`).
-`motionRefused(ctx)` rules: after a refusal nothing is shared, also when events flow (`MovementLink`). Rows of players without movement say "Confirm by tap" (`confirmedByTapOnly`: after Ready, for the host after 4 s, after a match or for
+`motionRefused(ctx)` rules: after a refusal nothing is shared, also when events flow (`MovementLink`); with `askedByGame` everything but a yes is a refusal. Labels of players without movement say "Confirm by tap" (`confirmedByTapOnly`: after Ready, for the host after 4 s, after a match or for
 older apps).
-`AppContext.clock` (`ar/clockSync.ts`, fed with every `pong`) turns `performance.now()` times into server time; extra pings (`Connection.ping()`, never connects) after connecting and after the page was hidden.
+`AppContext.clock` (`ar/clockSync.ts`, fed with every `pong` by `net/serverClock.ts`) turns `performance.now()` times into server time; extra pings (`Connection.ping()`, never connects) after connecting and after the page was hidden.
 Results with bonuses (`results.bonuses`): a SCORE column after the name (score, "◆n" claims in small sand under it);
 teams show "N pts" under their kills; the HS column is hidden when the table is narrower than 360 px (container
 query); the subtitle says "Score limit reached" for `kill_limit`. Bonuses off: unchanged.
 
-### 7.3 GameController (game screen)
+### 7.3 MatchEngine and GameController (game screen)
+- **Who does what (ADR-0049):** `game/MatchEngine.ts` plays the match and has no DOM; the native app uses the same file. `game/GameController.ts` is the browser shell: page
+  elements, camera and detector start-up with overlays, menu, keyboard, wake lock, page visibility, the rAF loop, `window.__neontag`.
+- **Engine:** `new MatchEngine(ports, options)`, `setScreen(w, h, pixelRatio)`, `start()`, then `frame(now)` once per drawn picture and `onDetection(frame)` per detector result; `fireDown`,
+  `fireUp`, `reload`, `switchWeapon`, `scope`, `dismiss` (✕), `recenter`, `motionTapped`; `pause` / `resume` (background), `forgetPeople` (new camera stream), `resendCrop` (detector started
+  anew), `debug()`, `stop()`. `ports` (`game/matchPorts.ts`): store, connection, clocks, motion sensor, compass, camera size, detector, effects, HUD, sound, haptics, settings, `inputBlocked`,
+  `movementRefused`, `releaseControls`, `showCamera`. `options.practicePeople: false`: practice with drones and bonus targets only.
+- **Order in a frame:** size → viewport, zoom, crop → tracks → names → bodies → drones → bonus target → aim → "Anna?" → authority, own state, phase, countdown → weapon → `fx.render` →
+  heartbeat → HUD (≤ 10 Hz). `GameController.test.ts` compares scripted runs with recordings (`game/recordings/`): every call to the outside, in order.
 - Mount: start back camera, `ensureVision` (progress overlay), `pipeline.start(video)`, wake lock, rAF loop.
 - Each detection frame → `tracker.update`. Each render frame: `tracks = tracker.tracks(now)`;
   candidates = other players (`id !== me`), all of them (alive or not) — in teams mode allies are candidates too
@@ -779,12 +800,12 @@ query); the subtitle says "Score limit reached" for `kill_limit`. Bonuses off: u
     The same box without "?" offers ✕ on an aimed person with a name: 5 s after a YES, and when FIRE has rested for 3 s.
   - Only targets with a name go to `fx.render`: nothing is drawn on strangers. Aiming still sees everybody: crosshair `unnamed` (hollow ring), the shot is a miss.
     Somebody without name and candidate does not keep the crosshair from the bonus target.
-  - Countdown: "Hold your phone up and tilt it for 2 seconds" on phones whose sensors deliver.
+  - Countdown: "Hold your phone up and tilt it for 2 seconds" on phones whose sensors deliver and whose player shares movement.
 - Practice mode (`PracticeAuthority`): local simulation with the same damage rules and the same shot rate
   token bucket (`takeShotToken`, ADR-0019; `reset()` refills it); each visible track is a
   dummy (`playerId = 'dummy-<trackId>'`, name `DUMMY <n>`, 100 HP, respawn 3 s, no protection); emits the same
   ShotEvent/RespawnEvent shapes; HUD shows hits/kills instead of a timer.
-- Practice drones (ADR-0031, `game/drones.ts`, `game/droneBody.ts`, `game/pointers.ts`): `DRONE_COUNT` = 3 virtual
+- Practice drones (ADR-0031, `game/drones.ts`, `game/droneStage.ts`, `game/droneBody.ts`, `game/pointers.ts`): `DRONE_COUNT` = 3 virtual
   dummies (`PracticeAuthority.addVirtual`: `drone-<n>`, "DRONE n", 60 HP, `#E5867A`; never bound to tracks or
   forgotten; same damage, bucket, respawn and stats). Each frame after the person targets: camera basis = motion
   sensor pose 50 ms ago (`motion.state === 'active'`, back camera) else the fixed basis; `DroneField.update` follows
@@ -813,9 +834,9 @@ query); the subtitle says "Score limit reached" for `kill_limit`. Bonuses off: u
   `heading`, `drones[]` (state, life, trackId, onScreen, pointer, x, y, size, az, el).
 - Bonus targets (ADR-0034, `game/bonusTarget.ts`, pure, seeded, no allocation in `update`): the game follows
   `authority.bonus()` every frame (store state online, practice authority offline) and keeps one `BonusTarget`. The
-  camera pose / projection is shared with the drones (`updateView`, run every frame while bonuses are on, so a new
+  camera pose / projection is shared with the drones (`ArView.update` in `game/arView.ts`, run every frame while bonuses are on, so a new
   target is placed beside the current heading); motion sensors are started on mount when bonuses are on. The target
-  is placed by the frame (`stepBonus`), never from the `bonus_spawn` handler. **World mode** (sensor pose, back camera): spawned 20–60° to either side of where the camera
+  is placed by the frame (`BonusStage.step` in `game/bonusStage.ts`), never from the `bonus_spawn` handler. **World mode** (sensor pose, back camera): spawned 20–60° to either side of where the camera
   looked, elevation −5…+12°, 3–4 m; drift ±3° and a 0.4° bob (reduced motion: 1° float); sized by
   2·f·0.22 m / (distance · depth), 28–220 px; an edge pointer (`kind: 'bonus'`) while off screen. **Screen mode**
   (no sensors, front camera, desktop; the crosshair cannot move over the picture, so the target comes to it): an
@@ -881,7 +902,7 @@ upright (recommended by the hint) or sideways, also when it is turned during a s
 ### 7.5 PWA
 `manifest.webmanifest` (name and short name "Light Ops" (ADR-0045), `id` `/`, display fullscreen, orientation landscape (ADR-0033), theme `#0D0F11`, icons 192,
 512, maskable 512, apple-touch-icon 180), `sw.js` (cache-first for `/models/`, `/mediapipe/`, `/assets/`, icons;
-navigations to app routes — extension-less paths and `/index.html`, but not `/motion-test` (§4.6) — answered from the worker's own shell cache
+navigations to app routes — extension-less paths and `/index.html`, but not `/motion-test` (§4.6), `/privacy` and `/support` (below) — answered from the worker's own shell cache
 `/`, see Updates below; versioned cache name — the production build stamps a hash of the build output and of `sw.js` itself into
 `VERSION`, so each release installs a new worker and drops the previous shell cache; skip `/ws`). The model cache
 is `neontag-models-${MODEL_VERSION}`, where the build stamps `MODEL_VERSION` = hash of the tasks-vision version and
@@ -891,6 +912,10 @@ lazily loaded vision chunks (ADR-0022; helpers in `client/src/ui/swBuild.ts`); i
 deleted) when `/`, a file it references or a `PRECACHE` file cannot be stored, so the browser retries at its next
 update check (icons and the manifest are optional). iOS meta tags (`apple-mobile-web-app-capable`,
 status bar style). Viewport meta `width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no`.
+
+**Pages for the stores (ADR-0047).** `/privacy/` and `/support/` are static files in `client/public`: no script, own inline style, nothing loaded
+from elsewhere. The service worker neither answers nor precaches them, so they need the network and are always the current text. Linked in Home's
+footer and in the native app's settings (always the public server's pages). A worker from before this rule answers them with the game until it is updated.
 
 **First-load AR data (ADR-0027, `ar/assetPrefetch.ts`, `ar/visionAssets.ts`).** As soon as a service worker
 controls the page (right away on later starts; after `clients.claim()` on the first visit), the page fetches every
@@ -964,10 +989,7 @@ tabular numbers; line icons (1.5 px stroke, round caps). Fonts bundled from `@fo
 ### 7.7 Landscape only (ADR-0033, `ui/orientation.ts`)
 The whole app (Home, Lobby, Results, game) is laid out for a phone held sideways, except the outfit scan, which also
 works upright (ADR-0038); landscape is the main
-layout (`@media (orientation: landscape)`: two-column Home / Lobby (≥ 640 px wide: invite, outfit, settings, tips |
-match length, players — the length card in view without scrolling; one column: landscape phones (< 640 px) put the
-length card first, compact in one row, above the invite so it is tapped without scrolling, then the players;
-portrait desktop windows: match length and players right after the invite) / Results, sheets ≤ 640 px wide; ≤ 500 px tall: compact
+layout (`@media (orientation: landscape)`: two-column Home and Results, the lobby stage on one screen without scrolling (§7.6.1), sheets ≤ 640 px wide; ≤ 500 px tall: compact
 headers, buttons, banners, toasts, sheet actions kept at the bottom of the panel, a two-column in-game menu, the scan
 panel in the bottom-left corner (Graphite, ADR-0035; it was bottom-right) — narrower below 720 px wide, clear of the framing guide; the canvas "ELIMINATED"
 title sized by min(10 % of the width, 12 % of the height)). Portrait rules remain for desktop windows. Checked at 568×320, 667×375, 740×360, 844×390.
@@ -1027,6 +1049,8 @@ title sized by min(10 % of the width, 12 % of the height)). Portrait rules remai
   again), results show SCORE and the claims, then the host turns bonuses off and none appears); the other practice specs switch bonus targets off. All flows run in landscape phone viewports
   (844×390) with landscape camera fixtures (1280×720: `solo_landscape`, `solo_red_landscape`, `duo_landscape`,
   `empty_room`).
+- Lobby stage (`lobby.spec.ts`, ADR-0056): a room of eight (one browser, seven sockets) at 844×390 and 568×320: right pictures and words, everything on the screen, 44 px targets, no button over
+  another, characters, teams, a player's sheet and kick, invite sheet, the motion question before Start.
 - Public place (`public-place.spec.ts`, ADR-0044): nothing on an unnamed person, "Bob?" confirmed by a held FIRE without a shot, then a hit; movement sent and received; a change to private
   between matches; motion refused: remembered, marked in the lobby, still playable; ✕ and a shot at a stranger. Specs that need names at once choose "Only players here" (`setPlace`).
   No E2E test gets a name by movement: the filmed people do not move with the simulated phones (unit tests: `IdentityResolver.public.test.ts`, `movement.test.ts`).
@@ -1038,22 +1062,45 @@ title sized by min(10 % of the width, 12 % of the height)). Portrait rules remai
 
 ## 9. Native app (`mobile/**`, ADR-0040, ADR-0041)
 
-React Native app for Android (9 or newer) and iOS (15.1 or newer), application id `com.lightops.app` (ADR-0045), landscape only. The full design and the
+React Native app for Android (9 or newer) and iPhone (iOS 15.1 or newer; not made for iPad, ADR-0047), application id `com.lightops.app` (ADR-0045), landscape only. The full design and the
 vision contract are in `docs/design/native-app.md`; setup is in `mobile/README.md`.
 
 - **Same server, same protocol** (`shared/protocol.ts`, unchanged). `Connection`, `RoomStore` and the relaunch session (§7.1) are the
   web app's own files. The app has one window, so the slot lock is always granted.
 - **Reused modules** are exactly those exported by `mobile/src/logic/index.ts`. They get storage, socket address and clock from the
-  outside and are type-checked without the DOM library.
+  outside and are type-checked without the DOM library. `MatchEngine` (§7.3) is among them: the match itself is shared by practice and the online match.
 - **Vision:** `NativeVisionPipeline` implements `VisionPipelineApi` (§5.2) and `NativeCamera` implements `CameraController` without `video`.
   Frames follow §5: un-mirrored full-frame landmarks, `v = min(visibility, presence)`, `captureTime` on the `performance.now()` clock.
   MediaPipe runs natively in VIDEO mode on its own thread; JS reads only the newest result.
+- **Motion sensor:** `NativeMotionSensor` implements `MotionSensorApi` (§5.10) and `AbsoluteRotations` (`MatchPorts.compass`; Android only). Times are on the `performance.now()` clock,
+  as those of the camera pictures. It rests in the background.
+- **Movement in a public place** (ADR-0050): the app asks by itself at the first Ready or Start, in the lobby's *Motion* sheet or in Settings; nothing is shared without a yes (`motionRefused(services)`).
+  `LobbyMovement` reports `ready` with `motion` as the web lobby does; the sensors run in the lobby only in a public place and after a yes.
 - **Outfit descriptor:** `neontag_frame.cpp` computes the values of `descriptor.ts` (§5.3), so web and native players can compare outfits.
-- **Screens so far:** Home, Settings (detection model, server, app version), Lobby (code, share, players, ready / start, match length, own team),
-  outfit scan (landscape only), AR check, and a placeholder for the match: clock and result, no shooting. While a match runs, a native
-  player is a target the others can tag.
-- **Look:** the colours of §7.6 in `mobile/src/theme/tokens.ts`; system fonts. User-provided strings go into React Native `Text` only.
-- **Not built yet:** match HUD, weapons, effects, sound, haptics, practice mode, store setup (issues #79 to #90), update notice (#76).
+- **Screens:** Home, Settings (detection model, share movement, sound, vibration, server, app version, links to the privacy and support pages), Lobby (below), last results (from the lobby),
+  outfit scan (landscape only), AR check (with turn, tilt, roll and compass; for testers, under Settings → Advanced, as is the server address), practice, and the match with its results.
+- **Look:** the colours of §7.6 and the web app's fonts in `mobile/src/theme/tokens.ts`; its line icons (`client/src/ui/icons.ts`) as a font (ADR-0054). User-provided strings go into React Native `Text` only.
+  Sizes, places and words of every screen follow the web app's CSS; short movements (`ui/motion.tsx`) stop when the phone asks for less motion.
+- **Lobby** (ADR-0057): the stage of §7.2 with the same places (`layoutStage`), words (`lobbyView.ts`), characters and pictures; the numbers of `lobby.css` are in `src/screens/lobby/`. The stage, the heads and the QR code
+  are drawn on Skia (`StillCanvas`, only when something changes; `LobbyPictures` paints the top in the player's colour and keeps 9 million pixels plus what is on the stage; painted ahead on Home and the results, freed by a match, ADR-0058); buttons and words are React Native views. Without Skia or a picture the
+  lobby works with plain figures. Sheets (`ui/Sheet.tsx`; X, *Done*, a tap beside it or back closes them): invitation, settings (all of them; facts for guests), player (host: *Remove from room*), own character
+  (saved as `look`, sent again in the next room), movement. *Leave* and back ask first.
+- **Practice** (ADR-0051): three drones and bonus targets, no room or connection needed. `practicePeople: false`: people in the picture are nothing, the detector does not run. Stands still in the menu, in the
+  background and while the camera is away. Without a motion sensor the drones move on the screen. Menu: sound, vibration, side of the FIRE button (`leftHanded`), leave; the back button opens and closes it.
+- **Online match** (ADR-0052): the engine runs from the countdown to the end, also while the camera or the detector still loads. HUD and drawing appear with the first analysed picture and then stay; until then there is the message and the menu button. The HUD also waits for the pictures of the first weapon, the shots and the drones, at most 4 s (ADR-0058); meanwhile the menu button (practice: EXIT too) works and no gun is drawn.
+  Clock, team scores, ping, kill feed (3 rows), "RECONNECTING…". Public place: "Anna?" below the crosshair (above it on screens up to 360 high), FIRE says YES, X says no and takes a name back; a hint to tilt the phone in the countdown, only for
+  players who share movement. Who has not answered the movement question yet is asked when the match begins. Menu: also sharing movement (public place), *End match* (host), leave after a question.
+  In the background the engine rests, as on the web. Results as in §7.2, the jingle plays once.
+- **Sound:** the sounds of §6 as files, played by `NeonTagSound`; `settings.muted` switches them off. No heartbeat at low health: only the picture shows it.
+- **Match graphics** (ADR-0055): the web app's `FxEngine` (§6) with its pictures, on Skia. `skiaCanvas.ts` is the part of Canvas 2D that `client/src/fx` uses (`types/web-only.d.ts`), `pictures.ts` lists the files,
+  `matchGraphics.ts` holds engine and pictures for as long as the app runs, `NativeMatchFx.ts` connects them to a match. `graphicsStatus()` (`loading`, `ready`, `incomplete`, `broken`, with a text) is shown in Settings and in the
+  AR check, whose drawing test plays a crowded match. Below 42 frames per second for 4 s: `engine.plain`. Nothing on people without a name in a public place (the engine leaves them out).
+- **HUD** (`src/screens/match/`): the layout of §7.6 from 568 × 320 dp upwards, inside the safe areas. FIRE is held; a second finger can use the other buttons meanwhile.
+  While nothing covers the HUD, the system's edge gestures do not start under the thumbs (`NeonTagEdges`, ADR-0053). The weapon panel shows ammunition as cells and shows
+  the weapon's picture (`WeaponPicture`). Results: the table stands beside the outcome from 705 dp on, below it on smaller phones, so that names of 16 letters fit.
+- **Vibration:** the patterns of `audio/Haptics.ts` through `NeonTagHaptics.vibrate`.
+- **Not built yet:** store setup (issues #79 to #90), update notice (#76).
 - **Versions and releases** (Android, ADR-0042): version name `<line>.<version code>`, tag `v` + version name, both from the release workflow;
-  `services.version` is the installed version (`null` on iOS), Settings shows it. Names of the release's files and the contract of
+  `services.version` is the installed version (`null` on iOS), Settings shows it. iPhone (TestFlight, ADR-0047): short version `<line>`, build number =
+  number of the workflow run; `docs/testflight.md`. Names of the release's files and the contract of
   `neontag-release.json`: `docs/release.md`.

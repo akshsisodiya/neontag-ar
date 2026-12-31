@@ -8,7 +8,7 @@ detection. Application id on both platforms: `com.lightops.app`
 (Kotlin packages, modules and the Xcode project keep the old name, ADR-0045). Android 9 (API 28, required by MediaPipe) or
 newer, iOS 15.1 or newer. React Native was the owner's decision (issue #58, 2026-12-22).
 
-Not part of this base: match HUD, weapons and effects, sound, store setup (issues #79 to #90), update notice (#76). APK releases:
+Added since: drawing, practice, the online match and sound (#79). Not built: store setup (issues #80 to #90), update notice (#76). APK releases:
 `docs/release.md` (#75).
 
 ## Architecture
@@ -19,7 +19,7 @@ Not part of this base: match HUD, weapons and effects, sound, store setup (issue
       | NativeCamera, NativeVisionPipeline      JS thread: game logic imported from ../shared and ../client/src
       |        ^ onFrameReady (signal only)
       v        | readFrame(buffer)  copies the newest result, 6 KB at most
- modules/neontag-native  (TurboModules NeonTagVision, NeonTagStorage; Fabric view NeonTagCameraPreview)
+ modules/neontag-native  (TurboModules NeonTagVision, NeonTagMotion, NeonTagStorage; Fabric view NeonTagCameraPreview)
       |                                   detector thread: MediaPipe, then cpp/neontag_frame.cpp (outfit descriptor)
       v
  CameraX / AVFoundation ----------------> native preview view (never waits for detection or JS)
@@ -34,7 +34,7 @@ Not part of this base: match HUD, weapons and effects, sound, store setup (issue
 - **Native code** is one local library, `modules/neontag-native`, autolinked through `react-native.config.js`. New native
   files are picked up by Gradle and CocoaPods; the Xcode project never has to be edited for them.
 - Landscape: `sensorLandscape` + `appCategory="game"` (Android ignores orientation locks on large screens except for
-  games), `UISupportedInterfaceOrientations` + `UIRequiresFullScreen` on iOS.
+  games), `UISupportedInterfaceOrientations` on iOS. iPhone only (`TARGETED_DEVICE_FAMILY = 1`, ADR-0047).
 
 ## App shell
 
@@ -42,13 +42,47 @@ Not part of this base: match HUD, weapons and effects, sound, store setup (issue
   `AppController` (`src/app/controller.ts`), the counterpart of `client/src/main.ts`: route, messages, create / join, following the
   room's phase with the web app's `phaseNavigation`. Screens read both through `useApp()`.
 - `src/app/useArSession.ts` runs camera and detector while a screen is shown; `src/ui/ArStage.tsx` is the camera screen around it.
-  The HUD can use both, and replaces `src/screens/MatchScreen.tsx`.
+  `src/screens/MatchScreen.tsx` uses the hook with its own HUD.
 - Changing the server leaves the room first, so a session token never goes to another server.
 - The public server sleeps when nobody plays: create / join waits 75 s for a connection, says after 5 s that the server may be waking up, and can be
   cancelled.
 - Texts that change by themselves use `LiveText` (`src/ui/components.tsx`): iOS ignores React Native's live regions, so it announces them.
 - The screen stays on while the app is in front (`MainActivity.kt`, `SceneDelegate.swift`): a sleeping phone loses its connection.
-- A native player in a running match is a target that cannot shoot; the lobby and the match screen say so.
+
+## Drawing
+
+Decision and measurements: ADR-0048. `src/draw/` draws over the camera in every frame, without React.
+
+- `GameCanvas.tsx`: a transparent view that never takes touches. It calls a `Painter` once per frame with a canvas, the size in dp and the time, and shows the
+  result. `createPainter` makes the paints and texts, `dispose` frees them. An error stops the drawing and goes to `onError`; it never ends the app.
+- `skia.ts` and `skiaPackage.ts`: the only files that know the library. Take types and functions from `skia.ts`; add a missing part of the library in `skiaPackage.ts`.
+- `testLoad.ts` and `frameStats.ts`: the *Drawing test* of the AR check screen. The frame rate is that of the JS thread; the graphics chip is not measured.
+- In a `Painter`: make paints, texts and rectangles once and change them, use paragraphs for names (they find letters of other fonts), free what you make,
+  also when `createPainter` fails half-way.
+- `dispose()` is not on every native object, although the types and the WebAssembly version have it: a `ParagraphBuilder` does not have it on phones, and the call
+  throws there. Before calling it on a new kind of object, look for `installCommon` in its class in the package's `cpp/api` and add it to `drawPixels.test.ts`.
+- Licence texts of the library and of everything built into it: `modules/neontag-native/notices/`, packed into both apps. Check them with every new version.
+- Tests: `__tests__/helpers/fakeSkia.ts` counts native objects that nobody freed; `helpers/realSkia.ts` draws with the real Skia as WebAssembly, without fonts.
+
+## Match screen
+
+Decisions: ADR-0051 (drawing, HUD, touch), ADR-0052 (online match, sound). Practice and the online match share all parts.
+
+| File | Task |
+|---|---|
+| `src/screens/PracticeScreen.tsx` | Camera, drawing, HUD and menu together; messages when the camera or the drawing fails |
+| `src/screens/MatchScreen.tsx` | The same for an online match, with the detector; the results when it has ended (`match/Results.tsx`) |
+| `src/app/useMatch.ts`, `matchSession.ts` | One `MatchEngine` with native ports for as long as the screen is shown. `setRun`: practice stands still without a picture, in the background and in the menu; an online match goes on and only this player's buttons are off (it rests in the background). `GameCanvas` drives the frames; a frame that throws is skipped, after 60 in a row the screen says so |
+| `src/app/hudStore.ts` | `MatchHud` for React. `flush()` after each frame; `useHud(hud, select)` renders a part only when its value changed. `select` must not make new objects |
+| `src/app/useCamera.ts` | Camera without the detector |
+| `src/draw/NativeMatchFx.ts`, `pen.ts` | The graphics. `pen.ts` is the only place that makes paints and texts, with fixed limits. `faded()` needs the place of what it draws: without one the layer is as large as the screen, for each plate. No method may need the canvas outside `beginFrame()` / `endFrame()` |
+| `src/screens/match/layout.ts`, `TouchPad.ts` | Places of all HUD parts, and which button a finger is on. Do not give HUD buttons touch handlers of their own (second finger on Android). The view with the handlers has to stay `box-only`: React Native never reports the end of a touch whose innermost view was removed meanwhile. `edgePlaces()`: see "Edge gestures" |
+| `src/screens/match/parts.tsx`, `MenuSheet.tsx` | The HUD parts and the menu |
+| `src/audio/NativeSfx.ts` | The engine's sounds: silent when muted and in the background. No heartbeat |
+
+Tests: `matchFx.test.ts` (what is drawn in which state, plates within their layer, limits over 10 000 frames), `hud.test.tsx` (places on seven screens, fingers, parts), `practice.test.tsx` and `match.test.tsx` (whole app with the real engine; `helpers/phone.tsx`),
+`server.test.ts` (matches against the real server, one with the app's own session in a public place), `sound.test.ts`,
+`drawPixels.test.ts` (real Skia).
 
 ## Reuse map
 
@@ -58,17 +92,25 @@ Not part of this base: match HUD, weapons and effects, sound, store setup (issue
 |---|---|---|
 | `shared/*` | reused | none |
 | `client/src/types.ts` | reused | names `HTMLElement` / `HTMLVideoElement` in types only → `types/web-only.d.ts` |
+| `net/serverClock.ts` | reused | none |
 | `net/Connection.ts` | reused | `WebSocket` → `nativeSocket` (`src/platform/socket.ts`): on Android a socket cannot be closed while it connects; `location` → URL from `src/platform/server.ts` |
 | `state/RoomStore.ts`, `roomSession.ts` | reused | `sessionStorage` → `null`; `localStorage` → `createStorage(NeonTagStorage)`; Web Locks → `singleWindowSlotLock` (the app has one window) |
 | `state/settings.ts`, `game/signatureStore.ts` | reused | `localStorage` → pass the storage argument **always** (the default is nothing here) |
 | `ar/descriptor.ts` | distance, average, blend, swatch reused; the per-pose computation runs in C++ | pixels stay native |
 | `ar/Tracker`, `IdentityResolver`, `Calibration`, `BodyModel`, `Viewport`, `frameMath`, `devicePose`, `OneEuro`, `poseGeometry` | reused | none (`Viewport` works in dp instead of CSS px) |
-| `game/WeaponState`, `targeting`, `PracticeAuthority`, `bonus*`, `drone*`, `pointers`, `hudFormat` | reused | none (`cameraHelp` has browser texts: write native ones) |
+| `game/MatchEngine`, `matchPorts` (the match itself, ADR-0049) | reused by practice and the online match (`src/app/matchSession.ts`) | effects, HUD, sound, haptics, camera, detector, clock → `MatchPorts`; the app passes in its own |
+| `ar/movement`, `phoneMotion`, `clockSync`, `game/movementLink`, `confirmPrompt`, `ui/motionConsent` | reused | compass → `MatchPorts.compass`: `services.motion` |
+| `game/WeaponState`, `targeting`, `PracticeAuthority`, `bonus*`, `drone*`, `arView`, `pointers`, `hudFormat`, `hudView`, `hudRows` | reused | none (`cameraHelp` has browser texts: write native ones) |
 | `ui/errors`, `format`, `routing` | reused | none |
 | `ar/VisionPipeline`, `poseEngine`, `vision.worker` | rewritten: `src/vision/NativeVisionPipeline.ts` + native | WebAssembly, WebGL, workers |
 | `ar/Camera` | rewritten: `src/vision/NativeCamera.ts` + native | `getUserMedia`, `<video>` |
-| `ar/MotionSensor` | later (practice drones): class reusable with a native event source | `deviceorientation` |
-| `fx/*`, `audio/*`, `game/Hud`, `GameController` | later (HUD follow-ups); `fx/easing`, `rng`, `color`, `palette`, `anchor` are pure | canvas, WebAudio, DOM |
+| `ar/MotionSensor` | rewritten: `src/motion/NativeMotionSensor.ts` + native | `deviceorientation` |
+| `fx/easing`, `color`, `palette`, `anchor`, `plate` (health bar, plates apart), `aimState` (crosshair colours and captions) | reused | none |
+| `audio/Haptics` | reused | `navigator.vibrate` → `NeonTagHaptics.vibrate` |
+| the other `fx/*`, `game/Hud` | rewritten: `src/draw/NativeMatchFx.ts`, `src/screens/match/` | canvas, DOM |
+| `audio/names` | reused | none |
+| `audio/Sfx` | its sounds as files (`npm run sounds`), played by `NeonTagSound` | WebAudio |
+| `game/GameController`, `overlays` | not needed (browser shell) | DOM |
 | `ui/screens`, `main.ts`, PWA code | rewritten as React screens / not needed | DOM |
 
 The only web file changed: `net/Connection.ts` has defaults for the close code and reason, which are optional in React Native's type
@@ -88,7 +130,8 @@ emitted from any thread.
 preview and analysis must show the **same field of view** (same aspect ratio), or bodies and picture drift apart. In the
 background, or when the system takes the camera, the native side stops by itself, sends `onCameraState` `interrupted`, and
 `running` when frames are back; `failed` + code when it will not come back. Starting again is then up to JS. The first frame
-has to arrive within 10 s (Android) or 8 s (iOS) in the foreground; time in the background does not count. Android also
+has to arrive within 20 s in the foreground; time in the background does not count. Then the native side opens the camera again
+once by itself, with another 20 s, before it gives up (not when another app has the camera). Android prepares CameraX 2 s after the app's start when the permission is there. Android also
 notices a camera that silently stops and opens it again; iOS relies on the system's notifications.
 
 **Frames and coordinates** (as `client/src/types.ts`):
@@ -138,13 +181,49 @@ not start it. It may be mounted before or after `startCamera`.
 **Permission.** `granted` / `denied` (asking again is possible) / `blocked` (only the system settings help). On Android only
 `requestCameraPermission` can tell `blocked`; `getCameraPermission` says `denied` there.
 
+## Motion contract
+
+Contract file: `modules/neontag-native/src/specs/NativeNeonTagMotion.ts`. Changing it means changing `MotionModule.kt`, `MotionController.swift`, both `MotionSamples`,
+`src/motion/NativeMotionSensor.ts` and `__tests__/helpers/fakeMotion.ts`.
+
+- **No events.** The native side keeps the newest 128 readings; JS fetches them with `readSamples` when it needs a pose, all in one call. Nobody has to keep up with the sensor.
+- **All methods are synchronous.** Methods without a result would run later on another thread, so a `stop` could overtake the `start` after it.
+- **Rotation:** a unit quaternion from the phone (x right, y top, z out of the screen, as held upright) to the world (z up), the frame of `devicePose.ts`. Android: `TYPE_GAME_ROTATION_VECTOR`
+  (without gyroscope: `TYPE_ROTATION_VECTOR`), 50 per second. iOS: `CMDeviceMotion.attitude` with `xArbitraryZVertical`, 50 per second.
+- **Compass** (kind 1, a second rotation with north as zero): Android `TYPE_ROTATION_VECTOR`, 10 per second. iOS sends none yet, and the privacy page says so.
+- **Clock:** the time of the measurement on the clock of `NeonTagVision.nowMs()`. iOS: `CMLogItem.timestamp` is that clock. Android: sensors count sleep (`elapsedRealtimeNanos`) or, on some
+  phones, do not; `PoseMath.captureTimeMs` decides, as for camera pictures. `src/vision/clock.ts` turns both into `performance.now()` time and looks every second whether the clocks still
+  fit, because one of them can stop while the phone sleeps.
+- **Screen angle:** as `screen.orientation.angle`. iOS names its orientations after the home button: `landscapeRight` is 90.
+- **Background:** JS stops the sensors (`services.ts`) and starts them anew afterwards.
+- **Permission:** neither system asks. The app does (ADR-0050). `permission` is the player's answer, `needsGesture` is always false.
+
+What the match session passes to the engine: `motion: services.motion`, `compass: services.motion`, `clock: services.clock`, `movementRefused: () => motionRefused(services)`.
+
+**To check on real phones** (AR check shows the numbers): turning to the right raises *Turn*, in both landscape directions; *tilt* is about 0 with the camera on the horizon and rises when it
+looks up; *roll* is about 0 when held level; *compass* on Android is about 0 to the north.
+
+## Sound
+
+Contract file: `modules/neontag-native/src/specs/NativeNeonTagSound.ts`. `scripts/render-sounds.mjs` lets the web app's `Sfx.ts` play every sound into a file: mono, 16 bit, 32 kHz, 0.7 MB in
+all, in `media/sounds/`. Android: `SoundPool`, 12 at once, media volume, no audio focus. iOS: `AVAudioPlayer`, three each for sounds that overlap
+(list in `SoundController.swift`) and one for the others, made again when iOS restarts its sound system; session category *ambient*: the silent switch mutes the game, and
+music of other apps goes on. A new sound needs its name in `client/src/audio/names.ts` and a new run of the script; `sound.test.ts` notices a missing file, but not an outdated one.
+
+## Edge gestures
+
+Contract file: `modules/neontag-native/src/specs/NativeNeonTagEdges.ts`, decision: ADR-0053. `MatchHudView` hands over the places of FIRE, weapon panel and MENU while nothing covers the HUD. Android:
+`EdgesModule.kt` sets them as exclusion rectangles (at most 200 dp per side). iOS: `RCTNeonTagEdges.mm` posts the notification `NeonTagPlayEdges`, which `RootViewController` in `SceneDelegate.swift` listens to: the
+name is in both files. On Android the bottom edge cannot be protected.
+
 ## Native code layout (`mobile/modules/neontag-native`)
 
 | Path | Content |
 |---|---|
+| `media/sounds/` | The sound files, for both platforms |
 | `src/specs/`, `cpp/neontag_frame.*` | The contract: module interfaces, result layout, outfit descriptor |
-| `android/` | Kotlin: `VisionModule` (JS face), `VisionController`, `CameraSession` + `CameraStatus` (CameraX), `PoseEngine` (detector thread), `FrameGeometry` + `resample.cpp` (rotate, crop, scale in one pass), `CameraPreviewView`, `storage/`; unit tests in `src/test` |
-| `ios/*.swift`, `ios/*.mm` | Swift / Objective-C++ that needs Apple's frameworks: `VisionController`, `CameraSession`, `PoseDetector`, `PixelBuffers`, `CameraPreviewView`, module faces |
+| `android/` | Kotlin: `VisionModule` (JS face), `VisionController`, `CameraSession` + `CameraStatus` (CameraX), `PoseEngine` (detector thread), `FrameGeometry` + `resample.cpp` (rotate, crop, scale in one pass), `CameraPreviewView`, `storage/`, `haptics/`, `motion/`, `sound/`, `edges/`; unit tests in `src/test` |
+| `ios/*.swift`, `ios/*.mm` | Swift / Objective-C++ that needs Apple's frameworks: `VisionController`, `CameraSession`, `PoseDetector`, `PixelBuffers`, `CameraPreviewView`, `MotionController`, `SoundController`, module faces |
 | `ios/Logic/`, `ios/Tests/` | Swift without Apple frameworks and its XCTest tests, run by `swift test` (`Package.swift`) on macOS or Linux |
 
 New source folders below `ios/` must be added to `NeonTagNative.podspec`.
@@ -168,13 +247,20 @@ Built and checked in a cloud session without a Mac, a phone or hardware emulatio
   without signing properties and is 67 MB; the debug APK is 94 MB with its JavaScript. All native libraries are 16 KB page aligned.
 - These builds compiled **React Native from source**, because `repo.reactnative.dev` was blocked. The normal build with prebuilt
   libraries passed in CI on 2026-12-23.
-- **Android 9 emulator in software mode (x86_64):** Home and Lobby work against a local server (`docs/screenshots/native-home.png`,
-  `native-lobby.png`). The camera permission dialog appears and the emulated camera shows in AR check. MediaPipe loaded both models on the CPU, but was too
+- **Android 9 emulator in software mode (x86_64):** Home and Lobby work against a local server (the look before ADR-0054). The camera permission dialog appears and the emulated camera shows in AR check. MediaPipe loaded both models on the CPU, but was too
   slow there to deliver a result before the 10 s watchdog stopped it. **No pose has been detected on a device yet.**
+- **The same emulator on 2026-12-30** (debug build, JavaScript included, React Native from source, x86_64, a photo of a person as the camera picture): Home, the lobby with up to 4 players and its QR code, joining
+  by code, Practice with gun, drones and hits. A muzzle flash or bolt lives shorter than one frame there (about 1 s), so for those pictures **the clock of the effects was slowed by a test patch**; the drawing was the app's
+  own. With **a second patch that replaced the detector by a fixed body pose**, a whole match against a scripted opponent on a local server ran: names, shots, hits confirmed by the server, a kill, the own death and
+  return, results. No JavaScript error in the log. This says nothing about speed, person detection, sound or vibration.
 - Two things seen on that very slow emulator are **not explained**: a white screen on AR check after tapping the developer warning bar,
   and, after another start, a Home screen that did not react to two taps while the system reported pause and redraw timeouts.
 - **iOS:** the Swift logic passes 32 tests on Linux; the rest was only type-checked against hand-written stand-ins for Apple's frameworks. The first
   Xcode build, unsigned for the simulator, passed in CI on 2026-12-23 (pull request #78); the app has not run on an iPhone.
+  Release builds for TestFlight: `.github/workflows/testflight.yml`, [`docs/testflight.md`](../testflight.md).
+
+- **Drawing library (2026-12-29, ADR-0048):** the release APK with it builds here for both ARM types against React Native built from source, and `pod install` works.
+  The iOS build and every run on a phone are open.
 
 ## Known gaps
 

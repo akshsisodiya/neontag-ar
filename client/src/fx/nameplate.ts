@@ -4,139 +4,18 @@
 // dummy / protected / dead / unidentified variants. Bonus rewards (ADR-0034): the shield bar with a shield glyph,
 // and a sand "NOVA" tag beside the panel.
 
-import type { RenderTarget, TargetLabel } from '../types';
+import type { PanelRect, RenderTarget, TargetLabel } from '../types';
 import { plateScale } from './anchor';
 import { roundRectPath } from './canvas';
 import type { ColorEntry, ColorTable } from './color';
 import { healthColorCss } from './color';
-import { clamp, clamp01, damp, easeInOutCubic, easeOutCubic, lerp } from './easing';
+import { clamp, clamp01, damp, easeOutCubic } from './easing';
 import { ACCENT, ACCENT_TEXT, BAR_TRACK, BAR_TRACK_THIN, DANGER, LEADER, OK, PANEL_BG, PANEL_LINE, TEXT, TEXT_3, UNDERLAY, WARN } from './palette';
+import { clearOfPanels, confidenceAlpha, confidenceDots, HealthMeter, healthTicks, type ClearPlace, type PlateBox } from './plate';
 import type { TextCache, TextSprite, TextStyle } from './text';
 import { makeStyle } from './text';
 
-/** Health ghost: hold time before the white "damage ghost" starts draining, and drain time. */
-export const GHOST_HOLD_MS = 160;
-export const GHOST_DRAIN_MS = 400;
-/** HP per segment tick on the health bar. */
-export const HEALTH_TICK_HP = 25;
-
-/**
- * Health bar state with a "damage ghost": after a hit the fill drops immediately while a white
- * segment shows the lost health and drains away shortly after. Pure and time-based (testable).
- */
-export class HealthMeter {
-  /** Health fraction shown by the fill. */
-  value = 1;
-  /** End of the white ghost segment (>= value). */
-  ghost = 1;
-  /** Time of the last damage (for flash / shake reactions). */
-  hitAt = -Infinity;
-  private ghostFrom = 1;
-  private drainStart = 0;
-  private initialized = false;
-
-  update(fraction: number, now: number): void {
-    const f = clamp01(Number.isFinite(fraction) ? fraction : 0);
-    if (!this.initialized) {
-      this.reset(f);
-      return;
-    }
-    if (f < this.value - 1e-6) {
-      // Damage: the ghost continues from wherever it currently is (stacking hits extend it).
-      this.ghostFrom = Math.max(this.ghostAt(now), this.value);
-      this.value = f;
-      this.drainStart = now + GHOST_HOLD_MS;
-      this.hitAt = now;
-    } else if (f > this.value + 1e-6) {
-      // Heal / respawn: snap up, no ghost.
-      this.value = f;
-      this.ghostFrom = f;
-      this.drainStart = now;
-    }
-    this.ghost = this.ghostAt(now);
-  }
-
-  reset(fraction: number): void {
-    const f = clamp01(fraction);
-    this.value = f;
-    this.ghost = f;
-    this.ghostFrom = f;
-    this.drainStart = 0;
-    this.hitAt = -Infinity;
-    this.initialized = true;
-  }
-
-  private ghostAt(now: number): number {
-    if (now <= this.drainStart) return Math.max(this.ghostFrom, this.value);
-    const t = clamp01((now - this.drainStart) / GHOST_DRAIN_MS);
-    return Math.max(this.value, lerp(this.ghostFrom, this.value, easeInOutCubic(t)));
-  }
-}
-
-/** Fractions (0..1) along the bar where segment ticks go, every HEALTH_TICK_HP. */
-export function healthTicks(maxHealth: number, out: number[]): number[] {
-  out.length = 0;
-  if (!(maxHealth > HEALTH_TICK_HP)) return out;
-  for (let hp = HEALTH_TICK_HP; hp < maxHealth - 1e-6; hp += HEALTH_TICK_HP) out.push(hp / maxHealth);
-  return out;
-}
-
-/** Number of filled identity-confidence dots (0..3). */
-export function confidenceDots(confidence: number): number {
-  if (!(confidence > 0)) return 0;
-  if (confidence >= 0.75) return 3;
-  if (confidence >= 0.45) return 2;
-  return 1;
-}
-
-/** Opacity multiplier for a label's identity confidence (unsure identities are dimmer). */
-export function confidenceAlpha(confidence: number): number {
-  return 0.55 + 0.45 * clamp01((Number.isFinite(confidence) ? confidence : 0) / 0.6);
-}
-
-/** Axis-aligned plate box used to avoid overlapping nameplates. */
-export interface PlateBox {
-  /** Centre x. */
-  cx: number;
-  /** Bottom y (the pointer tip) before adjustment. */
-  bottom: number;
-  w: number;
-  h: number;
-  /** Vertical adjustment (<= 0 moves the plate up) computed by declutterPlates. */
-  dy: number;
-  /** Whether this box takes part in the current frame. */
-  active: boolean;
-}
-
-/**
- * Pushes overlapping plates apart vertically (the higher one moves up). A few relaxation passes
- * are plenty for the handful of people on screen.
- */
-export function declutterPlates(boxes: readonly PlateBox[], margin: number): void {
-  for (const b of boxes) b.dy = 0;
-  for (let pass = 0; pass < 4; pass++) {
-    let moved = false;
-    for (let i = 0; i < boxes.length; i++) {
-      const a = boxes[i];
-      if (!a.active) continue;
-      for (let j = i + 1; j < boxes.length; j++) {
-        const b = boxes[j];
-        if (!b.active) continue;
-        const ox = Math.min(a.cx + a.w / 2, b.cx + b.w / 2) - Math.max(a.cx - a.w / 2, b.cx - b.w / 2);
-        if (ox <= 0) continue;
-        const aBot = a.bottom + a.dy;
-        const bBot = b.bottom + b.dy;
-        const oy = Math.min(aBot, bBot) - Math.max(aBot - a.h, bBot - b.h);
-        if (oy <= -margin) continue;
-        const push = oy + margin;
-        if (aBot <= bBot) a.dy -= push;
-        else b.dy -= push;
-        moved = true;
-      }
-    }
-    if (!moved) break;
-  }
-}
+export * from './plate';
 
 /** Per-track nameplate state kept by the engine. */
 export class PlateState {
@@ -146,6 +25,10 @@ export class PlateState {
   readonly meter = new HealthMeter();
   playerId: string | null = null;
   readonly box: PlateBox = { cx: 0, bottom: 0, w: 0, h: 0, dy: 0, active: false };
+  /** Its place when the HUD covers the one over the head, and how far it has got there (CSS px from its own place). */
+  readonly clear: ClearPlace = { cx: 0, bottom: 0, side: 0, floor: -Infinity };
+  offX = 0;
+  offY = 0;
   // Cached text sprites (refreshed when text / scale bucket / cache generation change).
   nameSprite: TextSprite | null = null;
   rawName = '';
@@ -165,6 +48,8 @@ export class PlateState {
   tagGen = -1;
 }
 
+
+const NO_PANELS: readonly PanelRect[] = [];
 
 /** Bonus weapon tag colour (sand, ADR-0034 / #57). */
 export const BONUS_TAG = WARN;
@@ -236,14 +121,15 @@ export class NameplateRenderer {
 
   /**
    * Updates smoothing + health state and computes the plate box (before decluttering).
-   * screenW/H clamp the plate inside the screen.
+   * screenW/H clamp the plate inside the screen; `panels` = what the HUD covers.
    */
-  layout(st: PlateState, target: RenderTarget, now: number, dt: number, screenW: number, screenH: number): void {
+  layout(st: PlateState, target: RenderTarget, now: number, dt: number, screenW: number, screenH: number, panels: readonly PanelRect[] = NO_PANELS): void {
     const body = target.body;
     const s = plateScale(body.scale);
     const tx = body.headTop.x;
     const ty = body.headTop.y - 3 * s;
-    if (!st.initialized || Math.hypot(tx - st.x, ty - st.y) > 140) {
+    const fresh = !st.initialized;
+    if (fresh || Math.hypot(tx - st.x, ty - st.y) > 140) {
       st.x = tx;
       st.y = ty;
       st.initialized = true;
@@ -279,8 +165,16 @@ export class NameplateRenderer {
       box.h = this.panelHeight(label, m) + m.leader;
     }
     const halfW = box.w / 2;
-    box.cx = clamp(st.x, halfW + 4, Math.max(halfW + 4, screenW - halfW - 4));
-    box.bottom = clamp(st.y, box.h + 6, Math.max(box.h + 6, screenH - 4));
+    const cx = clamp(st.x, halfW + 4, Math.max(halfW + 4, screenW - halfW - 4));
+    const bottom = clamp(st.y, box.h + 6, Math.max(box.h + 6, screenH - 4));
+    const c = st.clear;
+    clearOfPanels(c, cx, bottom, box.w, box.h, body.head.c.x, body.head.c.y, body.head.r, target.drone ? body.bounds.w / 2 : body.head.r * 1.15, panels, screenW);
+    // Slides there; a new plate appears in its place.
+    st.offX = fresh ? c.cx - cx : damp(st.offX, c.cx - cx, 16, dt);
+    st.offY = fresh ? c.bottom - bottom : damp(st.offY, c.bottom - bottom, 16, dt);
+    box.cx = cx + st.offX;
+    box.bottom = bottom + st.offY;
+    box.floor = c.floor;
     box.dy = 0;
     box.active = true;
   }
@@ -318,8 +212,10 @@ export class NameplateRenderer {
     const panelBottom = top + h;
 
     // Leader tick from the panel down towards the head.
-    ctx.fillStyle = LEADER;
-    ctx.fillRect(Math.round(x) - 0.5, panelBottom, 1, m.leader);
+    if (st.clear.side === 0) {
+      ctx.fillStyle = LEADER;
+      ctx.fillRect(Math.round(x) - 0.5, panelBottom, 1, m.leader);
+    }
 
     // Panel.
     ctx.beginPath();
@@ -352,7 +248,7 @@ export class NameplateRenderer {
     } else {
       this.drawBar(ctx, innerL, barTop, barW, m.barH, label, st, now);
       if (label.shield) this.drawShieldBar(ctx, innerL, barTop + m.barH + m.shieldGap, barW, m.shieldH, label.shield.frac, label.shield.timeFrac);
-      if (label.special) this.drawSpecialTag(ctx, st, label.special, left + w + 4 * s, top + h / 2, s);
+      if (label.special) this.drawSpecialTag(ctx, st, label.special, left, w, top + h / 2, s);
     }
     ctx.globalAlpha = 1;
   }
@@ -392,8 +288,8 @@ export class NameplateRenderer {
     ctx.stroke();
   }
 
-  /** Sand weapon tag ("NOVA") right of the panel; the sprite is cached per plate. */
-  private drawSpecialTag(ctx: CanvasRenderingContext2D, st: PlateState, weapon: string, left: number, cy: number, s: number): void {
+  /** Sand weapon tag ("NOVA") right of the panel, or left of it when the head is on the right; the sprite is cached per plate. */
+  private drawSpecialTag(ctx: CanvasRenderingContext2D, st: PlateState, weapon: string, panelLeft: number, panelW: number, cy: number, s: number): void {
     const bucket = scaleBucket(s);
     const gen = this.text.generation;
     if (!st.tagSprite || st.tagWeapon !== weapon || st.tagScale !== bucket || st.tagGen !== gen) {
@@ -408,6 +304,7 @@ export class NameplateRenderer {
     const sp = st.tagSprite;
     const pw = sp.w + 2 * s;
     const ph = Math.max(12, 15 * s);
+    const left = st.clear.side === -1 ? panelLeft - 4 * s - pw : panelLeft + panelW + 4 * s;
     ctx.beginPath();
     roundRectPath(ctx, left, cy - ph / 2, pw, ph, 4 * s);
     ctx.fillStyle = PANEL_BG;
@@ -589,7 +486,7 @@ export class NameplateRenderer {
     // Keep the top brackets clear of the nameplate's leader tick.
     const left = Math.round(x0 - pad) + 0.5;
     const right = Math.round(x1 + pad) - 0.5;
-    const top = Math.round(Math.max(y0 - pad, st.box.bottom + st.box.dy + 2)) + 0.5;
+    const top = Math.round(st.clear.side === 0 ? Math.max(y0 - pad, st.box.bottom + st.box.dy + 2) : y0 - pad) + 0.5;
     const bot = Math.round(y1 + pad) - 0.5;
     if (bot - top < 8) return;
     const arm = Math.min(10 * s, (right - left) / 3, (bot - top) / 3);

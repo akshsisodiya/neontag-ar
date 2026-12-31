@@ -1,7 +1,8 @@
 // Friendly texts for server error codes and `left` reasons.
 
 import { MAX_PLAYERS } from '../../../shared/constants';
-import type { ErrorCode, LeftReason } from '../../../shared/protocol';
+import type { ErrorCode } from '../../../shared/protocol';
+import type { RoomEndReason } from '../types';
 
 export function friendlyError(code: ErrorCode): string {
   switch (code) {
@@ -28,7 +29,10 @@ export function friendlyError(code: ErrorCode): string {
   }
 }
 
-export function leftMessage(reason: LeftReason, code: string | null): { text: string; kind: 'info' | 'error' } {
+/** Shown at once when the server closes the connection to restart. */
+export const SERVER_RESTART_TEXT = 'The server is updating, so this room has ended. Reconnecting…';
+
+export function leftMessage(reason: RoomEndReason, code: string | null): { text: string; kind: 'info' | 'error' } {
   const room = code ? `room ${code}` : 'the room';
   switch (reason) {
     case 'left':
@@ -39,5 +43,7 @@ export function leftMessage(reason: LeftReason, code: string | null): { text: st
       return { text: 'You opened this game on another tab or device', kind: 'info' };
     case 'expired':
       return { text: `You were away too long — your place in ${room} is gone`, kind: 'error' };
+    case 'restarted':
+      return { text: `The server was updated and ${room} has ended. Please create a new room`, kind: 'info' };
   }
 }

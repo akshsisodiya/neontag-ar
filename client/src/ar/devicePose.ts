@@ -297,8 +297,22 @@ export class PoseBuffer {
   }
 
   push(time: number, alphaDeg: number, betaDeg: number, gammaDeg: number): void {
+    quatFromEuler(alphaDeg, betaDeg, gammaDeg, this.q[this.head]);
+    this.advance(time);
+  }
+
+  /** The same for a sensor that already gives a unit quaternion (native app). */
+  pushQuat(time: number, x: number, y: number, z: number, w: number): void {
+    const q = this.q[this.head];
+    q.x = x;
+    q.y = y;
+    q.z = z;
+    q.w = w;
+    this.advance(time);
+  }
+
+  private advance(time: number): void {
     const i = this.head;
-    quatFromEuler(alphaDeg, betaDeg, gammaDeg, this.q[i]);
     this.t[i] = time;
     this.head = (i + 1) % this.capacity;
     if (this.count < this.capacity) this.count++;

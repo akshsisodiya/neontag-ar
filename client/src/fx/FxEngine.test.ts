@@ -6,7 +6,7 @@ import { anchorToScreen } from './anchor';
 import { FxEngine, fxScale } from './FxEngine';
 import { MAX_PARTICLES } from './particles';
 import { MARK_SIZE } from './sprites';
-import { loadedStore } from './sprites.fixture';
+import { emptyStore, loadedStore } from './sprites.fixture';
 import { MockCanvas, mockCanvasFactory, makeBody } from './test-helpers';
 import type { DrawImageCall, MockContext2D } from './test-helpers';
 
@@ -46,7 +46,7 @@ function label(patch: Partial<TargetLabel> = {}): TargetLabel {
 
 function setup(w = 400, h = 800, dpr = 1, gfx?: GfxStore) {
   const canvas = new MockCanvas();
-  const engine = new FxEngine(canvas as unknown as HTMLCanvasElement, { createCanvas: mockCanvasFactory, seed: 1234, gfx });
+  const engine = new FxEngine(canvas as unknown as HTMLCanvasElement, { createCanvas: mockCanvasFactory, seed: 1234, gfx: gfx ?? emptyStore() });
   engine.resize(w, h, dpr);
   const ctx = canvas.getContext('2d') as MockContext2D;
   let t = 10_000;
@@ -115,7 +115,7 @@ describe('FxEngine', () => {
       return c as unknown as HTMLCanvasElement;
     };
     const canvas = new MockCanvas();
-    const engine = new FxEngine(canvas as unknown as HTMLCanvasElement, { createCanvas: factory, seed: 5 });
+    const engine = new FxEngine(canvas as unknown as HTMLCanvasElement, { createCanvas: factory, seed: 5, gfx: emptyStore() });
     engine.resize(844, 390, 2);
     const ctx = canvas.getContext('2d') as MockContext2D;
     const body = makeBody({ x: 420, y: 160, scale: 80 });
@@ -322,6 +322,23 @@ describe('FxEngine', () => {
     run(3000, [target]);
     expect(engine.particleCount).toBe(0);
     expect(engine.effectCount).toBe(0);
+  });
+
+  it('plain: a slow phone gets fewer particles, and everything still happens', () => {
+    const count = (plain: boolean): number => {
+      const { engine, run } = setup();
+      engine.plain = plain;
+      const target: RenderTarget = { trackId: 1, body: makeBody({ x: 200, y: 300, scale: 110 }), alpha: 1, label: label(), aimed: true };
+      const hit: LocalHitInfo = { trackId: 1, anchor: { u: 0, v: 0 }, zone: 'torso' };
+      run(FRAME, [target]);
+      engine.fire('rail', { x: 200, y: 215 }, hit, '#FF2BD6');
+      engine.confirmHit(hit, 100, true);
+      run(FRAME, [target]);
+      expect(engine.effectCount).toBeGreaterThan(0);
+      return engine.particleCount;
+    };
+    expect(count(true)).toBeGreaterThan(30);
+    expect(count(true)).toBeLessThan(0.7 * count(false));
   });
 
   it('mirrors the first-person weapon to the bottom-left for left-handed players', async () => {

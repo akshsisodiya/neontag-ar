@@ -5,10 +5,12 @@ struct StartDeadline {
   private var ticket = 0
   private var waiting = false
   private var background = false
+  private var repeated = false
 
   /// A camera start.
   mutating func begin() -> Int? {
     waiting = true
+    repeated = false
     return renew()
   }
 
@@ -30,6 +32,13 @@ struct StartDeadline {
   mutating func renew() -> Int? {
     ticket += 1
     return waiting && !background ? ticket : nil
+  }
+
+  /// The first time a start is late: open the camera once more, with the full time again. nil the second time: give up.
+  mutating func again() -> Int? {
+    guard !repeated else { return nil }
+    repeated = true
+    return renew()
   }
 
   func isLate(_ ticket: Int) -> Bool {

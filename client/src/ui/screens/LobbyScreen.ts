@@ -1,23 +1,30 @@
-// Lobby: room code (copy / share / QR), match length (host picks up front, guests see it), player list, outfit scan,
-// ready, team switch, the other host settings and start.
+// Lobby (ADR-0056): the squad stands together on one stage, the controls lie at the edges. Top bar: leave, code, invite, match length,
+// settings, last results, connection. Bottom bar: outfit scan, motion, team, Ready / Start. A QR card stands beside up to four players.
+// Everything else is in sheets: settings / rules, invite, one player, own character, motion.
 
-import { KILL_POINTS, BONUS_POINTS, MAX_PLAYERS, SETTINGS_OPTIONS, TEAM_COLORS, TEAM_NAMES, type GameSettings, type TeamId } from '../../../../shared/constants';
-import { isLegacyClient } from '../../game/targeting';
+import { LOOK_COUNT, MAX_PLAYERS, SETTINGS_OPTIONS, TEAM_COLORS, TEAM_NAMES, type GameSettings, type TeamId } from '../../../../shared/constants';
 import type { PlayerState, RoomSnapshot } from '../../../../shared/protocol';
 import type { Screen } from '../../types';
 import { Disposer, copyText, h, icon, setClass, setText } from '../dom';
-import { confirmedByTapOnly, durationLabel, inviteUrl, killLimitLabel, outfitScanMatters, placeLabel, placeRule, settingsSummary, startBlockReason, unscannedWarning, withPendingSettings, type PendingSettings } from '../format';
-import { MOTION_WHY, askMotion, motionRefused } from '../motionConsent';
+import { fontsReady } from '../fonts';
+import { durationLabel, inviteUrl, matchRule, placeLabel, placeRule, withPendingSettings, type PendingSettings } from '../format';
+import { figureView } from '../lobby/figure';
+import { KICK_SURE_MS, mainButton, motionButton, motionQuestion, playerCount, playerFacts, scanButton, settingsFacts, settingsLine, stagePlayers, type MotionStatus } from '../lobby/lobbyView';
+import { LOOKS, figureFor } from '../lobby/looks';
+import { lobbyPicture } from '../lobby/pictures';
+import { isSmallStage, type StagePlayer } from '../lobby/squad';
+import { StageView, forgetTextWidths } from '../lobby/stage';
+import { MOTION_WHY, askMotion, motionRefused, willAskMotion } from '../motionConsent';
 import { qrSvg } from '../qr';
 import { connectionChip, type ShellContext } from '../shell';
-import { button, confirmSheet, iconButton, segmented, setButtonLabel, type Segmented, type SheetHandle } from '../widgets';
+import { button, confirmSheet, openSheet, segmented, setButtonLabel, type Segmented, type SheetHandle } from '../widgets';
 
-/** How long the kick button stays armed after the first tap. */
-const KICK_ARM_MS = 3000;
 /** Start stays disabled this long after a tap (a double tap would otherwise earn an INVALID_STATE error). */
 const START_LOCK_MS = 2000;
-/** A host's settings tap is shown this long while its snapshot is on the way (then the room's value wins again). */
-const SETTING_PENDING_MS = 2500;
+/** The motion question comes once per start of the app, also where the phone answers neither yes nor no (desktop Chromium). */
+let motionAnswered = false;
+/** A tap on a setting or a character is shown this long while its snapshot is on the way (then the room's value wins again). */
+const PENDING_MS = 2500;
 /** How often the lobby looks whether the motion sensors deliver: until the first answer, and afterwards (a phone at rest sends nothing). */
 const MOTION_PROBE_MS = 200;
 const MOTION_WATCH_MS = 1000;
@@ -26,123 +33,108 @@ const HOST_SETTLED_MS = 4000;
 /** The room's word on this phone's movement is corrected at most this often; own Ready taps count as true for as long. */
 const MOTION_REPORT_MS = 2500;
 
-interface Row {
-  el: HTMLLIElement;
-  avatar: HTMLElement;
-  name: HTMLElement;
-  crown: HTMLElement;
-  you: HTMLElement;
-  team: HTMLElement;
-  outfit: HTMLElement;
-  swatch: HTMLElement;
-  outfitText: HTMLElement;
-  offline: HTMLElement;
-  /** An old app version in a room with bonus targets (ADR-0034). */
-  legacy: HTMLElement;
-  /** Public place: no movement from this phone, the others confirm the player by tap (ADR-0044). */
-  tap: HTMLElement;
-  ready: HTMLElement;
-  kick: HTMLButtonElement;
-  kickArmed: ReturnType<typeof setTimeout> | null;
-}
+const NOT_CONNECTED = 'Not connected — try again in a moment';
+/** Private place: the sensors only hold the bonus targets in the room (ADR-0034). */
+const MOTION_WHY_TARGETS = 'With it, bonus targets stay where they are in the room when you turn your phone. The readings do not leave your phone.';
 
 type SettingKey = keyof GameSettings;
+type SheetKind = 'settings' | 'invite' | 'player' | 'look' | 'motion' | 'question' | 'leave';
 
-/**
- * The lobby's rule note. With bonus targets (ADR-0034) the kill limit is a score limit (KILL_POINTS per kill), and the
- * mild catch-up is disclosed.
- */
-export function matchRule(settings: GameSettings, teams: boolean): string {
-  const length = durationLabel(settings.durationSec);
-  let rule: string;
-  if (settings.killLimit === 0) rule = `Time limit only: ${length}.`;
-  else if (settings.bonuses) rule = `First to ${settings.killLimit * KILL_POINTS} points${teams ? ' (team total)' : ''} (${KILL_POINTS} per kill, ${BONUS_POINTS} per bonus) or best after ${length}.`;
-  else rule = `First to ${killLimitLabel(settings.killLimit)}${teams ? ' (team total)' : ''} or best after ${length}.`;
-  if (settings.bonuses) rule += ' Shoot your gold ◆ bonus targets for a weapon, shield or heal; trailing players find them slightly more often.';
-  return rule;
+/** A button of the bottom bar: picture, label, second line. */
+function barButton(cls: string, testid: string, pictures: Node[], after: Node | null = null): { el: HTMLButtonElement; set(label: string, sub: string): void } {
+  const label = h('span', { class: 'lob-bar__label' });
+  const sub = h('span', { class: 'lob-bar__sub' });
+  const el = h('button', { class: `lob-btn lob-bar ${cls}`, testid, attrs: { type: 'button' } }, ...pictures, h('span', { class: 'lob-bar__text' }, label, sub), after);
+  return {
+    el,
+    set(l, s) {
+      setText(label, l);
+      setText(sub, s);
+    },
+  };
+}
+
+function lobButton(cls: string, testid: string, label: string | null, onClick: () => void, ...children: (Node | string)[]): HTMLButtonElement {
+  const b = h('button', { class: `lob-btn${cls ? ` ${cls}` : ''}`, testid, attrs: { type: 'button' } }, ...children);
+  if (label) b.setAttribute('aria-label', label);
+  b.addEventListener('click', onClick);
+  return b;
 }
 
 export function createLobbyScreen(ctx: ShellContext): Screen {
   const d = new Disposer();
-  const rows = new Map<string, Row>();
-  let leaveAsk: SheetHandle | null = null;
+  /** The open sheet; one at a time. */
+  let sheet: { kind: SheetKind; handle: SheetHandle; update?: () => void } | null = null;
+
+  function show(kind: SheetKind, make: (onClose: () => void) => SheetHandle, update?: () => void): void {
+    sheet?.handle.close();
+    const mine: { kind: SheetKind; handle: SheetHandle | null } = { kind, handle: null };
+    const handle = make(() => {
+      if (sheet?.handle === mine.handle) sheet = null;
+    });
+    mine.handle = handle;
+    sheet = { kind, handle, update };
+  }
 
   return {
     mount(root: HTMLElement) {
       const { store, conn } = ctx;
+      let gone = false;
+      d.add(() => (gone = true));
+      const openedAt = Date.now();
+      let small = false;
 
-      // --- header -------------------------------------------------------------------------------------------
+      // --- top bar ------------------------------------------------------------------------------------------
       const chip = connectionChip();
-      const leaveBtn = iconButton('exit', 'Leave the room', { testid: 'lobby-leave', onClick: () => store.leave() });
-      const hostTag = h('span', { class: 'ui-tag scr-top__tag', text: 'You host', hidden: true });
-      const header = h('header', { class: 'scr-top' }, leaveBtn, h('div', { class: 'scr-top__title', text: 'Lobby' }), hostTag, chip.el);
-      const offlineBanner = h('div', { class: 'app-banner', hidden: true, attrs: { role: 'status' } }, h('span', { class: 'ui-spinner', attrs: { 'aria-hidden': 'true' } }), h('span', { text: 'Connection lost — reconnecting…' }));
+      const leaveBtn = lobButton('lob-btn--icon', 'lobby-leave', 'Leave the room', () => store.leave(), icon('exit'));
+      const codeText = h('b', { class: 'lob-code__text', testid: 'lobby-code' });
+      const codeBtn = lobButton('lob-code__copy', 'lobby-code-copy', null, () => void copy(store.room?.code ?? '', 'Room code copied'), codeText, icon('copy'));
+      const count = h('em', { class: 'lob-code__count', testid: 'lobby-count' });
+      const inviteWord = h('span', { class: 'lob-code__word', text: 'Invite' });
+      const inviteBtn = lobButton('lob-code__invite', 'lobby-invite', null, () => openInvite(), icon('users'), inviteWord, count);
+      const lengthBox = h('div', { class: 'lob-length', testid: 'lobby-length' });
+      const settingsTitle = h('strong');
+      const settingsSub = h('span', { class: 'lob-settings__sub', testid: 'lobby-settings-summary' });
+      const settingsIcon = h('span', { class: 'lob-settings__icon' });
+      const settingsBtn = lobButton('lob-settings', 'lobby-settings-edit', null, () => openSettings(), settingsIcon, h('span', { class: 'lob-settings__text' }, settingsTitle, settingsSub), icon('chevron', 'lob-chevron'));
+      const resultsBtn = lobButton('lob-btn--icon', 'lobby-results', 'Last match results', () => ctx.navigate({ name: 'results' }), icon('trophy'));
+      const header = h('header', { class: 'lob-top' }, leaveBtn, h('div', { class: 'lob-btn lob-code' }, codeBtn, inviteBtn), lengthBox, settingsBtn, resultsBtn, chip.el);
 
-      // --- invite card --------------------------------------------------------------------------------------
-      const codeBtn = h('button', { class: 'lobby-code', testid: 'lobby-code', attrs: { type: 'button' } });
-      codeBtn.addEventListener('click', () => void copy(store.room?.code ?? '', 'Room code copied'));
-      const copyBtn = button('Copy link', { variant: 'ghost', small: true, icon: 'link', testid: 'lobby-copy', onClick: () => void copy(link(), 'Invite link copied') });
-      const shareBtn = button('Share', { variant: 'accent', small: true, icon: 'share', testid: 'lobby-share', onClick: () => void share() });
-      const qrHost = h('div', { class: 'lobby-qr__code' });
-      const localHint = h('p', { class: 'lobby-invite__hint', hidden: true, testid: 'lobby-localhost-hint' });
-      const invite = h(
-        'section',
-        { class: 'ui-card lobby-invite' },
-        h(
-          'div',
-          { class: 'lobby-invite__main' },
-          h('div', { class: 'ui-kicker', text: 'Room code' }),
-          codeBtn,
-          h('div', { class: 'lobby-invite__tap', text: 'Tap the code to copy it' }),
-          h('div', { class: 'lobby-invite__actions' }, copyBtn, shareBtn),
-        ),
-        h('figure', { class: 'lobby-qr' }, qrHost, h('figcaption', { text: 'Scan to join' })),
-        localHint,
-      );
+      // --- stage --------------------------------------------------------------------------------------------
+      const stage = new StageView({ player: (id) => (id === store.me()?.id && store.me()?.look !== undefined ? openLook() : openPlayer(id)), free: () => openInvite() });
+      const qrBtn = h('button', { class: 'lob-qr__card', testid: 'lobby-qr', attrs: { type: 'button', 'aria-label': 'Show the QR code large' } });
+      qrBtn.addEventListener('click', () => openInvite());
+      const shareBtn = lobButton('lob-qr__btn', 'lobby-share', 'Share the invite link', () => void share(), icon('share'), h('span', { text: 'Share' }));
+      const copyBtn = lobButton('lob-qr__btn', 'lobby-copy', 'Copy the invite link', () => void copy(link(), 'Invite link copied'), icon('link'), h('span', { text: 'Copy' }));
+      const qrCard = h('div', { class: 'lob-qr' }, qrBtn, h('div', { class: 'lob-qr__actions' }, shareBtn, copyBtn));
 
-      // --- players ------------------------------------------------------------------------------------------
-      const count = h('span', { class: 'ui-count', testid: 'lobby-count' });
-      const readyCount = h('span', { class: 'lobby-section__meta' });
-      const list = h('ul', { class: 'lobby-list', testid: 'lobby-players' });
-      const warn = h('p', { class: 'lobby-warn', hidden: true, testid: 'lobby-scan-warning', attrs: { role: 'note' } });
-      const players = h('section', { class: 'lobby-players' }, h('div', { class: 'lobby-section' }, h('h2', { class: 'lobby-section__title', text: 'Players' }), count, readyCount), list, warn);
-
-      // --- me: outfit + team --------------------------------------------------------------------------------
-      const mySwatch = h('span', { class: 'ui-swatch ui-swatch--lg', attrs: { 'aria-hidden': 'true' } });
-      const myOutfitText = h('span', { class: 'lobby-me__status' });
-      const scanBtn = button('Scan', { variant: 'accent', small: true, icon: 'shirt', testid: 'lobby-scan', onClick: () => ctx.navigate({ name: 'calibrate', returnTo: 'lobby' }) });
-      const teamSeg = segmented<TeamId>({
-        label: 'Your team',
-        options: [
-          { value: 0, label: TEAM_NAMES[0] },
-          { value: 1, label: TEAM_NAMES[1] },
-        ],
-        value: 0,
-        testid: 'lobby-team',
-        onChange: (team) => {
-          if (conn.send({ t: 'team', team })) teamSeg.set(team);
-        },
-      });
-      teamSeg.el.classList.add('lobby-teamseg');
-      // Public place (ADR-0044): what this phone sends and why, before it asks. "Allow" also helps the host, who has no Ready.
-      const motionText = h('p', { class: 'ui-note', testid: 'lobby-motion-text' });
-      const motionBtn = button('Allow', { variant: 'ghost', small: true, testid: 'lobby-motion-allow' });
-      motionBtn.addEventListener('click', () => {
-        // FIRST statement: iOS asks only inside a tap.
-        void askMotion(ctx, true).then(() => {
-          if (gone) return;
-          if (ctx.motion.permission === 'denied') ctx.toast('Motion access stays off. To be asked again, close the game and open it once more.');
-          probeMotion();
+      // --- bottom bar ---------------------------------------------------------------------------------------
+      const swatch = h('i', { class: 'lob-swatch', attrs: { 'aria-hidden': 'true' } });
+      const scanBtn = barButton('lob-scan', 'lobby-scan', [swatch, icon('shirt')], icon('chevron', 'lob-chevron'));
+      scanBtn.el.addEventListener('click', () => ctx.navigate({ name: 'calibrate', returnTo: 'lobby' }));
+      const motionBtn = barButton('lob-motion', 'lobby-motion', [icon('phone')]);
+      motionBtn.el.addEventListener('click', () => openMotion());
+      const teamBtns = ([0, 1] as const).map((team: TeamId) => {
+        const n = h('em');
+        const b = h('button', { class: 'lob-team__btn', attrs: { type: 'button', 'aria-pressed': 'false' } }, `${TEAM_NAMES[team]} `, n);
+        b.style.setProperty('--tc', TEAM_COLORS[team]);
+        b.addEventListener('click', () => {
+          if (store.me()?.team !== team && !conn.send({ t: 'team', team })) ctx.toast(NOT_CONNECTED, 'error');
         });
+        return { b, n, team };
       });
-      const motionBox = h('div', { class: 'lobby-me__motion', hidden: true, testid: 'lobby-motion' }, motionText, motionBtn);
-      const meCard = h(
-        'section',
-        { class: 'ui-card lobby-me' },
-        h('div', { class: 'lobby-me__outfit' }, mySwatch, h('div', { class: 'lobby-me__text' }, h('div', { class: 'ui-kicker', text: 'Your outfit' }), myOutfitText), scanBtn),
-        teamSeg.el,
-        motionBox,
-      );
+      const teamBox = h('div', { class: 'lob-btn lob-team', testid: 'lobby-team', attrs: { role: 'group', 'aria-label': 'Your team' } }, ...teamBtns.map((t) => t.b));
+      const startBtn = barButton('lob-main', 'lobby-start', [icon('play')]);
+      const readyBtn = barButton('lob-main', 'lobby-ready', [icon('check')]);
+      for (const b of [startBtn, readyBtn]) b.el.dataset.lockLandscape = '';
+      const dock = h('footer', { class: 'lob-dock' }, scanBtn.el, motionBtn.el, teamBox, h('span', { class: 'lob-dock__space' }), startBtn.el, readyBtn.el);
+
+      // Guests: a polite live region, so a screen reader announces it when the host changes the length.
+      const lengthLive = h('p', { class: 'sr-only', testid: 'lobby-length-value', attrs: { 'aria-live': 'polite' } });
+      const scene = h('div', { class: 'lob-scene', attrs: { 'aria-hidden': 'true' } });
+      scene.style.backgroundImage = `url("${lobbyPicture('lobby-arena')}")`;
+      const view = h('main', { class: 'lob', testid: 'screen-lobby' }, scene, h('h1', { class: 'sr-only', text: 'Lobby' }), header, stage.el, qrCard, dock, lengthLive);
+      root.append(view);
 
       // --- settings -----------------------------------------------------------------------------------------
       // Taps show at once (and in the rule note), and an older snapshot cannot flip them back while the newer one is on
@@ -152,153 +144,211 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
         const patch: Partial<GameSettings> = {};
         patch[key] = value;
         if (!conn.send({ t: 'settings', settings: patch })) {
-          ctx.toast('Not connected — try again in a moment', 'error');
+          ctx.toast(NOT_CONNECTED, 'error');
           render(); // nothing was sent: show the room's value again
           return;
         }
-        (pending as Record<SettingKey, { value: GameSettings[K]; until: number }>)[key] = { value, until: Date.now() + SETTING_PENDING_MS };
+        (pending as Record<SettingKey, { value: GameSettings[K]; until: number }>)[key] = { value, until: Date.now() + PENDING_MS };
         render();
-        d.timeout(render, SETTING_PENDING_MS + 50);
+        d.timeout(render, PENDING_MS + 50);
       };
-      const seg = <K extends SettingKey>(key: K, label: string, options: readonly GameSettings[K][], fmt: (v: GameSettings[K]) => string): Segmented<GameSettings[K] & (string | number)> => {
-        const s = segmented<GameSettings[K] & (string | number)>({
+      type Choice = string | number;
+      const seg = <K extends SettingKey>(key: K, label: string, fmt: (v: GameSettings[K]) => string, testid = `lobby-setting-${key}`): Segmented<Choice> => {
+        const options = SETTINGS_OPTIONS[key] as readonly GameSettings[K][];
+        // A boolean setting (bonus targets) is "true" / "false" in the control.
+        const wire = (v: GameSettings[K]): Choice => (typeof v === 'boolean' ? String(v) : (v as Choice));
+        const s = segmented<Choice>({
           label,
-          options: options.map((v) => ({ value: v as GameSettings[K] & (string | number), label: fmt(v) })),
-          value: options[0] as GameSettings[K] & (string | number),
-          testid: `lobby-setting-${key}`,
-          onChange: (v) => sendSetting(key, v),
+          options: options.map((v) => ({ value: wire(v), label: fmt(v) })),
+          value: wire(options[0]),
+          testid,
+          onChange: (c) => {
+            const value = options.find((v) => wire(v) === c);
+            if (value !== undefined) sendSetting(key, value);
+          },
         });
+        s.el.classList.add(`lob-seg--${key}`);
         return s;
       };
-      // The match length is not in the Edit panel: it has its own card up front (issue #53).
-      const segs = {
-        place: seg('place', 'Place', SETTINGS_OPTIONS.place, placeLabel),
-        mode: seg('mode', 'Mode', SETTINGS_OPTIONS.mode, (v) => (v === 'teams' ? 'Teams' : 'Free for all')),
-        killLimit: seg('killLimit', 'Kill limit', SETTINGS_OPTIONS.killLimit, (v) => (v === 0 ? 'None' : String(v))),
-        maxHealth: seg('maxHealth', 'Health', SETTINGS_OPTIONS.maxHealth, (v) => `${v}`),
-        respawnSec: seg('respawnSec', 'Respawn', SETTINGS_OPTIONS.respawnSec, (v) => `${v}s`),
+      const barLength = seg('durationSec', 'Match length', (v) => durationLabel(v), 'lobby-length-picker');
+      lengthBox.append(barLength.el);
+      for (const b of barLength.el.querySelectorAll('button')) {
+        // "5 min" on the chosen one, bare numbers beside it; a screen reader always hears "min".
+        b.setAttribute('aria-label', b.textContent ?? '');
+        b.replaceChildren((b.textContent ?? '').replace(' min', ''), h('span', { text: ' min' }));
+      }
+      const segs: Partial<Record<SettingKey, Segmented<Choice>>> = {
+        durationSec: seg('durationSec', 'Match length', durationLabel),
+        place: seg('place', 'Place', placeLabel),
+        mode: seg('mode', 'Mode', (v) => (v === 'teams' ? 'Teams' : 'Free for all')),
+        killLimit: seg('killLimit', 'Kill limit', (v) => (v === 0 ? 'None' : String(v))),
+        maxHealth: seg('maxHealth', 'Health', (v) => `${v}`),
+        respawnSec: seg('respawnSec', 'Respawn', (v) => `${v} s`),
+        bonuses: seg('bonuses', 'Bonus targets', (v) => (v ? 'On' : 'Off')),
       };
-      // Bonus targets (ADR-0034): a boolean setting, so its own two-way picker.
-      const bonusSeg = segmented<'on' | 'off'>({
-        label: 'Bonus targets',
-        options: [
-          { value: 'on', label: 'On' },
-          { value: 'off', label: 'Off' },
-        ],
-        value: 'on',
-        testid: 'lobby-setting-bonuses',
-        onChange: (v) => sendSetting('bonuses', v === 'on'),
-      });
-      const hostControls = h('div', { class: 'lobby-settings__grid', attrs: { id: 'lobby-settings-controls' } }, ...Object.values(segs).map((s) => s.el), bonusSeg.el);
-      const summary = h('ul', { class: 'lobby-settings__chips', testid: 'lobby-settings-summary' });
-      const settingsNote = h('p', { class: 'ui-note' });
+      const hostControls = h('div', { class: 'lob-segs', testid: 'lobby-settings-controls' }, ...Object.values(segs).map((s) => s.el));
+      const facts = h('dl', { class: 'lob-facts' });
+      const ruleNote = h('p', { class: 'ui-note', testid: 'lobby-rule-note' });
       const placeNote = h('p', { class: 'ui-note', testid: 'lobby-place-note' });
-      // The host edits in a collapsible panel so the lobby stays short on phones.
-      let editing = false;
-      const editBtn = button('Edit', { variant: 'ghost', small: true, icon: 'settings', testid: 'lobby-settings-edit' });
-      editBtn.setAttribute('aria-controls', 'lobby-settings-controls');
-      editBtn.addEventListener('click', () => {
-        editing = !editing;
-        render();
-      });
-      const settingsCard = h(
-        'section',
-        { class: 'ui-card lobby-settings', testid: 'lobby-settings' },
-        h('div', { class: 'lobby-section' }, h('h2', { class: 'lobby-section__title', text: 'Match settings' }), editBtn),
-        summary,
-        hostControls,
-        placeNote,
-        settingsNote,
-      );
+      const notes = h('div', { class: 'lob-rules' }, ruleNote, placeNote);
+      const settingsHint = h('span', { class: 'lob-sheet__sub' });
 
-      // --- match length (issue #53): one tap for the host, read-only for guests ----------------------------------
-      const lengthSeg = seg('durationSec', 'Match length', SETTINGS_OPTIONS.durationSec, durationLabel);
-      lengthSeg.el.classList.add('lobby-length__picker');
-      lengthSeg.el.dataset.testid = 'lobby-length-picker';
-      const lengthValue = h('span', { class: 'lobby-length__value', testid: 'lobby-length-value' });
-      // Guests: a polite live region, so a screen reader announces it when the host changes the length.
-      const lengthFixed = h('div', { class: 'lobby-length__fixed', attrs: { 'aria-live': 'polite' } }, lengthValue, h('span', { class: 'lobby-length__note', text: 'Set by the host' }));
-      const lengthCard = h(
-        'section',
-        { class: 'ui-card lobby-length', testid: 'lobby-length', attrs: { 'aria-labelledby': 'lobby-length-title' } },
-        h('div', { class: 'lobby-length__head' }, icon('timer', 'lobby-length__icon'), h('h2', { class: 'lobby-section__title', text: 'Match length', attrs: { id: 'lobby-length-title' } })),
-        lengthSeg.el,
-        lengthFixed,
-      );
+      function openSettings(): void {
+        const host = store.isHost();
+        show(
+          'settings',
+          (onClose) => openSheet({ title: host ? 'Match settings' : 'Match rules', sub: settingsHint, cls: 'lob-sheet lob-sheet--settings', testid: 'lobby-settings', done: 'Done', body: [host ? hostControls : facts, notes], onClose }),
+          // The host left and I am the new one (or the other way round): the other view.
+          () => {
+            if (store.isHost() !== host) openSettings();
+          },
+        );
+        if (host) hostControls.append(notes);
+      }
 
-      // --- tip ----------------------------------------------------------------------------------------------
-      const resultsBtn = button('Last match results', { variant: 'ghost', small: true, icon: 'trophy', testid: 'lobby-results', onClick: () => ctx.navigate({ name: 'results' }) });
-      resultsBtn.classList.add('lobby-results-btn');
-      const tip = h(
-        'section',
-        { class: 'lobby-tip' },
-        icon('info', 'lobby-tip__icon'),
-        h(
-          'div',
-          null,
-          h('p', { text: 'Wear different coloured tops. Everyone should scan their outfit so the game can tell you apart, and from other people in the room.' }),
-          h('p', { class: 'lobby-tip__sub', text: 'The host starts the match once at least 2 players are connected. Play in an open, well-lit space and point your phone at the others.' }),
-        ),
-      );
+      // --- invite -------------------------------------------------------------------------------------------
+      function openInvite(): void {
+        const code = store.room?.code;
+        if (!code) return;
+        const here = h('span', { class: 'lob-sheet__sub' });
+        const local = /^(localhost|127\.|\[?::1\]?)/.test(location.hostname);
+        const big = lobButton('lob-invite__code', 'lobby-invite-code', `Room code ${spell(code)}. Tap to copy.`, () => void copy(code, 'Room code copied'), h('b', { text: code }), h('span', null, icon('copy'), 'Copy'));
+        const shareLink = button('Share link', { variant: 'accent', icon: 'share', testid: 'lobby-invite-share', onClick: () => void share() });
+        const copyLink = button('Copy link', { icon: 'link', testid: 'lobby-invite-copy', onClick: () => void copy(link(), 'Invite link copied') });
+        const tip = local
+          ? h('p', { class: 'ui-note is-warn', testid: 'lobby-localhost-hint', text: 'This page is open on localhost: other phones need the Network URL printed by the server (same Wi-Fi).' })
+          : h('p', { class: 'ui-note', text: 'Wear different coloured tops so the game can tell you apart. Play in an open, well-lit space.' });
+        const update = (): void => setText(here, `${store.room?.players.length ?? 0} of ${MAX_PLAYERS} here`);
+        update();
+        show(
+          'invite',
+          (onClose) =>
+            openSheet({
+              title: 'Invite players',
+              sub: here,
+              cls: 'lob-sheet lob-sheet--invite',
+              testid: 'lobby-invite-sheet',
+              body: [qrSvg(link(), `QR code to join room ${code}`), h('div', { class: 'lob-invite' }, big, h('div', { class: 'lob-actions' }, shareLink, copyLink), tip)],
+              onClose,
+            }),
+          update,
+        );
+      }
 
-      // --- footer -------------------------------------------------------------------------------------------
-      // The motion sensors hold bonus targets in the room (ADR-0034, A8) and let the others recognise this player in a public
-      // place (ADR-0044). iOS asks only inside a tap, so Ready / Start ask first thing. Denied or never asked: the targets float
-      // on screen and the others confirm by tap.
-      const askOnTap = (): void => {
-        const s = store.room?.settings;
-        if (s && (s.bonuses || s.place === 'public')) void askMotion(ctx).then(probeMotion);
-      };
-      const readyBtn = button('Ready', { variant: 'good', icon: 'check', testid: 'lobby-ready', lockLandscape: true });
-      readyBtn.addEventListener('click', () => {
-        askOnTap();
+      // --- one player ---------------------------------------------------------------------------------------
+      function openPlayer(id: string): void {
+        const find = (): StagePlayer | undefined => current().find((p) => p.id === id);
+        const first = find();
+        if (!first) return;
+        const picture = figureView();
+        const state = h('span', { class: 'lob-sheet__sub' });
+        const list = h('div', { class: 'lob-person__facts' });
+        const kick = button('Remove from room', {
+          variant: 'danger',
+          icon: 'kick',
+          testid: 'lobby-kick',
+          onClick: () => {
+            // Who was removed cannot come back into the room: it takes a second tap.
+            if (!kick.classList.contains('is-sure')) {
+              askKick(true);
+              window.setTimeout(() => askKick(false), KICK_SURE_MS);
+              return;
+            }
+            if (!conn.send({ t: 'kick', playerId: id })) ctx.toast(NOT_CONNECTED, 'error');
+            sheet?.handle.close();
+          },
+        });
+        const askKick = (sure: boolean): void => {
+          setClass(kick, 'is-sure', sure);
+          setButtonLabel(kick, sure ? 'Tap again to remove' : 'Remove from room');
+          kick.setAttribute('aria-label', sure ? `Tap again to remove ${first.name} from the room` : `Remove ${first.name} from the room`);
+        };
+        askKick(false);
+        let factsKey = '';
+        const update = (): void => {
+          const p = find();
+          if (!p) {
+            if (sheet?.kind === 'player') sheet.handle.close();
+            return;
+          }
+          const pose = p.ready && !p.host && !p.offline ? 'ready' : 'idle';
+          picture.set(figureFor(p.look, p.scanned, pose, p.swatch));
+          setClass(picture.el, 'is-offline', p.offline);
+          setText(state, [p.team === null ? '' : TEAM_NAMES[p.team], p.host ? 'Host' : p.offline ? 'Offline' : p.ready ? 'Ready' : 'Not ready'].filter(Boolean).join(' · '));
+          const lines = playerFacts(p);
+          const key = JSON.stringify(lines);
+          if (key !== factsKey) {
+            factsKey = key;
+            list.replaceChildren(...lines.map((f) => h('p', null, h('b', { text: f.title }), ` ${f.text}`)));
+          }
+          kick.hidden = p.me || !store.isHost();
+          kick.disabled = conn.status !== 'open';
+        };
+        update();
+        show('player', (onClose) => openSheet({ title: first.name, sub: state, cls: 'lob-sheet lob-sheet--person', testid: 'lobby-player-sheet', body: [h('div', { class: 'lob-person__stage' }, picture.el), list, h('div', { class: 'lob-actions' }, kick)], onClose }), update);
+      }
+
+      // --- own character ------------------------------------------------------------------------------------
+      let lookTap: { look: number; until: number } | null = null;
+      function pickLook(look: number): void {
         const me = store.me();
         if (!me) return;
-        const ready = !me.ready;
-        if (conn.send({ t: 'ready', ready })) readyTap = { ready, until: Date.now() + MOTION_REPORT_MS };
-        else ctx.toast('Not connected — try again in a moment', 'error');
-      });
-      const startBtn = button('Start match', { variant: 'primary', icon: 'play', testid: 'lobby-start', lockLandscape: true });
-      let startLockedUntil = 0;
-      startBtn.addEventListener('click', () => {
-        askOnTap();
-        if (Date.now() < startLockedUntil) return;
-        if (!conn.send({ t: 'start' })) {
-          ctx.toast('Not connected — try again in a moment', 'error');
+        if (!conn.send({ t: 'name', name: me.name, look })) {
+          ctx.toast(NOT_CONNECTED, 'error');
           return;
         }
-        startLockedUntil = Date.now() + START_LOCK_MS;
+        ctx.saveSettings({ look });
+        lookTap = { look, until: Date.now() + PENDING_MS };
         render();
-        d.timeout(render, START_LOCK_MS + 50);
-      });
-      const footer = h('footer', { class: 'scr-actions' }, readyBtn, startBtn);
+        d.timeout(render, PENDING_MS + 50);
+      }
 
-      const view = h(
-        'main',
-        { class: 'scr scr--lobby', testid: 'screen-lobby' },
-        header,
-        offlineBanner,
-        // Landscape (ADR-0033): two columns — the invite code, Start / Ready, the settings and the tip on the left, the
-        // match length above the players on the right (in view without scrolling), so the columns stay balanced as
-        // people join. One column: the columns dissolve and CSS `order` puts the match length and then the players right
-        // after the invite (desktop portrait windows); on the narrowest landscape phones the compact length card goes
-        // first, so the host can tap it without scrolling.
-        // Graphite (#57): Start / Ready sits right under the room code in the left column (sticky at the bottom of the
-        // screen while the column scrolls); your outfit and team follow the player list on the right.
-        h('div', { class: 'lobby-grid' }, h('div', { class: 'lobby-col' }, invite, footer, settingsCard, tip), h('div', { class: 'lobby-col' }, lengthCard, players, meCard, resultsBtn)),
-      );
-      root.append(view);
+      function openLook(): void {
+        const mine = (): StagePlayer | undefined => current().find((p) => p.me);
+        if (!mine()) return;
+        const big = figureView();
+        const note = h('p', { class: 'lob-look__note' });
+        const heads = LOOKS.slice(0, LOOK_COUNT).map((l, i) => {
+          const face = figureView('lob-fig--head');
+          const b = h('button', { attrs: { type: 'button', role: 'radio', 'aria-label': l.name, 'data-look': String(i) } }, face.el, h('span', { class: 'lob-heads__check', attrs: { 'aria-hidden': 'true' } }, icon('check')));
+          b.addEventListener('click', () => pickLook(i));
+          return { b, face };
+        });
+        const group = h('div', { class: 'lob-heads', testid: 'lobby-looks', attrs: { role: 'radiogroup', 'aria-label': 'Character' } }, ...heads.map((x) => x.b));
+        group.addEventListener('keydown', (ev) => {
+          const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 5, ArrowUp: -5 }[ev.key];
+          const me = mine();
+          if (!step || !me) return;
+          ev.preventDefault();
+          const next = (me.look + step + LOOK_COUNT) % LOOK_COUNT;
+          pickLook(next);
+          heads[next].b.focus();
+        });
+        const update = (): void => {
+          const me = mine();
+          if (!me) return;
+          big.set(figureFor(me.look, true, 'idle', me.swatch));
+          setText(note, me.scanned ? 'Your top has the colour of your scan.' : 'Scan your outfit and the others see your character, with a top in your colour.');
+          heads.forEach(({ b, face }, i) => {
+            const on = i === me.look;
+            face.set(figureFor(i, true, 'idle', me.swatch));
+            b.setAttribute('aria-checked', on ? 'true' : 'false');
+            b.tabIndex = on ? 0 : -1;
+            setClass(b, 'is-on', on);
+          });
+        };
+        update();
+        show('look', (onClose) => openSheet({ title: 'Your character', cls: 'lob-sheet lob-sheet--look', testid: 'lobby-look-sheet', done: 'Done', body: [h('div', { class: 'lob-look__stage' }, big.el), h('div', { class: 'lob-look__pick' }, note, group)], onClose }), update);
+      }
 
-      // --- movement of this phone (public place) ------------------------------------------------------------
+      // --- movement of this phone ---------------------------------------------------------------------------
       /** Whether the sensors deliver and may be used; null = not known yet. */
       let motionWorks: boolean | null = null;
       let probing = false;
-      let gone = false;
-      d.add(() => (gone = true));
       let reportedAt = -Infinity;
-      const openedAt = Date.now();
       /** A Ready tap whose snapshot may still be on the way: a report must not undo it. */
       let readyTap: { ready: boolean; until: number } | null = null;
+      let startLockedUntil = 0;
 
       /**
        * Starts the sensors where no tap is needed and keeps looking whether they deliver: a phone that lies on a table may send
@@ -333,26 +383,102 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
         d.timeout(render, MOTION_REPORT_MS + 50);
       }
 
-      function renderMotion(room: RoomSnapshot, me: PlayerState | null): void {
-        const open = room.settings.place === 'public';
-        motionBox.hidden = !open;
-        if (!open || !me) return;
-        const refused = motionRefused(ctx);
-        setText(
-          motionText,
-          refused
-            ? 'This phone shares no movement: the others confirm you with a tap. You can play as usual.'
-            : motionWorks === false
-              ? `No movement seen from this phone yet. Without it the others confirm you with a tap. ${MOTION_WHY}`
-              : MOTION_WHY,
-        );
-        motionBtn.hidden = !(ctx.motion.needsGesture || refused);
-        probeMotion();
-        reportMotion(me);
+      function motionStatus(): MotionStatus {
+        if (motionRefused(ctx)) return 'refused';
+        if (ctx.motion.needsGesture) return 'ask';
+        return motionWorks === false ? 'silent' : 'allowed';
       }
 
+      function openMotion(): void {
+        const text = h('p', { class: 'ui-note', testid: 'lobby-motion-text' });
+        const allow = button('Allow', { variant: 'accent', testid: 'lobby-motion-allow' });
+        allow.addEventListener('click', () => {
+          // FIRST statement: iOS asks only inside a tap.
+          void askMotion(ctx, true).then(() => {
+            motionAnswered = true;
+            if (gone) return;
+            if (ctx.motion.permission === 'denied') ctx.toast('Motion access stays off. To be asked again, close the game and open it once more.');
+            else if (sheet?.kind === 'motion') sheet.handle.close();
+            probeMotion();
+            render();
+          });
+        });
+        const update = (): void => {
+          const status = motionStatus();
+          setText(
+            text,
+            status === 'refused'
+              ? `This phone shares no movement: the others confirm you with a tap. You can play as usual. ${MOTION_WHY}`
+              : status === 'silent'
+                ? `No movement seen from this phone yet. Without it the others confirm you with a tap. ${MOTION_WHY}`
+                : MOTION_WHY,
+          );
+          allow.hidden = status === 'allowed' || status === 'silent';
+        };
+        update();
+        show('motion', (onClose) => openSheet({ title: 'Movement of this phone', cls: 'lob-sheet lob-sheet--ask', testid: 'lobby-motion-sheet', body: [text, h('div', { class: 'lob-actions' }, allow)], onClose }), update);
+      }
+
+      /**
+       * Before the first Ready or Start: why the phone will ask for motion access. In a public place the others recognise this player by it
+       * (ADR-0044), with bonus targets it holds them in the room (ADR-0034, A8). iOS asks only inside a tap, so "Allow" asks first thing.
+       * Not allowed: the others confirm by tap and the targets float on the screen.
+       */
+      function withMotion(action: 'start' | 'ready', go: () => void): void {
+        const s = store.room?.settings;
+        if (!s || !(s.place === 'public' || s.bonuses) || motionAnswered || !willAskMotion(ctx)) {
+          go();
+          return;
+        }
+        const q = motionQuestion(action);
+        const yes = button(q.yes, { variant: 'accent', testid: 'lobby-motion-yes', lockLandscape: true });
+        const no = button(q.no, { testid: 'lobby-motion-no', lockLandscape: true });
+        yes.addEventListener('click', () => {
+          // FIRST statement: iOS asks only inside a tap.
+          void askMotion(ctx, true).then(() => {
+            if (gone) return;
+            sheet?.handle.close();
+            probeMotion();
+            go();
+          });
+        });
+        no.addEventListener('click', () => {
+          // Remembered like a no to the phone's own question: only a tap on "Motion" asks again.
+          ctx.saveSettings({ motionRefused: true });
+          sheet?.handle.close();
+          probeMotion();
+          go();
+        });
+        show('question', (onClose) =>
+          openSheet({ title: q.title, cls: 'lob-sheet lob-sheet--ask', testid: 'lobby-motion-question', body: [h('p', { class: 'ui-note', text: s.place === 'public' ? `${MOTION_WHY} Without it, the others confirm you with a tap.` : MOTION_WHY_TARGETS }), h('div', { class: 'lob-actions' }, no, yes)], onClose }),
+        );
+      }
+
+      readyBtn.el.addEventListener('click', () => {
+        const me = store.me();
+        if (!me) return;
+        const ready = !me.ready;
+        const send = (): void => {
+          if (conn.send({ t: 'ready', ready })) readyTap = { ready, until: Date.now() + MOTION_REPORT_MS };
+          else ctx.toast(NOT_CONNECTED, 'error');
+        };
+        if (ready) withMotion('ready', send);
+        else send();
+      });
+      startBtn.el.addEventListener('click', () =>
+        withMotion('start', () => {
+          if (Date.now() < startLockedUntil) return;
+          if (!conn.send({ t: 'start' })) {
+            ctx.toast(NOT_CONNECTED, 'error');
+            return;
+          }
+          startLockedUntil = Date.now() + START_LOCK_MS;
+          render();
+          d.timeout(render, START_LOCK_MS + 50);
+        }),
+      );
+
       // --- helpers ------------------------------------------------------------------------------------------
-      let qrFor = '';
       function link(): string {
         return inviteUrl(location.origin, store.room?.code ?? '');
       }
@@ -380,220 +506,184 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
         await copy(url, 'Invite link copied');
       }
 
+      const spell = (code: string): string => code.split('').join(' ');
+
+      /** The players as the stage shows them, with a character tap that is on its way. */
+      function current(): StagePlayer[] {
+        const room = store.room;
+        if (!room) return [];
+        const players = stagePlayers(room, store.me()?.id ?? null, Date.now() - openedAt >= HOST_SETTLED_MS);
+        const me = players.find((p) => p.me);
+        if (lookTap && (Date.now() >= lookTap.until || me?.look === lookTap.look)) lookTap = null;
+        if (lookTap && me) me.look = lookTap.look;
+        return players;
+      }
+
+      /** Free places of the bars, read from the page: works with any notch, font and window. */
+      function placeStage(players: readonly StagePlayer[]): void {
+        const box = view.getBoundingClientRect();
+        if (box.width === 0) return;
+        const style = getComputedStyle(view);
+        const left = parseFloat(style.paddingLeft);
+        const right = box.width - parseFloat(style.paddingRight);
+        const teams = players.some((p) => p.team !== null);
+        const layout = stage.update(players, {
+          width: box.width,
+          height: box.height,
+          left,
+          right,
+          top: header.getBoundingClientRect().bottom - box.top + 2,
+          bottom: dock.getBoundingClientRect().top - box.top,
+          gap: teams ? null : { left: motionBtn.el.hidden ? scanBtn.el.getBoundingClientRect().right - box.left : motionBtn.el.getBoundingClientRect().right - box.left, right: (startBtn.el.hidden ? readyBtn.el : startBtn.el).getBoundingClientRect().left - box.left },
+        });
+        qrCard.hidden = !layout.qr;
+        if (layout.qr) qrCard.style.cssText = `left:${layout.qr.x}px;top:${layout.qr.y}px;width:${layout.qr.width}px;--h:${layout.qr.height}px`;
+      }
+
+      /** The compact form depends on the width between the notches. */
+      function chooseSize(): void {
+        const style = getComputedStyle(view);
+        const width = view.getBoundingClientRect().width;
+        small = isSmallStage(parseFloat(style.getPropertyValue('padding-left')), width - parseFloat(style.getPropertyValue('padding-right')));
+        setClass(view, 'is-small', small);
+      }
+
+      let qrFor = '';
       function render(): void {
         const room = store.room;
-        if (!room) return; // left: main.ts navigates home
-        const me = store.me();
+        if (!room || gone) return; // left: main.ts navigates home
+        const me = store.me() ?? null;
         const host = store.isHost();
         const online = conn.status === 'open';
-
-        // Invite
-        setText(codeBtn, room.code);
-        codeBtn.setAttribute('aria-label', `Room code ${room.code.split('').join(' ')}. Tap to copy.`);
-        if (qrFor !== room.code) {
-          qrFor = room.code;
-          qrHost.replaceChildren(qrSvg(link(), `QR code to join room ${room.code}`));
-        }
-        const isLocal = /^(localhost|127\.|\[?::1\]?)/.test(location.hostname);
-        localHint.hidden = !isLocal;
-        if (isLocal) setText(localHint, 'This page is open on localhost: other phones need the Network URL printed by the server (same Wi-Fi).');
-
-        // Players
-        renderPlayers(room, host);
-        setText(count, `${room.players.length}/${MAX_PLAYERS}`);
-        const nReady = room.players.filter((p) => p.ready).length;
-        setText(readyCount, `${nReady} ready`);
-        const w = unscannedWarning(room.players, room.settings.place);
-        warn.hidden = !w;
-        if (w) setText(warn, w);
-
-        // Me
-        const scanned = !!me?.signature;
-        mySwatch.style.setProperty('--swatch', me?.swatch ?? 'transparent');
-        setClass(mySwatch, 'is-empty', !me?.swatch);
-        setText(myOutfitText, scanned ? 'Scanned' : 'Not scanned yet');
-        setClass(myOutfitText, 'is-warn', !scanned && outfitScanMatters(room.players.length));
-        setButtonLabel(scanBtn, scanned ? 'Rescan' : 'Scan');
-        scanBtn.setAttribute('aria-label', scanned ? 'Rescan my outfit' : 'Scan my outfit');
-        setClass(scanBtn, 'ui-btn--accent', !scanned);
-        setClass(scanBtn, 'ui-btn--ghost', scanned);
+        const players = current();
+        const n = room.players.length;
         const teams = room.settings.mode === 'teams';
-        teamSeg.el.hidden = !teams;
-        if (teams && me && me.team !== null) teamSeg.set(me.team);
-        teamSeg.setDisabled(!online);
-        renderMotion(room, me ?? null);
-
-        // Settings
-        if (!host) editing = false;
-        editBtn.hidden = !host;
-        setButtonLabel(editBtn, editing ? 'Done' : 'Edit');
-        editBtn.setAttribute('aria-expanded', editing ? 'true' : 'false');
-        hostControls.hidden = !editing;
-        summary.hidden = editing;
         // The host's unconfirmed taps overlay the room's settings (guests have none).
         const settings = withPendingSettings(room.settings, pending, Date.now());
-        for (const key of Object.keys(segs) as (keyof typeof segs)[]) {
-          const s = segs[key] as Segmented<string | number>;
-          s.set(settings[key]);
-          s.setDisabled(!host || !online);
-        }
-        bonusSeg.set(settings.bonuses ? 'on' : 'off');
-        bonusSeg.setDisabled(!host || !online);
-        // Match length: the host's picker works without Edit; guests get the value in large type.
-        lengthSeg.el.hidden = !host;
-        lengthSeg.set(settings.durationSec);
-        lengthSeg.setDisabled(!host || !online);
-        lengthFixed.hidden = host;
-        setText(lengthValue, durationLabel(settings.durationSec));
-        const chips = settingsSummary(settings).join('|');
-        if (summary.dataset.value !== chips) {
-          summary.dataset.value = chips;
-          summary.replaceChildren(...settingsSummary(settings).map((t) => h('li', { class: 'ui-chip', text: t })));
-        }
-        setText(placeNote, placeRule(settings.place));
-        const rule = matchRule(settings, teams);
-        setText(settingsNote, host ? rule : `${rule} Only the host (${store.player(room.hostId)?.name ?? '—'}) can change the settings.`);
 
-        // Footer
-        hostTag.hidden = !host;
-        readyBtn.hidden = host;
-        startBtn.hidden = !host;
-        if (me) {
-          setButtonLabel(readyBtn, me.ready ? 'Ready!' : 'I’m ready', me.ready ? 'Tap to cancel' : 'Tap when you are set');
-          setClass(readyBtn, 'is-on', me.ready);
-          readyBtn.setAttribute('aria-pressed', me.ready ? 'true' : 'false');
-        }
-        readyBtn.disabled = !online || !me;
-        const block = startBlockReason(room);
-        startBtn.disabled = !online || block !== null || Date.now() < startLockedUntil;
-        setButtonLabel(startBtn, 'Start match', !online ? 'Reconnecting…' : (block ?? `${room.players.length} players · ${nReady} ready`));
-
+        // Top bar
+        setText(codeText, room.code);
+        codeBtn.setAttribute('aria-label', `Room code ${spell(room.code)}. Tap to copy.`);
+        setText(count, playerCount(n));
+        inviteWord.hidden = n >= MAX_PLAYERS;
+        inviteBtn.setAttribute('aria-label', `Invite players, ${n} of ${MAX_PLAYERS} here`);
+        const withPicker = host && !small;
+        lengthBox.hidden = !withPicker;
+        const title = !host ? 'Rules' : small ? 'Settings' : 'All settings';
+        setText(settingsTitle, title);
+        settingsIcon.replaceChildren(icon(host ? 'settings' : 'info'));
+        const line = settingsLine(settings, !withPicker);
+        // What does not fit is left out as a whole (CSS): the button's name and the sheet have all of it.
+        if (settingsSub.textContent !== line.join(' · ')) settingsSub.replaceChildren(...line.map((part, i) => h('span', { text: i ? ` · ${part}` : part })));
+        settingsBtn.setAttribute('aria-label', `${host ? 'Match settings' : 'Match rules'}: ${line.join(', ')}`);
         resultsBtn.hidden = !room.results;
-        offlineBanner.hidden = online;
         chip.update(conn.status);
-      }
 
-      function renderPlayers(room: RoomSnapshot, host: boolean): void {
-        const seen = new Set<string>();
-        room.players.forEach((p, i) => {
-          seen.add(p.id);
-          let row = rows.get(p.id);
-          if (!row) {
-            row = createRow(p.id);
-            rows.set(p.id, row);
-          }
-          updateRow(row, p, room, host);
-          if (list.children[i] !== row.el) list.insertBefore(row.el, list.children[i] ?? null);
-        });
-        for (const [id, row] of rows) {
-          if (seen.has(id)) continue;
-          if (row.kickArmed) clearTimeout(row.kickArmed);
-          row.el.remove();
-          rows.delete(id);
+        // Settings sheet
+        for (const key of Object.keys(segs) as SettingKey[]) {
+          const s = segs[key];
+          const v = settings[key];
+          s?.set(typeof v === 'boolean' ? String(v) : v);
+          s?.setDisabled(!host || !online);
+        }
+        barLength.set(settings.durationSec);
+        barLength.setDisabled(!host || !online);
+        const factRows = settingsFacts(settings);
+        const factKey = JSON.stringify(factRows);
+        if (facts.dataset.value !== factKey) {
+          facts.dataset.value = factKey;
+          facts.replaceChildren(...factRows.map((f) => h('div', null, h('dt', { text: f.label }), h('dd', { text: f.value }))));
+        }
+        setText(ruleNote, matchRule(settings, teams));
+        setText(placeNote, placeRule(settings.place));
+        setText(settingsHint, host ? 'Changes apply at once for everyone' : `Only ${store.player(room.hostId)?.name ?? 'the host'}, the host, can change them`);
+        lengthLive.hidden = host;
+        setText(lengthLive, `Match length: ${durationLabel(settings.durationSec)}`);
+
+        // Bottom bar
+        const scanned = !!me?.signature;
+        const scan = scanButton(scanned, small);
+        scanBtn.set(scan.label, scan.sub);
+        scanBtn.el.setAttribute('aria-label', scanned ? 'Rescan my outfit' : 'Scan my outfit');
+        setClass(scanBtn.el, 'is-next', !scanned);
+        swatch.style.background = me?.swatch ?? 'none';
+        motionBtn.el.hidden = room.settings.place !== 'public';
+        const status = motionStatus();
+        const motion = motionButton(status, small);
+        motionBtn.set(motion.label, motion.sub);
+        motionBtn.el.setAttribute('aria-label', `Movement of this phone: ${motion.sub}`);
+        setClass(motionBtn.el, 'is-open', status !== 'allowed');
+        teamBox.hidden = !teams;
+        for (const t of teamBtns) {
+          setText(t.n, String(room.players.filter((p) => p.team === t.team).length));
+          setClass(t.b, 'is-on', me?.team === t.team);
+          t.b.setAttribute('aria-pressed', me?.team === t.team ? 'true' : 'false');
+          t.b.disabled = !online;
+        }
+        renderMain(room, me, host, online);
+        setClass(view, 'is-teams', teams);
+
+        // Stage
+        if (qrFor !== room.code) {
+          qrFor = room.code;
+          qrBtn.replaceChildren(qrSvg(link(), `QR code to join room ${room.code}`), h('b', { text: 'Scan to join' }));
+        }
+        setClass(shareBtn, 'is-next', n < 2 && scanned);
+        placeStage(players);
+        sheet?.update?.();
+        if (me) {
+          probeMotion();
+          if (room.settings.place === 'public') reportMotion(me);
         }
       }
 
-      function createRow(id: string): Row {
-        const kick = h('button', { class: 'lobby-player__kick', attrs: { type: 'button' }, testid: 'lobby-kick' }, icon('kick'), h('span', { class: 'lobby-player__kicklabel', text: 'Kick?' }));
-        const swatch = h('span', { class: 'ui-swatch', attrs: { 'aria-hidden': 'true' } });
-        const outfitText = h('span');
-        const row: Row = {
-          el: h('li', { class: 'lobby-player', testid: 'lobby-player' }),
-          avatar: h('span', { class: 'lobby-player__avatar', attrs: { 'aria-hidden': 'true' } }),
-          name: h('span', { class: 'lobby-player__name', testid: 'lobby-player-name' }),
-          crown: h('span', { class: 'lobby-player__crown ui-tag ui-tag--off', text: 'Host', attrs: { title: 'Host' } }),
-          you: h('span', { class: 'ui-tag', text: 'You' }),
-          team: h('span', { class: 'ui-tag ui-tag--team' }),
-          outfit: h('span', { class: 'lobby-player__outfit' }, swatch, outfitText),
-          swatch,
-          outfitText,
-          offline: h('span', { class: 'ui-tag ui-tag--off', text: 'Offline' }),
-          legacy: h('span', { class: 'ui-tag ui-tag--warn', text: 'Update app · no bonuses', testid: 'lobby-player-legacy', attrs: { title: 'This player runs an older app version: no bonus targets for them' } }),
-          tap: h('span', { class: 'ui-tag ui-tag--off', text: 'Confirm by tap', testid: 'lobby-player-tap', attrs: { title: 'This phone shares no movement: tap FIRE at “name?” to confirm the player' } }),
-          ready: h('span', { class: 'lobby-player__ready', testid: 'lobby-player-ready' }),
-          kick,
-          kickArmed: null,
-        };
-        row.el.dataset.playerId = id;
-        row.el.append(
-          row.avatar,
-          h('div', { class: 'lobby-player__main' }, h('div', { class: 'lobby-player__line' }, row.name, row.crown, row.you), h('div', { class: 'lobby-player__meta' }, row.team, row.outfit, row.offline, row.legacy, row.tap)),
-          row.ready,
-          kick,
-        );
-        kick.addEventListener('click', () => {
-          if (row.kickArmed) {
-            clearTimeout(row.kickArmed);
-            row.kickArmed = null;
-            setClass(kick, 'is-armed', false);
-            if (!conn.send({ t: 'kick', playerId: id })) ctx.toast('Not connected — try again in a moment', 'error');
-            return;
-          }
-          // First tap arms the button; a second tap within KICK_ARM_MS kicks.
-          setClass(kick, 'is-armed', true);
-          row.kickArmed = setTimeout(() => {
-            row.kickArmed = null;
-            setClass(kick, 'is-armed', false);
-          }, KICK_ARM_MS);
-        });
-        return row;
+      function renderMain(room: RoomSnapshot, me: PlayerState | null, host: boolean, online: boolean): void {
+        startBtn.el.hidden = !host;
+        readyBtn.el.hidden = host;
+        const main = mainButton(room, me, { online, locked: Date.now() < startLockedUntil, small });
+        const b = host ? startBtn : readyBtn;
+        b.set(main.label, main.sub);
+        b.el.disabled = main.disabled;
+        setClass(b.el, 'is-next', main.filled && !main.disabled);
+        setClass(b.el, 'is-on', main.action === 'cancel');
+        if (!host) b.el.setAttribute('aria-pressed', main.action === 'cancel' ? 'true' : 'false');
       }
 
-      function updateRow(row: Row, p: PlayerState, room: RoomSnapshot, host: boolean): void {
-        const isMe = p.id === store.myId;
-        const teamColor = p.team !== null ? TEAM_COLORS[p.team] : null;
-        row.el.style.setProperty('--pc', p.color);
-        row.el.style.setProperty('--tc', teamColor ?? p.color);
-        setClass(row.el, 'is-me', isMe);
-        setClass(row.el, 'is-offline', !p.connected);
-        setClass(row.el, 'is-ready', p.ready);
-        setText(row.avatar, Array.from(p.name.trim()).slice(0, 2).join('').toUpperCase() || '?');
-        setText(row.name, p.name);
-        row.crown.hidden = room.hostId !== p.id;
-        row.you.hidden = !isMe;
-        row.team.hidden = p.team === null;
-        if (p.team !== null) setText(row.team, TEAM_NAMES[p.team]);
-        row.swatch.style.setProperty('--swatch', p.swatch ?? 'transparent');
-        const scanMatters = outfitScanMatters(room.players.length);
-        setClass(row.outfit, 'is-missing', !p.signature && scanMatters);
-        setClass(row.outfit, 'is-unscanned', !p.signature && !scanMatters);
-        setText(row.outfitText, p.signature ? 'Outfit scanned' : scanMatters ? 'Scan needed' : 'Not scanned');
-        row.offline.hidden = p.connected;
-        const isHostRow = room.hostId === p.id;
-        row.legacy.hidden = !(room.settings.bonuses && isLegacyClient(p));
-        row.tap.hidden = !confirmedByTapOnly(p, room, Date.now() - openedAt >= HOST_SETTLED_MS);
-        setText(row.ready, isHostRow ? 'Host' : p.ready ? 'Ready' : 'Not ready');
-        setClass(row.ready, 'is-host', isHostRow);
-        row.kick.hidden = !host || isMe;
-        row.kick.setAttribute('aria-label', `Remove ${p.name} from the room`);
-        row.kick.disabled = conn.status !== 'open';
-      }
-
-      render();
+      const resized = (): void => {
+        chooseSize();
+        render();
+      };
+      resized();
+      const observer = new ResizeObserver(resized);
+      observer.observe(view);
+      d.add(() => observer.disconnect());
+      void fontsReady().then(() => {
+        forgetTextWidths();
+        render();
+      });
       d.timeout(render, HOST_SETTLED_MS + 50);
       d.add(store.subscribe(render));
       d.add(conn.onStatus(render));
+      // The game screen starts them again.
       d.add(() => {
-        for (const row of rows.values()) if (row.kickArmed) clearTimeout(row.kickArmed);
-        rows.clear();
-        // The game screen starts them again.
         if (motionWorks !== null || probing) ctx.motion.stop();
       });
     },
 
     unmount() {
-      leaveAsk?.close();
-      leaveAsk = null;
+      const open = sheet;
+      sheet = null;
+      open?.handle.close();
       d.dispose();
     },
 
     /** System back (ADR-0021): ask before leaving the room instead of closing the app. */
     onBack() {
-      if (leaveAsk) return;
+      if (sheet) return;
       const ask = confirmSheet({ title: 'Leave the room?', text: 'You can join again with the room code.', okLabel: 'Leave', cancelLabel: 'Stay', testid: 'leave-sheet' });
-      leaveAsk = ask;
+      sheet = { kind: 'leave', handle: ask };
       void ask.result.then((ok) => {
-        if (leaveAsk === ask) leaveAsk = null;
+        if (sheet?.handle === ask) sheet = null;
         if (ok) ctx.store.leave();
       });
     },

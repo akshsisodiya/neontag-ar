@@ -12,6 +12,12 @@
 		761780ED2CA45674006654EE /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 761780EC2CA45674006654EE /* AppDelegate.swift */; };
 		761780EF2CA45674006654EF /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 761780EE2CA45674006654EF /* SceneDelegate.swift */; };
 		81AB9BB82411601600AC10FF /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 81AB9BB72411601600AC10FF /* LaunchScreen.storyboard */; };
+		A7D1C0E52F0300010089A001 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 13B07FB81A68108700A75B9A /* PrivacyInfo.xcprivacy */; };
+		A7D1C0E52F0301000F0F7A01 /* Inter-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = A7D1C0E52F0301000F0F7A02 /* Inter-Medium.ttf */; };
+		A7D1C0E52F0302000F0F7A01 /* Inter-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = A7D1C0E52F0302000F0F7A02 /* Inter-Regular.ttf */; };
+		A7D1C0E52F0303000F0F7A01 /* Inter-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = A7D1C0E52F0303000F0F7A02 /* Inter-SemiBold.ttf */; };
+		A7D1C0E52F0304000F0F7A01 /* InterTight-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = A7D1C0E52F0304000F0F7A02 /* InterTight-SemiBold.ttf */; };
+		A7D1C0E52F0305000F0F7A01 /* LightOpsIcons.ttf in Resources */ = {isa = PBXBuildFile; fileRef = A7D1C0E52F0305000F0F7A02 /* LightOpsIcons.ttf */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -26,6 +32,11 @@
 		761780EE2CA45674006654EF /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SceneDelegate.swift; path = NeonTag/SceneDelegate.swift; sourceTree = "<group>"; };
 		81AB9BB72411601600AC10FF /* LaunchScreen.storyboard */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = file.storyboard; name = LaunchScreen.storyboard; path = NeonTag/LaunchScreen.storyboard; sourceTree = "<group>"; };
 		ED297162215061F000B7C4FE /* JavaScriptCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = JavaScriptCore.framework; path = System/Library/Frameworks/JavaScriptCore.framework; sourceTree = SDKROOT; };
+		A7D1C0E52F0301000F0F7A02 /* Inter-Medium.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Inter-Medium.ttf"; sourceTree = "<group>"; };
+		A7D1C0E52F0302000F0F7A02 /* Inter-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Inter-Regular.ttf"; sourceTree = "<group>"; };
+		A7D1C0E52F0303000F0F7A02 /* Inter-SemiBold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Inter-SemiBold.ttf"; sourceTree = "<group>"; };
+		A7D1C0E52F0304000F0F7A02 /* InterTight-SemiBold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "InterTight-SemiBold.ttf"; sourceTree = "<group>"; };
+		A7D1C0E52F0305000F0F7A02 /* LightOpsIcons.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "LightOpsIcons.ttf"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -69,10 +80,24 @@
 			name = Libraries;
 			sourceTree = "<group>";
 		};
+		A7D1C0E52F0300000F0F7A00 /* Fonts */ = {
+			isa = PBXGroup;
+			children = (
+				A7D1C0E52F0301000F0F7A02 /* Inter-Medium.ttf */,
+				A7D1C0E52F0302000F0F7A02 /* Inter-Regular.ttf */,
+				A7D1C0E52F0303000F0F7A02 /* Inter-SemiBold.ttf */,
+				A7D1C0E52F0304000F0F7A02 /* InterTight-SemiBold.ttf */,
+				A7D1C0E52F0305000F0F7A02 /* LightOpsIcons.ttf */,
+			);
+			name = Fonts;
+			path = "../modules/neontag-native/media/fonts";
+			sourceTree = "<group>";
+		};
 		83CBB9F61A601CBA00E9B192 = {
 			isa = PBXGroup;
 			children = (
 				13B07FAE1A68108700A75B9A /* NeonTag */,
+				A7D1C0E52F0300000F0F7A00 /* Fonts */,
 				832341AE1AAA6A7D00B99B32 /* Libraries */,
 				83CBBA001A601CBA00E9B192 /* Products */,
 				2D16E6871FA4F8E400B85C8A /* Frameworks */,
@@ -162,6 +187,12 @@
 			files = (
 				81AB9BB82411601600AC10FF /* LaunchScreen.storyboard in Resources */,
 				13B07FBF1A68108700A75B9A /* Images.xcassets in Resources */,
+				A7D1C0E52F0300010089A001 /* PrivacyInfo.xcprivacy in Resources */,
+				A7D1C0E52F0301000F0F7A01 /* Inter-Medium.ttf in Resources */,
+				A7D1C0E52F0302000F0F7A01 /* Inter-Regular.ttf in Resources */,
+				A7D1C0E52F0303000F0F7A01 /* Inter-SemiBold.ttf in Resources */,
+				A7D1C0E52F0304000F0F7A01 /* InterTight-SemiBold.ttf in Resources */,
+				A7D1C0E52F0305000F0F7A01 /* LightOpsIcons.ttf in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -280,7 +311,7 @@
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
+				TARGETED_DEVICE_FAMILY = 1;
 				VERSIONING_SYSTEM = "apple-generic";
 			};
 			name = Debug;
@@ -308,7 +339,7 @@
 				PRODUCT_NAME = NeonTag;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
+				TARGETED_DEVICE_FAMILY = 1;
 				VERSIONING_SYSTEM = "apple-generic";
 			};
 			name = Release;

@@ -62,7 +62,7 @@ export function createSensorFeed(mayRest = false): SensorFeed {
   let latest: MotionReading | null = null;
   let health: SensorHealth = 'waiting';
   let to: { clock: ClockSync; onBatch: (t0: number, s: WireSample[]) => void } | null = null;
-  motion.listen();
+  motion.listen(window);
   return {
     motion,
     get latest() {

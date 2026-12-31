@@ -1,5 +1,7 @@
 # Releasing the Android app
 
+_The iPhone app goes to TestFlight by another way: [testflight.md](testflight.md). It shares the version line and the GitHub environment `release`._
+
 Every merge into `main` that reaches players publishes a signed APK as a
 [GitHub release](https://github.com/akshsisodiya/neontag-ar/releases), without manual steps. Why it works this way:
 [ADR-0042](decisions/0042-apk-releases-from-main.md). Workflow: `.github/workflows/release.yml`; its logic: `scripts/release/`.
@@ -13,7 +15,7 @@ first job with the names of the missing values, and publishes nothing.
    do not count (exact rule: `scripts/release/changes.mjs`). Chooses the version and checks that the key is set up and is still the same one.
 2. **Check and build**, in parallel: web app and server (types, tests, build), the app's JavaScript (types, tests), Android (Kotlin tests, lint,
    unsigned release APK).
-3. **Sign and verify.** Certificate, package, version, CPU types, alignment; a debug or changed key is refused.
+3. **Sign and verify.** Certificate, package, version, CPU types, alignment, licence notices; a debug or changed key is refused.
 4. **Wait for the web deploy**: until `/healthz` of the public server tells this commit or a newer one, 25 minutes at most.
 5. **Publish.** A draft release gets the files; only when they are complete it becomes public, and that also creates the tag.
 

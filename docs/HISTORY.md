@@ -3,6 +3,181 @@
 Newest first. One entry per working session: what was done, why, and what is next. Keep it short and link
 to ADRs / designs for details.
 
+## 2026-12-30 (#79, #74: faults seen on the emulator and in the last look)
+- **Typing a room code after leaving a room gave a wrong code**: the letters went to an invisible cursor inside the old code. A tap on a complete code now starts a new one; typing always goes on at the end.
+- **The camera is opened a second time by itself** when the first start takes longer than 20 s, on Android and iOS; Android prepares CameraX when the app starts. On the emulator a match said "Camera problem" for that reason.
+- "LOCKED · NAME" is not hidden by the own gun any more, web too: it moves aside. Drone names stand beside the rotors, damage numbers stop below the name, arrows and names stay clear of EXIT and "RECONNECTING…".
+- FIRE stays readable while held in front of a bright wall. The menu works during "Getting ready…", and no gun is drawn beside it. Lists scroll out at the edge of the screen. Full lobbies on the smallest screens: one wording, less overlap.
+- Left as it is: in the native lobby scan mark and figure are drawn by two different parts; on the emulator they were apart for single frames when somebody joined. It is in `docs/phone-test.md`.
+- Emulator, before these changes (Android 9, no patch): Home, lobby, Practice with gun, drones, two hits and a kill. With the effects' clock slowed: flash, bolt, impact. With a fixed pose instead of the detector: a whole online match.
+- The build with these changes ran there too (no patch): the second room code typed as meant after leaving a room, EXIT and menu are there during "Getting ready…" (not tapped), gun and caption apart, a hit on a drone. The second opening of the camera did not happen in it.
+- Checks: typecheck (web and app), all root tests, Jest, the Kotlin tests, all 33 E2E tests, both bundles. The Swift change has only been read: no Swift compiler here.
+
+## 2026-12-30 (#79, #74: faults found by a review of every picture)
+- **Shots can be seen.** Bolts of the pistol and rifle start more than half way out, are thicker and live longer; four frames in a row show one (before: one or two). Web too.
+- **Names and health are not behind the match clock any more**, web too: the HUD tells the effects where its panels are, and a plate moves beside the head.
+- The HUD waits for the pictures of the gun ("Getting ready…", 4 s at most). The lobby is painted while Home is open and fades in as one piece. Pictures are decoded with pauses, sources of figures are freed at once,
+  nothing on the stage is freed, drawing that fails is tried again. ADR-0058.
+- "Anna?" stands clear of the gun (above the crosshair on low screens); buttons over the gun are darker, the gun is smaller there. Damage numbers start beside the crosshair. Names are not cut when their label has room.
+  "Scan needed" stays on the head. Removing a player takes a second tap again. The licence of the QR code library is in the notices.
+- Preview: a third size (780×360), five and six players, long names, slow storage in lobby and match, names in other scripts.
+- `docs/screenshots/native-*.png` are now pictures of the preview (home, lobby, match, fire, practice, results), not of a phone.
+- Not changed: the clipboard of React Native (ADR-0057). It works in the version we use; the type check fails when it goes, and only `platform/clipboard.ts` has to change.
+- Checks: typecheck of both, 106 files / 1435 unit tests, build, 228 Jest tests, both bundles, all preview pictures at three sizes looked at, and 6 E2E tests (lobby, multiplayer, public place) with their pictures. The rest of the E2E suite,
+  the Gradle build and the emulator were not run on this change.
+- Not proven: phones and iPhones. On Android no picture of a shot exists yet. Longest pause of the JavaScript thread and memory were not measured. Next: E2E suite, emulator, then the owner's phone with a screen recording.
+
+## 2026-12-30 (#79 and #74 together: the lobby stage in the native app, faults from the emulator)
+- The branches with the look, the effects and the web's lobby are merged. The native lobby is new: the same stage, characters, words, QR code, sheets and host settings as on the web (ADR-0057). The last results can be opened again.
+- Faults seen on the emulator and fixed: the system's bars came back and left an empty strip; the HUD showed 0 HP and a lit FIRE button while the camera started; 10 s were too short for the first camera start; the keyboard
+  covered the whole screen in landscape.
+- The preview now also shows drawings that are made only once; before, they were missing in its pictures.
+- The HUD also waits for its first values ("Getting ready…"): the first drawing took up to a minute on the emulator, with 0 HP on the screen.
+- Checks: typecheck of both, unit tests, Jest, 7 E2E tests (lobby, multiplayer, practice, graphics), Kotlin unit tests, Android debug build, both bundles with the lobby pictures. On the emulator: Home, lobby, results,
+  Practice with gun, drones and one hit. Never caught there: muzzle flash and bolts (too slow; seen only in the preview's pictures). An online match there stops at person detection, whose first picture takes over a minute.
+- Not proven: real phones; anything on an iPhone, the new camera time in Swift included (not compiled here). Next: test build, `docs/phone-test.md`.
+
+## 2026-12-30 (#79 look of the native app, part 2: guns and shooting)
+- The web app's `FxEngine` draws the match in the native app, on a Canvas 2D made of Skia calls (ADR-0055; replaces the line drawing of ADR-0051). Guns with recoil, moving parts, reload and switch, muzzle flash, bolts,
+  impacts, damage numbers, kills, shields, drones, crystal, shake, vignette, scope: the same code and pictures as on the web. The weapon panel shows the weapon.
+- Missing pictures are said in Settings and the AR check, with the reason; a plain gun is drawn meanwhile, on the web too. The AR check's drawing test plays a crowded match with the real graphics.
+- Found on the way: iPhones before iOS 17 would, by the library's source, have shown no picture at all (brackets in the bundler's folder name); the Android library never answers for a missing file; the scope had thin bright seams, on the web too.
+- Checks: typecheck, unit tests, Jest (also on the real Skia as WebAssembly: pixels, and at most so many calls per frame), 12 E2E tests of graphics, practice and multiplayer, both bundles with all 52 pictures under the
+  names the app looks for, `preview:shots` beside the web.
+- Not proven: anything on a phone, above all speed and reading the files. Next: HUD like the web, lobby stage (#74), then the drawing test on the owner's phone.
+
+## 2026-12-30 (#79 look of the native app, part 2: all screens except the lobby and the match drawing)
+- Match HUD after the web's `game.css`: ammunition in cells, health with emphasised numbers and the bonus score, clock, ping with bars, FIRE with rings and icons, kill feed in capitals and colours, large countdown over
+  a dark picture, killer and respawn bar, a small "Anna?" box. The weapon panel keeps a corner free for the weapon's picture (`WeaponPicture`).
+- Home with *How to play*, Settings and match menu with switches, outfit scan with a dashed body, a ring and the sample frame, results with outcome card and highlighted own row. Practice has EXIT.
+- Things for testers (AR check, server address) are under Settings → *Advanced*. Players see no version code or technical text.
+- Short movements with React Native's `Animated` (`ui/motion.tsx`); none when the phone asks for less motion, except the knob of a switch.
+- New preview scenes: camera refused, results of a team match, question before leaving.
+- Not proven: everything on a real phone, above all text size, touch and the speed of the movements.
+
+## 2026-12-30 (#74 the lobby is a stage, web app)
+- The owner picked the squad stage and asked for it now. Built from the mockups: all players stand together as bobblehead characters on the arena floor, code and settings at the top, own steps and Start at the
+  bottom, QR code beside up to four players, sheets for the rest. ADR-0056.
+- Ten characters, a grey one and the arena, painted with Blender (`assets/blender/lobby/`) at 800 px, sharp on 3x phones. The top takes the scanned colour. New optional protocol number `look`, sent with `name`,
+  so that older servers and apps go on working.
+- Places, labels, words and characters are pure modules, exported for the native app. A test with random rooms at eight screen sizes finds labels that meet: the first version had hundreds, now none.
+- Found by looking: Start was cut off with teams on small phones; "Scan needed" was half hidden by a neighbour; the settings line was cut in the middle of a word; the arrow of the scan button stood left.
+- `npm run fonts` was run again (new icons), so the native app has them.
+- The motion question now comes before the first Start in every browser that has the permission function (also desktop Chromium), once per start of the app. The end-to-end tests answer it (`startMatch`).
+- Checks: typecheck, 106 files / 1426 unit and server tests, build, 33 E2E tests, mobile typecheck, 200 Jest tests; pictures looked at from 568×320 to 1280×720.
+- Not proven: real phones. Next: the same stage in the native app (it still has the old layout of cards).
+
+## 2026-12-30 (#79 look of the native app, part 1: fonts, icons, pictures of every screen)
+- The owner's test: the app looks awful, guns and shot effects are missing, there is no lobby stage. Nobody had looked at the native screens before. `npm run preview:shots` in `mobile/` now renders the real ones in
+  Chromium, beside the web app's pictures (ADR-0054).
+- The web app's fonts and icons are in the native app; buttons, cards, tags, chips, messages and the page background follow the web's CSS. Home has the logo and four cells for the code.
+- Found by looking: "ELIMINATED" was cut to "ELIMINAT…"; the lobby shows no player without scrolling.
+- Not proven: fonts and icons on real phones and in an Xcode or Gradle build. Next: match drawing and HUD like the web, lobby stage (#74).
+
+## 2026-12-29 (#79 fixes after the review of the match in the native app)
+- **The first press after X was lost**, usually FIRE. React Native never reports the end of a touch whose view was removed. The HUD's root now takes every touch itself (`box-only`), and a finger that comes with a
+  known number counts as new. The tests did not see it, because their fingers always ended; now they check both.
+- The results table takes the whole width: on small phones there was no room for names. "Anna?" has room for 16 letters and the "?" is never cut. The practice numbers use two lines.
+- Faded nameplates use a layer of their own size instead of one as large as the screen. The fake drawing library now fails when something is drawn outside a layer.
+- New native module `NeonTagEdges`: no back gesture under the thumbs on Android, a second swipe for leaving on iPhones (ADR-0053).
+- iPhone sounds: 50 players instead of 90 at the start, and they are made again when iOS restarts its sound system.
+- ADR-0050 and ADR-0052 name each other; the movement question says where the answer can be changed, also during a match. New: `docs/phone-test.md`, a short list for the owner.
+- Checks: typecheck, 103 files / 1387 unit tests, build, 32 E2E tests, mobile typecheck, 195 Jest tests, both JavaScript bundles, the code generator for both platforms. The new Kotlin file compiles against the
+  real React Native classes; the Swift changes were only type-checked against stand-ins, the Objective-C++ file was not compiled.
+- Not proven: the Android and iOS builds (GitHub) and everything on real phones, above all the edge gestures, the touch fix on the real touch system, and screen readers. Next: pull request, builds, `docs/phone-test.md`.
+
+## 2026-12-29 (#79 steps 8 and 9: online match and sound in the native app)
+- The motion sensor and the match screen are on one branch now. The placeholder for the match is gone: countdown, "Anna?" with YES on FIRE and X, scores, ping, kill feed, death and respawn, reconnecting,
+  camera taken away, app in the background, host leaves or ends the match, results. The rules are the shared engine's; the app adds only the screen (ADR-0052).
+- Players who joined late or were not ready are asked about sharing movement when the match begins. Without a yes nothing is sent.
+- One change in the shared engine: the hint to tilt the phone is not shown to players who do not share movement. The same on the web.
+- Sounds: `npm run sounds` turns the web app's recipes into 30 small files; a small native module plays them. No new library. The checks before a release and a TestFlight upload look for the sounds.
+- All texts that said the app cannot play are changed (lobby, support page, release text, TestFlight texts, documents).
+- Checks: typecheck, 103 files / 1387 unit tests, build, 32 E2E tests, mobile typecheck, 160 Jest tests (one plays the app's own session against a second phone through the real server in a public place:
+  name by tap, hit, kill, respawn, results, movement only after a yes), both JavaScript bundles, React Native's code generator for the new module. Its Kotlin and Swift files were only compiled alone against
+  stand-ins.
+- Not proven: the Android and iOS builds (GitHub) and everything on real phones. Next: pull request, the builds, then a match with two phones (#80).
+
+## 2026-12-29 (#79 steps 5 and 6: match graphics, HUD and practice in the native app)
+- Home has *Practice*: drones and bonus targets over the camera picture, without a room or a connection. It never marks people. ADR-0051.
+- `NativeMatchFx` draws nameplates, crosshair, lock, tracer, hits, damage and scope as plain lines and panels; the HUD has FIRE, reload, switch, scope, vitals or practice numbers, clock, notices and a menu
+  with vibration and left-handed layout. Both are made for the online match too.
+- Found in React Native's source: on Android all fingers report to the view under the first one, so ordinary buttons would not hear RELOAD while FIRE is held. One view takes all fingers instead.
+- On the web only files were split (`fx/plate.ts`, `fx/aimState.ts`, `game/hudRows.ts`), nothing changes for players.
+- New native module for vibration on both platforms; Android gets the `VIBRATE` permission.
+- Checks: typecheck, 102 files / 1382 unit tests, build, 32 E2E tests, mobile typecheck, 121 Jest tests, both JavaScript bundles, React Native's code generator for both platforms, the Kotlin file
+  alone against Android's own classes.
+- Not proven: the Android and iOS builds (GitHub) and anything on a phone. Next: motion sensor, then the online match.
+
+## 2026-12-29 (#79 steps 4 and 7: motion sensor of the native app, place and question in its lobby)
+- `NeonTagMotion` in Kotlin and Swift with one contract (`docs/design/native-app.md`, "Motion contract"), `NativeMotionSensor` behind the web app's `MotionSensorApi`. Android with compass, iPhone without.
+- Neither system asks for these sensors, so the app asks by itself and shares nothing without a yes (ADR-0050). The shared rule `motionRefused()` knows this case: "not asked yet" is a no there.
+- Lobby: the host sets the place, a card shows and changes the answer, "Confirm by tap" marks players without movement. The same switch in Settings. AR check shows turn, tilt, roll and compass.
+- Shared with the web page now: `net/serverClock.ts` (was in `main.ts`). `PhoneMotion` takes a second rotation as compass. The clock between native side and JS notices within a second when one of the two stood still.
+- Privacy page, `docs/testflight.md` and the texts say what the app shares; tests tie the page to the code. The categories in `PrivacyInfo.xcprivacy` stay the same.
+- Checks: typecheck (web and app), 1382 root tests, 87 Jest tests (one against the real server: yes, no, change of mind), 37 Swift logic tests on Linux, the Kotlin tests of the
+  sensor and the pose maths (8, run without Gradle), both JS bundles, web build, 11 browser tests (multiplayer, practice drones, public place, relaunch). The Kotlin module compiles against the
+  real React Native classes; the iOS files were only type-checked against hand-written stand-ins for Apple's frameworks.
+- Not proven: directions, clocks and speed on real phones; the complete Android and iOS builds (GitHub).
+- Next: the match screen passes `motionRefused(services)` to the engine; then movement really leaves the phone.
+
+## 2026-12-29 (#79 drawing, match engine, server limits and TestFlight on one branch)
+- `claude/issue-79-match` holds the four branches of the entries below, because the match in the native app builds on all of them.
+- What only the combination needed: the privacy page now says that the server holds IP addresses in memory for its limits, with a test; the TestFlight check
+  refuses an app without the licence texts of the drawing library, as the Android check does.
+- Checks: typecheck, 101 files / 1378 unit tests, build, 32 E2E tests, mobile typecheck, 65 Jest tests, both JavaScript bundles.
+- Not run: the Android and iOS builds of the combination (GitHub), anything on a phone. Next: motion sensor and match drawing of the app.
+
+## 2026-12-29 (#79 one match engine for the web page and the native app)
+- Steps 2 and 3 of the match screen. The match moved out of `GameController` into `game/MatchEngine.ts` with `game/matchPorts.ts` (ADR-0049, SPEC §7.3); before that the HUD data, drones and
+  bonus target got their own files. `GameController` is the browser shell. The code was moved, not rewritten.
+- First came recordings of three scripted runs on the old code (`GameController.test.ts`); they are byte for byte the same after each step. They do not see a swap of
+  drones and bonus target within a frame; a direct test in `MatchEngine.test.ts` does.
+- New: `MatchEngine.test.ts` with pretended ports, option `practicePeople`, and a match of two engines through the real server in `mobile/__tests__/server.test.ts`.
+- After review: leaving the game releases the whole match even when the camera or one clean-up step fails (`game/cleanup.ts`).
+- Checks: typecheck, 95 files / 1302 unit tests, build, 32 E2E tests without a change to them, mobile typecheck and 45 Jest tests.
+- Found, was there before: on a busy computer `practice-bonus.spec.ts` can fail with "the first press did not claim it". Practice counts as ready while "Starting AR" still covers FIRE.
+- Not proven: anything on a real phone. Next: drawing, HUD and sound of the native app behind the ports.
+
+## 2026-12-29 (#79 step 1: drawing library of the native app)
+- react-native-skia 2.15.7, name and origin checked on npm (the project left the `@shopify` name). `mobile/src/draw/`: transparent `GameCanvas` without React per frame.
+  AR check has a *Drawing test*. ADR-0048 with sizes and what is not proven.
+- Only four parts of the package are loaded: the whole one brings an own React renderer and six times the bytecode.
+- Checks: mobile typecheck, Jest, both JavaScript bundles, `pod install`, Android release and debug APK, Kotlin tests and lint, against React Native built from source.
+- Not proven: the iOS build, any run on a phone, frame rate.
+- Review: the drawing would have failed on every phone, because a native `ParagraphBuilder` has no `dispose()`; the tests did not see it, now they do. Licence notices of
+  Skia and the libraries inside it are in the app, linked in the release text and checked before a release.
+  Checks after the review: 1270 unit tests, 62 Jest tests, 32 E2E tests, both bundles. The APK was not built again and `pod install` was not run again.
+- Next: the GitHub builds decide; then step 2 and 3 (one match engine for web and app) and the native motion sensor.
+
+## 2026-12-29 (#3, #5, #22 limits per address, restart notice)
+- The beta stays on Render's free plan, so every deploy ends matches and all players come through a proxy. ADR-0046.
+- `TRUST_PROXY` / `CLIENT_IP_HEADER`, set in `render.yaml` and `deploy/oci/compose.yaml`. Render's documentation does not give the number of hops, so its Cloudflare header is used.
+  Tried on the live server: Cloudflare refuses a request with a forged one. An address that is not clearly a player's is never limited.
+- Per address: 400 players in rooms, 400 sockets outside, 30 movement test sockets, 30 new rooms, 120 wrong codes (values and reasons in the ADR). `/healthz?client` and `npm run check:client-address` test a live server without
+  showing addresses.
+- Review: one cap for all sockets let 400 idle ones keep players out of running matches. Now a new game socket is never refused; the oldest one outside a room makes place.
+  The check script no longer takes a 5xx or 429 for a refused forgery.
+- Close code 1012 at shutdown; web and native app say that the server is updating, then that the room has ended.
+- Checks: typecheck, 95 files / 1310 unit tests (one restarts a real server during a match with the real client connection), server bundle started and stopped with
+  SIGTERM, mobile typecheck and 45 Jest tests. E2E 32 of 32. Not run: Docker, the Oracle compose stack, a real phone.
+- Not proven: that Render passes the header to the server, and that its proxy passes close code 1012 on to phones. Both show after the deploy.
+- Next: after the merge run the check; #6 kick ban across reloads.
+
+## 2026-12-29 (#89 iPhone app to TestFlight, first half of the issue)
+- The owner has an Apple Developer account and wants to release. The server stays on Render's free plan during the beta and moves to Oracle Cloud later.
+- Workflow *TestFlight* and `scripts/testflight/`: checks the secrets and the key at Apple first, builds an unsigned Release archive, signs it in a job without
+  packages with Apple's cloud signing, checks the signed app, uploads it. Trial run without upload. Pull requests only build the archive. ADR-0047, `docs/testflight.md`.
+- The app: iPhone only (was also iPad, untested), answer to Apple's encryption question, `PrivacyInfo.xcprivacy` with what is collected and listed in the project's resources.
+- Pages `/privacy/` and `/support/`, linked on Home and in the native settings; not in the service worker.
+- Found: MediaPipe sends usage statistics to Google, on web, Android and iOS. Seen in the code of the libraries, not measured. Now in the privacy page.
+- A review found one false sentence on the privacy page: phones whose browser has no permission question send movement in a public place without asking. The page and
+  a test now say so; the game is unchanged (open question in STATUS). The owner's first run is a trial run, because it is also the first proof of the signing.
+- Checks: typecheck, unit tests, build, mobile typecheck and Jest tests; Home, `/privacy/` and `/support/` looked at in 568x320 and 844x390 with an active
+  service worker. The scripts ran against stand-ins for Apple's API and `xcodebuild`.
+- Not proven: anything that needs a Mac or Apple. The Release archive (the pull request builds it), cloud signing of an unsigned archive, the upload, an iPhone.
+- Next: merge, the owner follows `docs/testflight.md`, then #80 on an iPhone; #79 before external testers.
+
 ## 2026-12-29 (#100 the game is called Light Ops)
 - The owner chose the name and created the App Store entry "Light Ops: AR Laser Tag" with the ID `com.lightops.app`. ADR-0045.
 - Changed: every text a player can read (web app, installed app name, offline page, native app, share texts, movement test page, server banner), the word

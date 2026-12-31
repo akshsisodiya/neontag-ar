@@ -1,6 +1,6 @@
 // Pure formatting / derivation helpers for the lobby and results screens (unit-tested).
 
-import { KILL_POINTS, MIN_PLAYERS_TO_START, MOTION_PROTOCOL_VERSION, TEAM_NAMES, type GameSettings, type Place, type TeamId } from '../../../shared/constants';
+import { BONUS_POINTS, KILL_POINTS, MIN_PLAYERS_TO_START, MOTION_PROTOCOL_VERSION, TEAM_NAMES, type GameSettings, type Place, type TeamId } from '../../../shared/constants';
 import type { EndReason, MatchResults, PlayerState, RoomSnapshot } from '../../../shared/protocol';
 import { accuracy } from '../../../shared/rules';
 
@@ -19,6 +19,20 @@ export function modeLabel(mode: GameSettings['mode']): string {
 
 export function placeLabel(place: Place): string {
   return place === 'private' ? 'Only players here' : 'Public place';
+}
+
+/**
+ * The lobby's rule note. With bonus targets (ADR-0034) the kill limit is a score limit (KILL_POINTS per kill), and the
+ * mild catch-up is disclosed.
+ */
+export function matchRule(settings: GameSettings, teams: boolean): string {
+  const length = durationLabel(settings.durationSec);
+  let rule: string;
+  if (settings.killLimit === 0) rule = `Time limit only: ${length}.`;
+  else if (settings.bonuses) rule = `First to ${settings.killLimit * KILL_POINTS} points${teams ? ' (team total)' : ''} (${KILL_POINTS} per kill, ${BONUS_POINTS} per bonus) or best after ${length}.`;
+  else rule = `First to ${killLimitLabel(settings.killLimit)}${teams ? ' (team total)' : ''} or best after ${length}.`;
+  if (settings.bonuses) rule += ' Shoot your gold ◆ bonus targets for a weapon, shield or heal; trailing players find them slightly more often.';
+  return rule;
 }
 
 /** What the place means for the match, in one line (lobby). */

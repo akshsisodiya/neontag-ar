@@ -1,6 +1,7 @@
 // App entry: builds the AppContext, mounts screens, follows the room phase globally (SPEC §7.2).
 
 import './ui/styles.css';
+import './ui/lobby/lobby.css';
 
 import type { Phase } from '../../shared/protocol';
 import { normalizeRoomCode } from '../../shared/rules';
@@ -13,14 +14,15 @@ import { STAGE_RUNTIME } from './ar/visionProtocol';
 import { VisionPipeline } from './ar/VisionPipeline';
 import { Haptics } from './audio/Haptics';
 import { Sfx } from './audio/Sfx';
-import { gfx } from './fx/gfx';
+import { gfx } from './fx/gfxFiles';
 import { loadSavedSignature } from './game/signatureStore';
 import { Connection, defaultSocketUrl } from './net/Connection';
+import { feedServerClock } from './net/serverClock';
 import { RoomStore } from './state/RoomStore';
 import { defaultRelaunchStorage, defaultSlotLock } from './state/roomSession';
 import { loadSettings, sanitizeSettingsPatch, storeSettings } from './state/settings';
 import type { ConnectionApi, LocalSettings, Route, Screen, VisionPipelineApi } from './types';
-import { friendlyError, leftMessage } from './ui/errors';
+import { SERVER_RESTART_TEXT, friendlyError, leftMessage } from './ui/errors';
 import { fontsReady } from './ui/fonts';
 import { InstallManager, iosVersion, isIosDevice } from './ui/install';
 import { HistoryGuard } from './ui/historyGuard';
@@ -35,18 +37,15 @@ import { createResultsScreen } from './ui/screens/ResultsScreen';
 import type { ShellContext, ShellState } from './ui/shell';
 import { Toaster } from './ui/toast';
 import { PERIODIC_CHECK_MS, UpdateManager, isUpdateSafe } from './ui/update';
+import { wantsOtherLook } from './ui/lobby/looks';
 import { createUpdateBanner } from './ui/updateBanner';
 import { closeTopSheet, onSheetsChange, openSheetCount } from './ui/widgets';
 
 /** While the AR data download is in state 'error' and the app is visible, try again this often. */
 const ASSET_SLOW_RETRY_MS = 90_000;
 
-/** Pings in quick succession after connecting or waking up, so that the clock is good before a match starts. */
-const CLOCK_PINGS = 4;
-const CLOCK_PING_GAP_MS = 200;
-
 /** Elements whose taps get the UI click sound + a light haptic (the game screen has its own feedback). */
-const TAP_FEEDBACK_SELECTOR = '.ui-btn, .ui-iconbtn, .ui-seg__opt, .ui-switch__input, .lobby-code, .lobby-player__kick';
+const TAP_FEEDBACK_SELECTOR = '.ui-btn, .ui-iconbtn, .ui-seg__opt, .ui-switch__input, .lob button, .lob-heads button';
 
 function boot(): void {
   const appRoot = document.getElementById('app');
@@ -192,6 +191,9 @@ function boot(): void {
       return conn.rttMs;
     },
     serverNow: () => conn.serverNow(),
+    get lastCloseCode() {
+      return conn.lastCloseCode;
+    },
   };
 
   let router: Router | null = null;
@@ -206,17 +208,7 @@ function boot(): void {
 
   // Server time of performance.now() readings, for comparing movement in a public place (ADR-0044).
   const clock = new ClockSync();
-  const syncClock = (): void => {
-    for (let i = 1; i <= CLOCK_PINGS; i++) window.setTimeout(() => conn.ping(), i * CLOCK_PING_GAP_MS);
-  };
-  conn.onMessage((msg) => {
-    if (msg.t !== 'pong') return;
-    const at = performance.now();
-    clock.add(at - (Date.now() - msg.clientTime), msg.serverTime, at);
-  });
-  conn.onStatus((s) => {
-    if (s === 'open') syncClock();
-  });
+  const clockFeed = feedServerClock(conn, clock);
 
   const ctx: ShellContext = {
     conn: appConn,
@@ -300,16 +292,21 @@ function boot(): void {
     const saved = loadSavedSignature();
     const me = store.me();
     if (saved && me && !me.signature) conn.send({ t: 'signature', signature: saved.signature, swatch: saved.swatch });
+    // And the character picked earlier on this phone.
+    if (me && wantsOtherLook(me, settings.look)) conn.send({ t: 'name', name: me.name, look: settings.look });
   });
 
   store.onLeft((reason) => {
     const msg = leftMessage(reason, lastCode);
-    // Easy way back in: Home pre-fills the code of the room just left (not after a kick: the server refuses it).
-    shell.joinCode = lastCode && reason !== 'kicked' ? lastCode : '';
+    // Easy way back in: Home pre-fills the code of the room just left (not after a kick: the server refuses it; not after a
+    // server restart: the room is gone).
+    shell.joinCode = lastCode && reason !== 'kicked' && reason !== 'restarted' ? lastCode : '';
     lastPhase = null;
     navigate({ name: 'home' });
-    toaster.show(msg.text, msg.kind);
+    toaster.show(msg.text, msg.kind, reason === 'restarted' ? 8_000 : undefined);
   });
+
+  store.onServerRestart(() => toaster.show(SERVER_RESTART_TEXT, 'info', 8_000));
 
   store.onSlotBusy((code) => {
     lastCode = null;
@@ -349,9 +346,8 @@ function boot(): void {
     if (document.visibilityState === 'hidden') store.stampSession();
     if (document.visibilityState === 'visible') {
       // While the phone slept its clocks may have stopped.
-      clock.reset();
+      clockFeed.restart();
       conn.nudge();
-      syncClock();
       if (assets.snapshot.state === 'error') retryAssets();
       // A home-screen app is mostly resumed, not reloaded: look for a new version now (ADR-0028).
       updates?.check();

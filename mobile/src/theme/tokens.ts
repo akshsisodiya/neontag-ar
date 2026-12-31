@@ -1,7 +1,8 @@
 // Graphite design tokens (ADR-0035): the values of :root in client/src/ui/styles.css. Change both together;
 // __tests__/logic.test.ts compares them.
 
-export const color = {
+/** With the names of the custom properties there. */
+export const named = {
   bg: '#0d0f11',
   surface: '#111417',
   field: '#121518',
@@ -29,4 +30,33 @@ export const color = {
   hudBorder: 'rgba(255, 255, 255, 0.08)',
 } as const;
 
+/** Colours of single parts in client/src/ui/styles.css that have no name there. */
+const parts = {
+  button: '#d5dade',
+  buttonStrong: '#e3e8ea',
+  icon: '#a9b2b8',
+  iconStrong: '#c3cacf',
+  pill: '#b9c1c7',
+  controlLine: '#262c30',
+  strongLine: '#3a4a48',
+  segmentOn: '#1e2427',
+  accentPressed: '#c6e2dd',
+  grid: 'rgba(255, 255, 255, 0.024)',
+} as const;
+
+export const color = { ...named, ...parts };
+
 export const radius = { sm: 6, md: 10, lg: 16 } as const;
+
+/**
+ * The web app's fonts (files: modules/neontag-native/media/fonts). Each weight is a family of its own, so never add a `fontWeight`: Android
+ * would look for another file or thicken the letters.
+ */
+export const font = {
+  regular: 'Inter-Regular',
+  medium: 'Inter-Medium',
+  semibold: 'Inter-SemiBold',
+  /** Titles, names, numbers. */
+  display: 'InterTight-SemiBold',
+  icons: 'LightOpsIcons',
+} as const;

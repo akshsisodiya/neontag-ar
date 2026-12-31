@@ -107,7 +107,7 @@ describe('verify-apk.mjs', () => {
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
   /** Runs the script with build tools that only print what the real ones would say. */
-  const verify = ({ signer = signerText(cert), signed = true, aligned = true } = {}) => {
+  const verify = ({ signer = signerText(cert), signed = true, aligned = true, content = 'assets/third-party-notices.txt assets/sounds/hit.wav assets/fonts/LightOpsIcons.ttf' } = {}) => {
     const tools = join(root, 'build-tools', '37.0.0');
     mkdirSync(tools, { recursive: true });
     const tool = (name, output, ok) => {
@@ -117,7 +117,7 @@ describe('verify-apk.mjs', () => {
     tool('apksigner', signer, signed);
     tool('aapt2', badgingText, true);
     tool('zipalign', '', aligned);
-    writeFileSync(join(root, 'a.apk'), 'apk');
+    writeFileSync(join(root, 'a.apk'), content);
     rmSync(join(root, 'out.json'), { force: true });
     const args = ['--apk', join(root, 'a.apk'), '--version-name', '1.0.7', '--version-code', '7', '--above', '6', '--cert', cert, '--commit', 'a'.repeat(40), '--metadata', join(root, 'out.json')];
     const run = spawnSync(process.execPath, [new URL('./verify-apk.mjs', import.meta.url).pathname, ...args], { encoding: 'utf8', env: { ...process.env, ANDROID_HOME: root } });
@@ -126,13 +126,16 @@ describe('verify-apk.mjs', () => {
 
   it('describes a good APK', () => {
     expect(verify()).toMatchObject({ status: 0, written: true });
-    expect(JSON.parse(readFileSync(join(root, 'out.json'), 'utf8'))).toMatchObject({ tag: 'v1.0.7', certificateSha256: cert, apk: { name: 'lightops-1.0.7.apk', size: 3 } });
+    expect(JSON.parse(readFileSync(join(root, 'out.json'), 'utf8'))).toMatchObject({ tag: 'v1.0.7', certificateSha256: cert, apk: { name: 'lightops-1.0.7.apk', size: 83 } });
   });
 
   it.each([
     ['another certificate', { signer: signerText('ab'.repeat(32)) }, 'phones would refuse'],
     ['no signature', { signed: false }, 'not signed correctly'],
     ['no alignment', { aligned: false }, '16 KB'],
+    ['no notices', { content: 'apk' }, 'notices for software by others are missing'],
+    ['no sounds', { content: 'apk' }, 'the sounds are missing'],
+    ['no fonts', { content: 'apk' }, 'the fonts are missing'],
   ])('stops and writes nothing: %s', (_, how, message) => {
     expect(verify(how)).toMatchObject({ status: 1, written: false, stderr: expect.stringContaining(message) });
   });

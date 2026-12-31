@@ -19,6 +19,7 @@ import { weaponDef } from '../../shared/rules';
 import { Haptics } from '../src/audio/Haptics';
 import { Sfx } from '../src/audio/Sfx';
 import { FxEngine } from '../src/fx/FxEngine';
+import { browserCanvas, gfx } from '../src/fx/gfxFiles';
 import type {
   BodyAnchor,
   BodyShapes,
@@ -114,7 +115,7 @@ const toggle = document.getElementById('toggle') as HTMLButtonElement;
 const statsEl = document.getElementById('stats') as HTMLDivElement;
 
 const seedParam = Number(params.get('seed'));
-const engine = new FxEngine(canvas, { seed: Number.isFinite(seedParam) && seedParam > 0 ? seedParam : 0x51f0a7 });
+const engine = new FxEngine(canvas, { createCanvas: browserCanvas, gfx, seed: Number.isFinite(seedParam) && seedParam > 0 ? seedParam : 0x51f0a7 });
 const sfx = new Sfx();
 const haptics = new Haptics();
 

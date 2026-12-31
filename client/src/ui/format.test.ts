@@ -1,4 +1,3 @@
-import { matchRule } from './screens/LobbyScreen';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS, ROOM_CODE_ALPHABET } from '../../../shared/constants';
 import type { MatchResults, PlayerState, RoomSnapshot } from '../../../shared/protocol';
@@ -13,6 +12,7 @@ import {
   confirmedByTapOnly,
   killLimitLabel,
   outfitScanMatters,
+  matchRule,
   settingsSummary,
   startBlockReason,
   unscannedWarning,
@@ -22,7 +22,7 @@ import {
   endReasonLabel,
 } from './format';
 import { isIosDevice } from './install';
-import { qrGeometry } from './qr';
+import { qrGeometry } from './qrGeometry';
 
 function player(id: string, extra: Partial<PlayerState> = {}): PlayerState {
   return {
@@ -130,6 +130,7 @@ describe('labels', () => {
     expect(friendlyError('ROOM_FULL')).toContain('full');
     expect(leftMessage('kicked', 'ABCD')).toEqual({ text: 'The host removed you from room ABCD', kind: 'error' });
     expect(leftMessage('left', null).kind).toBe('info');
+    expect(leftMessage('restarted', 'ABCD').text).toBe('The server was updated and room ABCD has ended. Please create a new room');
   });
 });
 

@@ -51,6 +51,19 @@ product owner's decision (see the open-decisions table in `docs/STATUS.md` and t
 | [0043](0043-hidden-movement-test-page.md) | Hidden movement test page on the live server: separate build, own relay without storage, removed after the decision in #91 | Accepted (temporary) |
 | [0044](0044-names-in-a-public-place.md) | In a public place a name needs the phone's movement or a tap | Accepted (beta) |
 | [0045](0045-light-ops-name.md) | The game is called Light Ops, app ID `com.lightops.app`; internal names keep `neontag` | Accepted |
+| [0046](0046-client-address-limits-and-restart-notice.md) | Client address behind a proxy, generous limits per address, close code 1012 for restarts | Accepted |
+| [0047](0047-testflight-builds-by-hand.md) | TestFlight builds started by hand, built unsigned and signed in Apple's cloud in a separate job; iPhone only; privacy and support pages | Accepted; signing not proven yet |
+| [0048](0048-drawing-with-react-native-skia.md) | Match graphics of the native app are drawn with react-native-skia, one picture per frame, without React | Accepted if both GitHub builds pass; speed not measured |
+| [0049](0049-one-match-engine-for-web-and-native.md) | One match engine for the web page and the native app | Accepted |
+| [0050](0050-the-app-asks-before-it-shares-movement.md) | The native app asks by itself before it shares movement | Accepted (when players without an answer are asked: changed by 0052) |
+| [0051](0051-match-screen-of-the-app.md) | The match screen of the native app: simple drawing, HUD, touch, practice | Accepted (drawing: replaced by 0055) |
+| [0052](0052-online-match-and-sound-in-the-app.md) | Online match in the native app; sounds as files from the web app's recipes | Accepted |
+| [0053](0053-edge-gestures-while-playing.md) | The app holds back the system's edge gestures while playing | Accepted |
+| [0054](0054-fonts-icons-and-preview-of-the-native-app.md) | The native app has the web app's fonts and icons, and its screens can be looked at without a phone | Accepted |
+| [0055](0055-the-web-effects-run-in-the-native-app.md) | The web app's effects engine draws the match in the native app too | Accepted; speed on phones not measured |
+| [0056](0056-squad-stage-lobby-and-characters.md) | The lobby is a stage; every player has a character | Accepted |
+| [0057](0057-native-lobby-stage-on-skia.md) | The native lobby draws the stage on Skia, with views over it | Accepted; not yet on a phone |
+| [0058](0058-the-match-waits-for-its-pictures.md) | The match waits for its pictures, names stay clear of the HUD, the lobby is painted ahead | Accepted; not yet on a phone |
 
 ## Template
 ```markdown

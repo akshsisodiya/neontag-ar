@@ -211,19 +211,30 @@ export function confirmSheet(opts: { title: string; text: string; okLabel: strin
 }
 
 /** Opens a modal bottom sheet over the whole app. Escape / backdrop / close button dismiss it. */
-export function openSheet(opts: { title: string; body: Child[]; testid?: string; onClose?: () => void }): SheetHandle {
+export function openSheet(opts: {
+  title: string;
+  body: Child[];
+  testid?: string;
+  onClose?: () => void;
+  /** Small text beside the title. */
+  sub?: Child;
+  /** Extra class of the sheet (its panel may then have its own size). */
+  cls?: string;
+  /** A button with this word instead of the X. */
+  done?: string;
+}): SheetHandle {
   const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   let closed = false;
   const titleId = `sheet-title-${Math.random().toString(36).slice(2, 8)}`;
-  const closeBtn = iconButton('close', 'Close', { testid: 'sheet-close' });
+  const closeBtn = opts.done ? button(opts.done, { testid: 'sheet-close' }) : iconButton('close', 'Close', { testid: 'sheet-close' });
   const panel = h(
     'div',
     { class: 'ui-sheet__panel', attrs: { role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId, tabindex: '-1' } },
-    h('div', { class: 'ui-sheet__head' }, h('h2', { class: 'ui-sheet__title', text: opts.title, attrs: { id: titleId } }), closeBtn),
+    h('div', { class: 'ui-sheet__head' }, h('h2', { class: 'ui-sheet__title', text: opts.title, attrs: { id: titleId } }), opts.sub, closeBtn),
     h('div', { class: 'ui-sheet__body' }, ...opts.body),
   );
   const backdrop = h('div', { class: 'ui-sheet__backdrop' });
-  const root = h('div', { class: 'ui-sheet', testid: opts.testid }, backdrop, panel);
+  const root = h('div', { class: `ui-sheet${opts.cls ? ` ${opts.cls}` : ''}`, testid: opts.testid }, backdrop, panel);
 
   const onKey = (ev: KeyboardEvent): void => {
     if (ev.key === 'Escape') {

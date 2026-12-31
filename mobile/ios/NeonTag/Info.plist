@@ -24,6 +24,9 @@
 	<string>????</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<!-- The app's own connections are HTTPS and WSS made by iOS. Reasons and the note about MediaPipe: docs/testflight.md. -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSAppTransportSecurity</key>
@@ -36,6 +39,9 @@
 	</dict>
 	<key>NSCameraUsageDescription</key>
 	<string>Light Ops shows the camera picture and finds the other players in it. The picture never leaves your phone.</string>
+	<!-- iOS does not ask for this sensor (CMMotionManager), the app asks by itself (ADR-0050). The text is here in case Apple wants one. -->
+	<key>NSMotionUsageDescription</key>
+	<string>Light Ops uses how your phone turns to keep targets in their place. If you allow it in the game, the other players in your room can use it to recognise you.</string>
 	<key>RCTNewArchEnabled</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>
@@ -63,14 +69,7 @@
 	<array>
 		<string>arm64</string>
 	</array>
-	<key>UIRequiresFullScreen</key>
-	<true/>
 	<key>UISupportedInterfaceOrientations</key>
-	<array>
-		<string>UIInterfaceOrientationLandscapeLeft</string>
-		<string>UIInterfaceOrientationLandscapeRight</string>
-	</array>
-	<key>UISupportedInterfaceOrientations~ipad</key>
 	<array>
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
@@ -79,5 +78,13 @@
 	<string>Dark</string>
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<true/>
+	<key>UIAppFonts</key>
+	<array>
+		<string>Inter-Medium.ttf</string>
+		<string>Inter-Regular.ttf</string>
+		<string>Inter-SemiBold.ttf</string>
+		<string>InterTight-SemiBold.ttf</string>
+		<string>LightOpsIcons.ttf</string>
+	</array>
 </dict>
 </plist>

@@ -6,6 +6,7 @@ import {
   LANDSCAPE,
   SMALL_LANDSCAPE,
   closePlayers,
+  closeSheet,
   createRoom,
   debug,
   expectNoErrors,
@@ -15,6 +16,7 @@ import {
   pressFire,
   screenshot,
   setPlace,
+  startMatch,
   waitForDebug,
   waitRoute,
   type GameDebugState,
@@ -74,10 +76,15 @@ test('public place: "Bob?" is confirmed with FIRE without a shot, then shots hit
     // ---- Lobby: public by default, everybody sees it and what it means ------------------------------------------
     for (const p of [h, g]) {
       await expect(p.getByTestId('lobby-settings-summary')).toContainText('Public place');
+      await p.getByTestId('lobby-settings-edit').click();
       await expect(p.getByTestId('lobby-place-note')).toContainText('Shots at anybody else do not count');
+      await closeSheet(p);
       await expect(p.getByTestId('lobby-motion')).toBeVisible();
     }
+    await expect(g.getByTestId('lobby-motion')).toContainText('Allowed');
+    await g.getByTestId('lobby-motion').click();
     await expect(g.getByTestId('lobby-motion-text')).toContainText('never stored');
+    await closeSheet(g);
     await g.getByTestId('lobby-ready').click();
     const guestRow = h.locator(`[data-testid=lobby-player][data-player-id="${guestId}"]`);
     await expect(guestRow.getByTestId('lobby-player-ready')).toHaveText('Ready');
@@ -88,11 +95,11 @@ test('public place: "Bob?" is confirmed with FIRE without a shot, then shots hit
     await h.getByTestId('lobby-setting-place').scrollIntoViewIfNeeded();
     await h.waitForTimeout(300);
     await screenshot(h, 'public-lobby-568x320.png');
-    await h.getByTestId('lobby-settings-edit').click();
+    await closeSheet(h);
     await h.setViewportSize(LANDSCAPE);
 
     // ---- Countdown: the hint on the phone that has sensors ----------------------------------------------------------
-    await h.getByTestId('lobby-start').click();
+    await startMatch(h);
     await Promise.all([waitRoute(h, 'game'), waitRoute(g, 'game')]);
     await expect(g.getByTestId('hud-countdown')).toContainText('Hold your phone up and tilt it for 2 seconds');
     await waitForDebug(g, (s) => s.overlay === null, 'the camera runs on the guest', 60_000);
@@ -154,7 +161,7 @@ test('public place: "Bob?" is confirmed with FIRE without a shot, then shots hit
     await Promise.all([waitRoute(h, 'lobby'), waitRoute(g, 'lobby')]);
     await setPlace(h, 'private');
     await expect(g.getByTestId('lobby-motion')).toBeHidden();
-    await h.getByTestId('lobby-start').click();
+    await startMatch(h);
     await Promise.all([waitRoute(h, 'game'), waitRoute(g, 'game')]);
     const again = await waitForDebug(h, (s) => s.phase === 'playing' && s.tracks.some((t) => t.playerId === guestId), 'the name without a question', 60_000);
     expect(again.place).toBe('private');
@@ -178,14 +185,18 @@ test('public place, motion refused: not asked again, marked in the lobby, playab
     await joinRoom(guest, GUEST, code);
     expect(await asked(g)).toBe(1);
     const guestId = await myPlayerId(g);
+    await expect(g.getByTestId('lobby-motion')).toContainText('Motion off');
+    await g.getByTestId('lobby-motion').click();
     await expect(g.getByTestId('lobby-motion-text')).toContainText('the others confirm you with a tap');
     await expect(g.getByTestId('lobby-motion-allow')).toBeVisible();
+    await closeSheet(g);
     await g.getByTestId('lobby-ready').click();
     const guestRow = h.locator(`[data-testid=lobby-player][data-player-id="${guestId}"]`);
     await expect(guestRow.getByTestId('lobby-player-tap')).toBeVisible();
-    // The host has no Ready and no sensors here: marked after a moment, on both screens.
+    // The host has no Ready and no sensors here: marked after a moment for the guest; the host's own phone says it on the Motion button.
     const hostId = await myPlayerId(h);
-    for (const p of [h, g]) await expect(p.locator(`[data-testid=lobby-player][data-player-id="${hostId}"]`).getByTestId('lobby-player-tap')).toBeVisible();
+    await expect(g.locator(`[data-testid=lobby-player][data-player-id="${hostId}"]`).getByTestId('lobby-player-tap')).toBeVisible();
+    await expect(h.getByTestId('lobby-motion')).toContainText('Not asked yet');
     // Remembered after a reload, and Ready does not ask again.
     await g.reload();
     await waitRoute(g, 'lobby');
@@ -195,7 +206,7 @@ test('public place, motion refused: not asked again, marked in the lobby, playab
     await g.waitForTimeout(300);
     await screenshot(g, 'public-lobby-refused.png');
 
-    await h.getByTestId('lobby-start').click();
+    await startMatch(h);
     await Promise.all([waitRoute(h, 'game'), waitRoute(g, 'game')]);
     await expect(g.getByTestId('hud-countdown')).toContainText('GET READY');
     await waitForDebug(h, (s) => s.firingAllowed && s.prompt?.playerId === guestId, 'the host is asked "Bob?"', 90_000);
