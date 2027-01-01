@@ -494,6 +494,49 @@ button.lob-btn:active:not(:disabled) {
   padding: 1px;
 }
 
+/* Scanned with an older app: works, but a new scan is better. */
+.lob-scan.is-better {
+  border-color: var(--accent-line);
+}
+
+.lob-scan.is-better .lob-bar__label {
+  color: var(--accent);
+}
+
+/* "Anna and Bo look alike." */
+.lob-alike {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  align-self: center;
+  gap: 8px;
+  max-width: 100%;
+  margin: 6px 0 auto;
+  padding: 5px 12px;
+  border: 1px solid rgba(226, 196, 143, 0.4);
+  border-radius: var(--r);
+  background: var(--bar);
+  color: var(--warn);
+  font: 500 13px/17px var(--font);
+  pointer-events: none;
+}
+
+.lob-alike[hidden] {
+  display: none;
+}
+
+.lob-alike .ui-icon {
+  flex: none;
+}
+
+.is-small .lob-alike {
+  margin-top: 4px;
+  padding: 3px 10px;
+  font-size: 12px;
+  line-height: 16px;
+}
+
 /* --- stage ----------------------------------------------------------------------------------------------- */
 
 .lob-stage {
@@ -1084,6 +1127,20 @@ button.lob-btn:active:not(:disabled) {
 .lob-sheet--ask .lob-actions,
 .lob-sheet--person .lob-actions {
   margin-top: 16px;
+}
+
+/* The scanned colours, in the corner of the picture. */
+.lob-person__colours {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+}
+
+.lob-person__colours[hidden] {
+  display: none;
 }
 
 /* "Still wearing this?" */

@@ -10,6 +10,7 @@ import { Disposer, h, icon, logoMark, setClass } from '../dom';
 import { routeForPhase } from '../routing';
 import { connectionChip, type ShellContext } from '../shell';
 import { openIosInstallSheet } from '../installSheet';
+import { swatchBackground } from '../lobby/swatch';
 import { MOTION_WHY, askMotion, willAskMotion } from '../motionConsent';
 import { setTesterReport, shareTesterReport } from '../testerReport';
 import { button, iconButton, openSheet, openSheetCount, segmented, setButtonLabel, toggleRow, type SheetHandle } from '../widgets';
@@ -201,13 +202,13 @@ export function createHomeScreen(ctx: ShellContext): Screen {
       const scanBtn = button(saved ? 'Rescan outfit' : 'Scan outfit', {
         variant: 'ghost',
         icon: 'shirt',
-        sub: saved ? 'Saved on this phone' : 'Helps the game spot you',
+        sub: saved ? (saved.outfit ? 'Saved on this phone' : 'Better with a new scan') : 'Helps the game spot you',
         testid: 'home-scan',
         onClick: () => ctx.navigate({ name: 'calibrate', returnTo: 'home' }),
       });
       if (saved) {
         const sw = h('span', { class: 'ui-swatch', attrs: { 'aria-hidden': 'true' } });
-        sw.style.setProperty('--swatch', saved.swatch);
+        sw.style.background = swatchBackground(saved.swatch, saved.outfit);
         scanBtn.append(sw);
       }
       const tools = h('div', { class: 'home-tools' }, practiceBtn, scanBtn);
@@ -308,7 +309,7 @@ export function createHomeScreen(ctx: ShellContext): Screen {
           'ol',
           { class: 'home-howto__steps' },
           step('Gather.', 'One player taps Create room and shares the code, link or QR code. Everyone else joins with it.'),
-          step('Dress apart.', 'Wear clearly different coloured tops, then tap Scan my outfit in the lobby so the game can recognise you.'),
+          step('Dress apart.', 'Wear clearly different coloured tops, then tap Scan your outfit in the lobby and turn around once, so the game can recognise you from all sides.'),
           step('Hunt.', 'When the match starts, point your phone at other players: their name and health float above their heads.'),
           step('Fire.', 'Put the crosshair on a player and tap FIRE. Headshots hit hardest; the scope helps at long range.'),
           step('Say who it is.', 'Names appear by clothes. “Anna?” is a guess, and you can hit it. No name? Aim at the person and tap WHO? beside the crosshair. Wrong name? Tap NOT.'),

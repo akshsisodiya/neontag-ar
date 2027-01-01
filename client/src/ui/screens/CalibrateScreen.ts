@@ -1,25 +1,27 @@
 // Outfit scan screen (SPEC §1.3, §7.4): selfie camera by default (toggle: back camera so a friend can scan
-// you), mirrored live preview with a guide outline and the detected skeleton, status prompt per
-// CalibrationStatus, progress ring, then the result swatch + quality hint with Save / Rescan.
+// you), mirrored live preview with a guide outline and the detected skeleton. ScanGuide says what to do, one thing at a time and large
+// enough to read from 3 m: front, side, back, other side, with a sound after each. From the front on the scan can be finished early.
+// Then the colours + quality hint with Save / Rescan.
 // Save stores the signature locally (signatureStore) and uploads it with a `signature` message when in a room.
 //
 // The shared vision pipeline is started on the camera video while scanning and stopped (never disposed) on
 // unmount; the camera is released on unmount.
 
-import { Calibration } from '../../ar/Calibration';
 import { Viewport } from '../../ar/Viewport';
 import { Disposer, h, setHidden, setText, toggleClass } from '../../game/dom';
 import { icon, ICONS } from '../../game/Hud';
-import { calibrationColor, calibrationPrompt, cameraHelp, detectPlatform, qualityBars, qualityHint } from '../../game/hudFormat';
+import { cameraHelp, detectPlatform, qualityBars, qualityHint } from '../../game/hudFormat';
 import { ErrorOverlay, LoadingOverlay } from '../../game/overlays';
+import { DEFAULT_SCAN_OPTIONS, SCAN_STEPS, ScanGuide, scanInstruction, type ScanProblem, type ScanState, type ScanStep } from '../../game/scanGuide';
 import { saveSignature, signatureMessage } from '../../game/signatureStore';
 import { FULL_FRAME, LM } from '../../types';
+import { swatchBackground } from '../lobby/swatch';
 import { isHandheld, readTraits } from '../orientation';
+import { Steady } from '../steady';
 import type {
   AppContext,
-  CalibrationProgress,
-  CalibrationStatus,
   CameraErrorCode,
+  DetectionFrame,
   FacingMode,
   Landmark,
   Screen,
@@ -32,7 +34,14 @@ type ReturnTo = 'lobby' | 'home';
 
 /** Snapshot exposed as `window.__neontag.calibration()` while the screen is mounted (tests / debugging). */
 export interface CalibrationDebugState {
-  status: CalibrationStatus | 'starting' | 'error';
+  /** 'scanning' = nothing is wrong with the picture; else what the player has to change. */
+  status: ScanProblem | 'scanning' | 'done' | 'starting' | 'error';
+  /** What the player has to show now; null when done. */
+  step: ScanStep | null;
+  /** Good pictures of each side. */
+  taken: readonly number[];
+  /** The scan can be finished early. */
+  canFinish: boolean;
   fraction: number;
   facing: FacingMode;
   done: boolean;
@@ -40,6 +49,8 @@ export interface CalibrationDebugState {
   quality: number | null;
   samples: number;
   signatureLength: number;
+  /** The newer description was made too. */
+  outfit: boolean;
   error: string | null;
   /** Scanning is held (page hidden). */
   paused: boolean;
@@ -75,20 +86,45 @@ const JOINTS: readonly number[] = [
   LM.RIGHT_ANKLE,
 ];
 const MIN_V = 0.3;
-const RING_R = 44;
-const RING_C = 2 * Math.PI * RING_R;
 const CAMERA_CODES: readonly CameraErrorCode[] = ['denied', 'not_found', 'insecure_context', 'in_use', 'unsupported', 'unknown'];
 
 // Graphite (#57): a dashed ice-teal body guide, a white torso sample frame with teal corners, a thin skeleton.
 const COLOR_ACCENT = '#8FD3CA';
+const COLOR_TAKING = '#9FD39A';
+const COLOR_PROBLEM = '#E2C48F';
 const COLOR_FRAME = '#F1F3F4';
 const COLOR_LABEL = '#C9D0D4';
 const COLOR_JOINT = '#F1F3F4';
 /** Thin dark underlay under the guide strokes so they stay visible on bright walls (no glow). */
 const COLOR_UNDERLAY = 'rgba(12, 14, 16, 0.32)';
+/** Height of the guide outline, in its unit. */
+const GUIDE_HEIGHT = 2.64;
 const LABEL_FONT = "500 10.5px 'Inter Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
 const QUALITY_STEPS = 4;
-const statusColor = calibrationColor;
+/** An instruction has to last this long before it is shown. */
+const SAY_HOLD_MS = 300;
+/** A side is scanned: heard from 3 m away, also by somebody who looks the other way. */
+const STEP_SOUND_VOLUME = 2;
+/** The four sides as small figures: face, nose to the side, back of the head. */
+const SIDES: Record<ScanStep, { label: string; paths: string[] }> = {
+  front: { label: 'Front', paths: ['M24 5a7 7 0 1 1 0 14 7 7 0 0 1 0-14z', 'M11 46V31a8 8 0 0 1 8-8h10a8 8 0 0 1 8 8v15', 'M21.3 11.2v.6M26.7 11.2v.6M21.5 14.9q2.5 1.9 5 0'] },
+  side: { label: 'Side', paths: ['M24 5a7 7 0 1 1-6.3 10l-2.6-.7 1.9-3.2A7 7 0 0 1 24 5z', 'M18 46V30a6.5 6.5 0 0 1 13 0v16', 'M24.5 30v11'] },
+  back: { label: 'Back', paths: ['M24 5a7 7 0 1 1 0 14 7 7 0 0 1 0-14z', 'M11 46V31a8 8 0 0 1 8-8h10a8 8 0 0 1 8 8v15', 'M24 28v18'] },
+  other_side: { label: 'Side', paths: ['M24 5a7 7 0 1 0 6.3 10l2.6-.7-1.9-3.2A7 7 0 0 0 24 5z', 'M30 46V30a6.5 6.5 0 0 0-13 0v16', 'M23.5 30v11'] },
+};
+
+function sideTile(step: ScanStep): { el: HTMLElement; fill: HTMLElement } {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 48 48');
+  for (const d of SIDES[step].paths) {
+    const path = document.createElementNS(ns, 'path');
+    path.setAttribute('d', d);
+    svg.append(path);
+  }
+  const fill = h('i');
+  return { el: h('div', { class: 'nt-cal__side' }, svg, h('span', { text: SIDES[step].label }), h('b', null, fill)), fill };
+}
 
 interface NeontagHook {
   calibration?: () => CalibrationDebugState;
@@ -103,7 +139,7 @@ class CalibrateController {
   private readonly ctx: AppContext;
   private readonly returnTo: ReturnTo;
   private readonly d = new Disposer();
-  private readonly cal = new Calibration();
+  private readonly guide = new ScanGuide();
   private readonly viewport = new Viewport();
   private disposed = false;
   /** Scanning is held: the page is hidden. */
@@ -119,8 +155,11 @@ class CalibrateController {
   private hintBaseEl!: HTMLElement;
   private hintTurnEl!: HTMLElement;
   private readonly handheld = isHandheld(readTraits());
-  private ringFill!: SVGCircleElement;
-  private ringText!: HTMLElement;
+  private tiles: { el: HTMLElement; fill: HTMLElement }[] = [];
+  private sidesEl!: HTMLElement;
+  private finishBtn!: HTMLButtonElement;
+  private flashEl!: HTMLElement;
+  private frontOnlyEl!: HTMLElement;
   private panel!: HTMLElement;
   private resultEl!: HTMLElement;
   private swatchEl!: HTMLElement;
@@ -140,10 +179,14 @@ class CalibrateController {
   private visionFraction: number | null = null;
   private pipeline: VisionPipelineApi | null = null;
   private scanning = false;
-  private scanGen = 0;
+  private stopFrames: (() => void) | null = null;
   private result: SignatureResult | null = null;
-  private progress: CalibrationProgress | null = null;
-  private lastStatus: CalibrationStatus | null = null;
+  /** The last analysed picture of the running scan. */
+  private progress: ScanState | null = null;
+  private say = new Steady('', SAY_HOLD_MS);
+  /** Free height between the instruction and the panel, for the guide outline. */
+  private guideTop = 0;
+  private guideBottom = 1;
   private width = 1;
   private height = 1;
   private dpr = 1;
@@ -177,42 +220,25 @@ class CalibrateController {
       this.flipBtn,
     );
 
-    // Progress ring: an SVG circle whose dash offset shows the capture fraction.
-    const svgNs = 'http://www.w3.org/2000/svg';
-    const svg = document.createElementNS(svgNs, 'svg');
-    svg.setAttribute('viewBox', '0 0 100 100');
-    svg.setAttribute('class', 'nt-ring');
-    svg.setAttribute('aria-hidden', 'true');
-    const track = document.createElementNS(svgNs, 'circle');
-    track.setAttribute('class', 'nt-ring__track');
-    this.ringFill = document.createElementNS(svgNs, 'circle');
-    this.ringFill.setAttribute('class', 'nt-ring__fill');
-    for (const c of [track, this.ringFill]) {
-      c.setAttribute('cx', '50');
-      c.setAttribute('cy', '50');
-      c.setAttribute('r', String(RING_R));
-    }
-    this.ringFill.setAttribute('stroke-dasharray', RING_C.toFixed(2));
-    this.ringFill.setAttribute('stroke-dashoffset', RING_C.toFixed(2));
-    svg.append(track, this.ringFill);
-    this.ringText = h('div', { class: 'nt-ring__text', text: '0%' });
-    const ring = h('div', { class: 'nt-ring__wrap', attrs: { role: 'progressbar', 'aria-label': 'Scan progress' } }, svg, this.ringText);
-
-    this.statusEl = h('div', { class: 'nt-cal__status', text: 'Starting camera…', attrs: { 'data-testid': 'cal-status', 'aria-live': 'polite' } });
+    this.statusEl = h('div', { class: 'nt-cal__say', text: 'Starting camera…', attrs: { 'data-testid': 'cal-status', 'aria-live': 'polite' } });
+    this.tiles = SCAN_STEPS.map(sideTile);
+    this.sidesEl = h('div', { class: 'nt-cal__sides', attrs: { role: 'progressbar', 'aria-label': 'Scan progress', 'aria-valuemin': '0', 'aria-valuemax': '100' } }, ...this.tiles.map((t) => t.el));
     this.hintBaseEl = h('span', { class: 'nt-cal__hint-base' });
     this.hintTurnEl = h('span', { text: ' Upright fits you better.', hidden: true });
     const hint = h('div', { class: 'nt-cal__hint' }, this.hintBaseEl, this.hintTurnEl);
-    this.panel = h(
-      'div',
-      { class: 'nt-cal__panel nt-panel', attrs: { 'data-testid': 'cal-panel' } },
-      ring,
-      h('div', { class: 'nt-cal__texts' }, this.statusEl, hint),
-    );
+    this.finishBtn = h('button', { class: 'nt-btn nt-cal__finish', text: 'Finish now', hidden: true, attrs: { type: 'button', 'aria-label': 'Finish now, without the other sides', 'data-testid': 'cal-finish' } });
+    this.d.on(this.finishBtn, 'click', () => {
+      this.ctx.sfx.play('ui_tap');
+      this.finish();
+    });
+    this.panel = h('div', { class: 'nt-cal__panel nt-panel', attrs: { 'data-testid': 'cal-panel' } }, this.sidesEl, hint, this.finishBtn);
+    this.flashEl = h('div', { class: 'nt-cal__flash', attrs: { 'aria-hidden': 'true' } });
 
     this.swatchEl = h('div', { class: 'nt-cal__swatch', attrs: { 'data-testid': 'cal-swatch' } });
     this.qualityEl = h('div', { class: 'nt-cal__quality', attrs: { 'data-testid': 'cal-quality' } });
     this.meterEl = h('div', { class: 'nt-cal__meter', attrs: { role: 'img', 'aria-label': 'Scan quality' } });
     for (let i = 0; i < QUALITY_STEPS; i++) this.meterEl.append(h('i'));
+    this.frontOnlyEl = h('div', { class: 'nt-cal__hint', text: 'Not all sides are scanned. All four work better.', attrs: { 'data-testid': 'cal-part' } });
     this.saveBtn = h('button', { class: 'nt-btn nt-btn--primary', text: 'Save', attrs: { type: 'button', 'data-testid': 'cal-save' } });
     const rescan = h('button', { class: 'nt-btn nt-btn--ghost', text: 'Rescan', attrs: { type: 'button', 'data-testid': 'cal-retry' } });
     this.d.on(this.saveBtn, 'click', () => this.save());
@@ -224,8 +250,9 @@ class CalibrateController {
         'div',
         { class: 'nt-cal__result-row' },
         this.swatchEl,
-        h('div', { class: 'nt-cal__result-texts' }, h('div', { class: 'nt-cal__result-title', text: 'YOUR OUTFIT COLOUR' }), this.qualityEl, this.meterEl),
+        h('div', { class: 'nt-cal__result-texts' }, h('div', { class: 'nt-cal__result-title', text: 'YOUR OUTFIT' }), this.qualityEl, this.meterEl),
       ),
+      this.frontOnlyEl,
       h('div', { class: 'nt-card__actions' }, this.saveBtn, rescan),
     );
 
@@ -236,7 +263,9 @@ class CalibrateController {
       { class: 'nt-cal', attrs: { 'data-testid': 'calibrate-screen' } },
       this.stage,
       this.canvas,
+      this.flashEl,
       top,
+      this.statusEl,
       this.panel,
       this.resultEl,
       this.loading.el,
@@ -250,7 +279,6 @@ class CalibrateController {
     video.classList.add('nt-cal__video');
     this.stage.append(video);
 
-    this.d.add(this.cal.onProgress((p) => this.onProgress(p)));
     this.d.on(window, 'resize', () => this.measure());
     this.d.on(window, 'orientationchange', () => this.measure());
     if (typeof ResizeObserver !== 'undefined') {
@@ -276,8 +304,7 @@ class CalibrateController {
   unmount(): void {
     if (this.disposed) return;
     this.disposed = true;
-    this.scanGen++;
-    this.cal.stop();
+    this.stopScan();
     this.d.dispose();
     this.pipeline?.stop();
     this.ctx.camera.stop();
@@ -365,31 +392,24 @@ class CalibrateController {
     this.startScan();
   }
 
+  /** Goes on with the scan after a pause; flip and Rescan start it again. */
   private startScan(): void {
-    const pipeline = this.pipeline;
-    if (!pipeline || this.scanning) return;
-    this.scanning = true;
-    const gen = ++this.scanGen;
-    this.progress = null;
-    this.lastStatus = null;
-    this.setStatus('no_person', 0);
-    this.cal.start(pipeline);
-    this.cal.result().then(
-      (res) => {
-        if (gen === this.scanGen && !this.disposed) this.showResult(res);
-      },
-      (err: unknown) => {
-        // AbortError = we stopped the scan ourselves (flip, pause, unmount).
-        if (!(err instanceof Error && err.name === 'AbortError')) console.error('[calibrate] scan failed', err);
-      },
-    );
+    if (!this.pipeline || this.stopFrames) return;
+    if (!this.progress) this.showState(this.guide.state, true);
+    this.stopFrames = this.pipeline.onFrame((frame) => this.onFrame(frame));
   }
 
   private stopScan(): void {
-    if (!this.scanning) return;
-    this.scanning = false;
-    this.scanGen++;
-    this.cal.stop();
+    this.stopFrames?.();
+    this.stopFrames = null;
+  }
+
+  private resetScan(): void {
+    this.stopScan();
+    this.guide.reset();
+    this.progress = null;
+    this.say = new Steady('', SAY_HOLD_MS);
+    this.showState(this.guide.state, true);
   }
 
   private updateOverlays(): void {
@@ -443,30 +463,66 @@ class CalibrateController {
   // Scan progress + result
   // -------------------------------------------------------------------------------------------------------
 
-  private onProgress(p: CalibrationProgress): void {
-    if (this.disposed || !this.scanning) return;
-    this.progress = p;
-    this.setStatus(p.status, p.fraction);
+  private onFrame(frame: DetectionFrame): void {
+    if (this.disposed || !this.stopFrames) return;
+    const before = this.guide.state.step;
+    const state = this.guide.add(frame);
+    this.progress = state;
+    const next = state.step !== before;
+    this.showState(state, next);
+    if (state.done) {
+      this.finish();
+      return;
+    }
+    if (next) {
+      this.ctx.sfx.play('ui_join', { volume: STEP_SOUND_VOLUME });
+      this.flash();
+    }
     this.draw();
   }
 
-  private setStatus(status: CalibrationStatus, fraction: number): void {
-    const f = Math.max(0, Math.min(1, fraction));
-    this.ringFill.setAttribute('stroke-dashoffset', (RING_C * (1 - f)).toFixed(2));
-    setText(this.ringText, `${Math.round(f * 100)}%`);
-    if (status === this.lastStatus) return;
-    this.lastStatus = status;
-    setText(this.statusEl, calibrationPrompt(status));
-    this.panel.dataset.status = status;
-    this.root.style.setProperty('--cal-color', statusColor(status));
+  /** A short frame around the picture: this side is done. */
+  private flash(): void {
+    this.flashEl.animate?.([{ opacity: 1 }, { opacity: 0 }], { duration: 900, easing: 'ease-in' });
+  }
+
+  private showState(state: ScanState, atOnce: boolean): void {
+    setText(this.statusEl, this.say.offer(scanInstruction(state), performance.now(), atOnce));
+    const now = state.step ? SCAN_STEPS.indexOf(state.step) : SCAN_STEPS.length;
+    const { perStep } = DEFAULT_SCAN_OPTIONS;
+    this.tiles.forEach(({ el, fill }, i) => {
+      toggleClass(el, 'is-done', i < now);
+      toggleClass(el, 'is-now', i === now);
+      const scale = `scaleX(${Math.min(1, state.taken[i] / perStep).toFixed(2)})`;
+      if (fill.style.transform !== scale) fill.style.transform = scale;
+    });
+    this.sidesEl.setAttribute('aria-valuenow', String(Math.round(state.fraction * 100)));
+    toggleClass(this.statusEl, 'is-problem', state.problem !== null && state.problem !== 'hold_still');
+    if (this.finishBtn.hidden === state.canFinish) {
+      setHidden(this.finishBtn, !state.canFinish);
+      this.updateHint();
+      this.placeGuide();
+    }
+  }
+
+  /** All sides are done, or the player does not want to turn any further. */
+  private finish(): void {
+    if (this.disposed || this.result) return;
+    const res = this.guide.result();
+    if (!res) {
+      // Pictures without any colour (should not happen): start again.
+      this.resetScan();
+      this.maybeRun();
+      return;
+    }
+    this.stopScan();
+    this.showResult(res);
   }
 
   private showResult(res: SignatureResult): void {
-    this.scanning = false;
     this.result = res;
-    this.setStatus('done', 1);
     this.pipeline?.stop(); // Nothing left to analyse; saves battery while the player decides.
-    this.swatchEl.style.background = res.swatch;
+    this.swatchEl.style.background = swatchBackground(res.swatch, res.outfit);
     const q = qualityHint(res.quality);
     setText(this.qualityEl, q.text);
     toggleClass(this.qualityEl, 'is-good', q.good);
@@ -475,10 +531,12 @@ class CalibrateController {
     toggleClass(this.meterEl, 'is-bad', !q.good);
     this.meterEl.setAttribute('aria-label', `Scan quality ${bars} of ${QUALITY_STEPS}`);
     Array.from(this.meterEl.children).forEach((el, i) => toggleClass(el, 'is-on', i < bars));
+    setHidden(this.frontOnlyEl, this.guide.state.done);
+    setHidden(this.statusEl, true);
     setHidden(this.panel, true);
     setHidden(this.resultEl, false);
     this.saveBtn.disabled = false;
-    this.ctx.sfx.play('scan_done');
+    this.ctx.sfx.play('scan_done', { volume: STEP_SOUND_VOLUME });
     this.ctx.haptics.pulse('tap');
     this.draw();
   }
@@ -511,6 +569,9 @@ class CalibrateController {
     this.result = null;
     setHidden(this.resultEl, true);
     setHidden(this.panel, false);
+    setHidden(this.statusEl, false);
+    this.resetScan();
+    this.placeGuide();
     this.maybeRun();
   }
 
@@ -518,8 +579,14 @@ class CalibrateController {
     if (this.disposed) return;
     this.ctx.sfx.play('ui_tap');
     this.facing = this.facing === 'user' ? 'environment' : 'user';
+    // Another camera sees other colours: one scan is made with one of them.
+    this.result = null;
+    setHidden(this.resultEl, true);
+    setHidden(this.panel, false);
+    setHidden(this.statusEl, false);
+    this.resetScan();
     this.updateHint();
-    this.progress = null;
+    this.placeGuide();
     this.draw();
     void this.startCamera();
   }
@@ -538,14 +605,19 @@ class CalibrateController {
 
   private updateHint(): void {
     const selfie = this.facing === 'user';
+    const turning = this.guide.state.canFinish;
     setText(
       this.hintBaseEl,
-      selfie
-        ? 'Prop the phone up 2–3 m away so your top and trousers are in view.'
-        : 'Let a friend point this camera at you from 2–3 m away.',
+      turning
+        ? this.ctx.sfx.muted
+          ? 'The frame lights up when to turn again.'
+          : 'A sound tells you when to turn again.'
+        : selfie
+          ? 'Prop the phone up 2–3 m away, so that you are in view down to the knees.'
+          : 'Let a friend point this camera at you from 2–3 m away, down to the knees.',
     );
     // Upright fits a standing person best; sideways works too (ADR-0038). Not for desktop windows.
-    setHidden(this.hintTurnEl, !(this.handheld && this.width > this.height));
+    setHidden(this.hintTurnEl, turning || !(this.handheld && this.width > this.height));
     const label = this.flipBtn.querySelector('span');
     if (label) label.textContent = selfie ? 'Back camera' : 'Selfie camera';
     this.flipBtn.setAttribute('aria-label', selfie ? 'Use the back camera (a friend scans you)' : 'Use the selfie camera');
@@ -588,7 +660,17 @@ class CalibrateController {
     this.canvas.height = Math.round(hh * dpr);
     this.root.dataset.orient = w > hh ? 'landscape' : 'portrait';
     this.updateHint();
+    this.placeGuide();
     this.draw();
+  }
+
+  /** Upright the outline stands between the instruction and the panel; sideways they are beside it. */
+  private placeGuide(): void {
+    const upright = this.width <= this.height;
+    const say = this.statusEl.getBoundingClientRect();
+    const panel = this.panel.getBoundingClientRect();
+    this.guideTop = upright && say.height > 0 ? say.bottom + 12 : this.height * 0.15;
+    this.guideBottom = upright && panel.height > 0 ? panel.top - 12 : this.height * 0.96;
   }
 
   private draw(): void {
@@ -602,7 +684,7 @@ class CalibrateController {
     const pose = p?.pose ?? null;
     const cam = this.ctx.camera;
     if (!pose || cam.videoWidth <= 0 || this.result) {
-      if (!this.result && this.cameraState === 'ok') this.drawGuide(g, W, H, p ? statusColor(p.status) : COLOR_ACCENT);
+      if (!this.result && this.cameraState === 'ok') this.drawGuide(g, W, H, p?.problem ? COLOR_PROBLEM : COLOR_ACCENT);
       return;
     }
     this.viewport.configure({
@@ -613,7 +695,7 @@ class CalibrateController {
       zoom: 1,
       mirror: cam.facing === 'user',
     });
-    const color = statusColor(p ? p.status : 'no_person');
+    const color = p?.problem ? COLOR_PROBLEM : p?.turned ? COLOR_TAKING : COLOR_ACCENT;
     const lms = pose.landmarks;
     const pts = lms.map((l: Landmark) => this.viewport.toScreen(l));
     const ok = (i: number): boolean => (lms[i]?.v ?? 0) >= MIN_V;
@@ -724,15 +806,16 @@ class CalibrateController {
    * Redrawn only on resize / status changes, never per display frame.
    */
   private drawGuide(g: CanvasRenderingContext2D, W: number, H: number, color: string): void {
-    const unit = Math.min(W * 0.55, H * 0.32);
+    const top = this.guideTop;
+    const unit = Math.min(W * 0.55, H * 0.32, (this.guideBottom - top) / GUIDE_HEIGHT);
+    if (unit < 40) return;
     const cx = W / 2;
-    const top = H * 0.16;
     const headR = unit * 0.16;
     const shoulderY = top + headR * 2 + unit * 0.12;
     const halfShoulder = unit * 0.36;
     const hipY = shoulderY + unit * 0.95;
     const halfHip = unit * 0.26;
-    const footY = Math.min(H * 0.86, hipY + unit * 1.25);
+    const footY = Math.min(this.guideBottom, hipY + unit * 1.25);
     g.save();
     g.lineCap = 'round';
     g.lineJoin = 'round';
@@ -777,14 +860,20 @@ class CalibrateController {
           ? 'error'
           : this.result
             ? 'done'
-            : (this.progress?.status ?? 'starting'),
+            : this.progress
+              ? (this.progress.problem ?? 'scanning')
+              : 'starting',
+      step: this.guide.state.step,
+      taken: this.guide.state.taken,
+      canFinish: this.guide.state.canFinish,
       fraction: this.result ? 1 : (this.progress?.fraction ?? 0),
       facing: this.facing,
       done: !!this.result,
       swatch: this.result ? this.result.swatch : null,
       quality: this.result ? Math.round(this.result.quality * 1000) / 1000 : null,
-      samples: this.result ? this.result.samples : 0,
+      samples: this.guide.state.taken.reduce((a, b) => a + b, 0),
       signatureLength: this.result ? this.result.signature.length : 0,
+      outfit: !!this.result?.outfit,
       error: this.error.kind,
       paused: this.paused,
     });

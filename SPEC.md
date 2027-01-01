@@ -22,8 +22,8 @@ This document is the contract between modules. Type-level contracts live in
    ADR-0044, ADR-0060, mode FFA/Teams, kill limit, max health, respawn time, bonus targets), which guests read as rules; host-only **Start** (needs ≥ 2 connected players); a tap on a player
    shows what the words mean, and lets the host remove them; a tap on yourself changes your character. The in-game HUD clock starts at the chosen length.
 3. **Outfit scan (calibration)** — selfie camera by default (toggle: back camera, "let a friend scan you").
-   Live mirrored preview with a skeleton guide; status prompts (step back / come closer / hold still /
-   only one person please); progress ring; result swatch; **Save** uploads the signature (`signature` msg).
+   Live mirrored preview with a skeleton guide. A guided turn: front, side, back, other side; one large instruction at a time (also step back / come closer / hold still /
+   more light / only one person), a sound after each side. **Finish now** after the front; result swatch with the colours of top and legs; **Save** uploads the scan (`signature` msg).
 4. **Countdown** 3-2-1-GO (server phase `countdown`, 3 s), then **Game**:
    - Full-screen back camera. Overlay canvas draws for every detected person: name + health bar above the
      head (player/team colour; lighter with "Anna?" for a guess; grey "?" when unidentified in a private place, nothing at all in a public one), shield bubble while spawn-protected,
@@ -778,6 +778,8 @@ or best after T", and discloses the catch-up ("… trailing players find them sl
 (`isLegacyClient`).
 Motion access: where the phone would ask (iOS) and nothing was decided yet, the first Ready or Start opens a sheet that says why (`motionQuestion`); "Allow and …" calls
 `ctx.motion.request()` first thing in the tap, "Not now" is remembered like a refusal. Without it the others confirm by tap and bonus targets use screen mode. Home's Join asks too.
+Scans in the lobby (ADR-0061): the outfit button shows the colours and the age (`scanAge`), or "Scan again · For better recognition" when an older app made the scan (`wantsBetterScan`). Two players who look alike
+(`LookAlikeFinder`): one line under the top bar (`lookAlikeNote`, my own pair first) and a line in the sheet of each of them.
 Old outfit scan (ADR-0060): with a saved scan for which `isOldScan` is true the lobby asks "Still wearing this?" (`oldScanQuestion`): yes renews and sends it, no opens the scan. It is not sent before. A scan made offline is sent after the reconnect (`scanToSend`).
 Place (ADR-0044, ADR-0060; "Normal" = private): `lobby-setting-place` in the settings sheet, one line on what it means (`placeRule`). In a public place the bottom bar has a "Motion" button; its sheet says what the
 phone shares and why (`MOTION_WHY`, `ui/motionConsent.ts`) with an "Allow" button where the phone would ask. The sensors are asked for at Join, Ready, Start and "Allow"
@@ -930,7 +932,8 @@ query); the subtitle says "Score limit reached" for `kill_limit`. Bonuses off: u
 
 ### 7.4 Calibrate screen
 Front camera (toggle back), mirrored preview, guide skeleton (own small canvas drawing), status text per
-`CalibrationStatus`, progress ring; done → swatch + quality hint ("Good"/"Try better light") → Save
+`ScanGuide` (§5.8): `scanInstruction` in large letters (`ui/steady.ts`: shown after 300 ms, a new side at once), four tiles with the pictures taken, a sound and a flash after each side; **Finish now** from the
+front on; a pause keeps the sides, another camera starts again. Done → swatch (`lobby/swatch.ts`) + quality hint ("Good"/"Try better light"), a note when sides are missing → Save
 (`signature` message, or local storage only when not in a room) → navigate back; Retry; Cancel. Works with the phone
 upright (recommended by the hint) or sideways, also when it is turned during a scan (ADR-0038).
 
@@ -1084,6 +1087,7 @@ title sized by min(10 % of the width, 12 % of the height)). Portrait rules remai
   again), results show SCORE and the claims, then the host turns bonuses off and none appears); the other practice specs switch bonus targets off. All flows run in landscape phone viewports
   (844×390) with landscape camera fixtures (1280×720: `solo_landscape`, `solo_red_landscape`, `duo_landscape`,
   `empty_room`).
+- Guided outfit scan (`outfit-scan.spec.ts`): the page turns the detected body points, because the person in the fake camera never turns; all sides, the front alone, nobody in view, "Scan again", look-alikes.
 - Lobby stage (`lobby.spec.ts`, ADR-0056): a room of eight (one browser, seven sockets) at 844×390 and 568×320: right pictures and words, everything on the screen, 44 px targets, no button over
   another, characters, teams, a player's sheet and kick, invite sheet, the motion question before Start.
 - Public place (`public-place.spec.ts`, ADR-0044): nothing on an unnamed person, FIRE shoots and names nobody, WHO? names Bob, then a hit; movement sent and received; a change to private

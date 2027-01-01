@@ -4,17 +4,19 @@
 
 import { LOOK_COUNT, MAX_PLAYERS, SETTINGS_OPTIONS, TEAM_COLORS, TEAM_NAMES, type GameSettings, type TeamId } from '../../../../shared/constants';
 import type { PlayerState, RoomSnapshot } from '../../../../shared/protocol';
-import { clearSavedSignature, isOldScan, loadSavedSignature, saveSignature, scanToSend, signatureMessage, type SavedSignature } from '../../game/signatureStore';
+import { LookAlikeFinder } from '../../game/lookAlikes';
+import { clearSavedSignature, isOldScan, loadSavedSignature, saveSignature, scanToSend, signatureMessage, wantsBetterScan, type SavedSignature } from '../../game/signatureStore';
 import type { Screen } from '../../types';
 import { Disposer, copyText, h, icon, setClass, setText } from '../dom';
 import { fontsReady } from '../fonts';
 import { durationLabel, inviteUrl, matchRule, placeLabel, placeRule, withPendingSettings, type PendingSettings } from '../format';
 import { figureView } from '../lobby/figure';
-import { KICK_SURE_MS, mainButton, motionButton, motionQuestion, oldScanQuestion, playerCount, playerFacts, scanButton, settingsFacts, settingsLine, stagePlayers, type MotionStatus } from '../lobby/lobbyView';
+import { KICK_SURE_MS, alikeNames, lookAlikeNote, mainButton, motionButton, motionQuestion, oldScanQuestion, playerCount, playerFacts, scanAge, scanButton, settingsFacts, settingsLine, stagePlayers, type MotionStatus } from '../lobby/lobbyView';
 import { LOOKS, figureFor } from '../lobby/looks';
 import { lobbyPicture } from '../lobby/pictures';
 import { isSmallStage, type StagePlayer } from '../lobby/squad';
 import { StageView, forgetTextWidths } from '../lobby/stage';
+import { swatchBackground } from '../lobby/swatch';
 import { MOTION_WHY, askMotion, motionRefused, willAskMotion } from '../motionConsent';
 import { qrSvg } from '../qr';
 import { connectionChip, type ShellContext } from '../shell';
@@ -28,6 +30,8 @@ let motionAnswered = false;
 let askedAboutScan: number | null = null;
 /** A tap on a setting or a character is shown this long while its snapshot is on the way (then the room's value wins again). */
 const PENDING_MS = 2500;
+/** The age of the scan on its button. */
+const AGE_TICK_MS = 30_000;
 /** How often the lobby looks whether the motion sensors deliver: until the first answer, and afterwards (a phone at rest sends nothing). */
 const MOTION_PROBE_MS = 200;
 const MOTION_WATCH_MS = 1000;
@@ -103,6 +107,12 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
       const resultsBtn = lobButton('lob-btn--icon', 'lobby-results', 'Last match results', () => ctx.navigate({ name: 'results' }), icon('trophy'));
       const header = h('header', { class: 'lob-top' }, leaveBtn, h('div', { class: 'lob-btn lob-code' }, codeBtn, inviteBtn), lengthBox, settingsBtn, resultsBtn, chip.el);
 
+      /** Two outfits that the phones will mix up: one line under the top bar, before the match. */
+      const finder = new LookAlikeFinder();
+      const alikeText = h('span');
+      const alikeNote = h('p', { class: 'lob-alike', testid: 'lobby-look-alike', attrs: { role: 'status' } }, icon('shirt'), alikeText);
+      alikeNote.hidden = true;
+
       // --- stage --------------------------------------------------------------------------------------------
       const stage = new StageView({ player: (id) => (id === store.me()?.id && store.me()?.look !== undefined ? openLook() : openPlayer(id)), free: () => openInvite() });
       const qrBtn = h('button', { class: 'lob-qr__card', testid: 'lobby-qr', attrs: { type: 'button', 'aria-label': 'Show the QR code large' } });
@@ -140,7 +150,7 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
       const lengthLive = h('p', { class: 'sr-only', testid: 'lobby-length-value', attrs: { 'aria-live': 'polite' } });
       const scene = h('div', { class: 'lob-scene', attrs: { 'aria-hidden': 'true' } });
       scene.style.backgroundImage = `url("${lobbyPicture('lobby-arena')}")`;
-      const view = h('main', { class: 'lob', testid: 'screen-lobby' }, scene, h('h1', { class: 'sr-only', text: 'Lobby' }), header, stage.el, qrCard, dock, lengthLive);
+      const view = h('main', { class: 'lob', testid: 'screen-lobby' }, scene, h('h1', { class: 'sr-only', text: 'Lobby' }), header, alikeNote, stage.el, qrCard, dock, lengthLive);
       root.append(view);
 
       // --- settings -----------------------------------------------------------------------------------------
@@ -250,6 +260,7 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
         const picture = figureView();
         const state = h('span', { class: 'lob-sheet__sub' });
         const list = h('div', { class: 'lob-person__facts' });
+        const colours = h('i', { class: 'lob-swatch lob-person__colours', attrs: { 'aria-hidden': 'true' } });
         const kick = button('Remove from room', {
           variant: 'danger',
           icon: 'kick',
@@ -282,7 +293,11 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
           picture.set(figureFor(p.look, p.scanned, pose, p.swatch));
           setClass(picture.el, 'is-offline', p.offline);
           setText(state, [p.team === null ? '' : TEAM_NAMES[p.team], p.host ? 'Host' : p.offline ? 'Offline' : p.ready ? 'Ready' : 'Not ready'].filter(Boolean).join(' · '));
-          const lines = playerFacts(p);
+          const wire = store.player(id);
+          colours.hidden = !p.scanned;
+          colours.style.background = swatchBackground(wire?.swatch, wire?.outfit);
+          const all = store.room?.players ?? [];
+          const lines = playerFacts(p, alikeNames(finder.find(all), all, id));
           const key = JSON.stringify(lines);
           if (key !== factsKey) {
             factsKey = key;
@@ -292,7 +307,7 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
           kick.disabled = conn.status !== 'open';
         };
         update();
-        show('player', (onClose) => openSheet({ title: first.name, sub: state, cls: 'lob-sheet lob-sheet--person', testid: 'lobby-player-sheet', body: [h('div', { class: 'lob-person__stage' }, picture.el), list, h('div', { class: 'lob-actions' }, kick)], onClose }), update);
+        show('player', (onClose) => openSheet({ title: first.name, sub: state, cls: 'lob-sheet lob-sheet--person', testid: 'lobby-player-sheet', body: [h('div', { class: 'lob-person__stage' }, picture.el, colours), list, h('div', { class: 'lob-actions' }, kick)], onClose }), update);
       }
 
       // --- own character ------------------------------------------------------------------------------------
@@ -380,7 +395,7 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
           },
         });
         const colour = h('i', { class: 'lob-swatch lob-oldscan__colour', attrs: { 'aria-hidden': 'true' } });
-        colour.style.background = scan.swatch;
+        colour.style.background = swatchBackground(scan.swatch, scan.outfit);
         show('scan', (onClose) =>
           openSheet({ title: q.title, cls: 'lob-sheet lob-sheet--ask', testid: 'lobby-old-scan', body: [h('div', { class: 'lob-oldscan' }, colour, h('p', { class: 'ui-note', text: q.text })), h('div', { class: 'lob-actions' }, no, yes)], onClose }),
         );
@@ -577,7 +592,7 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
           height: box.height,
           left,
           right,
-          top: header.getBoundingClientRect().bottom - box.top + 2,
+          top: (alikeNote.hidden ? header : alikeNote).getBoundingClientRect().bottom - box.top + 2,
           bottom: dock.getBoundingClientRect().top - box.top,
           gap: teams ? null : { left: motionBtn.el.hidden ? scanBtn.el.getBoundingClientRect().right - box.left : motionBtn.el.getBoundingClientRect().right - box.left, right: (startBtn.el.hidden ? readyBtn.el : startBtn.el).getBoundingClientRect().left - box.left },
         });
@@ -648,11 +663,14 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
         // Bottom bar
         const scanned = !!me?.signature;
         const old = !scanned && oldScan() !== null;
-        const scan = scanButton(scanned, small, old);
+        const better = wantsBetterScan(me);
+        const age = saved && saved.swatch === me?.swatch ? scanAge(saved.savedAt, Date.now()) : null;
+        const scan = scanButton(scanned, small, old, { better, age });
         scanBtn.set(scan.label, scan.sub);
-        scanBtn.el.setAttribute('aria-label', old ? 'Outfit scan: still wearing this?' : scanned ? 'Rescan my outfit' : 'Scan my outfit');
+        scanBtn.el.setAttribute('aria-label', old ? 'Outfit scan: still wearing this?' : better ? 'Scan my outfit again for better recognition' : scanned ? `Rescan my outfit${age ? `, scanned ${age}` : ''}` : 'Scan my outfit');
         setClass(scanBtn.el, 'is-next', !scanned);
-        swatch.style.background = me?.swatch ?? 'none';
+        setClass(scanBtn.el, 'is-better', better);
+        swatch.style.background = swatchBackground(me?.swatch, me?.outfit);
         motionBtn.el.hidden = room.settings.place !== 'public';
         const status = motionStatus();
         const motion = motionButton(status, small);
@@ -675,6 +693,9 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
           qrBtn.replaceChildren(qrSvg(link(), `QR code to join room ${room.code}`), h('b', { text: 'Scan to join' }));
         }
         setClass(shareBtn, 'is-next', n < 2 && scanned);
+        const note = lookAlikeNote(finder.find(room.players), room.players, me?.id ?? null);
+        alikeNote.hidden = note === null;
+        setText(alikeText, note ?? '');
         placeStage(players);
         sheet?.update?.();
         if (me) {
@@ -708,6 +729,8 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
         render();
       });
       d.timeout(render, HOST_SETTLED_MS + 50);
+      const ageTimer = window.setInterval(render, AGE_TICK_MS);
+      d.add(() => window.clearInterval(ageTimer));
       d.add(store.subscribe(render));
       d.add(conn.onStatus(render));
       // The game screen starts them again.

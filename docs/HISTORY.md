@@ -3,6 +3,12 @@
 Newest first. One entry per working session: what was done, why, and what is next. Keep it short and link
 to ADRs / designs for details.
 
+## 2027-01-01 (#112: the guided scan and the lobby in the web app)
+- The scan asks for front, side, back and the other side, with large words and a sound after each side, because nobody can read the phone with their back to it. "Finish now" works after the front.
+- Lobby: colours and age of the scan, "Scan again" for scans of older apps, and who looks alike. The note says "put on a jacket **and scan again**": a jacket over an old scan makes it worse.
+- Whoever still has to turn is no longer told to hold still (`scanInstruction`, both apps).
+- Tried with rendered people from four sides as the camera picture (8 outfits, the real detector): all eight scans finished. Not tried with real people or on a phone.
+
 ## 2027-01-01 (#112: outfits by body area, the part under the screens)
 - Why: clothes with several colours and open jackets were mixed up. Two histograms call a blue and a red jacket over white shirts almost the same, and a jacket from behind something else.
 - New description of 72 bytes (`outfit.ts`, C++ twin), sent beside the old numbers as an optional field; old and new apps, servers and saved scans work in every mix (tests with the real engine and the real server). ADR-0061.

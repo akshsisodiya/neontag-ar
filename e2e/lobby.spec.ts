@@ -4,7 +4,8 @@ import { expect, test } from '@playwright/test';
 import { DESCRIPTOR_LENGTH } from '../shared/constants';
 import { LANDSCAPE, SMALL_LANDSCAPE, bot, checkLobby, closePlayers, closeSheet, createRoom, expectNoErrors, launchPlayer, screenshot, setPlace, waitRoute, type Bot, type Player } from './helpers';
 
-const signature = Array.from({ length: DESCRIPTOR_LENGTH }, (_, i) => (i % 7) / 7);
+/** Different clothes for everybody. */
+const signature = (who: number): number[] => Array.from({ length: DESCRIPTOR_LENGTH }, (_, i) => (i % 7 === who % 7 ? 1 : 0));
 const OTHERS = [
   { name: 'Bob', top: '#a63d30', ready: true },
   { name: 'Chris', top: '#3f6f5b', ready: true, tap: true },
@@ -42,7 +43,7 @@ test('lobby stage: a full room, characters, teams, one player, invite; the motio
     // ---- Everybody comes --------------------------------------------------------------------------------------------
     for (const o of OTHERS) {
       const b = await bot(o.name, code);
-      if (o.top) b.send({ t: 'signature', signature, swatch: o.top });
+      if (o.top) b.send({ t: 'signature', signature: signature(bots.length), swatch: o.top });
       b.send({ t: 'ready', ready: o.ready, motion: !('tap' in o) });
       bots.push(b);
       if (bots.length === 3) {
@@ -79,6 +80,18 @@ test('lobby stage: a full room, characters, teams, one player, invite; the motio
       await checkLobby(h, size);
       await screenshot(h, `lobby-stage-8${suffix}.png`);
     }
+    // The line about two players who look alike fits above the full room too.
+    const alike = h.getByTestId('lobby-look-alike');
+    await expect(alike).toBeHidden();
+    bots[1].send({ t: 'signature', signature: signature(0), swatch: '#3f6f5b' });
+    await expect(alike).toHaveText('Bob and Chris look alike. One of them could put on a jacket and scan again.');
+    for (const size of [SMALL_LANDSCAPE, LANDSCAPE]) {
+      await h.setViewportSize(size);
+      await h.waitForTimeout(300);
+      await checkLobby(h, size);
+    }
+    bots[1].send({ t: 'signature', signature: signature(1), swatch: '#3f6f5b' });
+    await expect(alike).toBeHidden();
     await h.setViewportSize(LANDSCAPE);
 
     // ---- Own character ----------------------------------------------------------------------------------------------

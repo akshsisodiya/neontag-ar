@@ -251,7 +251,8 @@ test('lobby: an old scan is used only after "Still wearing this?"; a scan made o
     await expect(ask).toHaveCount(0);
     await h.getByTestId('lobby-scan').click();
     await h.getByTestId('lobby-old-scan-yes').click();
-    await expect(h.getByTestId('lobby-scan')).toContainText('Scanned');
+    // Used again, but an older version of the app made it.
+    await expect(h.getByTestId('lobby-scan')).toContainText('Scan again');
     await expect(ask).toHaveCount(0);
 
     // A newer scan on the phone than on the server (saved without a connection) is sent after the reconnect.

@@ -58,7 +58,8 @@ handoff's docs.
   - **Owner:** play part 3 of `docs/phone-test.md` with the report for testers on, and write into #110. Answer the decisions in `docs/design/recognition.md` (1, 2 and 5 are built as recommended).
   - **Next:** step 2 (person detector, only after the time per picture is known on an iPhone 13 and a mid-range Android phone; check the terms of the model file) and step 3 (better outfit description, scan from four sides). Not built.
   - **Step 3a-3c, the part under the screens (#112, ADR-0061), branch `claude/issue-110-outfit`:** new outfit description, optional field in the protocol, tracker and naming rules on one scale for old and new, `ScanGuide`, `LookAlikeFinder`.
-    Today's scan screens already send the description, from the front only. Open: guided scan, look-alike note and "scan again" on the screens; time per comparison on a phone; Swift and Kotlin parts were not compiled.
+    Web screens built: guided scan (front, side, back, side; finish early after the front), colours and age of the scan, "Scan again", look-alike note. Open: time per comparison on a phone; Swift and Kotlin parts were not compiled.
+    To try with people: is the instruction readable and the sound loud enough from 3 m, and do real side views pass?
   - **Not proven:** nothing of this has been on a phone.
 - **#57 UI refresh: merged (2026-12-23).** The owner picked direction **A · Graphite** and approved
   building it. The whole app now uses it (ADR-0035): Home, Lobby, Results, sheets, banners, rotate prompt, in-match

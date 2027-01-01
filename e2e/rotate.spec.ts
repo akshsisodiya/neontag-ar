@@ -11,6 +11,7 @@ import {
   createRoom,
   debug,
   expectNoErrors,
+  finishScan,
   launchPlayer,
   lobbyNames,
   myPlayerId,
@@ -308,7 +309,7 @@ test('outfit scan: works upright and sideways, without the rotate prompt', async
     await expect(page.getByTestId('rotate-prompt')).toBeHidden();
     await expect(page.getByTestId('cal-panel')).toContainText('Prop the phone up');
     await expect(page.getByText('Upright fits you better')).toBeHidden();
-    await expect.poll(async () => (await calibrationState(page))?.done ?? null, { timeout: 90_000 }).toBe(true);
+    await finishScan(page);
     expect(await promptShown(page)).toBe(false);
     expect((await calibrationState(page))!.paused).toBe(false);
     await screenshot(page, 'scan-upright-result.png');
@@ -318,7 +319,7 @@ test('outfit scan: works upright and sideways, without the rotate prompt', async
     await turn(page, ANDROID_LANDSCAPE);
     await expect(page.getByText('Upright fits you better')).toBeVisible();
     await turn(page, ANDROID_PORTRAIT);
-    await expect.poll(async () => (await calibrationState(page))?.done ?? null, { timeout: 90_000 }).toBe(true);
+    await finishScan(page);
     // The smallest phone upright.
     await turn(page, { width: 320, height: 568 });
     await expectInView(page, ['cal-cancel', 'cal-flip', 'cal-save', 'cal-retry']);

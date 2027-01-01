@@ -121,6 +121,14 @@ export async function calibrationState(page: Page): Promise<CalibrationDebugStat
   });
 }
 
+/** The person in the fake camera does not turn: waits until the front is scanned, then finishes the outfit scan early. */
+export async function finishScan(page: Page): Promise<CalibrationDebugState> {
+  await expect.poll(async () => (await calibrationState(page))?.canFinish ?? false, { message: 'the front is scanned', timeout: 90_000 }).toBe(true);
+  await page.getByTestId('cal-finish').click();
+  await expect(page.getByTestId('cal-result')).toBeVisible();
+  return (await calibrationState(page))!;
+}
+
 /** Opens the home page and waits until the socket to the game server is open. */
 export async function openHome(p: Player, name: string): Promise<void> {
   await p.page.goto('/');
