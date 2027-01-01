@@ -1,6 +1,6 @@
 # Project status
 
-_Last updated: 2026-12-30. Update this file at every milestone (see `CLAUDE.md` → Rules)._
+_Last updated: 2027-01-01. Update this file at every milestone (see `CLAUDE.md` → Rules)._
 
 ## Where we are
 The game is called **Light Ops** since 2026-12-29 (before: NeonTag AR; #100, ADR-0045).
@@ -30,8 +30,8 @@ The tasks themselves are GitHub issues #2–#44 (ADR-0016); this is only the out
 2. Phase 1 hardening left over from the review: kick ban across reloads #6 (#3, #5 and #22 are built, ADR-0046).
 3. Deployment: Render free plan (ADR-0026, `render.yaml`); the owner connects the repository once (#18, #20 —
    Render runbook in `docs/deployment.md`). Then CI (#17). `deploy/oci/` stays as a tested Oracle alternative.
-4. Phase 2: accounts, friends and direct invites — `docs/design/accounts-friends-invites.md`, ADR-0013
-   (**blocked on D5–D8**).
+4. Phase 2: optional sign-in — ADR-0059, #109, being built, **switched off**. Going live needs the Oracle server, its database (#41, #42), a domain of our own and keys from Apple and Google.
+   Friends and direct invites after that: `docs/design/accounts-friends-invites.md`, ADR-0013 (D7 open).
 5. Real-device playtest on Android and iPhone; tune detection / identity thresholds from the findings.
 
 ## Open decisions (product owner)
@@ -41,11 +41,12 @@ The tasks themselves are GitHub issues #2–#44 (ADR-0016); this is only the out
 | D2 ([#14](https://github.com/akshsisodiya/neontag-ar/issues/14)) | Hosting | **Decided 2026-12-19: Render, free plan** (ADR-0026; replaces Oracle Cloud, ADR-0025, which had no free capacity) | Runbook in `docs/deployment.md` → Render |
 | D3 ([#15](https://github.com/akshsisodiya/neontag-ar/issues/15)) | Region | **Decided: Singapore** (closest Render region to India; ADR-0026) | Cannot change without recreating the service |
 | D4 ([#16](https://github.com/akshsisodiya/neontag-ar/issues/16)) | Domain | **Decided: `https://<name>.onrender.com`** (ADR-0026) | The installed PWA is tied to it; a custom domain later means reinstalling |
-| D5 ([#28](https://github.com/akshsisodiya/neontag-ar/issues/28)) | Sign-in | Automatic guest accounts (+ optional Google/email later) · sign-in required | Guest accounts |
-| D6 ([#29](https://github.com/akshsisodiya/neontag-ar/issues/29)) | Database | PostgreSQL on the game VM · Oracle-managed MySQL HeatWave Always Free | PostgreSQL on the VM |
+| D5 ([#28](https://github.com/akshsisodiya/neontag-ar/issues/28)) | Sign-in | **Decided 2027-01-01: optional, with Apple and Google**; no passwords, no email (ADR-0059) | Guests have no account on the server |
+| D6 ([#29](https://github.com/akshsisodiya/neontag-ar/issues/29)) | Database | **Decided 2027-01-01: PostgreSQL on the Oracle server**; no accounts on Render (ADR-0059) | Waits for Oracle |
 | D7 ([#30](https://github.com/akshsisodiya/neontag-ar/issues/30)) | Push notifications for invites when the app is closed | Now · later | Now |
-| D8 ([#31](https://github.com/akshsisodiya/neontag-ar/issues/31)) | Profile data | Name/colour/friend code · plus match history and stats | — |
+| D8 ([#31](https://github.com/akshsisodiya/neontag-ar/issues/31)) | Profile data | **Decided 2027-01-01: name and lobby character**; no friends, history, scans or email in the first version (ADR-0059) | — |
 | D9 ([#100](https://github.com/akshsisodiya/neontag-ar/issues/100)) | Name | **Decided 2026-12-29: Light Ops**, app ID `com.lightops.app` (ADR-0045). Open: a trade mark check. There was only a web search (for example Nerf "Laser Ops"), no legal check | Have it checked before the store release |
+| D10 ([#109](https://github.com/akshsisodiya/neontag-ar/issues/109)) | Own domain | Buy one before the move to Oracle · stay on sslip.io without Google sign-in | Buy one: Google checks who owns the domain, and installed web apps are tied to it (ADR-0059) |
 
 ## Handoff (2026-12-20): where to continue
 The owner handed the project to another developer. Everything is on `main` up to pull request #60, plus this

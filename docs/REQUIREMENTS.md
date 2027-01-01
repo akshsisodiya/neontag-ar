@@ -46,7 +46,7 @@
 | R13 | Bonus targets: each player gets private bonus targets; claiming one gives bonus points and, for a while, an exclusive weapon (Nova Cannon), a shield or health; a lobby toggle; the same rules in practice; a subtle visual style (issue #56, ADR-0034) | `shared/bonus.ts`, `server/Room.ts`; client: `client/src/game/bonusTarget.ts`, `GameController.ts`, `PracticeAuthority.ts`, `WeaponState.ts`, `Hud.ts`, `client/src/fx/bonus.ts`, Lobby / Results |
 | R14 | The game is called "Light Ops"; App Store name "Light Ops: AR Laser Tag", app ID `com.lightops.app` on both platforms (issue #100, ADR-0045) | Every text players see; guard: `client/src/ui/appName.test.ts` |
 
-## Phase 2 — accounts and social (proposed, `docs/design/accounts-friends-invites.md`)
+## Phase 2 — accounts and social (`docs/design/accounts-friends-invites.md`; R8 being built, switched off: ADR-0059)
 | ID | Requirement |
 |---|---|
 | R8 | Persistent player profiles stored in a database |

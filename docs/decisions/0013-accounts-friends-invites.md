@@ -1,5 +1,5 @@
 # ADR-0013: Accounts, friends, direct invites and a database
-- Status: Proposed — waiting for decisions D5–D8 in `docs/STATUS.md`
+- Status: Partly superseded by ADR-0059 (2027-01-01: optional sign-in with Apple and Google instead of guest accounts; PostgreSQL decided). Friends and invites: still proposed, D7 open
 - Date: 2026-12-18
 - Decided by: product owner (requirement accepted; design choices pending)
 

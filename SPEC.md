@@ -85,6 +85,8 @@ shared/constants.ts      CONTRACT (weapons, limits, colours, settings, descripto
 shared/protocol.ts       CONTRACT (all WebSocket messages)
 shared/rules.ts          server agent   pure rules shared by server + client
 server/**                server agent   game server, static hosting, tests
+shared/account.ts        CONTRACT (sign-in: paths, types, checks; §4.8, ADR-0059); server/account/migrations.ts: its database
+client/src/state/AccountStore.ts, client/src/ui/accountText.ts   the player's account and its words, shared with mobile/
 client/src/types.ts      CONTRACT (all client module interfaces)
 client/src/ar/**         vision agent   camera, worker pipeline, descriptor, tracker, identity, viewport, body model, calibration
 client/src/fx/**         fx agent       canvas overlay renderer, particles, first-person weapon, screen effects
@@ -153,6 +155,7 @@ and the outfit-scan screen provides `calibration()` (`{ status, fraction, done, 
 - Routes: `GET /healthz` → `{ ok: true, rooms, players, uptimeSec, commit }`; `commit` is the full git commit from
   `RENDER_GIT_COMMIT` (set by Render), `null` when it is missing or not a commit id. The release workflow waits for it (ADR-0042).
   With `?client` also `client: { source: 'socket' | 'forwarded' | 'header' | 'unknown', group: string | null }`: how the caller is seen; `group` is a keyed hash, never the address.
+  `/api/**`, `/auth/**` → accounts (§4.8);
   `/ws` → WebSocket upgrade (`ws` `noServer`, `maxPayload: MAX_MESSAGE_BYTES`); `/motion-test/ws` → relay of the movement test (§4.6); everything else → static files from `STATIC_DIR`:
   correct MIME (`.wasm` application/wasm, `.task` application/octet-stream, `.webmanifest`
   application/manifest+json, `.mjs/.js` text/javascript ...), serve precompressed `.br` / `.gz` siblings when the
@@ -365,6 +368,39 @@ comparison and the evaluation use `shared/motionMatch.ts`.
 - `name {name, look?}` (any phase): the new name (sanitised, unique; empty keeps the old one) and the lobby character, a whole number from 0 to `LOOK_COUNT` - 1, else `BAD_REQUEST`.
   `PlayerState.look`: the first character nobody in the room has, given on joining; absent = a server from before ADR-0056 (it ignores the field in `name`).
 - `PlayerState.motion`: `'ok' | 'none'`, kept between matches. During a public match the batches decide: `'ok'` after 3, `'none'` after 5 s of silence.
+
+### 4.8 Accounts (`server/account/**`, `shared/account.ts`, ADR-0059)
+Optional. **Off** unless `DATABASE_URL`, `AUTH_PUBLIC_ORIGIN`, `AUTH_SECRET` and all keys of at least one provider are valid. A wrong setting is logged (never its value) and turns sign-in off; the server always starts.
+Rooms, `/ws` and `/healthz` know nothing of accounts. Reasons, numbers and settings: `docs/design/accounts-friends-invites.md`.
+
+**All answers under `/api/` and `/auth/`:** `Cache-Control: no-store`, never the web app's start page. No CORS headers. Errors are `{ "error": code }` with the status of `ACCOUNT_ERRORS`; 429 and 503 have `Retry-After`.
+Any endpoint: `RATE_LIMITED` 429, `METHOD_NOT_ALLOWED` 405 (with `Allow`), `INTERNAL` 500. Unknown path: `NOT_FOUND` 404. Status `off`: everything but the options is `NOT_FOUND` 404.
+
+**Who asks:** `Authorization: Bearer <token>` (apps; then cookies are ignored) or the cookie `__Host-lo_session` (web). A request other than GET/HEAD under `/api/` with the cookie needs `Origin` = `AUTH_PUBLIC_ORIGIN`;
+with a bearer token, and for the exchange, an `Origin` is not needed, but another one is refused. Bodies: JSON, `Content-Type: application/json`, at most 2048 bytes.
+
+| Request | Answer | Errors besides the above, in the order they are checked |
+|---|---|---|
+| `GET /api/auth/options` | 200 `AuthOptions`. Works without a database. `off` also when `Host` is not that of `AUTH_PUBLIC_ORIGIN` | — |
+| `GET /api/account` | 200 `{ account }`. At most once a day it moves the end of the session to 180 days from now and sends the cookie again | `NOT_SIGNED_IN` 401 (a dead cookie is cleared), `UNAVAILABLE` 503 |
+| `PATCH /api/account` `ProfilePatch` | 200 `{ account }` | `FORBIDDEN_ORIGIN` 403, `UNSUPPORTED_TYPE` 415, `TOO_LARGE` 413, `BAD_REQUEST` 400, `NOT_SIGNED_IN` 401, `UNAVAILABLE` 503 |
+| `DELETE /api/account` `{ "confirm": true }` | 200 `{ revocation }`, cookie cleared. Account and all its sessions are gone; waits at most 5 s for Apple | as `PATCH` |
+| `POST /api/auth/signout` `{}` | 204, cookie cleared, this session deleted. Also 204 without a session | `FORBIDDEN_ORIGIN` 403, `UNSUPPORTED_TYPE` 415, `TOO_LARGE` 413, `BAD_REQUEST` 400, `UNAVAILABLE` 503 (cookie kept) |
+| `POST /api/auth/exchange` `{ code, verifier }` | 200 `{ token, account }` | `FORBIDDEN_ORIGIN` 403, `UNSUPPORTED_TYPE` 415, `TOO_LARGE` 413, `BAD_REQUEST` 400, `CODE_INVALID` 400 (unknown, used, older than 2 minutes, or wrong verifier, which also uses it up), `UNAVAILABLE` 503 |
+| `GET /auth/start/<provider>?client=web` or `?client=ios\|android&challenge=…&state=…` | 302 to the provider, sets `__Host-lo_flow` | a page, see below: wrong query 400, provider not offered 404. Database down or too many: result `unavailable` / `busy` |
+| `GET /auth/callback/<provider>?code&state` or `?error&state` | clears `__Host-lo_flow`, returns to the client with a result | no matching flow cookie: page "Signing in was interrupted", 400 |
+| `POST /auth/apple/notify` `{ "payload": JWT }` (at most 16 kB) | 200, also for events we do not use | `TOO_LARGE` 413, `BAD_REQUEST` 400 (signature, `iss`, `aud` or form), `UNAVAILABLE` 503 (Apple is meant to send it again) |
+
+`challenge` is base64url(SHA-256(verifier)) of the verifier's 43 ASCII characters. `HEAD` on start and callback: 405.
+
+**Return to the client** with `SignInResult`: web 303 to `/?signin=<result>`, with `__Host-lo_session` when `ok`; iPhone 303 to `com.lightops.app:/signin?state=…&code=…` or `&error=…`; Android a small page with the same address
+as a button and as `<meta http-equiv="refresh">`, because Chrome may refuse a jump to an app without a tap. Results: `cancelled` (`access_denied`, `user_cancelled_authorize`), `expired` (flow older than 10 minutes), `unavailable`
+(database or provider does not answer), `busy`, `failed` (everything else; the reason is only in the log, without codes, tokens or subject ids).
+
+**Pages** of the server have no script and `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`.
+
+**Clients:** `AccountStore` (web and apps) asks for the options when the game connection opens and shows buttons only for `offeredProviders()`. The saved name and character go into `LocalSettings`; `saveSettings` of a player's change also calls
+`edited()`. A change on this phone wins over the account, the account wins over a guest's name right after signing in, and an empty account gets what the phone has.
 
 ---
 
@@ -1099,6 +1135,7 @@ vision contract are in `docs/design/native-app.md`; setup is in `mobile/README.m
   While nothing covers the HUD, the system's edge gestures do not start under the thumbs (`NeonTagEdges`, ADR-0053). The weapon panel shows ammunition as cells and shows
   the weapon's picture (`WeaponPicture`). Results: the table stands beside the outcome from 705 dp on, below it on smaller phones, so that names of 16 letters fit.
 - **Vibration:** the patterns of `audio/Haptics.ts` through `NeonTagHaptics.vibrate`.
+- **Account** (§4.8, ADR-0059): `AccountStore` with a bearer token from `NeonTagSignIn`; buttons in Settings, only when the server offers them.
 - **Not built yet:** store setup (issues #79 to #90), update notice (#76).
 - **Versions and releases** (Android, ADR-0042): version name `<line>.<version code>`, tag `v` + version name, both from the release workflow;
   `services.version` is the installed version (`null` on iOS), Settings shows it. iPhone (TestFlight, ADR-0047): short version `<line>`, build number =

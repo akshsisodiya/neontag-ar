@@ -19,7 +19,7 @@ product owner's decision (see the open-decisions table in `docs/STATUS.md` and t
 | [0010](0010-accepted-contract-deviations.md) | Deviations from the original contracts accepted during the build | Accepted |
 | [0011](0011-documentation-and-handoff.md) | Documentation and handoff process | Accepted |
 | [0012](0012-hosting-and-deployment.md) | Hosting and deployment | Superseded by 0025 |
-| [0013](0013-accounts-friends-invites.md) | Accounts, friends, direct invites and a database | Proposed |
+| [0013](0013-accounts-friends-invites.md) | Accounts, friends, direct invites and a database | Identity part superseded by 0059; friends and invites proposed |
 | [0014](0014-first-person-gun-placement.md) | Gun scales with orientation, mirrors in left-handed mode | Accepted |
 | [0015](0015-service-worker-versioning.md) | Service worker cache version stamped at build time | Accepted (model-cache part superseded by 0022, "no skipWaiting" by 0028) |
 | [0016](0016-github-issues-work-tracking.md) | GitHub issues are the work tracker for every session and account | Accepted |
@@ -64,6 +64,7 @@ product owner's decision (see the open-decisions table in `docs/STATUS.md` and t
 | [0056](0056-squad-stage-lobby-and-characters.md) | The lobby is a stage; every player has a character | Accepted |
 | [0057](0057-native-lobby-stage-on-skia.md) | The native lobby draws the stage on Skia, with views over it | Accepted; not yet on a phone |
 | [0058](0058-the-match-waits-for-its-pictures.md) | The match waits for its pictures, names stay clear of the HUD, the lobby is painted ahead | Accepted; not yet on a phone |
+| [0059](0059-optional-sign-in.md) | Optional sign-in with Apple and Google, run by our own server | Accepted; switched off |
 
 ## Template
 ```markdown

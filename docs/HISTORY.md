@@ -3,6 +3,12 @@
 Newest first. One entry per working session: what was done, why, and what is next. Keep it short and link
 to ADRs / designs for details.
 
+## 2027-01-01 (#109: optional sign-in, design and contracts)
+- The owner decided: sign-in is optional, with Apple and Google; name and character follow the player; PostgreSQL on the Oracle server, so it stays switched off until then. ADR-0059 replaces the guest accounts of ADR-0013.
+- Contracts: `shared/account.ts`, the tables in `server/account/migrations.ts`, `AccountStore` and its words (shared by web and apps), SPEC §4.8. Design, sources and work split: `docs/design/accounts-friends-invites.md`.
+- Found on the way: an own domain is needed for Google (`sslip.io` is not ours), and the game container on Oracle has no way to the internet yet (#41).
+- Apple's pages were read; Google's only through search results. Nothing has run against the real Apple or Google.
+
 ## 2026-12-30 (#79, #74: faults seen on the emulator and in the last look)
 - **Typing a room code after leaving a room gave a wrong code**: the letters went to an invisible cursor inside the old code. A tap on a complete code now starts a new one; typing always goes on at the end.
 - **The camera is opened a second time by itself** when the first start takes longer than 20 s, on Android and iOS; Android prepares CameraX when the app starts. On the emulator a match said "Camera problem" for that reason.
