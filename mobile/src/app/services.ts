@@ -21,6 +21,7 @@ import { singleWindowSlotLock } from '../platform/slotLock';
 import { nativeSocket } from '../platform/socket';
 import { createStorage } from '../platform/storage';
 import { NativeCamera, NativeVisionPipeline } from '../vision';
+import { TesterReport } from './testerReport';
 
 export const SERVER_STORAGE_KEY = 'neontag.server';
 
@@ -49,6 +50,8 @@ export interface Services {
   readonly motionAnswer: MotionAnswer;
   readonly camera: NativeCamera;
   readonly vision: NativeVisionPipeline;
+  /** For testers, off by default. Stays on this phone until the player shares it. */
+  readonly report: TesterReport;
   dispose(): void;
 }
 
@@ -90,6 +93,7 @@ export function createServices(version: AppVersion | null = null): Services {
   };
   const motionAnswer = new MotionAnswer({ settings, saveSettings, storage });
   const motion = new NativeMotionSensor(NeonTagMotion, () => NeonTagVision.nowMs(), () => motionAnswer.value);
+  const report = new TesterReport({ settings, saveSettings, version });
   let wasAway = false;
   const appState = AppState.addEventListener('change', (state) => {
     if (state === 'active') {
@@ -126,6 +130,7 @@ export function createServices(version: AppVersion | null = null): Services {
     sfx,
     camera,
     vision,
+    report,
     dispose() {
       appState.remove();
       clockFeed.stop();

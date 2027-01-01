@@ -401,7 +401,7 @@ describe('movement in a public place', () => {
 
   it('neither asks nor starts anything among players only; the host changes the place, the others see it', async () => {
     await enterLobby(lobby({ settings: privately }));
-    expect(words()).toContain('Only players here');
+    expect(words()).toContain('Normal');
     expect(has('lobby-motion')).toBe(false);
     await press('lobby-ready');
     expect(has('dialog')).toBe(false);
@@ -502,6 +502,74 @@ it('gives a scan saved earlier to the room', async () => {
   await press('home-create');
   await enter(room());
   expect(FakeSocket.last.requests).toContainEqual({ t: 'signature', signature: descriptor, swatch: '#aabbcc' });
+});
+
+describe('a scan of another day', () => {
+  const HOUR = 3_600_000;
+  const sent = (): unknown[] => FakeSocket.last.requests.filter((m) => m.t === 'signature');
+  const old = (hours: number): void => void NeonTagStorage.setItem('neontag.signature', JSON.stringify({ signature: descriptor, swatch: '#aabbcc', savedAt: Date.now() - hours * HOUR }));
+  const create = async (): Promise<void> => {
+    await start();
+    await online();
+    await press('home-create');
+    await enter(room());
+  };
+
+  it('is used only after a yes, and then counts as new', async () => {
+    old(20);
+    await create();
+    expect(words()).toContain('Still wearing this?');
+    expect([has('dialog-swatch'), sent()]).toEqual([true, []]);
+    await press('dialog-ok');
+    expect(sent()).toEqual([{ t: 'signature', signature: descriptor, swatch: '#aabbcc' }]);
+    expect(loadSavedSignature(NeonTagStorage as never)?.savedAt).toBeGreaterThan(Date.now() - HOUR);
+  });
+
+  it('a no leads to a new scan; the question comes again only from the button', async () => {
+    old(20);
+    await create();
+    await press('dialog-cancel');
+    expect([has('screen-scan'), sent()]).toEqual([true, []]);
+    await press('back');
+    expect([has('screen-lobby'), has('dialog')]).toEqual([true, false]);
+    await press('lobby-scan');
+    expect(words()).toContain('Still wearing this?');
+  });
+
+  it('is not asked about within 12 hours', async () => {
+    old(11);
+    await create();
+    expect([has('dialog'), sent().length]).toEqual([false, 1]);
+  });
+});
+
+it('a scan made without a connection replaces the one in the room after the way back', async () => {
+  const before = descriptor.map((v) => (v > 0.5 ? v - 0.25 : v + 0.25));
+  saveSignature({ signature: before, swatch: '#aabbcc' }, NeonTagStorage as never);
+  await start();
+  await online();
+  await press('home-create');
+  await enter(room({ players: [player('me', { signature: before, swatch: '#aabbcc' })] }));
+  expect(FakeSocket.last.requests.filter((m) => m.t === 'signature')).toEqual([]);
+  await run(() => FakeSocket.last.drop());
+  saveSignature({ signature: descriptor, swatch: '#ddeeff' }, NeonTagStorage as never);
+  for (let i = 0; i < 100 && FakeSocket.last.readyState !== 0; i++) await run(() => jest.advanceTimersByTime(100));
+  await run(() => FakeSocket.last.open());
+  await enter(room({ players: [player('me', { signature: before, swatch: '#aabbcc' })] }));
+  expect(FakeSocket.last.requests).toContainEqual({ t: 'signature', signature: descriptor, swatch: '#ddeeff' });
+});
+
+it('the report for testers is off at first; Settings switch it on, and share it', async () => {
+  const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction', activityType: undefined });
+  await start();
+  await press('home-settings');
+  await press('settings-advanced');
+  expect(has('settings-report-share')).toBe(false);
+  await press('settings-report');
+  await press('settings-report-share');
+  expect((share.mock.calls[0][0] as { message: string }).message).toContain('Light Ops recognition report');
+  await press('settings-report');
+  expect(has('settings-report-share')).toBe(false);
 });
 
 it('notes the time when the app goes to the background, for the way back into the room', async () => {

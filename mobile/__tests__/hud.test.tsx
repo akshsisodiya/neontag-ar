@@ -7,7 +7,7 @@ jest.mock('../modules/neontag-native/src', () => jest.requireActual('./helpers/n
 
 import { HudStore, useHud } from '../src/app/hudStore';
 import type { HudView } from '../src/logic';
-import { edgePlaces, hudLayout, topPanels, type ControlId, type HudLayout, type Rect } from '../src/screens/match/layout';
+import { edgePlaces, hudLayout, listCells, overlap, topPanels, type ControlId, type HudLayout, type Rect } from '../src/screens/match/layout';
 import { ActionButtons, Banner, Clock, FireButton, Notices, Status, WeaponPanel } from '../src/screens/match/parts';
 import { TouchPad } from '../src/screens/match/TouchPad';
 
@@ -23,7 +23,7 @@ const SCREENS = [
   [1180, 820, NONE],
 ] as const;
 
-const rects = (l: HudLayout): Array<[string, Rect]> => [...Object.entries(l.controls), ['weapon', l.weapon], ['status', l.status], ['practice', l.practice], ['clock', l.clock], ['notices', l.notices], ['ping', l.ping], ['feed', l.feed], ['ask', l.ask]];
+const rects = (l: HudLayout): Array<[string, Rect]> => [...Object.entries(l.controls), ['weapon', l.weapon], ['status', l.status], ['practice', l.practice], ['clock', l.clock], ['notices', l.notices], ['ping', l.ping], ['feed', l.feed], ['hint', l.hint]];
 /** Texts without a touch of their own. */
 const LOW: Record<string, number> = { clock: 32 };
 
@@ -31,18 +31,19 @@ const ONE_OF = [
   ['status', 'practice'],
   ['clock', 'practice'],
   ['exit', 'ping'],
-  ['motion', 'ask'],
-  ['motion', 'dismiss'],
+  ['motion', 'hint'],
+  ['motion', 'who'],
+  ['motion', 'missed'],
 ];
 
 describe.each(SCREENS)('HUD on %i x %i', (w, h, safe) => {
   it.each([false, true])('fits with left-handed %s: inside the safe area, nothing on something else, the middle free', (left) => {
-    const all = rects(hudLayout(w, h, safe, left));
+    const all = rects(hudLayout(w, h, safe, left, true));
     for (const [name, r] of all) {
       expect({ name, ok: r.x >= safe.left && r.x + r.w <= w - safe.right && r.y >= safe.top && r.y + r.h <= h - safe.bottom }).toEqual({ name, ok: true });
       expect({ name, big: r.w > 40 && r.h >= (LOW[name] ?? 40) }).toEqual({ name, big: true });
       // The crosshair with its caption: 160 wide, from 40 above to 55 below the middle.
-      const off = r.x >= w / 2 + 60 || r.x + r.w <= w / 2 - 60 || r.y >= h / 2 + 55 || r.y + r.h <= h / 2 - (name === 'ask' || name === 'dismiss' ? 34 : 40);
+      const off = r.x >= w / 2 + 60 || r.x + r.w <= w / 2 - 60 || r.y >= h / 2 + 55 || r.y + r.h <= h / 2 - (name === 'hint' ? 34 : 40);
       expect({ name, off }).toEqual({ name, off: true });
     }
     for (const [i, [a, p]] of all.entries()) {
@@ -57,9 +58,20 @@ describe.each(SCREENS)('HUD on %i x %i', (w, h, safe) => {
 });
 
 describe.each(SCREENS)('on %i x %i', (w, h, safe) => {
-  it.each([false, true])('left-handed %s: the question has room for a long name', (left) => {
-    // 17 letters of 7 dp, 1.15 times as large; padding and frame.
-    expect(hudLayout(w, h, safe, left).ask.w).toBeGreaterThanOrEqual(17 * 7 * 1.15 + 2 * 3 + 2);
+  it.each([false, true])('left-handed %s: WHO? is beside the crosshair; its list has room for everybody and leaves FIRE and the weapon free', (left) => {
+    const l = hudLayout(w, h, safe, left, true);
+    const { who } = l.controls;
+    expect(Math.min(who.w, who.h)).toBeGreaterThanOrEqual(44);
+    expect(who.y <= h / 2 && who.y + who.h >= h / 2).toBe(true);
+    for (let players = 1; players <= 7; players++) {
+      const cells = listCells(l, players);
+      expect(cells).toHaveLength(players + 1);
+      for (const [i, c] of cells.entries()) {
+        expect({ players, i, big: c.h >= 44 && c.w >= 68 }).toEqual({ players, i, big: true });
+        expect({ players, i, inside: c.x >= w / 2 + 44 && c.x + c.w <= w - safe.right && c.y >= 0 }).toEqual({ players, i, inside: true });
+        for (const r of [l.controls.fire, l.controls.menu, l.controls.reload, l.controls.missed, l.weapon, l.status, ...cells.slice(i + 1)]) expect(overlap(c, r)).toBe(false);
+      }
+    }
   });
 
   it.each([false, true])('left-handed %s: FIRE, weapon and menu are kept from the back gesture, within what Android allows', (left) => {
@@ -116,13 +128,13 @@ describe('TouchPad', () => {
   });
 
   it('a finger with the number of one whose end was lost is a new press', () => {
-    pad.start(event([finger(0, 'dismiss')], [finger(0, 'dismiss')]));
+    pad.start(event([finger(0, 'who')], [finger(0, 'who')]));
     pad.start(event([finger(0, 'fire')], [finger(0, 'fire')]));
-    expect(log).toEqual(['dismiss', 'down']);
+    expect(log).toEqual(['who', 'down']);
     pad.start(event([finger(0, 'fire')], [finger(0, 'fire')]));
-    expect(log).toEqual(['dismiss', 'down', 'up', 'down']);
+    expect(log).toEqual(['who', 'down', 'up', 'down']);
     pad.end(event([finger(0, 'fire')], []));
-    expect(log).toEqual(['dismiss', 'down', 'up', 'down', 'up']);
+    expect(log).toEqual(['who', 'down', 'up', 'down', 'up']);
   });
 
   it('FIRE goes on when the finger slides off, and starts only on the button', () => {
@@ -145,6 +157,15 @@ describe('TouchPad', () => {
     pad.start(event([finger(3, 'scope')], [finger(3, 'scope')]));
     pad.release();
     expect(lit).toBeNull();
+  });
+
+  it('an open list takes the finger before the buttons below it', () => {
+    const cell = { ...layout.controls.scope, x: layout.controls.scope.x - 20 };
+    pad = new TouchPad({ fire: () => undefined, press: (id) => log.push(id), light: () => undefined, shown: () => true, list: () => [['pick:bo', cell]] });
+    pad.layout = layout;
+    pad.start(event([finger(1, 'scope')], [finger(1, 'scope')]));
+    pad.start(event([finger(2, 'reload')], [finger(1, 'scope'), finger(2, 'reload')]));
+    expect(log).toEqual(['pick:bo', 'reload']);
   });
 
   it('a lost finger does not hold FIRE for ever', () => {
@@ -241,7 +262,7 @@ describe('HUD parts of a match', () => {
     expect(fill()).toBe('25%');
   });
 
-  it('switches the buttons off while the player is out, and says YES for a confirmation', () => {
+  it('switches the buttons off while the player is out, and still shoots while a name is unsure', () => {
     const hud = new HudStore();
     show(
       <>
@@ -253,9 +274,9 @@ describe('HUD parts of a match', () => {
     for (const id of ['hud-fire', 'hud-reload', 'hud-scope', 'hud-switch']) expect(host(id).props.accessibilityState.disabled).toBe(true);
     (host('hud-fire').props.onAccessibilityTap as () => void)();
     expect(actions.fire).not.toHaveBeenCalled();
-    update(hud, view({ confirmReady: true }));
-    expect(words()).toContain('"YES"');
-    expect(host('hud-fire').props.accessibilityLabel).toBe('Yes, this is the player');
+    update(hud, view({ who: { kind: 'who', name: 'Anna', choices: null } }));
+    expect(words()).toContain('"FIRE"');
+    expect(host('hud-fire').props.accessibilityLabel).toBe('Fire');
   });
 
   it('shows hits, rewards, the countdown and who got the player', () => {

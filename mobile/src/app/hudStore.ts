@@ -22,6 +22,8 @@ export interface HudState {
   /** The other button under a finger. */
   readonly pressed: string | null;
   readonly zoom: number;
+  /** For testers: one line per person in view, and how often MISSED was pressed. null: switched off. Twice a second at most. */
+  readonly report: { readonly lines: string; readonly missed: number } | null;
 }
 
 export class HudStore implements MatchHud {
@@ -37,6 +39,7 @@ export class HudStore implements MatchHud {
     fireHeld: false,
     pressed: null,
     zoom: 1,
+    report: null,
   };
   private changes: Partial<HudState> = {};
   private dirty = false;

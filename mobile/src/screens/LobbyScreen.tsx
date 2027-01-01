@@ -113,6 +113,9 @@ function Lobby({ room }: { room: RoomSnapshot }) {
     };
   }, [app, sheet]);
 
+  // After joining and after a match that came before the answer.
+  useEffect(() => app.askAboutScan(), [app]);
+
   // --- what the buttons do -----------------------------------------------------------------------------------------------
 
   const setReady = (): void => {
@@ -179,7 +182,8 @@ function Lobby({ room }: { room: RoomSnapshot }) {
   const main = mainButton(room, me, { online, locked: starting, small });
   const next = main.filled && !main.disabled;
   const scanned = me?.signature != null;
-  const scan = scanButton(scanned, small);
+  const old = app.oldScan() !== null;
+  const scan = scanButton(scanned, small, old);
   const motion = motionButton(motionStatus, small);
   const count = room.players.length;
   const myself = players.find((p) => p.me);
@@ -242,8 +246,8 @@ function Lobby({ room }: { room: RoomSnapshot }) {
         <View style={[styles.bar, { gap: small && teams ? 5 : gap, bottom: pad.bottom, left: pad.left, right: pad.right }]} pointerEvents="box-none">
           <View style={[styles.duties, { gap }]} pointerEvents="box-none" onLayout={({ nativeEvent }) => setDuties(nativeEvent.layout.width)}>
             <BarButton
-              label={scanned ? 'Rescan my outfit' : 'Scan my outfit'}
-              onPress={() => app.navigate({ name: 'scan', returnTo: 'lobby' })}
+              label={old ? 'Saved outfit scan: still wearing this?' : scanned ? 'Rescan my outfit' : 'Scan my outfit'}
+              onPress={() => (old ? app.askAboutScan({ again: true }) : app.navigate({ name: 'scan', returnTo: 'lobby' }))}
               next={!scanned}
               testID="lobby-scan"
               style={[styles.big, small && styles.bigSmall, { height: barHeight }, !scanned && !small && !teams && styles.scanNext]}>

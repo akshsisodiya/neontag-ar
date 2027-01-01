@@ -7,8 +7,8 @@ import type { MatchSession } from '../../app/matchSession';
 import { firstPicturesReady, onGraphicsStatus } from '../../draw/matchGraphics';
 import { Waiting } from '../../ui/ArStage';
 import { useHud } from '../../app/hudStore';
-import { edgePlaces, hudLayout, isLow, topPanels, type Insets } from './layout';
-import { ActionButtons, Ask, Banner, Clock, ExitButton, Feed, FireButton, MenuButton, MotionChip, Notices, Ping, Status, WeaponPanel, askedName, type Actions } from './parts';
+import { edgePlaces, hudLayout, isLow, listCells, overlap, topPanels, type Insets, type ListId, type Rect } from './layout';
+import { ActionButtons, Banner, Clock, ExitButton, Feed, FireButton, Hint, MenuButton, MotionChip, Notices, Ping, ReportPanel, Status, WeaponPanel, WhoButton, WhoList, type Actions } from './parts';
 import { TouchPad } from './TouchPad';
 
 interface MatchHudViewProps {
@@ -32,7 +32,18 @@ const PICTURES_WAIT_MS = 4000;
 export const MatchHudView = memo(function MatchHudView({ session, w, h, insets, leftHanded, open, onMenu, onExit }: MatchHudViewProps) {
   const { hud } = session;
   const { top, bottom, left, right } = insets;
-  const layout = useMemo(() => hudLayout(w, h, { top, bottom, left, right }, leftHanded), [w, h, top, bottom, left, right, leftHanded]);
+  const report = useHud(hud, (s) => s.report !== null);
+  const layout = useMemo(() => hudLayout(w, h, { top, bottom, left, right }, leftHanded, report), [w, h, top, bottom, left, right, leftHanded, report]);
+  // The engine keeps the same list while it is open.
+  const choices = useHud(hud, (s) => s.view?.who?.choices ?? null);
+  const list = useMemo(() => {
+    if (!choices) return null;
+    const cells = listCells(layout, choices.length);
+    const ids: ListId[] = [...choices.map((c): ListId => `pick:${c.playerId}`), 'close'];
+    return { cells, touch: ids.map((id, i): readonly [ListId, Rect] => [id, cells[i]]), overScope: cells.some((c) => overlap(c, layout.controls.scope)) };
+  }, [choices, layout]);
+  const openList = useRef(list);
+  openList.current = list;
   const [shown, setShown] = useState(false);
   const playable = useRef(false);
   playable.current = shown;
@@ -45,12 +56,15 @@ export const MatchHudView = memo(function MatchHudView({ session, w, h, insets, 
           hud.set('pressed', id);
           hud.flush();
         },
+        list: () => openList.current?.touch ?? [],
         shown: (id) => {
           const { motion, view } = hud.state;
           if (!playable.current && id !== 'menu' && id !== 'exit') return false;
           if (id === 'motion') return motion.chip !== null && !motion.chipMuted;
           if (id === 'exit') return onExit !== undefined;
-          return id !== 'dismiss' || (view !== null && askedName(view) !== '');
+          if (id === 'who') return !!view?.who && !view.who.choices;
+          if (id === 'missed') return hud.state.report !== null;
+          return id !== 'scope' || !openList.current?.overScope;
         },
       }),
     [session, hud, onMenu, onExit],
@@ -123,13 +137,16 @@ export const MatchHudView = memo(function MatchHudView({ session, w, h, insets, 
       <Clock hud={hud} rect={layout.clock} />
       {leave}
       <MotionChip hud={hud} rect={controls.motion} onActivate={() => session.press('motion')} />
+      <ReportPanel hud={hud} rect={layout.notices} button={controls.missed} onMissed={() => session.press('missed')} />
       <Notices hud={hud} rect={layout.notices} end={leftHanded} />
       <Ping hud={hud} rect={layout.ping} />
       <Feed hud={hud} rect={layout.feed} />
-      <Ask hud={hud} rect={layout.ask} no={controls.dismiss} onNo={() => session.press('dismiss')} />
+      <Hint hud={hud} rect={layout.hint} />
       <WeaponPanel hud={hud} rect={layout.weapon} low={isLow(h)} />
-      <ActionButtons hud={hud} scope={controls.scope} reload={controls.reload} change={controls.switch} actions={actions} />
+      <ActionButtons hud={hud} scope={list?.overScope ? null : controls.scope} reload={controls.reload} change={controls.switch} actions={actions} />
       <FireButton hud={hud} rect={controls.fire} actions={actions} />
+      <WhoButton hud={hud} rect={controls.who} end={leftHanded} onActivate={() => session.press('who')} />
+      {list && choices ? <WhoList hud={hud} choices={choices} cells={list.cells} onActivate={(id) => session.press(id)} /> : null}
       {/* Last: the countdown and the panel of a player who is out lie over the buttons. */}
       <Banner hud={hud} w={w} h={h} />
     </View>

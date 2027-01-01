@@ -1,7 +1,7 @@
 // The fingers on the HUD. The buttons cannot take touches themselves: on Android every finger's events go to the view that the first
 // finger is on, so RELOAD would hear nothing while FIRE is held (React Native's JSTouchDispatcher). Therefore one view under all buttons
 // takes everything and the place of each finger decides. It has to be `box-only`: a touch belongs to the innermost view under the finger, and
-// when that one goes away (X after a tap), React Native never reports the finger's end.
+// when that one goes away (WHO? after a tap), React Native never reports the finger's end.
 
 import type { NativeTouchEvent } from 'react-native';
 import type { ButtonId, ControlId, HudLayout, Rect } from './layout';
@@ -17,6 +17,8 @@ export interface PadTarget {
   light(id: ButtonId | null): void;
   /** Buttons that are not shown do not take touches. */
   shown(id: ControlId): boolean;
+  /** The cells of an open list, which lie over everything else. */
+  list?(): ReadonlyArray<readonly [ButtonId, Rect]>;
 }
 
 /** Fingers land beside small buttons: this much around them still counts. */
@@ -24,7 +26,7 @@ const SLOP = 4;
 
 export class TouchPad {
   layout: HudLayout | null = null;
-  private readonly fingers = new Map<Touch['identifier'], ControlId>();
+  private readonly fingers = new Map<Touch['identifier'], ControlId | ButtonId>();
 
   constructor(private readonly target: PadTarget) {}
 
@@ -72,8 +74,9 @@ export class TouchPad {
     if (held && !this.fireHeld) this.target.fire(false);
   }
 
-  private at(x: number, y: number): ControlId | null {
+  private at(x: number, y: number): ControlId | ButtonId | null {
     if (!this.layout) return null;
+    for (const [id, r] of this.target.list?.() ?? []) if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return id;
     for (const [id, r] of Object.entries(this.layout.controls) as Array<[ControlId, Rect]>) {
       if (this.target.shown(id) && x >= r.x - SLOP && x <= r.x + r.w + SLOP && y >= r.y - SLOP && y <= r.y + r.h + SLOP) return id;
     }

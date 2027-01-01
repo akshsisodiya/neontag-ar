@@ -126,6 +126,11 @@ export class Phone {
     await this.wait(6000);
   }
 
+  /** The phone has a scan from two days ago. */
+  oldScan(): void {
+    NeonTagStorage.setItem('neontag.signature', JSON.stringify({ signature: outfit(1), swatch: '#5d6a72', savedAt: Date.now() - 50 * 3_600_000 }));
+  }
+
   /** From the lobby into the running match, after the countdown and the protection at the start. */
   async match(options: RoomOptions = {}): Promise<void> {
     await this.room({ ...options, settings: { place: 'private', bonuses: false, ...options.settings } });

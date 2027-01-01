@@ -108,7 +108,7 @@ it('creates, joins, gets ready, resumes after a relaunch, and follows a match wi
   const signature = new Array<number>(DESCRIPTOR_LENGTH).fill(0);
   signature[0] = 1;
   signature[28] = 1;
-  expect(guest.app.saveOutfit({ signature, swatch: '#aabbcc', quality: 1, samples: 12 })).toBe(true);
+  guest.app.saveOutfit({ signature, swatch: '#aabbcc', quality: 1, samples: 12 });
   await until('outfit shared', () => host.services.store.player(guestId ?? '')?.swatch === '#aabbcc');
 
   // The guest's app is closed and started again: same player, same room, without a tap.
@@ -313,7 +313,7 @@ async function playInApp({ services }: { services: Services }) {
   return { session, people, stop, picture: () => picture, view: () => hud.state.view, hud };
 }
 
-it('the app plays in a public place against another phone: asks for the name, hit, kill, respawn, results; movement only after a yes', async () => {
+it('the app plays in a public place against another phone: WHO? gives the name, hit, kill, respawn, results; movement only after a yes', async () => {
   NeonTagMotion.nowMs = () => NeonTagVision.nowMs();
   jest.spyOn(NeonTagVision, 'nowMs').mockImplementation(() => performance.now() + 5000);
   sounds.length = 0;
@@ -328,16 +328,14 @@ it('the app plays in a public place against another phone: asks for the name, hi
     a.people.push(person(0.5, OUTFIT.bo));
     b.people.push(person(0.5, OUTFIT.anna));
 
-    await until('the app asks for the name', () => a.view()?.confirmReady === true);
-    expect(a.view()?.confirmName).toBe('Bo');
-    expect(a.picture()).not.toContain('BO');
-    a.session.fire(true);
-    a.session.fire(false);
+    await until('the app has the button', () => a.view()?.who?.kind === 'who');
+    expect(a.picture()).not.toContain('text BO');
+    await until('the picture runs', () => a.session.engine.debug().detections > 3);
+    a.session.press('who');
     await until('Bo has his name', () => a.picture().includes('text BO'));
     expect(asha.services.store.me()?.shots).toBe(0);
-    await until('Bo is asked as well', () => b.state.hud?.confirmReady === true);
-    b.engine.fireDown();
-    b.engine.fireUp();
+    await until('Bo has the button as well', () => b.state.hud?.who?.kind === 'who');
+    b.engine.pressWho();
     await until('match runs', () => a.view()?.fireState === 'ready' && b.state.hud?.fireState === 'ready');
     expect(batches).toBe(0);
 

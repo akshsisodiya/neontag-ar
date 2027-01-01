@@ -19,7 +19,7 @@ interface MenuSheetProps {
 
 export function MenuSheet({ title, online = false, leaveLabel, onResume, onLeave, onRecenter }: MenuSheetProps) {
   const app = useApp();
-  const { settings, store, conn, motionAnswer } = app.services;
+  const { settings, store, conn, motionAnswer, report } = app.services;
   const place = online && store.room?.settings.place === 'public';
   return (
     <Appear style={styles.scrim} accessibilityViewIsModal testID="match-menu">
@@ -41,6 +41,7 @@ export function MenuSheet({ title, online = false, leaveLabel, onResume, onLeave
               <Toggle icon="hand" label="Left-handed" on={settings.leftHanded} onChange={(on) => app.setLeftHanded(on)} testID="menu-hand" />
               {place ? <Toggle icon="phone" label="Share movement" on={motionAnswer.value === 'granted'} onChange={(on) => app.setMovement(on)} testID="menu-movement" /> : null}
               {onRecenter ? <Button label="Targets in front of me" icon="crosshair" onPress={onRecenter} testID="menu-recenter" style={styles.item} /> : null}
+              {online && report.on ? <Button label="Share tester report" icon="share" onPress={() => app.shareTesterReport()} testID="menu-report" style={styles.item} /> : null}
               {online && store.isHost() ? <Button label="End match for everyone" variant="danger" icon="close" disabled={conn.status !== 'open'} onPress={() => app.askEndMatch()} testID="menu-end" style={styles.item} /> : null}
             </View>
             <View style={styles.actions}>

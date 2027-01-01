@@ -137,7 +137,8 @@ export function ScanScreen() {
                 style={!narrow && styles.fill}
                 testID="scan-save"
                 onPress={() => {
-                  if (app.saveOutfit(result)) leave();
+                  app.saveOutfit(result);
+                  leave();
                 }}
               />
               <Button label="Rescan" icon="hudReload" style={[styles.again, !narrow && styles.fill]} testID="scan-again" onPress={() => setResult(null)} />

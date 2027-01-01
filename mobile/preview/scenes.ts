@@ -93,6 +93,7 @@ export const SCENES: Scene[] = [
       p.scrollToEnd();
       await p.shot('end');
       await p.press('settings-advanced');
+      await p.press('settings-report');
       p.scrollToEnd();
       await p.shot('advanced');
     },
@@ -174,7 +175,7 @@ export const SCENES: Scene[] = [
     web: { invite: 'lobby-invite.png', look: 'lobby-character.png' },
     async run(p) {
       await p.start({ motionRefused: false });
-      await p.room({ players: 6, others: MIXED });
+      await p.room({ players: 6, others: MIXED, settings: { place: 'public' } });
       const sheet = async (button: string, id: string, name: string): Promise<void> => {
         await p.press(button);
         await p.shot(name);
@@ -200,7 +201,7 @@ export const SCENES: Scene[] = [
     name: 'lobby-rules',
     async run(p) {
       await p.start();
-      await p.room({ players: 3, host: false });
+      await p.room({ players: 3, host: false, settings: { place: 'public' } });
       await p.press('lobby-ready');
       await p.press('dialog-ok');
       await p.wait(700);
@@ -305,12 +306,74 @@ export const SCENES: Scene[] = [
     },
   },
   {
-    name: 'public-ask',
-    web: { '': 'public-ask.png' },
+    // Nobody has a scan: WHO?, the list of the others, and the name picked from it.
+    name: 'who-list',
     async run(p) {
       await p.start({ motionRefused: true });
-      await p.match({ players: 4, scanned: false, settings: { place: 'public' }, others: [{ scanned: false }, { scanned: false }, { scanned: false }] });
+      await p.match({ players: 4, scanned: false, others: [{ scanned: false }, { scanned: false, name: 'Maximilian Weber' }, { scanned: false }] });
+      await p.shot('button');
+      p.tap('hud-who');
+      await p.wait(500);
       await p.shot();
+      p.tap('hud-who-close');
+    },
+  },
+  {
+    name: 'who-list-8',
+    async run(p) {
+      await p.start({ motionRefused: true });
+      await p.match({ players: 8, scanned: false, others: MIXED.map(() => ({ scanned: false })) });
+      p.tap('hud-who');
+      await p.wait(500);
+      await p.shot();
+    },
+  },
+  {
+    name: 'who-left-handed',
+    async run(p) {
+      await p.start({ motionRefused: true, leftHanded: true, testerReport: true });
+      await p.match({ players: 5, scanned: false, others: MIXED.map(() => ({ scanned: false })) });
+      await p.shot('button');
+      p.tap('hud-who');
+      await p.wait(500);
+      await p.shot();
+    },
+  },
+  {
+    // One opponent without a scan: a guess, then no name, then named with one tap.
+    name: 'guess',
+    async run(p) {
+      await p.start({ testerReport: true });
+      await p.match({ others: [{ scanned: false }] });
+      await p.shot();
+      p.tap('hud-who');
+      await p.wait(600);
+      await p.shot('not');
+    },
+  },
+  {
+    name: 'hint',
+    async run(p) {
+      p.device.photo = 'empty_room';
+      await p.start({ testerReport: true });
+      await p.match();
+      for (let i = 0; i < 6; i++) {
+        p.fire();
+        await p.wait(450);
+      }
+      await p.shot();
+    },
+  },
+  {
+    name: 'old-scan',
+    async run(p) {
+      await p.start();
+      p.oldScan();
+      await p.room({ scanned: false, others: [{}] });
+      await p.shot();
+      await p.press('dialog-cancel');
+      await p.press('back');
+      await p.shot('lobby');
     },
   },
   fire('blaster'),

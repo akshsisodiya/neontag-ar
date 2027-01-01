@@ -11,8 +11,8 @@ import { resetMatchGraphics } from '../src/draw/matchGraphics';
 import { FakeSocket, player, room } from './helpers/fakeServer';
 import { fake as drawing } from './helpers/fakeSkia';
 import { NeonTagMotion, NeonTagStorage, NeonTagVision as vision, buzzes, edges, sounds } from './helpers/nativeModules';
-import { StyleSheet, type ViewStyle } from 'react-native';
-import { appState, checked, get, hardwareBack, has, held, layOut, lift, part, press, run, setUp, startApp, tearDown, touch, tree, wait, words } from './helpers/phone';
+import { Share, StyleSheet, type ViewStyle } from 'react-native';
+import { appState, checked, get, hardwareBack, has, held, layOut, lift, middle, part, press, run, setUp, startApp, tearDown, touch, tree, wait, words } from './helpers/phone';
 
 const NATIVE = 5000;
 let people: DetectedPose[];
@@ -129,31 +129,96 @@ it('hits, kills, dies and comes back', async () => {
   expect(shots()).toHaveLength(before + 1);
 });
 
-it('public place: asks "Anna?", YES does not shoot, X takes the name back, and nothing is drawn on people without a name', async () => {
+it('public place: WHO? names the only opponent with one tap, FIRE always shoots, NOT ANNA takes the name back', async () => {
   await match({ place: 'public' });
   people = [person(0.5, OUTFIT.anna)];
   await play(2500);
-  expect(part('hud-ask').props.accessibilityLabel).toBe('Is this Anna?');
-  expect(words()).toContain('Anna ? ');
-  expect(words()).toContain('YES');
+  expect(words()).toContain('WHO?');
+  expect(part('hud-who').props.accessibilityLabel).toBe('Who is this?');
   expect(picture()).not.toContain('ANNA');
-  expect(part('hud-dismiss').props.accessibilityLabel).toBe('Not Anna');
-  await tap('hud-fire');
-  await play(500);
-  expect(shots()).toEqual([]);
-  expect(picture()).toContain('ANNA');
-  expect(part('hud-ask').props.accessibilityLabel).toBe('Anna');
-  expect(words()).not.toContain('? ');
+  // Without a name the clothes alone are enough for a hit.
   await tap('hud-fire');
   await play(200);
   expect(shots()).toMatchObject([{ hit: { targetId: 'anna' } }]);
-  // Within the first seconds after the yes.
-  await tap('hud-dismiss');
+  await tap('hud-who');
+  await play(500);
+  expect(picture()).toContain('ANNA');
+  expect(words()).toContain('NOT ANNA');
+  expect(has('hud-who-close')).toBe(false);
+  await tap('hud-who');
   await play(300);
-  expect([picture().includes('ANNA'), has('hud-dismiss')]).toEqual([false, false]);
-  // Where the button was, a touch does nothing now.
-  await play(3000);
+  expect(picture()).not.toContain('ANNA');
   expect(shots()).toHaveLength(1);
+});
+
+it('with several opponents the button opens a list; FIRE goes on, a double tap names nobody, a tap gives the name', async () => {
+  const bo = player('bo', { name: 'Bo', signature: OUTFIT.bo, swatch: '#112233' });
+  await match({ place: 'private' });
+  await update({ players: [me(), anna(), bo] });
+  people = [person(0.5, OUTFIT.anna)];
+  await play(2500);
+  expect(words()).toContain('NOT ANNA');
+  const { pageX, pageY } = middle('hud-who');
+  expect([pageX > 667 / 2 + 60, Math.abs(pageY - 375 / 2) < 30]).toEqual([true, true]);
+  await tap('hud-who');
+  await play(100);
+  // Anna was just ruled out.
+  expect([has('hud-pick-bo'), has('hud-pick-anna'), has('hud-who')]).toEqual([true, false, false]);
+  await tap('hud-pick-bo');
+  await play(500);
+  expect(has('hud-pick-bo')).toBe(true);
+  await tap('hud-fire');
+  expect(shots()).toHaveLength(1);
+  await tap('hud-pick-bo');
+  await play(300);
+  expect(has('hud-pick-bo')).toBe(false);
+  expect(picture()).toContain('text BO');
+  await tap('hud-fire');
+  expect(shots()[1]).toMatchObject({ hit: { targetId: 'bo' } });
+  await play(500);
+  await tap('hud-who');
+  await play(500);
+  await tap('hud-who-close');
+  await play(100);
+  expect([has('hud-who-close'), has('hud-pick-anna')]).toEqual([false, false]);
+});
+
+it('says what helps after several shots at nobody', async () => {
+  await match({ place: 'private' });
+  for (let i = 0; i < 5; i++) {
+    await tap('hud-fire');
+    await play(400);
+  }
+  expect(words()).toContain('Step closer or find more light');
+  await play(4500);
+  expect(has('hud-hint')).toBe(false);
+});
+
+describe('the report for testers', () => {
+  it('is not there unless it is switched on', async () => {
+    await match({ place: 'private' });
+    expect([has('hud-missed'), has('hud-report')]).toEqual([false, false]);
+  });
+
+  it('tells about the people in view, marks MISSED and is shared as text without names', async () => {
+    NeonTagStorage.setItem('neontag.settings', JSON.stringify({ testerReport: true }));
+    await match({ place: 'private' });
+    people = [person(0.5, OUTFIT.anna)];
+    await play(1500);
+    const lines = (): string => words(part('hud-report'));
+    expect(lines()).toMatch(/skeleton \d+ %.*P1/);
+    await tap('hud-missed');
+    await play(600);
+    expect(shots()).toEqual([]);
+    const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction', activityType: undefined });
+    await tap('hud-menu');
+    await press('menu-report');
+    const { message } = share.mock.calls[0][0] as { message: string };
+    expect(message).toContain('MISSED pressed: 1');
+    expect(message).toContain('Place: Normal');
+    expect(message).toMatch(/Phone: iPhone, iOS/);
+    expect(message).not.toMatch(/anna/i);
+  });
 });
 
 describe('movement', () => {
@@ -278,7 +343,7 @@ it('without the camera the score stays visible and the menu works; a new camera 
   await match({ place: 'public' });
   people = [person(0.5, OUTFIT.anna)];
   await play(2500);
-  await tap('hud-fire');
+  await tap('hud-who');
   await play(300);
   expect(picture()).toContain('ANNA');
   await run(() => vision.cameraState.emit({ state: 'interrupted' } as never));

@@ -46,8 +46,8 @@ function LiveMatch() {
 
   useEffect(closeLobbyPictures, []);
 
-  // Who joined a running match, or was not ready when the host started, has not been asked yet.
-  useEffect(() => app.afterMovementQuestion(() => undefined), [app]);
+  // Who joined a running match, or was not ready when the host started, has not been asked yet: about an old scan, then about movement.
+  useEffect(() => app.askAboutScan({ next: () => app.afterMovementQuestion(() => undefined) }), [app]);
 
   // A swipe from the edge happens easily while playing: back opens the menu, and leaving is asked there.
   useEffect(() => {

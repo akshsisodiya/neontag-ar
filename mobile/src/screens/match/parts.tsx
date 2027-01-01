@@ -14,6 +14,7 @@ import {
   formatAccuracy,
   formatBonusPoints,
   formatPing,
+  hintText,
   healthLevel,
   isLowAmmo,
   pingLevel,
@@ -26,15 +27,17 @@ import {
   weaponName,
   weaponShortName,
   weaponTitle,
+  whoLabel,
   type AnyWeaponId,
   type HudView,
   type NoticeRow,
+  type WhoChoice,
 } from '../../logic';
 import { color, font } from '../../theme/tokens';
 import { LiveText, T } from '../../ui/components';
 import { Icon } from '../../ui/Icon';
 import { Appear, Bump, Count } from '../../ui/motion';
-import { CLOCK_GAP, FEED, FIRE, isLow, type ControlId, type Rect } from './layout';
+import { CLOCK_GAP, FEED, FIRE, isLow, type ButtonId, type ListId, type Rect } from './layout';
 import { WeaponPicture } from './WeaponPicture';
 
 /** The HUD's places are fixed, so its text grows only a little with the system's text size. */
@@ -53,7 +56,7 @@ function useView<V extends string | number | boolean | null>(hud: HudStore, none
 
 interface ControlProps {
   hud: HudStore;
-  id: ControlId;
+  id: ButtonId | 'fire';
   rect: Rect;
   label: string;
   onActivate(): void;
@@ -285,31 +288,31 @@ export interface Actions {
 
 export function FireButton({ hud, rect, actions }: { hud: HudStore; rect: Rect; actions: Actions }) {
   const held = useHud(hud, (s) => s.fireHeld);
-  const confirm = useView(hud, false, (v) => v.confirmReady === true);
   const state = useView(hud, 'ready', (v) => v.fireState);
-  const busy = !confirm && (state === 'reloading' || state === 'switching');
-  const off = !confirm && (state === 'locked' || state === 'dead');
+  const busy = state === 'reloading' || state === 'switching';
+  const off = state === 'locked' || state === 'dead';
   const ink = busy ? color.warn : off ? color.text3 : color.text;
   return (
     <Control
       hud={hud}
       id="fire"
       rect={rect}
-      label={confirm ? 'Yes, this is the player' : 'Fire'}
+      label="Fire"
       disabled={state === 'dead'}
       onActivate={actions.fire}
-      style={[styles.fire, confirm && styles.fireAsk, busy && styles.fireBusy, off && styles.fireOff, held && styles.fireHeld]}
+      style={[styles.fire, busy && styles.fireBusy, off && styles.fireOff, held && styles.fireHeld]}
       testID="hud-fire">
       <View style={[styles.fireRing, busy && styles.fireRingBusy, off && styles.fireRingOff]} />
-      <Icon name={confirm ? 'check' : 'hudFire'} size={26} ink={ink} />
-      <H style={[styles.fireText, { color: ink }]}>{fireLabel(state, confirm)}</H>
+      <Icon name="hudFire" size={26} ink={ink} />
+      <H style={[styles.fireText, { color: ink }]}>{fireLabel(state)}</H>
     </Control>
   );
 }
 
 const ICON_INK = '#dde2e5';
 
-export function ActionButtons({ hud, scope, reload, change, actions }: { hud: HudStore; scope: Rect; reload: Rect; change: Rect; actions: Actions }) {
+/** @param scope null: the list behind WHO? covers it. */
+export function ActionButtons({ hud, scope, reload, change, actions }: { hud: HudStore; scope: Rect | null; reload: Rect; change: Rect; actions: Actions }) {
   const dead = useView(hud, false, (v) => v.fireState === 'dead');
   const reloading = useView(hud, false, (v) => v.reload !== null);
   const zoom = useView(hud, 1, (v) => v.zoom);
@@ -320,10 +323,12 @@ export function ActionButtons({ hud, scope, reload, change, actions }: { hud: Hu
   const on = (active: boolean) => active && { color: color.accent };
   return (
     <>
-      <Control hud={hud} id="scope" rect={scope} label={scoped ? 'Scope off' : `Scope, ${scopeZoom} times`} selected={scoped} disabled={dead} onActivate={() => actions.press('scope')} style={styles.overGun} testID="hud-scope">
-        <Icon name="hudScope" ink={scoped ? color.accent : ICON_INK} />
-        <H style={[styles.action, on(scoped)]}>{scopeLabel(zoom, scopeZoom)}</H>
-      </Control>
+      {scope ? (
+        <Control hud={hud} id="scope" rect={scope} label={scoped ? 'Scope off' : `Scope, ${scopeZoom} times`} selected={scoped} disabled={dead} onActivate={() => actions.press('scope')} style={styles.overGun} testID="hud-scope">
+          <Icon name="hudScope" ink={scoped ? color.accent : ICON_INK} />
+          <H style={[styles.action, on(scoped)]}>{scopeLabel(zoom, scopeZoom)}</H>
+        </Control>
+      ) : null}
       <Control hud={hud} id="reload" rect={reload} label="Reload" selected={reloading} disabled={dead} onActivate={() => actions.press('reload')} style={styles.overGun} testID="hud-reload">
         <Icon name="hudReload" ink={reloading ? color.accent : ICON_INK} />
         <H style={[styles.action, on(reloading)]}>RELOAD</H>
@@ -395,9 +400,14 @@ export function Ping({ hud, rect }: { hud: HudStore; rect: Rect }) {
   );
 }
 
+/** The list behind WHO? lies over these places. */
+const listOpen = (v: HudView): boolean => !!v.who?.choices;
+
 /** Who got whom, newest first. */
 export function Feed({ hud, rect }: { hud: HudStore; rect: Rect }) {
   const feed = useHud(hud, (s) => s.feed);
+  const covered = useView(hud, false, listOpen);
+  if (covered) return null;
   return (
     <View style={[at(rect), styles.feed]} pointerEvents="none" accessibilityLiveRegion="polite" testID="hud-feed">
       {feed
@@ -421,27 +431,79 @@ export function Feed({ hud, rect }: { hud: HudStore; rect: Rect }) {
   );
 }
 
-/** Whose name is asked for, or could be taken back. */
-export const askedName = (v: HudView): string => v.confirmName ?? v.undoName ?? '';
+/** Corrects a name: WHO? for a person without a sure one, NOT ANNA takes hers away. The open list takes its place. */
+export function WhoButton({ hud, rect, onActivate, end }: TopButtonProps & { end: boolean }) {
+  const shown = useView(hud, false, (v) => !!v.who && v.who.choices === null);
+  const not = useView(hud, false, (v) => v.who?.kind === 'not');
+  const name = useView(hud, '', (v) => v.who?.name ?? '');
+  if (!shown) return null;
+  return (
+    <Control hud={hud} id="who" rect={rect} label={not ? `This is not ${name}` : 'Who is this?'} onActivate={onActivate} style={[styles.whoPlace, end && styles.whoEnd]} testID="hud-who">
+      <View style={[styles.panel, styles.who, !not && styles.whoAsk]}>
+        <H style={[styles.whoText, !not && { color: color.accent }]}>{whoLabel({ kind: not ? 'not' : 'who', name })}</H>
+      </View>
+    </Control>
+  );
+}
 
-/** Public place: "Anna?" FIRE says yes, this button says no. After a yes it takes the name back. One box for both. */
-export function Ask({ hud, rect, no, onNo }: { hud: HudStore; rect: Rect; no: Rect; onNo(): void }) {
-  const name = useView(hud, '', askedName);
-  const open = useView(hud, false, (v) => !!v.confirmName);
-  if (!name) return null;
-  const left = Math.min(rect.x, no.x);
-  /** The X stands at the left end. */
-  const end = no.x < rect.x;
+interface WhoListProps {
+  hud: HudStore;
+  choices: readonly WhoChoice[];
+  /** One per choice, and the last one closes the list. */
+  cells: readonly Rect[];
+  onActivate(id: ListId): void;
+}
+
+/** "Who is this?" The likeliest first. */
+export function WhoList({ hud, choices, cells, onActivate }: WhoListProps) {
+  const cell = [styles.choice, cells[0].w < 90 && styles.choiceNarrow];
   return (
     <>
-      <View style={[at({ ...rect, x: left, w: rect.w + no.w }), styles.askPlace, end ? styles.askEnd : null]}>
-        <View accessible style={[styles.panel, styles.ask, end ? { paddingLeft: no.w } : { paddingRight: no.w }]} accessibilityLabel={open ? `Is this ${name}?` : name} testID="hud-ask">
-          <H style={[styles.askName, end ? styles.askAfter : styles.askBefore]}>{name}</H>
-          {open ? <H style={[styles.askName, styles.askMark, end && styles.askAfterMark]}>?</H> : null}
-        </View>
+      {choices.map(({ playerId, name, color: ink }, i) => (
+        <Control key={playerId} hud={hud} id={`pick:${playerId}`} rect={cells[i]} label={`This is ${name}`} onActivate={() => onActivate(`pick:${playerId}`)} style={cell} testID={`hud-pick-${playerId}`}>
+          <View style={[styles.choiceMark, { backgroundColor: ink }]} />
+          <H style={styles.choiceName}>{name}</H>
+        </Control>
+      ))}
+      <Control hud={hud} id="close" rect={cells[choices.length]} label="Close the list" onActivate={() => onActivate('close')} style={cell} testID="hud-who-close">
+        <Icon name="hudClose" size={14} ink={color.text2} />
+        <H style={[styles.choiceName, { color: color.text2 }]}>Close</H>
+      </Control>
+    </>
+  );
+}
+
+/** What helps when somebody gets no name. */
+export function Hint({ hud, rect }: { hud: HudStore; rect: Rect }) {
+  const hint = useView(hud, null, (v) => v.hint ?? null);
+  const dead = useHud(hud, (s) => s.death !== null);
+  if (!hint || dead) return null;
+  return (
+    <View style={[at(rect), styles.hintPlace]} pointerEvents="none" testID="hud-hint">
+      <Appear way="up" style={[styles.panel, styles.hint]}>
+        <LiveText maxFontSizeMultiplier={MAX_SCALE} numberOfLines={2} style={styles.hintText}>
+          {hintText(hint)}
+        </LiveText>
+      </Appear>
+    </View>
+  );
+}
+
+/** For testers: what the naming knows about everybody in view, and the button for "there is a player in front of me without a name". */
+export function ReportPanel({ hud, rect, button, onMissed }: { hud: HudStore; rect: Rect; button: Rect; onMissed(): void }) {
+  const report = useHud(hud, (s) => s.report);
+  const covered = useView(hud, false, listOpen);
+  if (!report) return null;
+  return (
+    <>
+      <View style={[at(rect), styles.report]} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" testID="hud-report">
+        <T allowFontScaling={false} style={styles.reportText}>
+          {covered ? '' : report.lines || 'nobody found'}
+        </T>
       </View>
-      <Control hud={hud} id="dismiss" rect={no} label={`Not ${name}`} onActivate={onNo} style={styles.askNo} testID="hud-dismiss">
-        <Icon name="hudClose" size={16} ink={color.text2} />
+      <Control hud={hud} id="missed" rect={button} label="Missed: a player in front of me has no name" onActivate={onMissed} testID="hud-missed">
+        <H style={styles.exit}>MISSED</H>
+        {report.missed > 0 ? <H style={styles.missedCount}>{report.missed}</H> : null}
       </Control>
     </>
   );
@@ -467,9 +529,10 @@ export function Notices({ hud, rect, end }: { hud: HudStore; rect: Rect; end: bo
   const notices = useHud(hud, (s) => s.notices);
   // The panel in the middle says who it was, and there is no room beside it.
   const dead = useHud(hud, (s) => s.death !== null);
+  const covered = useView(hud, false, listOpen) && end;
   return (
     <View style={[at(rect), styles.notices, end && styles.noticesEnd]} pointerEvents="none" testID="hud-notices">
-      {dead ? null : notices.map((n) => <Notice key={n.id} n={n} end={end} />)}
+      {dead || covered ? null : notices.map((n) => <Notice key={n.id} n={n} end={end} />)}
     </View>
   );
 }
@@ -644,7 +707,6 @@ const styles = StyleSheet.create({
   fireRingOff: { borderColor: color.hudBorder },
   fireBusy: { borderColor: color.warn },
   fireOff: { borderColor: color.line3, opacity: 0.7 },
-  fireAsk: { borderColor: color.text },
   // The dark panel with a third of the accent in it: readable in front of a bright wall too.
   fireHeld: { backgroundColor: 'rgba(54, 77, 76, 0.9)', transform: [{ scale: 0.95 }] },
   // The space after the last letter would push the word to the left.
@@ -660,15 +722,21 @@ const styles = StyleSheet.create({
   feedName: { fontFamily: font.semibold, fontSize: 11, lineHeight: 14, flexShrink: 1 },
   feedWeapon: { color: color.text2, fontFamily: font.semibold, fontSize: 9.5, lineHeight: 13, letterSpacing: 0.95 },
 
-  askPlace: { flexDirection: 'row', justifyContent: 'flex-end' },
-  askEnd: { justifyContent: 'flex-start' },
-  ask: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-start', height: '100%', maxWidth: '100%', paddingHorizontal: 0, borderRadius: 6, borderColor: STRONG, backgroundColor: 'rgba(12, 14, 16, 0.92)' },
-  askName: { fontFamily: font.semibold, fontSize: 14.5, lineHeight: 20, flexShrink: 1 },
-  askBefore: { marginLeft: 8 },
-  askAfter: { marginRight: 8 },
-  askMark: { flexShrink: 0 },
-  askAfterMark: { marginLeft: -8, marginRight: 8 },
-  askNo: { backgroundColor: 'transparent', borderColor: 'transparent' },
+  whoPlace: { alignItems: 'flex-start', backgroundColor: 'transparent', borderColor: 'transparent' },
+  whoEnd: { alignItems: 'flex-end' },
+  who: { height: 36, minWidth: 64, maxWidth: '100%', alignItems: 'center', borderRadius: 18, borderColor: STRONG, backgroundColor: 'rgba(12, 14, 16, 0.84)' },
+  whoAsk: { borderColor: color.accent },
+  whoText: { fontFamily: font.semibold, fontSize: 12, lineHeight: 16, letterSpacing: 0.6 },
+  choice: { flexDirection: 'row', justifyContent: 'flex-start', gap: 8, paddingHorizontal: 10, borderRadius: 10, backgroundColor: 'rgba(12, 14, 16, 0.92)' },
+  choiceNarrow: { gap: 5, paddingHorizontal: 6 },
+  choiceMark: { width: 4, height: 18, borderRadius: 2 },
+  choiceName: { fontFamily: font.semibold, fontSize: 13, lineHeight: 18, flexShrink: 1 },
+  hintPlace: { alignItems: 'center', justifyContent: 'center' },
+  hint: { minHeight: 32, maxWidth: '100%', paddingVertical: 4, borderRadius: 10, borderColor: STRONG, backgroundColor: 'rgba(12, 14, 16, 0.86)' },
+  hintText: { color: color.text, fontFamily: font.medium, fontSize: 12, lineHeight: 16, textAlign: 'center' },
+  report: { overflow: 'hidden' },
+  reportText: { alignSelf: 'flex-start', paddingHorizontal: 4, color: color.text, backgroundColor: 'rgba(12, 14, 16, 0.6)', fontFamily: font.medium, fontSize: 8.5, lineHeight: 11 },
+  missedCount: { position: 'absolute', right: 6, top: 3, color: color.warn, fontFamily: font.semibold, fontSize: 10, lineHeight: 12 },
 
   chipPlace: { alignItems: 'flex-start', backgroundColor: 'transparent', borderColor: 'transparent' },
   chip: { minHeight: 36, maxWidth: '100%', borderRadius: 18, borderColor: 'rgba(226, 196, 143, 0.35)' },

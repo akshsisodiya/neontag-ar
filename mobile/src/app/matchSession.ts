@@ -4,8 +4,9 @@ import { PixelRatio, Platform } from 'react-native';
 import type { Painter } from '../draw/GameCanvas';
 import { NativeMatchFx } from '../draw/NativeMatchFx';
 import type { SkiaModule } from '../draw/skia';
-import { FOV_DEFAULT_DEG, FOV_IPHONE_DEG, MatchEngine, motionRefused, type MatchOptions, type PanelRect } from '../logic';
+import { FOV_DEFAULT_DEG, FOV_IPHONE_DEG, MatchEngine, motionRefused, REPORT_EVERY_MS, type MatchOptions, type PanelRect } from '../logic';
 import type { HudStore } from './hudStore';
+import type { ListId } from '../screens/match/layout';
 import type { Services } from './services';
 
 /** What has to be true for playing. */
@@ -20,6 +21,8 @@ export interface RunConditions {
 
 /** So many broken frames in a row: this will not get better, the player gets a message instead of a frozen picture. */
 const MAX_BROKEN_FRAMES = 60;
+/** The list opens under the finger: the second tap of a double tap must not name anybody. */
+const LIST_GUARD_MS = 400;
 
 export class MatchSession {
   readonly engine: MatchEngine;
@@ -33,7 +36,11 @@ export class MatchSession {
   private readonly online: boolean;
   private readonly cleanup: Array<() => void> = [];
 
-  constructor(services: Services, readonly hud: HudStore, options: Pick<MatchOptions, 'mode' | 'reducedMotion'>) {
+  private whoAt = -Infinity;
+  private reportAt = -Infinity;
+  private missed = 0;
+
+  constructor(private readonly services: Services, readonly hud: HudStore, options: Pick<MatchOptions, 'mode' | 'reducedMotion'>) {
     const { store, conn, clock, camera, vision, motion, sfx, haptics, settings } = services;
     this.online = options.mode === 'online';
     this.fx.weapon = false;
@@ -103,15 +110,58 @@ export class MatchSession {
     this.hud.flush();
   }
 
-  press(button: 'reload' | 'switch' | 'scope' | 'motion' | 'recenter' | 'dismiss'): void {
+  press(button: 'reload' | 'switch' | 'scope' | 'motion' | 'recenter' | 'who' | 'missed' | ListId): void {
     if (this.blocked) return;
     const { engine } = this;
     if (button === 'reload') engine.reload();
     else if (button === 'switch') engine.switchWeapon();
     else if (button === 'scope') engine.scope();
     else if (button === 'motion') engine.motionTapped();
-    else if (button === 'dismiss') engine.dismiss();
-    else engine.recenter();
+    else if (button === 'recenter') engine.recenter();
+    else if (button === 'missed') this.markMissed();
+    else if (button === 'who') {
+      this.whoAt = performance.now();
+      engine.pressWho();
+    } else if (performance.now() - this.whoAt < LIST_GUARD_MS) return;
+    else if (button === 'close') engine.closeWho();
+    else engine.pickWho(button.slice('pick:'.length));
+  }
+
+  private markMissed(): void {
+    const { report, haptics } = this.services;
+    if (!report.on) return;
+    this.look();
+    report.missed();
+    this.missed++;
+    haptics.pulse('tap');
+    this.showReport();
+    this.hud.flush();
+  }
+
+  private look(): void {
+    const { report, vision } = this.services;
+    const { fps, inferenceMs } = vision.stats;
+    report.add({ people: this.engine.peopleInView(), fps, inferenceMs });
+  }
+
+  private showReport(): void {
+    const { report } = this.services;
+    const lines = report.lines().join('\n');
+    const now = this.hud.state.report;
+    if (now?.lines !== lines || now.missed !== this.missed) this.hud.set('report', { lines, missed: this.missed });
+  }
+
+  /** Every frame: nearly always nothing. */
+  private feedReport(now: number): void {
+    if (!this.online) return;
+    if (!this.services.report.on) {
+      this.hud.set('report', null);
+      return;
+    }
+    if (now - this.reportAt < REPORT_EVERY_MS || this.blocked) return;
+    this.reportAt = now;
+    this.look();
+    this.showReport();
   }
 
   stop(): void {
@@ -146,6 +196,7 @@ export class MatchSession {
         this.engine.start();
       }
       this.engine.frame(now);
+      this.feedReport(now);
       this.broken = 0;
     } catch (e) {
       // The next frame starts afresh; one bad frame is not worth ending the session.

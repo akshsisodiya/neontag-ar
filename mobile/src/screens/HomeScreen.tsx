@@ -171,7 +171,7 @@ const STEPS = [
   ['Dress apart.', 'Wear clearly different coloured tops, then scan your outfit so the game can recognise you.'],
   ['Hunt.', 'When the match starts, point your phone at other players: their name and health float above their heads.'],
   ['Fire.', 'Put the crosshair on a player and hold or tap FIRE. Headshots hit hardest; the scope helps at long range.'],
-  ['Say who it is.', 'In a public place names appear only for players the game is sure about. If it asks “Anna?”, tap FIRE for yes or X for no.'],
+  ['Say who it is.', 'Names appear by clothes. “Anna?” is a guess, and you can hit it. No name? Aim at the person and tap WHO? beside the crosshair. Wrong name? Tap NOT.'],
   ['Play safe.', 'Pick an open space, keep an eye on your surroundings and never run while looking at the screen.'],
 ] as const;
 

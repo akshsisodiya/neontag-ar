@@ -19,7 +19,7 @@ const ADDRESS_HINT = __DEV__
 
 export function SettingsScreen() {
   const app = useApp();
-  const { settings, server, version, motionAnswer } = app.services;
+  const { settings, server, version, motionAnswer, report } = app.services;
   const [address, setAddress] = useState(server);
   const parsed = parseServer(address, __DEV__);
   const open = (url: string) => void Linking.openURL(url).catch(() => app.showToast(`Open ${url} in your browser`));
@@ -101,7 +101,19 @@ export function SettingsScreen() {
             <View style={styles.tools}>
               <T variant="kicker">Tools</T>
               <Card style={[listCard, styles.inner]}>
-                <LinkRow icon="skeleton" label="AR check" hint="What the phone recognises" onPress={() => app.navigate({ name: 'archeck' })} testID="settings-archeck" last />
+                <LinkRow icon="skeleton" label="AR check" hint="What the phone recognises" onPress={() => app.navigate({ name: 'archeck' })} testID="settings-archeck" />
+                <ToggleRow
+                  icon="info"
+                  label="Report for testers"
+                  hint="Shows why people have a name. MISSED marks a player without one."
+                  checked={report.on}
+                  onChange={(on) => app.setTesterReport(on)}
+                  testID="settings-report"
+                  last={!report.on}
+                />
+                {report.on ? (
+                  <LinkRow icon="share" label="Share report" hint="The last 5 minutes: no pictures, no names" onPress={() => app.shareTesterReport()} testID="settings-report-share" last />
+                ) : null}
               </Card>
               <GraphicsNote />
             </View>

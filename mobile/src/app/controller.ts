@@ -3,14 +3,18 @@
 
 import {
   friendlyError,
+  isOldScan,
   isValidRoomCode,
   MOTION_WHY,
   leftMessage,
   loadSavedSignature,
   normalizeRoomCode,
+  oldScanQuestion,
+  placeLabel,
   phaseNavigation,
   sanitizeName,
   saveSignature,
+  scanToSend,
   SERVER_RESTART_TEXT,
   wantsOtherLook,
   type ClientMessage,
@@ -18,6 +22,7 @@ import {
   type ModelVariant,
   type Phase,
   type RoomEndReason,
+  type SavedSignature,
   type Route,
   type SignatureResult,
 } from '../logic';
@@ -46,6 +51,8 @@ export interface Dialog {
   text: string;
   okLabel: string;
   cancelLabel: string;
+  /** A colour that the question is about. */
+  swatch?: string;
   onOk(): void;
   /** The cancel button. The back button closes the dialog without an answer. */
   onCancel?(): void;
@@ -123,6 +130,7 @@ export class AppController {
   private requestTimer: ReturnType<typeof setTimeout> | null = null;
   private lastPhase: Phase | null = null;
   private lastCode: string | null;
+  private scanRefused = false;
 
   /** @param restart replaces all services, after the server address changed. */
   constructor(
@@ -299,16 +307,58 @@ export class AppController {
     return sent;
   }
 
-  /** Keeps the scan on this phone and gives it to the room. False: not uploaded, the player can try again. */
-  saveOutfit(res: SignatureResult): boolean {
+  /** Keeps the scan on this phone and gives it to the room, without a connection as soon as it is back (onWelcome). */
+  saveOutfit(res: SignatureResult): void {
     const { storage, store, conn } = this.services;
     saveSignature(res, storage);
     if (store.room && !conn.send({ t: 'signature', signature: res.signature, swatch: res.swatch })) {
-      this.showToast('Not connected: the scan is saved on this phone. Tap Save again once reconnected.', 'error');
-      return false;
+      this.showToast('Outfit saved. The others get it when you are back online.');
+      return;
     }
     this.showToast('Outfit saved', 'success');
-    return true;
+  }
+
+  /** The saved scan that this player would need, but that may be of other clothes: too old to be sent without asking. */
+  oldScan(): SavedSignature | null {
+    const me = this.services.store.me();
+    if (!me || me.signature) return null;
+    const saved = loadSavedSignature(this.services.storage);
+    return saved && isOldScan(saved) ? saved : null;
+  }
+
+  /**
+   * "Still wearing this?", if there is an old scan. Without an answer it is not used. `next` comes after either answer or without a question.
+   * Asked by itself until the player says no; `again`: the player tapped the button.
+   */
+  askAboutScan({ again = false, next = () => undefined }: { again?: boolean; next?: () => void } = {}): void {
+    const { store, storage, conn } = this.services;
+    const scan = this.oldScan();
+    if (!scan || (this.scanRefused && !again)) {
+      next();
+      return;
+    }
+    const q = oldScanQuestion(scan.savedAt, Date.now());
+    const lobby = store.room?.phase === 'lobby';
+    this.dialog = {
+      title: q.title,
+      text: q.text,
+      okLabel: q.yes,
+      // Nobody can scan during a match.
+      cancelLabel: lobby ? q.no : 'No',
+      swatch: scan.swatch,
+      onOk: () => {
+        // As good as new from now on. Without a connection it is sent after the way back.
+        saveSignature(scan, storage);
+        conn.send({ t: 'signature', signature: scan.signature, swatch: scan.swatch });
+        next();
+      },
+      onCancel: () => {
+        this.scanRefused = true;
+        if (lobby) this.navigate({ name: 'scan', returnTo: 'lobby' });
+        next();
+      },
+    };
+    this.changed();
   }
 
   /** My character in the lobby; also for the next room. */
@@ -363,13 +413,24 @@ export class AppController {
     };
     this.dialog = {
       title: 'Share your movement?',
-      text: `${MOTION_WHY} Without it the others confirm you with a tap. You can change this at any time in the match menu or in Settings.`,
+      text: `${MOTION_WHY} Without it the others have to say who you are. You can change this at any time in the match menu or in Settings.`,
       okLabel: 'Allow',
       cancelLabel: 'Don’t allow',
       onOk: answer(true),
       onCancel: answer(false),
     };
     this.changed();
+  }
+
+  /** The report for testers, during matches. */
+  setTesterReport(on: boolean): void {
+    this.services.report.setOn(on);
+    this.changed();
+  }
+
+  shareTesterReport(): void {
+    const { report, store } = this.services;
+    report.share(store.room ? placeLabel(store.room.settings.place) : null).catch(() => this.showToast('Could not share the report', 'error'));
   }
 
   setModel(model: ModelVariant): void {
@@ -434,10 +495,10 @@ export class AppController {
     if (!room) return;
     this.follow(phaseNavigation(null, room.phase, toWebRoute(this.route, room.phase), true));
     if (resumed) this.showToast(`Back in room ${room.code}`, 'success');
-    // Use the scan saved on this phone when the server has none for this player.
-    const saved = loadSavedSignature(storage);
+    // The scan saved on this phone, when the server has none or an older one. One of another day only after a question (askAboutScan).
     const me = store.me();
-    if (saved && me && !me.signature) conn.send({ t: 'signature', signature: saved.signature, swatch: saved.swatch });
+    const saved = me ? scanToSend(loadSavedSignature(storage), me.signature) : null;
+    if (saved) conn.send({ t: 'signature', signature: saved.signature, swatch: saved.swatch });
     // And the character picked earlier on this phone.
     const { look } = this.services.settings;
     if (me && wantsOtherLook(me, look)) conn.send({ t: 'name', name: me.name, look });

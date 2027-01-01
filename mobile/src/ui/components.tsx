@@ -343,7 +343,14 @@ export function DialogView({ dialog, onOk, onCancel }: { dialog: Dialog; onOk():
           <T variant="heading" accessibilityRole="header">
             {dialog.title}
           </T>
-          <T>{dialog.text}</T>
+          {dialog.swatch ? (
+            <View style={styles.dialogSwatch}>
+              <View style={[styles.swatch, { backgroundColor: dialog.swatch }]} testID="dialog-swatch" />
+              <T style={styles.fill}>{dialog.text}</T>
+            </View>
+          ) : (
+            <T>{dialog.text}</T>
+          )}
           <View style={styles.row}>
             <Button label={dialog.cancelLabel} onPress={onCancel} testID="dialog-cancel" style={styles.fill} />
             <Button label={dialog.okLabel} variant="primary" onPress={onOk} testID="dialog-ok" style={styles.fill} />
@@ -379,6 +386,8 @@ const buttonStyle = StyleSheet.create({
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   row: { flexDirection: 'row', gap: 10 },
+  dialogSwatch: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  swatch: { width: 50, height: 50, borderRadius: 11, borderWidth: 1, borderColor: 'rgba(255, 255, 255, 0.18)' },
   page: { flex: 1, backgroundColor: color.bg },
   header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 8, minHeight: TARGET + 16, width: '100%', maxWidth: PAGE_MAX_W, alignSelf: 'center' },
   content: { flexGrow: 1, paddingHorizontal: 16, width: '100%', maxWidth: PAGE_MAX_W, alignSelf: 'center' },
