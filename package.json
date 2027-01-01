@@ -20,6 +20,7 @@
     "build:server": "esbuild server/index.ts --bundle --platform=node --format=esm --target=node20 --packages=external --outfile=dist/server/index.mjs",
     "start": "node dist/server/index.mjs",
     "lan": "npm run build && node dist/server/index.mjs --https",
+    "signin:test-server": "tsx server/test/signInServer.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -33,6 +34,7 @@
     "@fontsource-variable/inter": "^5.3.2",
     "@fontsource-variable/inter-tight": "^5.3.1",
     "@mediapipe/tasks-vision": "1.4.0",
+    "pg": "8.23.1",
     "qrcode-generator": "2.0.4",
     "selfsigned": "5.5.0",
     "ws": "8.23.3"
@@ -40,6 +42,7 @@
   "devDependencies": {
     "@playwright/test": "1.63.0",
     "@types/node": "^22.10.0",
+    "@types/pg": "8.23.1",
     "@types/ws": "8.18.2",
     "@vitejs/plugin-basic-ssl": "2.3.0",
     "esbuild": "0.28.2",
