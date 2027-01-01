@@ -25,9 +25,19 @@ import {
   qualityBars,
   weaponCaption,
   weaponTitle,
+  hintText,
+  whoLabel,
 } from './hudFormat';
 
 describe('hudFormat', () => {
+  it('the button that corrects a name, and the hints', () => {
+    expect(whoLabel({ kind: 'not', name: 'Anna' })).toBe('NOT ANNA');
+    expect(whoLabel({ kind: 'who', name: 'Anna' })).toBe('WHO?');
+    expect(whoLabel({ kind: 'who', name: null })).toBe('WHO?');
+    expect(hintText('looks_different')).toBe('Looks different from the scan. Tap WHO?');
+    expect(hintText('nobody_found')).toBe('Step closer or find more light');
+  });
+
   it('formats the match clock rounding seconds up', () => {
     expect(formatClock(300_000)).toBe('5:00');
     expect(formatClock(59_001)).toBe('1:00');

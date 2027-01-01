@@ -772,6 +772,8 @@ export interface LocalSettings {
   motionRefused: boolean;
   /** The lobby character the player picked (ADR-0056), null = the one the server gives. */
   look: number | null;
+  /** Report for testers during a match: why people in view have a name or none (recognitionReport.ts). */
+  testerReport: boolean;
 }
 
 export type Route =

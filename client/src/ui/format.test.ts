@@ -170,7 +170,7 @@ describe('lobby rules', () => {
     const sig = new Array<number>(56).fill(0);
     expect(unscannedWarning([player('a', { signature: sig }), player('b', { signature: sig }), player('c', { signature: sig })])).toBeNull();
     expect(unscannedWarning([player('a'), player('b', { signature: sig }), player('c')])).toMatch(/^2 of 3 players/);
-    expect(unscannedWarning([player('a'), player('b')], 'public')).toContain('guess and ask');
+    expect(unscannedWarning([player('a'), player('b')], 'public')).toContain('tap WHO?');
   });
 
   it('outfit scans matter from 2 players on', () => {

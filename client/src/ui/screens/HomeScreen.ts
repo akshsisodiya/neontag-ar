@@ -11,6 +11,7 @@ import { routeForPhase } from '../routing';
 import { connectionChip, type ShellContext } from '../shell';
 import { openIosInstallSheet } from '../installSheet';
 import { MOTION_WHY, askMotion, willAskMotion } from '../motionConsent';
+import { setTesterReport, shareTesterReport } from '../testerReport';
 import { button, iconButton, openSheet, openSheetCount, segmented, setButtonLabel, toggleRow, type SheetHandle } from '../widgets';
 
 /** A create/join that could not be sent for this long (no connection) is abandoned with an error toast. */
@@ -310,7 +311,7 @@ export function createHomeScreen(ctx: ShellContext): Screen {
           step('Dress apart.', 'Wear clearly different coloured tops, then tap Scan my outfit in the lobby so the game can recognise you.'),
           step('Hunt.', 'When the match starts, point your phone at other players: their name and health float above their heads.'),
           step('Fire.', 'Put the crosshair on a player and tap FIRE. Headshots hit hardest; the scope helps at long range.'),
-          step('Say who it is.', 'In a public place names appear only for players the game is sure about. A ring instead of the cross means: no name, shots do not count. If it asks “Anna?”, tap FIRE for yes or ✕ for no.'),
+          step('Say who it is.', 'Names appear by clothes. “Anna?” is a guess, and you can hit it. No name? Aim at the person and tap WHO? beside the crosshair. Wrong name? Tap NOT.'),
           step('Play safe.', 'Pick an open space, keep an eye on your surroundings and never run while looking at the screen.'),
         ),
       );
@@ -420,6 +421,19 @@ export function createHomeScreen(ctx: ShellContext): Screen {
             model.set(v);
           },
         });
+        const share = button('Share the report', { icon: 'share', testid: 'settings-report-share', onClick: () => void shareTesterReport(ctx) });
+        share.hidden = !s.testerReport;
+        const report = toggleRow({
+          label: 'Report for testers',
+          icon: 'info',
+          hint: 'Shows in a match why a person has a name or none. Numbers of the last 5 minutes, no pictures, no names. Only you can share it',
+          checked: s.testerReport,
+          testid: 'settings-report',
+          onChange: (on) => {
+            setTesterReport(ctx, on);
+            share.hidden = !on;
+          },
+        });
         sheet = openSheet({
           title: 'Settings',
           testid: 'settings-sheet',
@@ -430,6 +444,7 @@ export function createHomeScreen(ctx: ShellContext): Screen {
             toggleRow({ label: 'Left-handed controls', icon: 'hand', hint: 'Fire button on the left', checked: s.leftHanded, testid: 'settings-lefthanded', onChange: (on) => ctx.saveSettings({ leftHanded: on }) }).el,
             toggleRow({ label: 'Show pose skeletons', icon: 'skeleton', hint: 'Debug view of what the AI sees', checked: s.showSkeleton, testid: 'settings-skeleton', onChange: (on) => ctx.saveSettings({ showSkeleton: on }) }).el,
             h('div', { class: 'ui-sheet__group' }, model.el, h('p', { class: 'ui-note', text: 'Lite runs smoothly on most phones. Full spots people further away and in odd poses, but needs a recent phone. The model downloads once (5–9 MB).' })),
+            h('div', { class: 'ui-sheet__group' }, report.el, share),
           ],
         });
       }

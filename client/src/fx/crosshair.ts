@@ -42,6 +42,7 @@ export class CrosshairRenderer {
   private captionName: string | null = null;
   private captionAlive = true;
   private captionProtected = false;
+  private captionSure = true;
   private captionGen = -1;
   private readonly entries: Record<CrosshairState, ColorEntry>;
   private readonly warn: ColorEntry;
@@ -256,12 +257,14 @@ export class CrosshairRenderer {
     const name = label ? label.name : null;
     const alive = label ? label.alive : true;
     const prot = label ? label.protected : false;
+    const sure = label?.sure !== false;
     if (
       this.captionGen !== this.text.generation ||
       this.captionState !== state ||
       this.captionName !== name ||
       this.captionAlive !== alive ||
-      this.captionProtected !== prot
+      this.captionProtected !== prot ||
+      this.captionSure !== sure
     ) {
       const text = crosshairCaption(state, label);
       this.captionStyle.fill = state === 'enemy' ? TEXT_2 : CROSSHAIR_COLORS[state];
@@ -270,6 +273,7 @@ export class CrosshairRenderer {
       this.captionName = name;
       this.captionAlive = alive;
       this.captionProtected = prot;
+      this.captionSure = sure;
       this.captionGen = this.text.generation;
     }
     const sp = this.caption;

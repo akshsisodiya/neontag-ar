@@ -487,11 +487,17 @@ class CalibrateController {
     const res = this.result;
     if (!res || this.disposed) return;
     this.ctx.sfx.play('ui_tap');
-    saveSignature(res); // Local copy (survives reloads; re-uploaded when joining another room).
+    // Local copy: survives reloads, and is sent when joining another room or when the connection is back (main.ts).
+    const kept = saveSignature(res);
     if (this.ctx.store.room) {
       const sent = this.ctx.conn.send({ t: 'signature', signature: res.signature, swatch: res.swatch });
+      if (!sent && !kept) {
+        this.ctx.toast('Not connected. Tap Save again once reconnected.', 'error');
+        return;
+      }
       if (!sent) {
-        this.ctx.toast('Not connected: the scan is saved on this phone. Tap Save again once reconnected.', 'error');
+        this.ctx.toast('Outfit saved. It is sent when the connection is back.');
+        this.exit();
         return;
       }
     }

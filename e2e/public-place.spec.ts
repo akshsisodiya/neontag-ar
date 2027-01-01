@@ -78,7 +78,7 @@ test('public place: FIRE names nobody, WHO? names Bob, then shots hit; movement 
     for (const p of [h, g]) {
       await expect(p.getByTestId('lobby-settings-summary')).toContainText('Public place');
       await p.getByTestId('lobby-settings-edit').click();
-      await expect(p.getByTestId('lobby-place-note')).toContainText('Shots at anybody else do not count');
+      await expect(p.getByTestId('lobby-place-note')).toContainText('tap WHO?');
       await closeSheet(p);
       await expect(p.getByTestId('lobby-motion')).toBeVisible();
     }

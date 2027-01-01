@@ -423,9 +423,9 @@
 === camera, detector, page
 0 camera.start("environment")
 0 pipeline.start()
-373 menu.open(["resume","sound","haptics","lefthand","skeleton","end","leave"])
-373 menu.open(["resume","sound","haptics","lefthand","skeleton","end","leave"])
-373 menu.open(["resume","sound","haptics","lefthand","skeleton","end","leave"])
+373 menu.open(["resume","sound","haptics","lefthand","skeleton","report","end","leave"])
+373 menu.open(["resume","sound","haptics","lefthand","skeleton","report","end","leave"])
+373 menu.open(["resume","sound","haptics","lefthand","skeleton","report","end","leave"])
 379 confirm.ask("Leave the match?")
 380 navigate({"name":"home"})
 385 pipeline.stop()

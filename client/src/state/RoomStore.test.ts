@@ -605,7 +605,7 @@ describe('local settings', () => {
 
   it('round-trips through storage', () => {
     const s = new MemoryStorage();
-    const settings = { ...DEFAULT_LOCAL_SETTINGS, name: 'Ana', model: 'full' as const, leftHanded: true };
+    const settings = { ...DEFAULT_LOCAL_SETTINGS, name: 'Ana', model: 'full' as const, leftHanded: true, testerReport: true };
     storeSettings(settings, s);
     expect(s.getItem(SETTINGS_STORAGE_KEY)).not.toBeNull();
     expect(loadSettings(s)).toEqual(settings);

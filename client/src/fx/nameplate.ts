@@ -1,7 +1,7 @@
 // Floating nameplates over people's heads (Graphite, #57): a small dark translucent panel with a hairline border,
 // the name in Inter Tight, a white health bar (+ damage ghost, segment ticks), a thin teal shield bar and a 1 px
 // leader tick down to the head; identity confidence dots, target-lock corner brackets around the body, and ally /
-// dummy / protected / dead / unidentified variants. Bonus rewards (ADR-0034): the shield bar with a shield glyph,
+// dummy / protected / dead / unidentified variants, and a lighter one for a guess ("ANNA?"). Bonus rewards (ADR-0034): the shield bar with a shield glyph,
 // and a sand "NOVA" tag beside the panel.
 
 import type { PanelRect, RenderTarget, TargetLabel } from '../types';
@@ -10,7 +10,7 @@ import { roundRectPath } from './canvas';
 import type { ColorEntry, ColorTable } from './color';
 import { healthColorCss } from './color';
 import { clamp, clamp01, damp, easeOutCubic } from './easing';
-import { ACCENT, ACCENT_TEXT, BAR_TRACK, BAR_TRACK_THIN, DANGER, LEADER, OK, PANEL_BG, PANEL_LINE, TEXT, TEXT_3, UNDERLAY, WARN } from './palette';
+import { ACCENT, ACCENT_TEXT, BAR_TRACK, BAR_TRACK_THIN, DANGER, LEADER, OK, PANEL_BG, PANEL_LINE, TEXT, TEXT_2, TEXT_3, UNDERLAY, WARN } from './palette';
 import { clearOfPanels, confidenceAlpha, confidenceDots, HealthMeter, healthTicks, type ClearPlace, type PlateBox } from './plate';
 import type { TextCache, TextSprite, TextStyle } from './text';
 import { makeStyle } from './text';
@@ -32,6 +32,7 @@ export class PlateState {
   // Cached text sprites (refreshed when text / scale bucket / cache generation change).
   nameSprite: TextSprite | null = null;
   rawName = '';
+  nameSure = true;
   nameFill = '';
   statusSprite: TextSprite | null = null;
   statusSecs = -2;
@@ -58,6 +59,10 @@ const DEAD_GREY = TEXT_3;
 const UNKNOWN_GREY = TEXT_3;
 /** Dark fill under the ticks / inside glyphs (the panel colour, opaque enough to cut the bar). */
 const CUT = 'rgba(12,14,16,0.85)';
+/** A name that is a guess: see-through, with a dashed border. */
+const GUESS_ALPHA = 0.78;
+const GUESS_DASH: number[] = [3, 3];
+const NO_DASH: number[] = [];
 
 /** Quantises plate scale so text sprites are only re-rasterised on meaningful size changes. */
 function scaleBucket(s: number): number {
@@ -182,7 +187,7 @@ export class NameplateRenderer {
   draw(ctx: CanvasRenderingContext2D, st: PlateState, target: RenderTarget, now: number): void {
     const label = target.label;
     const s = plateScale(target.body.scale);
-    const alpha = clamp01(target.alpha) * (label ? confidenceAlpha(label.confidence) : 0.85);
+    const alpha = clamp01(target.alpha) * (!label ? 0.85 : label.sure === false ? GUESS_ALPHA : confidenceAlpha(label.confidence));
     if (alpha <= 0.01) return;
     const m = metrics(s, this.m);
     const cx = st.box.cx;
@@ -222,9 +227,12 @@ export class NameplateRenderer {
     roundRectPath(ctx, left, top, w, h, m.radius);
     ctx.fillStyle = PANEL_BG;
     ctx.fill();
-    ctx.strokeStyle = ally && !dead ? this.ok.rgba(0.45) : PANEL_LINE;
+    const guess = label.sure === false;
+    ctx.strokeStyle = ally && !dead ? this.ok.rgba(0.45) : guess ? TEXT_3 : PANEL_LINE;
     ctx.lineWidth = 1;
+    if (guess) ctx.setLineDash(GUESS_DASH);
     ctx.stroke();
+    if (guess) ctx.setLineDash(NO_DASH);
 
     // Name row: [chip] NAME .......... [shield glyph] [confidence dots]
     const innerL = left + m.padX;
@@ -235,7 +243,7 @@ export class NameplateRenderer {
     const name = st.nameSprite;
     if (name) ctx.drawImage(name.canvas, innerL + chip + 5 * s - 2, rowCy - name.h / 2, name.w, name.h);
     let right = innerR;
-    if (label.relation !== 'dummy' && !dead) {
+    if (label.relation !== 'dummy' && !dead && !guess) {
       right = this.drawConfidence(ctx, right, rowCy, s, label.confidence);
     }
     if (!dead && label.shield) this.drawShieldGlyph(ctx, right - 6 * s, rowCy, s);
@@ -322,7 +330,7 @@ export class NameplateRenderer {
   /** Width of the name row (chip + name + right cluster). */
   private rowWidth(st: PlateState, label: TargetLabel, s: number): number {
     const nameW = st.nameSprite ? st.nameSprite.w - 4 : label.name.length * 8 * s;
-    const dots = label.relation === 'dummy' || !label.alive ? 0 : 14 * s;
+    const dots = label.relation === 'dummy' || !label.alive || label.sure === false ? 0 : 14 * s;
     const shield = label.alive && label.shield ? 12 * s : 0;
     const status = !label.alive && st.statusSprite ? st.statusSprite.w - 4 : 0;
     return Math.max(6 * s + 5 * s + nameW + (dots || shield ? 8 * s : 0) + dots + shield, status);
@@ -331,18 +339,20 @@ export class NameplateRenderer {
   private refreshSprites(st: PlateState, label: TargetLabel, s: number): void {
     const bucket = scaleBucket(s);
     const dead = !label.alive;
-    const fill = dead ? DEAD_GREY : TEXT;
+    const sure = label.sure !== false;
+    const fill = dead ? DEAD_GREY : sure ? TEXT : TEXT_2;
     const gen = this.text.generation;
     // Compare raw inputs first so steady frames build no strings at all.
     const stale = st.textGen !== gen || st.spriteScale !== bucket;
-    if (stale || st.rawName !== label.name || st.nameFill !== fill) {
-      const nameText = label.name.toUpperCase();
+    if (stale || st.rawName !== label.name || st.nameSure !== sure || st.nameFill !== fill) {
+      const nameText = sure ? label.name.toUpperCase() : `${label.name.toUpperCase()}?`;
       const style = this.nameStyle;
       style.size = Math.max(10, 12 * bucket);
       style.letterSpacing = style.size * 0.1;
       style.fill = fill;
       st.nameSprite = this.text.get(`n|${nameText}|${fill}|${bucket}`, nameText, style);
       st.rawName = label.name;
+      st.nameSure = sure;
       st.nameFill = fill;
     }
     if (dead) {

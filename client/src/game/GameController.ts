@@ -12,6 +12,7 @@ import { FxEngine } from '../fx/FxEngine';
 import { browserCanvas, gfx } from '../fx/gfxFiles';
 import { fontsReady } from '../ui/fonts';
 import { askMotion, motionRefused, willAskMotion } from '../ui/motionConsent';
+import { askPhoneModel, setTesterReport, shareTesterReport, testerReport } from '../ui/testerReport';
 import type { AppContext, CameraErrorCode, VisionInitResult, VisionPipelineApi } from '../types';
 import { FULL_FRAME } from '../types';
 import { Disposer, h } from './dom';
@@ -20,6 +21,7 @@ import { cameraHelp, detectPlatform } from './hudFormat';
 import { MatchEngine, type MatchDebugState, type PlayMode } from './MatchEngine';
 import { ConfirmDialog, ErrorOverlay, LoadingOverlay, MenuSheet, type MenuItem } from './overlays';
 import type { PracticeBonusOptions } from './PracticeAuthority';
+import { REPORT_EVERY_MS } from './recognitionReport';
 
 /** Debug / test snapshot exposed as `window.__neontag.debug()` while the game screen is mounted (SPEC §3). */
 export interface GameDebugState extends MatchDebugState {
@@ -106,6 +108,7 @@ export class GameController {
   private visionStage = 'Loading AI';
   private visionFraction: number | null = null;
   private cameraCheckAt = 0;
+  private reportAt = 0;
   private appliedTransform = '';
   /** Taps that may still ask for motion access again (public place). */
   private motionTapsLeft = MOTION_TAP_TRIES;
@@ -161,7 +164,9 @@ export class GameController {
       exit: () => this.exitPractice(),
       motion: () => this.engine.motionTapped(),
       recenter: () => this.engine.recenter(),
-      dismiss: () => this.engine.pressWho(),
+      who: () => this.engine.pressWho(),
+      pickWho: (playerId) => this.engine.pickWho(playerId),
+      missed: () => testerReport.missed(),
       panels: (rects) => this.fx.setPanels(rects),
     });
     this.engine = this.createEngine();
@@ -194,6 +199,7 @@ export class GameController {
     this.bindInput();
     this.engine.start();
     if (this.mode === 'online') this.bindMotionTap();
+    if (ctx.settings.testerReport) askPhoneModel();
     this.installDebug();
 
     this.d.on(document, 'visibilitychange', () => {
@@ -546,7 +552,7 @@ export class GameController {
     );
   }
 
-  /** Desktop shortcuts: Space/Enter fire, R reload, Q switch, E/Z scope, X "not Anna", Esc menu. */
+  /** Desktop shortcuts: Space/Enter fire, R reload, Q switch, E/Z scope, X WHO? / "not Anna", Esc menu. */
   private onKey(e: KeyboardEvent, down: boolean): void {
     const t = e.target as HTMLElement | null;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
@@ -645,6 +651,20 @@ export class GameController {
         },
       },
     ];
+    if (this.mode === 'online') {
+      items.push({
+        id: 'report',
+        label: 'Report for testers',
+        toggle: ctx.settings.testerReport,
+        onSelect: () => {
+          setTesterReport(ctx, !ctx.settings.testerReport);
+          if (ctx.settings.testerReport) this.updateReport();
+          else this.hud.setReport(null);
+          reopen();
+        },
+      });
+      if (ctx.settings.testerReport) items.push({ id: 'report-share', label: 'Share the report', onSelect: () => void shareTesterReport(ctx) });
+    }
     if (this.mode === 'practice') {
       if (this.engine.canRecenter) {
         items.push({
@@ -738,6 +758,20 @@ export class GameController {
       void this.startCamera();
     }
     this.engine.frame(now);
+    if (now >= this.reportAt && this.mode === 'online' && this.ctx.settings.testerReport) {
+      this.reportAt = now + REPORT_EVERY_MS;
+      this.updateReport();
+    }
+  }
+
+  /** Report for testers (Settings): looks at the people in view twice a second. */
+  private updateReport(): void {
+    const phase = this.ctx.store.room?.phase;
+    if (this.pipelineRunning && (phase === 'countdown' || phase === 'playing')) {
+      const stats = this.pipeline?.stats;
+      testerReport.add({ people: this.engine.peopleInView(), fps: stats?.fps, inferenceMs: stats?.inferenceMs });
+    }
+    this.hud.setReport(testerReport.lines());
   }
 
   // =========================================================================================================

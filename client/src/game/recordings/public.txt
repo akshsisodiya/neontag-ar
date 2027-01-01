@@ -3869,7 +3869,7 @@
 === camera, detector, page
 0 camera.start("environment")
 0 pipeline.start()
-2847 menu.open(["resume","sound","haptics","lefthand","skeleton","end","leave"])
+2847 menu.open(["resume","sound","haptics","lefthand","skeleton","report","end","leave"])
 2855 pipeline.stop()
 2886 camera.start("environment")
 2887 pipeline.start()

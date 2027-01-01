@@ -150,7 +150,7 @@ export async function joinRoom(p: Player, name: string, code: string): Promise<v
 /** Host, in the lobby: where the match is played (ADR-0044). 'private' = names by outfit colour alone, without a confirmation. */
 export async function setPlace(host: Page, place: 'public' | 'private'): Promise<void> {
   await host.getByTestId('lobby-settings-edit').click();
-  const option = host.getByTestId('lobby-setting-place').getByRole('radio', { name: place === 'private' ? 'Only players here' : 'Public place' });
+  const option = host.getByTestId('lobby-setting-place').getByRole('radio', { name: place === 'private' ? 'Normal' : 'Public place' });
   await option.click();
   await expect(option).toHaveAttribute('aria-checked', 'true');
   await closeSheet(host);

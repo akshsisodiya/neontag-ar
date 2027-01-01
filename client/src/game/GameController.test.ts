@@ -273,7 +273,7 @@ function setup(mode: 'online' | 'practice', room: RoomSnapshot | null = null) {
     onError: () => () => undefined,
   };
   const orientation = { blocked: false, cbs: new Set<(b: boolean) => void>() };
-  const settings = { name: 'Me', model: 'lite', muted: false, haptics: true, showSkeleton: false, leftHanded: false, motionRefused: false };
+  const settings = { name: 'Me', model: 'lite', muted: false, haptics: true, showSkeleton: false, leftHanded: false, motionRefused: false, testerReport: false };
   const ctx = {
     conn,
     store,

@@ -1086,6 +1086,19 @@ button.lob-btn:active:not(:disabled) {
   margin-top: 16px;
 }
 
+/* "Still wearing this?" */
+.lob-oldscan {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.lob-oldscan__colour {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+}
+
 /* Settings */
 .lob-sheet--settings .ui-sheet__panel {
   max-width: 1000px;

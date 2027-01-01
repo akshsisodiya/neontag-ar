@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS } from '../../../../shared/constants';
 import type { PlayerState, RoomSnapshot } from '../../../../shared/protocol';
 import { placeLabel } from '../format';
-import { describePlayer, mainButton, motionButton, playerFacts, readyLine, scanButton, scanLine, settingsFacts, settingsLine, stagePlayers } from './lobbyView';
+import { describePlayer, mainButton, motionButton, oldScanQuestion, playerFacts, readyLine, scanButton, scanLine, settingsFacts, settingsLine, stagePlayers } from './lobbyView';
 
 const player = (id: string, over: Partial<PlayerState> = {}): PlayerState => ({
   id, name: id, color: '#00E5FF', team: null, connected: true, ready: false, health: 100, alive: true, respawnAt: null, protectedUntil: null, kills: 0, deaths: 0, shots: 0, hits: 0,
@@ -60,6 +60,7 @@ it('counts and lines', () => {
   expect(settingsFacts(DEFAULT_SETTINGS).map((f) => f.label)).toEqual(['Match length', 'Mode', 'Place', 'Kill limit', 'Health', 'Respawn', 'Bonus targets']);
   expect(scanButton(true, false).label).toBe('Rescan outfit');
   expect(scanButton(false, true)).toEqual({ label: 'Scan outfit', sub: 'Not scanned' });
+  expect(scanButton(false, true, true)).toEqual({ label: 'Outfit scan', sub: 'Old scan' });
   expect(motionButton('refused', false)).toEqual({ label: 'Motion off', sub: 'Confirmed by tap' });
 });
 
@@ -67,4 +68,14 @@ it('the sheet of a player explains every word of the label', () => {
   const r = room([player('A'), player('B', { signature: null, connected: false, motion: 'none', protocol: 1 })], PUBLIC);
   expect(playerFacts(stagePlayers(r, 'A')[1]).map((f) => f.title)).toEqual(['Offline.', 'Scan needed.', 'Confirm by tap.', 'Update app.']);
   expect(playerFacts(stagePlayers(r, 'A')[0]).map((f) => f.title)).toEqual(['All set.']);
+});
+
+it('an old scan: how old it is, in words', () => {
+  const now = 1_800_000_000_000;
+  const hour = 3_600_000;
+  expect(oldScanQuestion(now - 13 * hour, now)).toMatchObject({ title: 'Still wearing this?', text: expect.stringContaining('is 13 hours old.') });
+  expect(oldScanQuestion(now - 72 * hour, now).text).toContain('is 3 days old.');
+  // Not known (saved by an old version), or the clock was changed.
+  expect(oldScanQuestion(0, now).text).toContain('is from an earlier day.');
+  expect(oldScanQuestion(now + hour, now).text).toContain('is from an earlier day.');
 });
