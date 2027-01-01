@@ -450,7 +450,8 @@ backgrounding) — `active` becomes false.
 - `OutfitScan.compare(OutfitView)` = distance in the best of 25 lights, null with fewer than two common areas. `OutfitView.compare` = for two people seen in the same light. `mergeOutfits`, `blendOutfit` (in place).
 - `pictureLight` = `DetectedPose.light`, 0..1: the brightness that a fifth of the picture around the person reaches.
 - **One scale** (`clothes.ts`): two outfits are compared by this description when both have one, else by §5.3. Fit = 7.6 · (0.47 − d) new, 5 · (0.66 − d) old. `toOldScale` turns a new distance into the old one with the same fit, so all limits
-  in §5.4 and §5.5 and the distances in the report hold for both. The result can be above 1.
+  in §5.4 and §5.5 and the distances in the report hold for both. The result can be above 1. New distances and what they mean: 0.38 look-alike (1 stranger in 10), 0.47 neutral, 0.60 no name, 0.67 a name goes.
+- Known limits: uniforms; very different light (the same person is often beyond 0.60); a scan of other clothes is worse than with §5.3. Numbers: ADR-0061.
 
 ### 5.4 Tracker
 - Match detections to existing tracks greedily by cost = distance between shoulder midpoints divided by
@@ -472,7 +473,7 @@ Given tracks and candidates (= the *other* players in the room, see §7.3). No c
 
 **Private place** (the default, `BestFit.ts`, ADR-0060, `docs/design/recognition.md`): the best fitting person in view gets the name.
 - **Fit** = 5 · (0.66 − d), −6..9, `d` = outfit distance to the scan (or to the outfit seen at a `pick`, whichever is nearer); half of a positive fit for a partial view. With one opponent a person without
-  outfit, or an opponent without scan, fits −0.9. Nobody below −1 (d 0.86) gets a name. +1.5 for a track that begins within 1.5 body widths (size ratio ≤ 1.7) of where the name was lost ≤ 2.5 s ago.
+  outfit, or an opponent without scan, fits −0.9. Nobody below −1 (d 0.86; 0.60 between two newer descriptions, §5.3.1) gets a name. +1.5 for a track that begins within 1.5 body widths (size ratio ≤ 1.7) of where the name was lost ≤ 2.5 s ago.
 - **Assign**: all pairs, best first. A named person leads by 0.5 when their outfit was compared. Two pictures in a row give or move a name, one where it was lost. Undetected people keep a name but get none; a track
   born after the holder was last seen, where the holder was, takes over. Second poses on a named person get none (`same_place`), unless both full views differ by more than 0.5: two players in line.
 - **Candidates**: `ally` (teams) needs a fit of 0.8 (or the place where the name was lost), because shots at a teammate do not count. An enemy is not named on a person whom a free teammate fits better by 0.5 (and at least −1): no name, WHO?. `away` (no connection) comes after everybody else for new names and does not count for "one opponent";

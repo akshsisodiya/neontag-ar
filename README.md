@@ -175,13 +175,15 @@ The camera sees *people*, not *players*: the game has to decide which detected p
   alone. Two players can play without a scan, but then anybody in the picture can get the opponent's name.
   A scan counts for 12 hours; then the lobby asks "Still wearing this?".
   Look at a player's shirt once; the name then stays on them when you aim at the face.
-- **Scan** in the lobby opens the selfie camera (or the back camera, so a friend can scan you). Stand back until your whole upper body and hips are in view and
-  hold still for about two seconds. The game samples colours on your shirt and trousers into a colour
-  histogram (12 hues × 2 saturation levels + 4 grey levels, per region), averages 12 good frames and uploads
-  this **signature** to the room. The swatch next to your name shows the colour it saw.
-- During the match every phone computes the same histogram for each person it sees, compares it with the
-  signatures of the other players (Hellinger distance, shirt 65 % / trousers 35 %). Every player's name goes to the
-  person who fits best. **"Anna?"** with a question mark is a guess: you can hit that person all the same.
+- **Scan** in the lobby opens the selfie camera (or the back camera, so a friend can scan you). Lean the phone somewhere 2 to 3 m away, so that
+  you are in view down to the knees, and turn around once: **front, side, back, other side**. Large words say what to do, and a sound tells you
+  when to turn again. In a hurry? **Finish now** works after the front, but four sides are better.
+- The lobby shows the colours of your scan and how old it is. If two players **look alike**, it says so: put on a jacket **and scan again**.
+  "Scan again" means that the scan was made with an older version. It still works, but a new one is better.
+- The game keeps up to three colours for each of six parts of your clothes (chest, belly, waist, arms, thighs, shins) as numbers, no picture, and
+  gives them to the phones in the room. During the match every phone reads the same from each person it sees and compares. So it also knows
+  clothes with several colours, open jackets and people from behind. Every player's name goes to the person who fits best.
+  Players with older versions are recognised by two colour histograms, as before. **"Anna?"** with a question mark is a guess: you can hit that person all the same.
 - **No name?** Aim at the person and tap **WHO?** beside the crosshair. **Wrong name?** Tap **NOT ANNA**. With several opponents you choose
   from a list. The name then stays on that person until they are out of the picture, and the phone knows their clothes better for the rest of the match.
 - A stranger can get a player's name, mostly while that player is out of the picture. Tap **NOT**: that person does not get it again while they stay in the picture.
@@ -214,8 +216,8 @@ Please report, with the phone model and how many people were in view:
 - Wear clearly **different coloured tops** (red, blue, green, yellow, black, white...). Two dark-blue
   hoodies cannot be told apart.
 - Scan in the **same light** you will play in; good, even light works best. Avoid strong coloured light.
-- Bags, jackets or scarves that cover the top change the signature: rescan after changing clothes.
-- Limits: identification is by colour only (no faces). Very similar outfits, very dark scenes and people far
+- Bags, jackets or scarves that cover the top change what the game sees: scan again after changing clothes. With a scan of other clothes the game looks for the wrong person.
+- Limits: identification is by colour only (no faces). Uniforms and very similar outfits, light that is very different from the scan, very dark scenes and people far
   away (use the scope) reduce accuracy. Bystanders can be mistaken for a player whose outfit looks similar.
 
 ## Development

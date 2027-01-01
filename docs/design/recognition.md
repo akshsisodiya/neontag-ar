@@ -1,6 +1,8 @@
 # Finding and naming players reliably (issue #110)
 
-Status: **proposal, 2027-01-01, checked and corrected by a second run the same day** (see "Second check"). **Step 1 is built** (2027-01-01, ADR-0060, without the waiting shots of 1c; it has not been on a phone). Step 2 is not built. Of step 3, the description and everything under the screens of 3a, 3b and 3c are built (ADR-0061).
+Status: **proposal, 2027-01-01, checked and corrected by a second run the same day** (see "Second check"). **Step 1 is built** (2027-01-01, ADR-0060, without the waiting shots of 1c; it has not been on a phone). Step 2 is not built. Of step 3, 3a to 3c are built (ADR-0061): description, guided scan, look-alike note; 3d and 3e are not.
+With the committed code the pictures give what the table in 3a says (87, 87, 83, 47 and 91 %), and the simulated owner's case is named 69 / 47 % of the time in good / bad light, 57 / 39 % with crowd rates (prototype: 68 / 47 and 55 / 39 %). Four players: 64 / 34 %, where the
+prototype had 67 / 38 %: it moved a lost person along with the turn of the phone, which was not built. So for four players the sentence "worked equally well" under "Files and contracts" is not true. Two players alone in bad light are named less often than after step 1 (59 instead of 63 %).
 The built rules give what the prototype gave: numbers in ADR-0060. Different from the text below: a name goes at a fit of -1.5, not -2, which these outfit distances never reach. The margin of 2 for 60 s is gone: it left a player who came back without a name for a minute.
 Teammates need a fit of .8. Players without a connection come last.
 

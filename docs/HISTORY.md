@@ -13,7 +13,11 @@ to ADRs / designs for details.
 - Why: clothes with several colours and open jackets were mixed up. Two histograms call a blue and a red jacket over white shirts almost the same, and a jacket from behind something else.
 - New description of 72 bytes (`outfit.ts`, C++ twin), sent beside the old numbers as an optional field; old and new apps, servers and saved scans work in every mix (tests with the real engine and the real server). ADR-0061.
 - For the screens, not used yet: `ScanGuide` (four sides, what is wrong with the picture), `LookAlikeFinder`, `wantsBetterScan`.
-- Measured on real photos with this code: 84 % of people seen from behind fit their own front scan better than five others. Times: ADR-0061.
+- Measured with this code on real photos: from behind 87 % (before 63 %) of people fit their own front scan better than five strangers, multicolour clothes 87 % (62 %), open jackets 83 % (52 %). The same as the prototype.
+- Match simulation with this code: with four strangers the opponent is named 69 / 47 % of the time in view in good / bad light (step 1: 62 / 37 %), and a stranger has the name 26 / 29 % of the match (39 / 49 %). Four players 64 / 34 % (58 / 32 %).
+- Found on the way, not changed: two players alone in very different light are named less often (59 instead of 63 %), because the limit for a name is stricter in effect; and the prototype was better with four players because it moved a lost person along
+  with the turn of the phone, which step 1 never did. Both with numbers in ADR-0061, "Open".
+- Times: ADR-0061.
 - Not done: Swift, Kotlin and Gradle were not compiled, nothing was on a phone, E2E was not run.
 
 ## 2027-01-01 (#110: every player in view gets a name)

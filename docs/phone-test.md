@@ -20,7 +20,10 @@ its system version. No photos of people. Do not go on after a **STOP** point tha
 1. One phone makes a room, the other joins with the code. Leave *Place* on *Normal*. **STOP if you cannot join.**
    The lobby opens with its picture, not as names on an empty screen. When the second player joins, name and scan mark arrive together with the figure. Both players stand on the arena as characters: grey before the outfit scan, in the colour of the top after it, thumbs up when ready.
    Scan the QR code with the other phone's camera once. Tap your own character and choose another one: the other phone shows it too.
-2. Both scan their outfit in the lobby, in the clothes and the light of today. Start.
+2. Both scan their outfit in the lobby, in the clothes and the light of today. Lean the phone somewhere 2 to 3 metres away, so that you are in view down to the knees, and turn around once: front, side, back, other side.
+   Can you read the large words from there? Do you hear a sound after each side? Does every side pass within a few seconds? Write down a side that hangs. Are the colours of top and trousers right?
+   Once, tap **Finish now** after the front: the scan can be saved too. Once, let the other person hold the phone and scan you with the back camera.
+   The lobby shows the colours and the age of the scan. If you two wear nearly the same, it says that you look alike. Scan all four sides again, then start.
 3. Aim at the other person from about 3 metres. The name comes within a second, without a question. **Press FIRE at once: the first press must count.** A name with a question mark ("Anna?") can be hit too.
 4. Tap **NOT** beside the crosshair: the name goes. Tap **WHO?**: it comes back.
    The name and its health bar are next to the head, not behind the clock.
@@ -35,7 +38,7 @@ its system version. No photos of people. Do not go on after a **STOP** point tha
 
 ## 3. Are players recognised? (15 minutes, issue [#110](https://github.com/akshsisodiya/neontag-ar/issues/110))
 This match replaces our guesses, so it matters most. Two players with phones, and **three or four people who do not play** and walk around in the picture. Ask them first.
-1. On both phones: *Settings → Advanced → Report for testers* on (it is also in the menu of a match). Both players scan their outfit now.
+1. On both phones: *Settings → Advanced → Report for testers* on (it is also in the menu of a match). Both players scan their outfit now, **all four sides**. Good to wear: a shirt with several colours, or an open jacket.
 2. Make a room with *Place* on *Normal*. Play 5 minutes **indoors**. Small text in the picture says for each person why there is a name or none.
 3. Stand and walk at 2, 4, 6 and 8 metres from each other. Turn your back for a while. Let the others walk between you.
 4. **Tap MISSED each time the other player is in front of you and has no name.** Also when nothing is drawn on them at all.
@@ -44,9 +47,10 @@ This match replaces our guesses, so it matters most. Two players with phones, an
    when the app closes. It has numbers, the phone model and the app version. No pictures and no names. An iPhone writes its model as Apple counts it: `iPhone14,5` is the iPhone 13.
 7. The same again **outdoors**, and once in the evening or in weak light.
 8. Once more, but one player puts on other clothes after the scan. What happens? Does **WHO?** help?
+9. Two players alone: scan indoors, then play outdoors in the sun, or the other way round. Is the name there? This is where we expect trouble.
 
 Write into #110, for each match: indoors or outdoors, light, how many people, how often MISSED, how often NOT, and add the two reports.
-**Good:** at 2 to 8 metres the name is there within a second, and only a few MISSED. We do not expect it every time yet: in simulated matches the name is there about 60 % of the time with strangers around, and 75 % with two people alone.
+**Good:** at 2 to 8 metres the name is there within a second, and only a few MISSED. We do not expect it every time yet: in simulated matches the name is there about 70 % of the time with strangers around, and 75 % with two people alone; in very different light less, 45 to 60 %.
 
 ## 4. At the end
 - Is the phone hot? How much battery did 15 minutes take?
