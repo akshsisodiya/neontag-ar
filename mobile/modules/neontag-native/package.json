@@ -2,7 +2,7 @@
   "name": "neontag-native",
   "version": "0.0.1",
   "private": true,
-  "description": "Light Ops native code: camera preview, pose detection, motion sensor, vibration, sound, edge gestures and synchronous key-value storage. Not published.",
+  "description": "Light Ops native code: camera preview, pose detection, motion sensor, vibration, sound, edge gestures, sign-in through the browser, secrets and synchronous key-value storage. Not published.",
   "license": "UNLICENSED",
   "author": "Light Ops",
   "homepage": "https://github.com/akshsisodiya/neontag-ar",
@@ -20,7 +20,8 @@
         "NeonTagHaptics": "RCTNeonTagHaptics",
         "NeonTagMotion": "RCTNeonTagMotion",
         "NeonTagSound": "RCTNeonTagSound",
-        "NeonTagEdges": "RCTNeonTagEdges"
+        "NeonTagEdges": "RCTNeonTagEdges",
+        "NeonTagSignIn": "RCTNeonTagSignIn"
       },
       "componentProvider": {
         "NeonTagCameraPreview": "RCTNeonTagCameraPreview"

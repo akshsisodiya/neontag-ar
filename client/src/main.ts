@@ -16,12 +16,16 @@ import { Haptics } from './audio/Haptics';
 import { Sfx } from './audio/Sfx';
 import { gfx } from './fx/gfxFiles';
 import { loadSavedSignature } from './game/signatureStore';
+import { accountRequest } from './net/accountRequest';
 import { Connection, defaultSocketUrl } from './net/Connection';
 import { feedServerClock } from './net/serverClock';
 import { RoomStore } from './state/RoomStore';
 import { defaultRelaunchStorage, defaultSlotLock } from './state/roomSession';
 import { loadSettings, sanitizeSettingsPatch, storeSettings } from './state/settings';
+import { createWebAccount } from './state/webAccount';
 import type { ConnectionApi, LocalSettings, Route, Screen, VisionPipelineApi } from './types';
+import { signInMessage } from './ui/accountText';
+import { checkedResult, takeRoomCode, takeSignInResult } from './ui/accountView';
 import { SERVER_RESTART_TEXT, friendlyError, leftMessage } from './ui/errors';
 import { fontsReady } from './ui/fonts';
 import { InstallManager, iosVersion, isIosDevice } from './ui/install';
@@ -45,7 +49,7 @@ import { closeTopSheet, onSheetsChange, openSheetCount } from './ui/widgets';
 const ASSET_SLOW_RETRY_MS = 90_000;
 
 /** Elements whose taps get the UI click sound + a light haptic (the game screen has its own feedback). */
-const TAP_FEEDBACK_SELECTOR = '.ui-btn, .ui-iconbtn, .ui-seg__opt, .ui-switch__input, .lob button, .lob-heads button';
+const TAP_FEEDBACK_SELECTOR = '.ui-btn, .ui-iconbtn, .ui-rowbtn, .home-account, .acc-provider, .ui-seg__opt, .ui-switch__input, .lob button, .lob-heads button';
 
 function boot(): void {
   const appRoot = document.getElementById('app');
@@ -143,7 +147,7 @@ function boot(): void {
     return p;
   };
 
-  const saveSettings = (patch: Partial<LocalSettings>): void => {
+  const applySettings = (patch: Partial<LocalSettings>): void => {
     const clean = sanitizeSettingsPatch(patch);
     const prevModel = settings.model;
     // Mutated in place: screens hold on to ctx.settings.
@@ -165,12 +169,38 @@ function boot(): void {
     }
   };
 
+  // --- optional sign-in (ADR-0059): a copy of the name and the character; nothing waits for it ----------------------
+  const browserStorage = (kind: 'localStorage' | 'sessionStorage'): Storage | null => {
+    try {
+      return window[kind];
+    } catch {
+      return null;
+    }
+  };
+  const account = createWebAccount({
+    request: accountRequest((url, init) => fetch(url, init)),
+    storage: browserStorage('localStorage'),
+    settings: () => settings,
+    adopt: applySettings,
+  });
+  /** Changes made by the player; what comes from the account goes through applySettings(). */
+  const saveSettings = (patch: Partial<LocalSettings>): void => {
+    const before = { name: settings.name, look: settings.look };
+    applySettings(patch);
+    account.settingsSaved(before, settings);
+  };
+
   // --- deep link ?room=CODE: pre-fill Home's join field --------------------------------------------------------
   const shell: ShellState = { joinCode: '', focusJoin: false };
   if (roomParam !== null) {
     shell.joinCode = normalizeRoomCode(roomParam);
     shell.focusJoin = true;
-    // Consumed: a later reload should not pre-fill an old code again.
+  }
+  // Back from Apple or Google: `?signin=<result>`.
+  const signInResult = takeSignInResult(params);
+  if (signInResult !== null) shell.joinCode ||= takeRoomCode(browserStorage('sessionStorage'));
+  if (roomParam !== null || signInResult !== null) {
+    // Consumed: a later reload should not pre-fill an old code or tell an old result again.
     params.delete('room');
     const qs = params.toString();
     history.replaceState(history.state, '', `${location.pathname}${qs ? `?${qs}` : ''}${location.hash}`);
@@ -223,10 +253,12 @@ function boot(): void {
     settings,
     saveSettings,
     navigate,
-    toast: (message, kind = 'info') => toaster.show(message, kind),
+    toast: (message, kind = 'info', ms) => toaster.show(message, kind, ms),
     install,
     assets,
     shell,
+    account,
+    tabStorage: browserStorage('sessionStorage'),
   };
 
   const screenFor = (route: Route): Screen => {
@@ -319,6 +351,19 @@ function boot(): void {
     toaster.show(friendlyError(code), 'error', code === 'VERSION_MISMATCH' ? 10_000 : undefined);
   });
 
+  // Asked when the game connection opens: the server is awake then.
+  conn.onStatus((status) => {
+    if (status === 'open') void account.store.refresh();
+  });
+  if (signInResult !== null) {
+    const tell = (result: typeof signInResult): void => {
+      const msg = signInMessage(result, account.store.state.account?.provider);
+      if (msg) toaster.show(msg.text, msg.kind);
+    };
+    if (signInResult === 'ok') void account.store.signedIn(null).then((yes) => tell(checkedResult('ok', yes, account.store.state)));
+    else tell(signInResult);
+  }
+
   // Set up with the service worker below (production only).
   let updates: UpdateManager | null = null;
   let updateBanner: ReturnType<typeof createUpdateBanner> | null = null;
@@ -348,6 +393,8 @@ function boot(): void {
       // While the phone slept its clocks may have stopped.
       clockFeed.restart();
       conn.nudge();
+      // An installed iPhone app may come back from Apple without a new page load.
+      if (conn.status === 'open') void account.store.refresh();
       if (assets.snapshot.state === 'error') retryAssets();
       // A home-screen app is mostly resumed, not reloaded: look for a new version now (ADR-0028).
       updates?.check();
@@ -356,7 +403,9 @@ function boot(): void {
   });
   window.addEventListener('pagehide', () => store.stampSession());
   window.addEventListener('pageshow', (ev) => {
-    if (ev.persisted) conn.nudge();
+    if (!ev.persisted) return;
+    conn.nudge();
+    void account.store.refresh();
   });
 
   // --- audio unlock on the first user gesture (iOS) + UI tap feedback --------------------------------------------

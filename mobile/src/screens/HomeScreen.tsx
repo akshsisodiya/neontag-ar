@@ -7,16 +7,22 @@ import { warmLobbyPictures } from '../draw/lobbyPictures';
 import { MAX_NAME_LENGTH, ROOM_CODE_LENGTH, clampName, figureFor, isValidRoomCode, loadSavedSignature } from '../logic';
 import { PRIVACY_URL, SUPPORT_URL } from '../platform/server';
 import { color, font, radius } from '../theme/tokens';
+import { Icon } from '../ui/Icon';
+import { accountEntry } from './AccountSheet';
 import { Button, Card, IconButton, LiveText, Page, T } from '../ui/components';
 import { Fold } from '../ui/Rows';
 
 const WARM_AFTER_MS = 300;
+/** The word is small; its touch box reaches up over the empty space, not into the field. */
+const ACCOUNT_SLOP = { top: 24, bottom: 6, left: 16, right: 10 };
 
 export function HomeScreen() {
   const app = useApp();
   const { width, height } = useWindowDimensions();
   const { store, conn, settings, storage } = app.services;
-  const [name, setName] = useState(settings.name);
+  // Also what the account brings.
+  const { name } = settings;
+  const account = accountEntry(app.accountView);
   const [scan] = useState(() => loadSavedSignature(storage));
 
   // The lobby opens with its picture. Not at once: the first screen comes first.
@@ -49,18 +55,28 @@ export function HomeScreen() {
             {'The world is\nyour arena.'}
           </T>
           {height > 340 ? <T style={styles.tagline}>Point your phone at friends and tag them out. Two to eight players, one room code.</T> : null}
-          <T variant="kicker" style={styles.callsign}>
-            Callsign
-          </T>
+          <View style={styles.callsign}>
+            <T variant="kicker">Callsign</T>
+            {account ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${account.label}. ${account.detail}`}
+                onPress={() => app.openAccount()}
+                hitSlop={ACCOUNT_SLOP}
+                testID="home-account"
+                style={({ pressed }) => [styles.account, pressed && styles.accountPressed]}>
+                <T variant="aside" style={styles.accountText}>
+                  {account.label}
+                </T>
+                <Icon name="forward" size={14} ink={color.text3} />
+              </Pressable>
+            ) : null}
+          </View>
           <View>
             <TextInput
               style={[styles.input, typing && styles.inputFocused]}
               value={name}
-              onChangeText={(raw) => {
-                const v = clampName(raw);
-                setName(v);
-                app.saveName(v);
-              }}
+              onChangeText={(raw) => app.saveName(clampName(raw))}
               onFocus={() => setTyping(true)}
               onBlur={() => setTyping(false)}
               placeholder="Your callsign"
@@ -261,7 +277,11 @@ const styles = StyleSheet.create({
   card: { flex: 1.15, padding: 14, gap: 12 },
   title: { marginTop: 8, fontSize: 26, lineHeight: 30 },
   tagline: { marginTop: 8, maxWidth: 340, fontSize: 12.5, lineHeight: 18, color: '#9ea7ae' },
-  callsign: { marginTop: 14, marginBottom: 8 },
+  callsign: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, height: 14, marginTop: 14, marginBottom: 8 },
+  // On the line of the label, so that nothing moves when it appears.
+  account: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  accountPressed: { opacity: 0.6 },
+  accountText: { fontSize: 12.5, lineHeight: 14, color: color.text2 },
   input: {
     minHeight: 48,
     paddingLeft: 16,

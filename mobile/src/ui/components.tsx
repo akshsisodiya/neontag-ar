@@ -346,7 +346,7 @@ export function DialogView({ dialog, onOk, onCancel }: { dialog: Dialog; onOk():
           <T>{dialog.text}</T>
           <View style={styles.row}>
             <Button label={dialog.cancelLabel} onPress={onCancel} testID="dialog-cancel" style={styles.fill} />
-            <Button label={dialog.okLabel} variant="primary" onPress={onOk} testID="dialog-ok" style={styles.fill} />
+            <Button label={dialog.okLabel} variant={dialog.danger ? 'danger' : 'primary'} onPress={onOk} testID="dialog-ok" style={styles.fill} />
           </View>
         </Card>
       </Appear>

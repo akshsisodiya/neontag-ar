@@ -9,6 +9,7 @@ export * from '../../../shared/constants';
 export * from '../../../shared/protocol';
 export * from '../../../shared/rules';
 export * from '../../../shared/bonus';
+export * from '../../../shared/account';
 export * from '../../../client/src/types';
 
 // Connection, room state and settings.
@@ -23,6 +24,11 @@ export {
   type StoredSession,
 } from '../../../client/src/state/roomSession';
 export * from '../../../client/src/state/settings';
+
+// The optional account (ADR-0059).
+export * from '../../../client/src/state/AccountStore';
+export * from '../../../client/src/ui/accountText';
+export { accountView, type AccountView } from '../../../client/src/ui/accountView';
 
 // Vision after detection: descriptors, tracking, identity, outfit scan, body shapes, screen mapping.
 export * from '../../../client/src/ar/descriptor';

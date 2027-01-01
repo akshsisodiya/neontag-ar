@@ -1,7 +1,8 @@
 // Everything the screens share, created once (the native counterpart of client/src/main.ts).
 
-import { AppState } from 'react-native';
-import { NeonTagHaptics, NeonTagMotion, NeonTagSound, NeonTagStorage, NeonTagVision } from '../../modules/neontag-native/src';
+import { AppState, Linking, Platform } from 'react-native';
+import { NeonTagHaptics, NeonTagMotion, NeonTagSignIn, NeonTagSound, NeonTagStorage, NeonTagVision } from '../../modules/neontag-native/src';
+import { Account } from '../account/Account';
 import { NativeSfx } from '../audio/NativeSfx';
 import {
   ClockSync,
@@ -36,6 +37,7 @@ export interface Services {
   readonly storage: KeyValueStorage;
   readonly server: string;
   readonly settings: LocalSettings;
+  /** A change made by the player. */
   saveSettings(patch: Partial<LocalSettings>): void;
   readonly conn: Connection;
   readonly store: RoomStore;
@@ -47,6 +49,8 @@ export interface Services {
   readonly motion: NativeMotionSensor;
   /** The player's answer about sharing movement. Only AppController changes it. */
   readonly motionAnswer: MotionAnswer;
+  /** The optional account (ADR-0059). Nothing in the game waits for it. */
+  readonly account: Account;
   readonly camera: NativeCamera;
   readonly vision: NativeVisionPipeline;
   dispose(): void;
@@ -82,17 +86,44 @@ export function createServices(version: AppVersion | null = null): Services {
   sfx.setMuted(settings.muted);
   const clock = new ClockSync();
   const clockFeed = feedServerClock(conn, clock);
-  const saveSettings = (patch: Partial<LocalSettings>): void => {
+  const applySettings = (patch: Partial<LocalSettings>): void => {
     Object.assign(settings, sanitizeSettingsPatch(patch));
     storeSettings(settings, storage);
     haptics.setEnabled(settings.haptics);
     sfx.setMuted(settings.muted);
   };
+  const account = new Account({
+    native: NeonTagSignIn,
+    storage,
+    server,
+    client: Platform.OS === 'ios' ? 'ios' : 'android',
+    settings: () => settings,
+    adopt: applySettings,
+  });
+  const saveSettings = (patch: Partial<LocalSettings>): void => {
+    const { name, look } = settings;
+    applySettings(patch);
+    if (settings.name !== name) account.store.edited('name');
+    if (settings.look !== look) account.store.edited('look');
+  };
+  const offStatus = conn.onStatus((status) => {
+    // The server is awake then.
+    if (status === 'open') void account.store.refresh();
+  });
+  // Android: the browser gives the answer back as an address. The system may have ended the app meanwhile.
+  const answers = Linking.addEventListener('url', ({ url }) => void account.answer(url));
+  if (account.expectsAnswer) {
+    Linking.getInitialURL().then(
+      (url) => (url ? account.answer(url) : false),
+      () => undefined,
+    );
+  }
   const motionAnswer = new MotionAnswer({ settings, saveSettings, storage });
   const motion = new NativeMotionSensor(NeonTagMotion, () => NeonTagVision.nowMs(), () => motionAnswer.value);
   let wasAway = false;
   const appState = AppState.addEventListener('change', (state) => {
     if (state === 'active') {
+      account.appReturned();
       if (wasAway) {
         wasAway = false;
         // While the phone slept its clocks may have stopped.
@@ -122,12 +153,16 @@ export function createServices(version: AppVersion | null = null): Services {
     clock,
     motion,
     motionAnswer,
+    account,
     haptics,
     sfx,
     camera,
     vision,
     dispose() {
       appState.remove();
+      answers.remove();
+      offStatus();
+      account.dispose();
       clockFeed.stop();
       motion.stop();
       vision.dispose();

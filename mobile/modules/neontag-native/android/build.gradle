@@ -55,5 +55,7 @@ dependencies {
     }
     // Whether the app is in the foreground.
     implementation "androidx.lifecycle:lifecycle-process:2.10.0"
+    // Custom Tabs: signing in happens in the player's own browser.
+    implementation "androidx.browser:browser:1.10.0"
     testImplementation "junit:junit:4.13.2"
 }

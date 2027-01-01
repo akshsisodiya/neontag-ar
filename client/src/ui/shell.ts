@@ -5,6 +5,8 @@ import type { ConnectionStatus } from '../types';
 import type { AppContext } from '../types';
 import type { RoomStore } from '../state/RoomStore';
 import type { AssetPrefetcher } from '../ar/assetPrefetch';
+import type { KeyValueStorage } from '../state/roomSession';
+import type { WebAccount } from '../state/webAccount';
 import type { InstallManager } from './install';
 import { h } from './dom';
 
@@ -22,6 +24,11 @@ export interface ShellContext extends AppContext {
   /** First-load download of the AR files (ADR-0027): Home shows its progress. */
   assets: AssetPrefetcher;
   shell: ShellState;
+  /** Optional sign-in (ADR-0059). */
+  account: WebAccount;
+  /** sessionStorage, or null when the browser refuses it. */
+  tabStorage: KeyValueStorage | null;
+  toast(message: string, kind?: 'info' | 'error' | 'success', durationMs?: number): void;
 }
 
 const STATUS_TEXT: Record<ConnectionStatus, string> = {

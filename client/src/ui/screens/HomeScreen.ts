@@ -6,12 +6,14 @@ import { formatMegabytes, formatSize, type PrefetchSnapshot } from '../../ar/ass
 import { loadSavedSignature } from '../../game/signatureStore';
 import { clampName } from '../../state/settings';
 import type { Screen } from '../../types';
-import { Disposer, h, icon, logoMark, setClass } from '../dom';
+import { accountEntry, openAccountSheet } from '../accountSheet';
+import { keepRoomCode } from '../accountView';
+import { Disposer, h, icon, logoMark, setClass, setText } from '../dom';
 import { routeForPhase } from '../routing';
 import { connectionChip, type ShellContext } from '../shell';
 import { openIosInstallSheet } from '../installSheet';
 import { MOTION_WHY, askMotion, willAskMotion } from '../motionConsent';
-import { button, iconButton, openSheet, openSheetCount, segmented, setButtonLabel, toggleRow, type SheetHandle } from '../widgets';
+import { button, iconButton, openSheet, openSheetCount, rowButton, segmented, setButtonLabel, toggleRow, type SheetHandle } from '../widgets';
 
 /** A create/join that could not be sent for this long (no connection) is abandoned with an error toast. */
 const REQUEST_TIMEOUT_MS = 12_000;
@@ -84,10 +86,23 @@ export function createHomeScreen(ctx: ShellContext): Screen {
       };
       nameInput.addEventListener('input', renderNameCount);
       renderNameCount();
+      // Optional sign-in (ADR-0059): on the line of the label, so that nothing moves when it appears.
+      const accountText = h('span');
+      const accountBtn = h('button', { class: 'home-account', hidden: true, testid: 'home-account', attrs: { type: 'button' }, on: { click: () => openAccount() } }, accountText, icon('chevron'));
+      const renderAccount = (): void => {
+        const entry = accountEntry(ctx);
+        accountBtn.hidden = entry === null;
+        if (entry) setText(accountText, entry.label);
+        // The name of the account has just come.
+        if (nameInput.value !== ctx.settings.name) {
+          nameInput.value = ctx.settings.name;
+          renderNameCount();
+        }
+      };
       const nameField = h(
         'div',
         { class: 'ui-field home-name' },
-        h('label', { class: 'ui-field__label', text: 'Callsign', attrs: { for: 'home-name' } }),
+        h('div', { class: 'home-name__head' }, h('label', { class: 'ui-field__label', text: 'Callsign', attrs: { for: 'home-name' } }), accountBtn),
         h('div', { class: 'ui-field__box' }, nameInput, nameCount),
       );
 
@@ -404,6 +419,17 @@ export function createHomeScreen(ctx: ShellContext): Screen {
       }
 
 
+      function openAccount(): void {
+        sheet?.close();
+        sheet = openAccountSheet(ctx, {
+          leave: (url) => {
+            keepRoomCode(ctx.tabStorage, normalizeRoomCode(codeInput.value));
+            location.assign(url);
+          },
+          onClose: () => (sheet = null),
+        });
+      }
+
       function openSettings(): void {
         if (sheet) return;
         const s = ctx.settings;
@@ -420,11 +446,23 @@ export function createHomeScreen(ctx: ShellContext): Screen {
             model.set(v);
           },
         });
+        const accountRow = rowButton({ label: '', hint: '', icon: 'users', testid: 'settings-account', onClick: openAccount });
+        const renderRow = (): void => {
+          const entry = accountEntry(ctx);
+          accountRow.el.hidden = entry === null;
+          if (entry) accountRow.set(entry.label, entry.detail);
+        };
+        renderRow();
+        const offRow = ctx.account.onChange(renderRow);
         sheet = openSheet({
           title: 'Settings',
           testid: 'settings-sheet',
-          onClose: () => (sheet = null),
+          onClose: () => {
+            offRow();
+            sheet = null;
+          },
           body: [
+            accountRow.el,
             toggleRow({ label: 'Sound', icon: 'sound', checked: !s.muted, testid: 'settings-sound', onChange: (on) => ctx.saveSettings({ muted: !on }) }).el,
             toggleRow({ label: 'Vibration', icon: 'vibrate', hint: 'On hits and shots (Android)', checked: s.haptics, testid: 'settings-haptics', onChange: (on) => ctx.saveSettings({ haptics: on }) }).el,
             toggleRow({ label: 'Left-handed controls', icon: 'hand', hint: 'Fire button on the left', checked: s.leftHanded, testid: 'settings-lefthanded', onChange: (on) => ctx.saveSettings({ leftHanded: on }) }).el,
@@ -444,7 +482,12 @@ export function createHomeScreen(ctx: ShellContext): Screen {
         chip.update(st);
         renderBusy();
       }));
-      d.add(store.subscribe(renderBusy));
+      d.add(store.subscribe(() => {
+        renderBusy();
+        renderAccount();
+      }));
+      renderAccount();
+      d.add(ctx.account.onChange(renderAccount));
       d.add(store.onError(() => clearRequestTimer()));
       // Leaving / losing the room while Home is already shown (e.g. the automatic resume at start-up answers
       // SESSION_EXPIRED, or "Forget"): main.ts sets shell.joinCode, but Home only read it at mount. Pick it up

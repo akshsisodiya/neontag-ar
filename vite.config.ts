@@ -99,6 +99,9 @@ export default defineConfig(({ command }) => ({
       '/ws': { target: `ws://${gameServer}`, ws: true },
       // Relay of the hidden movement test page (ADR-0043); the page itself is served by this server too.
       '/motion-test/ws': { target: `ws://${gameServer}`, ws: true },
+      // Optional sign-in (ADR-0059).
+      '/api/': { target: `http://${gameServer}` },
+      '/auth/': { target: `http://${gameServer}` },
       '/healthz': { target: `http://${gameServer}` },
     },
   },

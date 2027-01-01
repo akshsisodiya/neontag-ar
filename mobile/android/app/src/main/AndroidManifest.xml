@@ -25,6 +25,14 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent-filter>
+        <!-- The way back from the browser after signing in: com.lightops.app:/signin?... (shared/account.ts). Any app can send this; the
+             answer only counts with the random state that this phone made (src/account/signIn.ts). -->
+        <intent-filter>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.DEFAULT" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="com.lightops.app" />
+        </intent-filter>
       </activity>
     </application>
 </manifest>

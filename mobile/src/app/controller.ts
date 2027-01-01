@@ -2,6 +2,10 @@
 // create / join. Plain TypeScript, so it is tested without React.
 
 import {
+  DELETE_FAILED,
+  DELETE_QUESTION,
+  SIGN_OUT_FAILED,
+  deletedMessage,
   friendlyError,
   isValidRoomCode,
   MOTION_WHY,
@@ -11,8 +15,11 @@ import {
   phaseNavigation,
   sanitizeName,
   saveSignature,
+  signInMessage,
   SERVER_RESTART_TEXT,
   wantsOtherLook,
+  type AccountView,
+  type AuthProvider,
   type ClientMessage,
   type ErrorCode,
   type ModelVariant,
@@ -46,6 +53,8 @@ export interface Dialog {
   text: string;
   okLabel: string;
   cancelLabel: string;
+  /** Something is lost for good: the button of the answer says so. */
+  danger?: boolean;
   onOk(): void;
   /** The cancel button. The back button closes the dialog without an answer. */
   onCancel?(): void;
@@ -58,6 +67,7 @@ export const REQUEST_TIMEOUT_MS = 75_000;
 const SLOW_REQUEST_MS = 5_000;
 const TOAST_MS = 4000;
 const RESTART_TOAST_MS = 8000;
+const DELETED_TOAST_MS = 8000;
 const NOT_CONNECTED = 'Not connected — try again in a moment';
 
 /** The web app's routes, so its tested phase rules (ui/routing.ts) decide here too. */
@@ -111,6 +121,10 @@ export class AppController {
   requestKind: 'create' | 'join' | null = null;
   /** The request has been waiting for a connection for a while: the server may be waking up. */
   requestSlow = false;
+  /** The sheet "Your account" is open. */
+  accountOpen = false;
+  /** Its button that waits for the server. */
+  accountBusy: 'sign-out' | 'delete' | null = null;
   /** The screen's own answer to the back button (its menu). Set by the screen while it is shown. */
   onBack: (() => void) | null = null;
 
@@ -129,11 +143,16 @@ export class AppController {
     readonly services: Services,
     private readonly restart: (server: string) => void = () => undefined,
   ) {
-    const { store, conn } = services;
+    const { store, conn, account } = services;
+    account.onResult = (result, provider) => {
+      const message = signInMessage(result, provider);
+      if (message) this.showToast(message.text, message.kind);
+    };
     this.lastCode = store.session?.code ?? null;
     this.cleanup.push(
       store.subscribe(() => this.onStoreChange()),
       conn.onStatus(() => this.changed()),
+      account.subscribe(() => this.onAccountChange()),
       store.onWelcome(({ resumed }) => this.onWelcome(resumed)),
       store.onLeft((reason) => this.onLeft(reason)),
       store.onServerRestart(() => this.showToast(SERVER_RESTART_TEXT, 'info', RESTART_TOAST_MS)),
@@ -167,6 +186,7 @@ export class AppController {
     const needsRoom = route.name === 'lobby' || route.name === 'results' || route.name === 'match';
     this.route = needsRoom && !this.services.store.room ? { name: 'home' } : route;
     this.dialog = null;
+    this.accountOpen = false;
     this.changed();
   }
 
@@ -174,6 +194,10 @@ export class AppController {
   back(): boolean {
     if (this.dialog) {
       this.closeDialog();
+      return true;
+    }
+    if (this.accountOpen) {
+      this.closeAccount();
       return true;
     }
     if (this.onBack) {
@@ -323,6 +347,80 @@ export class AppController {
 
   saveName(name: string): void {
     this.services.saveSettings({ name });
+    this.changed();
+  }
+
+  // --- the optional account (ADR-0059) -----------------------------------------------------------------------
+
+  /** Signing in leaves the app for a moment: not offered in a room or on the way into one. */
+  get accountView(): AccountView {
+    const { account, store } = this.services;
+    return account.view(store.room !== null || store.session !== null || store.busy);
+  }
+
+  openAccount(): void {
+    this.accountOpen = this.accountView.kind !== 'none';
+    this.changed();
+  }
+
+  closeAccount(): void {
+    this.accountOpen = false;
+    this.changed();
+  }
+
+  signIn(provider: AuthProvider): void {
+    const { account, conn } = this.services;
+    // Without a connection the browser would only show its error page.
+    const offline = conn.status === 'open' ? null : signInMessage('unavailable');
+    if (offline) this.showToast(offline.text, offline.kind);
+    else void account.signIn(provider);
+  }
+
+  async signOut(): Promise<void> {
+    if (this.accountBusy) return;
+    this.setAccountBusy('sign-out');
+    const ok = await this.services.account.store.signOut();
+    this.setAccountBusy(null);
+    this.showToast(ok ? 'Signed out' : SIGN_OUT_FAILED, ok ? 'success' : 'error');
+    if (ok) this.closeAccount();
+  }
+
+  askDeleteAccount(): void {
+    this.dialog = {
+      title: DELETE_QUESTION.title,
+      text: DELETE_QUESTION.text,
+      okLabel: DELETE_QUESTION.ok,
+      cancelLabel: DELETE_QUESTION.cancel,
+      danger: true,
+      onOk: () => void this.deleteAccount(),
+    };
+    this.changed();
+  }
+
+  private async deleteAccount(): Promise<void> {
+    const { store } = this.services.account;
+    const provider = store.state.account?.provider;
+    if (this.accountBusy || !provider) return;
+    this.setAccountBusy('delete');
+    const revocation = await store.deleteAccount();
+    this.setAccountBusy(null);
+    if (revocation) {
+      this.closeAccount();
+      this.showToast(deletedMessage(revocation, provider), 'success', DELETED_TOAST_MS);
+    } else {
+      this.showToast(store.state.account ? DELETE_FAILED : 'You were already signed out. To delete the account, sign in again first', 'error');
+    }
+  }
+
+  private setAccountBusy(what: AppController['accountBusy']): void {
+    this.accountBusy = what;
+    this.changed();
+  }
+
+  private onAccountChange(): void {
+    // Nothing to show any more, and the server does answer: a guest who came into a room, or sign-in was switched off.
+    const { options } = this.services.account.store.state;
+    if (this.accountOpen && this.accountView.kind === 'none' && options !== null && options.status !== 'down') this.accountOpen = false;
     this.changed();
   }
 

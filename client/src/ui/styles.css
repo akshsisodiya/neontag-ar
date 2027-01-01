@@ -825,6 +825,16 @@ button {
   outline-offset: 2px;
 }
 
+/* A row that opens something. */
+.ui-rowbtn {
+  width: 100%;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: none;
+  text-align: left;
+  touch-action: manipulation;
+}
+
 /* --- bottom sheet ---------------------------------------------------------------------------------------- */
 
 .ui-sheet {
@@ -952,6 +962,142 @@ button {
   to {
     opacity: 0;
   }
+}
+
+/* --- your account (ADR-0059) ------------------------------------------------------------------------------- */
+
+.acc {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.acc .scr-actions {
+  position: static;
+  margin-top: 2px;
+  padding: 0;
+  background: none;
+}
+
+.acc-providers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(228px, 1fr));
+  gap: 12px;
+}
+
+/* Rules of Apple and Google: accountSheet.ts. The colours and letters are theirs, not ours. */
+.acc-provider {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid #fff;
+  border-radius: var(--r);
+  background: #fff;
+  color: #000;
+  font: 500 19px/1 -apple-system, system-ui, 'Segoe UI', Roboto, sans-serif;
+  white-space: nowrap;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.acc-provider:active:not(:disabled) {
+  background: #e9ecee;
+}
+
+.acc-provider.is-busy {
+  animation: btn-busy 1.2s ease-in-out infinite;
+}
+
+.acc-provider:disabled:not(.is-busy) {
+  opacity: 0.45;
+}
+
+/* Apple's file has its own margins: as high as the button, nothing cut. */
+.acc-provider--apple .acc-provider__logo {
+  height: 44px;
+  margin: -1px 0 -1px -12px;
+}
+
+.acc-provider--apple:has(.acc-provider__logo) {
+  gap: 0;
+}
+
+.acc-provider--google {
+  border-color: #747775;
+  color: #1f1f1f;
+}
+
+.acc-provider--google .acc-provider__logo {
+  width: 18px;
+  height: 18px;
+}
+
+.acc-small {
+  font-size: 12px;
+}
+
+.acc-small a {
+  display: inline-block;
+  margin: -12px -6px;
+  padding: 12px 6px;
+  color: var(--text-2);
+}
+
+.acc-me {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.acc-face {
+  position: relative;
+  overflow: hidden;
+  flex: none;
+  width: 84px;
+  height: 94px;
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  background: #1c2226;
+}
+
+.acc-face .lob-fig {
+  position: absolute;
+  left: 50%;
+  top: -5px;
+  height: 148px;
+  transform: translateX(-50%);
+}
+
+.acc-me__text {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.acc-me__name {
+  overflow: hidden;
+  font: 600 18px/1.25 var(--font-d);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.acc-me__with {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: 500 13px/1.3 var(--font);
+  color: var(--text-2);
+}
+
+.acc-me__with .ui-icon {
+  width: 15px;
+  height: 15px;
+  color: var(--accent);
 }
 
 /* --- QR -------------------------------------------------------------------------------------------------- */
@@ -1253,6 +1399,42 @@ button {
 
 .home-name {
   margin-top: 20px;
+}
+
+.home-name__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+/* Optional sign-in: a quiet word on the label's line. Its touch box reaches up over the empty space, not into the field. */
+.home-account {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 14px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: 500 12.5px/14px var(--font);
+  white-space: nowrap;
+  touch-action: manipulation;
+}
+
+.home-account::after {
+  content: '';
+  position: absolute;
+  inset: -25px -4px -5px -14px;
+}
+
+.home-account .ui-icon {
+  width: 14px;
+  height: 14px;
+  margin-right: -3px;
+  color: var(--text-3);
 }
 
 .home-notice {

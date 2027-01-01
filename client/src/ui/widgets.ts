@@ -1,6 +1,6 @@
 // Reusable UI controls for the app-shell screens: buttons, segmented controls, switches, bottom sheets.
 
-import { h, icon, setClass, type Child, type IconName } from './dom';
+import { h, icon, setClass, setText, type Child, type IconName } from './dom';
 
 export type ButtonVariant = 'primary' | 'accent' | 'ghost' | 'danger' | 'good';
 
@@ -151,6 +151,26 @@ export function toggleRow(opts: { label: string; hint?: string; icon?: IconName;
   };
 }
 
+/** A row that opens something: looks like a switch row, with an arrow. */
+export function rowButton(opts: { label: string; hint: string; icon: IconName; onClick: () => void; testid?: string }): { el: HTMLButtonElement; set(label: string, hint: string): void } {
+  const label = h('span', { class: 'ui-toggle__label', text: opts.label });
+  const hint = h('span', { class: 'ui-toggle__hint', text: opts.hint });
+  const el = h(
+    'button',
+    { class: 'ui-toggle ui-rowbtn', attrs: { type: 'button' }, testid: opts.testid, on: { click: opts.onClick } },
+    icon(opts.icon, 'ui-toggle__icon'),
+    h('span', { class: 'ui-toggle__text' }, label, hint),
+    icon('chevron', 'ui-toggle__icon'),
+  );
+  return {
+    el,
+    set(l, t) {
+      setText(label, l);
+      setText(hint, t);
+    },
+  };
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Bottom sheet (modal)
 // ---------------------------------------------------------------------------------------------------------------
@@ -237,7 +257,8 @@ export function openSheet(opts: {
   const root = h('div', { class: `ui-sheet${opts.cls ? ` ${opts.cls}` : ''}`, testid: opts.testid }, backdrop, panel);
 
   const onKey = (ev: KeyboardEvent): void => {
-    if (ev.key === 'Escape') {
+    // Only the newest: a question over a sheet closes alone.
+    if (ev.key === 'Escape' && openSheets[openSheets.length - 1] === close) {
       ev.preventDefault();
       close();
     }

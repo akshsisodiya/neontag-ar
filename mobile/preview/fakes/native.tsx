@@ -1,6 +1,7 @@
 // The app's native modules in the preview: the fakes of the Jest tests, a still photo as the camera, and the people in it as the detector's
 // answer.
 
+import { FakeSignIn } from '../../__tests__/helpers/fakeSignIn';
 import { FakeMotion } from '../../__tests__/helpers/fakeMotion';
 import { FakeVision, type FakePose } from '../../__tests__/helpers/fakeVision';
 import duo from '../../../e2e/fixtures/duo_landscape.landmarks.json';
@@ -19,6 +20,7 @@ export const NeonTagStorage = {
 export const NeonTagHaptics = { vibrate: (): void => undefined };
 export const NeonTagSound = { prepare: (): void => undefined, play: (): void => undefined, stopAll: (): void => undefined };
 export const NeonTagEdges = { protect: (): void => undefined };
+export const NeonTagSignIn = new FakeSignIn();
 export const NeonTagMotion = new FakeMotion();
 // Held upright on its side, the camera straight ahead: practice then keeps the drones in their place in the room.
 NeonTagMotion.steady = null;

@@ -43,7 +43,9 @@ describe('the pages for the stores', () => {
       onFetch?.({ request: { url: `https://example.org${path}`, method: 'GET', mode: 'navigate', headers: new Headers() }, respondWith: () => (yes = true), waitUntil: () => undefined });
       return yes;
     };
-    expect(['/', '/privacyx', '/join/ABCD'].map(answered)).toEqual([true, true, true]);
+    expect(['/', '/privacyx', '/join/ABCD', '/apix'].map(answered)).toEqual([true, true, true, true]);
+    // Sign-in: the saved start page must not answer for the server.
+    expect(['/api/auth/options', '/auth/start/apple', '/auth/callback/google'].map(answered)).toEqual([false, false, false]);
     expect(['/privacy', '/privacy/', '/support', '/support/', '/support/index.html'].map(answered)).toEqual([false, false, false, false, false]);
   });
 
@@ -100,6 +102,16 @@ describe('what the privacy page says', () => {
     expect(pages.privacy).toContain('if you say no, it is not sent');
     expect(pages.privacy).toContain('it is sent without a question');
     expect(pages.privacy).toContain(`sets <em>Place</em> to "${placeLabel('private')}"`);
+  });
+
+  it('is still true for accounts, switched on or not (ADR-0059)', () => {
+    const tables = read('server/account/migrations.ts');
+    const accounts = /CREATE TABLE accounts \(([\s\S]*?)\n\s*\)/.exec(tables)?.[1] ?? '';
+    // Another column: look whether the page is still right, then add it here.
+    expect([...accounts.matchAll(/^\s*([a-z_]+) (?:uuid|text|smallint|integer|bigint|bytea|timestamptz)/gm)].map((m) => m[1])).toEqual(COLUMNS);
+    expect(tables).not.toMatch(/email|address|signature/i);
+    expect(pages.privacy).toContain('Signing in is switched on only where the app shows <em>Sign in</em>');
+    for (const label of [SIGN_IN_ENTRY_TEXT, ACCOUNT_TITLE, DELETE_LABEL]) for (const html of Object.values(pages)) expect(html).toContain(`<em>${label}</em>`);
   });
 
   it('is still true for the camera library: it reports its use to Google', () => {

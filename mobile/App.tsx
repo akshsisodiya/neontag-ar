@@ -6,6 +6,7 @@ import { AppController } from './src/app/controller';
 import { createServices, storeServer, type AppVersion } from './src/app/services';
 import { trimLobbyPictures } from './src/draw/lobbyPictures';
 import { preloadMatchGraphics } from './src/draw/matchGraphics';
+import { AccountSheet } from './src/screens/AccountSheet';
 import { ArCheckScreen } from './src/screens/ArCheckScreen';
 import { HomeScreen } from './src/screens/HomeScreen';
 import { LobbyScreen } from './src/screens/LobbyScreen';
@@ -41,7 +42,7 @@ function CurrentScreen() {
 
 function Shell() {
   const app = useApp();
-  const { dialog, toast } = app;
+  const { accountOpen, dialog, toast } = app;
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => app.back());
     return () => sub.remove();
@@ -52,7 +53,10 @@ function Shell() {
         style={styles.root}
         accessibilityElementsHidden={dialog !== null}
         importantForAccessibility={dialog ? 'no-hide-descendants' : 'auto'}>
-        <CurrentScreen />
+        <View style={styles.root} accessibilityElementsHidden={accountOpen} importantForAccessibility={accountOpen ? 'no-hide-descendants' : 'auto'}>
+          <CurrentScreen />
+        </View>
+        {accountOpen ? <AccountSheet /> : null}
       </View>
       {dialog ? <DialogView dialog={dialog} onOk={() => app.confirmDialog()} onCancel={() => app.cancelDialog()} /> : null}
       {toast ? <ToastView toast={toast} /> : null}

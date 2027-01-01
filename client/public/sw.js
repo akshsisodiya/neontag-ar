@@ -24,6 +24,8 @@
 // - /assets/ (content-hashed build output), /icons/, /models/, /mediapipe/: cache-first.
 // - /motion-test (hidden test page, ADR-0043) is left to the network: not the game, never cached, not in PRECACHE.
 // - /privacy and /support (plain pages for the stores, ADR-0047) are left to the network too: always the current text, not in PRECACHE.
+// - /api/ and /auth/ (optional sign-in, ADR-0059) are left to the network: /auth/callback/... is a page load, and the saved start page
+//   must not answer it.
 // - The game WebSocket (/ws) and the health endpoint (/healthz) are never intercepted or cached.
 // - Updates (ADR-0028, superseding ADR-0015's "no skipWaiting"): a new worker installs and then WAITS; it never
 //   activates by itself while an old version controls a page. The page shows "Update available" (never during a
@@ -81,6 +83,7 @@ self.addEventListener('fetch', (event) => {
   if (path === '/ws' || path.startsWith('/ws/') || path === '/healthz') return;
   if (path === '/motion-test' || path.startsWith('/motion-test/')) return;
   if (/^\/(privacy|support)(\/|$)/.test(path)) return;
+  if (path.startsWith('/api/') || path.startsWith('/auth/')) return;
   // Partial-content requests (media seeking) are left to the browser.
   if (req.headers.has('range')) return;
 

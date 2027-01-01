@@ -5,6 +5,7 @@ import { GraphicsNote } from '../draw/GraphicsNote';
 import { MOTION_WHY, type ModelVariant } from '../logic';
 import { DEFAULT_SERVER, PRIVACY_URL, SUPPORT_URL, parseServer } from '../platform/server';
 import { color, font, radius } from '../theme/tokens';
+import { accountEntry } from './AccountSheet';
 import { Button, Card, Kicker, LiveText, Page, Segmented, T, TARGET } from '../ui/components';
 import { Fold, LinkRow, ToggleRow, listCard } from '../ui/Rows';
 
@@ -23,6 +24,7 @@ export function SettingsScreen() {
   const [address, setAddress] = useState(server);
   const parsed = parseServer(address, __DEV__);
   const open = (url: string) => void Linking.openURL(url).catch(() => app.showToast(`Open ${url} in your browser`));
+  const account = accountEntry(app.accountView);
   const invalid = address.trim() !== '' && !parsed;
 
   return (
@@ -30,6 +32,11 @@ export function SettingsScreen() {
       <View style={styles.page}>
         <View style={styles.columns}>
           <View style={styles.column}>
+            {account ? (
+              <Card style={listCard}>
+                <LinkRow icon="users" label={account.label} hint={account.detail} onPress={() => app.openAccount()} testID="settings-account" last />
+              </Card>
+            ) : null}
             <Card style={listCard}>
               <ToggleRow icon="sound" label="Sound" checked={!settings.muted} onChange={(on) => app.setMuted(!on)} testID="settings-sound" />
               <ToggleRow icon="vibrate" label="Vibration" hint="On shots and hits" checked={settings.haptics} onChange={(on) => app.setHaptics(on)} testID="settings-haptics" />

@@ -30,7 +30,7 @@ Pod::Spec.new do |s|
   # bundle "NeonTagSounds" with the sounds that scripts/render-sounds.mjs makes.
   s.resource_bundles = { 'NeonTagModels' => ['ios/models/*.task'], 'NeonTagNotices' => ['notices/*.txt'],
                          'NeonTagSounds' => ['media/sounds/*.wav'] }
-  s.frameworks = 'Accelerate', 'AVFoundation', 'CoreMedia', 'CoreMotion', 'CoreVideo', 'QuartzCore', 'UIKit'
+  s.frameworks = 'Accelerate', 'AuthenticationServices', 'AVFoundation', 'CoreMedia', 'CoreMotion', 'CoreVideo', 'CryptoKit', 'QuartzCore', 'Security', 'UIKit'
   s.pod_target_xcconfig = {
     'DEFINES_MODULE' => 'YES',
     # The descriptor must round like JavaScript does (cpp/neontag_frame.cpp).

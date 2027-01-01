@@ -24,8 +24,8 @@
     <nav aria-label="Pages"><a href="/">Light Ops</a><a href="/support/">Support</a></nav>
     <main>
       <h1>Privacy</h1>
-      <p class="small">For the Light Ops web app and the Android and iPhone apps. Last changed: 29 December 2026.</p>
-      <p><strong>In short:</strong> no account, no advertising, no tracking. The camera picture never leaves your phone. What a match needs goes through our server, which keeps it in memory only while the room is open. The part of the app that finds people in the picture is made by Google and sends Google technical statistics.</p>
+      <p class="small">For the Light Ops web app and the Android and iPhone apps. Last changed: 1 January 2027.</p>
+      <p><strong>In short:</strong> you can play without an account. No advertising, no tracking. The camera picture never leaves your phone. What a match needs goes through our server, which keeps it in memory only while the room is open. If you choose to sign in, where that is offered, the server also saves your callsign and character. The part of the app that finds people in the picture is made by Google and sends Google technical statistics.</p>
 
       <h2>What stays on your phone</h2>
       <ul>
@@ -40,9 +40,19 @@
         <li><strong>What you do in the game:</strong> room, team, shots, hits, scores.</li>
         <li><strong>How your phone turns and tilts, and its compass direction,</strong> only in a match in a public place. It helps to tell players apart. It is not a location. The Android and iPhone apps ask you first: without a yes it is not sent, and you can change your answer in Settings. The iPhone app sends no compass direction. In the web app iPhones ask you first, and if you say no, it is not sent. On some other phones the browser does not ask, and it is sent without a question. If the host of the room sets <em>Place</em> to "Only players here", it is not sent from any phone.</li>
       </ul>
-      <p>The server passes this on to the players in your room. It holds it in memory, not in a database or a file, and forgets a room at the latest about two minutes after everybody has left or lost the connection. Movement is passed on and not kept. The server's log contains room codes with times and technical errors. It does not write player names, outfit colours, movement or IP addresses into the log.</p>
+      <p>The server passes this on to the players in your room. It holds all this in memory, not in a database or a file, and forgets a room at the latest about two minutes after everybody has left or lost the connection. Movement is passed on and not kept. The server's log contains room codes with times and technical errors. It does not write player names, outfit colours, movement or IP addresses into the log.</p>
       <p>The server also keeps your IP address in memory while you are connected, to stop one place from flooding it, and forgets it a minute or two after you are gone. If an address reaches a limit, the log gets a short code instead of the address. The code does not contain the address, and it changes at every start of the server.</p>
       <p>Our server runs at the hosting company Render, in Singapore. As with every website, Render handles your IP address to deliver the data and may keep technical records of its own. See <a href="https://render.com/privacy" rel="noopener">Render's privacy policy</a>.</p>
+
+      <h2 id="account">If you sign in (optional)</h2>
+      <p>Signing in is switched on only where the app shows <em>Sign in</em> next to your callsign and in Settings. If you do not see it there, or do not use it, nothing in this part applies to you. You never need it to play.</p>
+      <ul>
+        <li><strong>What it is for:</strong> your callsign and character come along when you change phones.</li>
+        <li><strong>What the server saves in its database:</strong> whether you used Apple or Google, the identification number that Apple or Google gives us for you, your callsign, your character, and the times when you signed in and last used the account. With Apple also an encrypted key, only to tell Apple when you delete the account. The server does not ask for your email address or your real name and does not save them. It does not save your outfit scan or your matches in the account.</li>
+        <li><strong>What Apple or Google learn:</strong> that you sign in to Light Ops, when, and your IP address. You enter your password with them, never with us. See <a href="https://www.apple.com/legal/privacy/data/en/sign-in-with-apple/" rel="noopener">Apple's notice about Sign in with Apple</a> and <a href="https://policies.google.com/privacy" rel="noopener">Google's privacy policy</a>.</li>
+        <li><strong>On your phone:</strong> a key that keeps you signed in. In the web app it is a cookie, in the Android and iPhone apps it is in the phone's protected storage. It ends 180 days after you last used it, or when you sign out. A second cookie exists for at most ten minutes while you sign in. We use no other cookies.</li>
+        <li><strong>Deleting:</strong> tap <em>Your account</em>, then <em>Delete account</em>. The account is deleted from the database at once. Copies in backups are gone after 14 days at most. The server's log keeps the account's internal number, so that the account is deleted again if a backup has to be used. Without deleting it, the account stays until you delete it.</li>
+      </ul>
 
       <h2>What goes to Google</h2>
       <p>To find people in the picture, the game uses MediaPipe, a software library made by Google. The library sends Google statistics about its own use: for example its version, the kind of phone system, the name and version of the app, how often it ran and how long that took. The pictures and what was found in them are not part of that. Google also sees your IP address, as every server does. We do not receive these statistics, and the library has no switch to turn them off. See <a href="https://developers.google.com/edge/mediapipe/solutions/privacy" rel="noopener">Google's notice about MediaPipe</a> and <a href="https://policies.google.com/privacy" rel="noopener">Google's privacy policy</a>.</p>
@@ -55,7 +65,7 @@
       </ul>
 
       <h2>Questions</h2>
-      <p>There is no account and no stored profile that we could look up or delete. For questions, see the <a href="/support/">support page</a>.</p>
+      <p>If you have never signed in, there is no account and no stored profile that we could look up or delete. If you have, you can delete it yourself in the app. For questions, see the <a href="/support/">support page</a>.</p>
     </main>
   </body>
 </html>
