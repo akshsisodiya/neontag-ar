@@ -101,9 +101,26 @@ describe('recognition report', () => {
     expect(looks).toBeLessThanOrEqual(750);
     expect(text).toContain(`MISSED pressed: ${REPORT_MAX_MISSED}`);
     expect(text.length).toBeLessThan(1_000_000);
-    clock.t += REPORT_KEEP_MS + 1;
+  });
+
+  it('a match can be shared long after its end; the next one pushes it out', () => {
+    const { report, clock } = setup();
+    const play = (ms: number): void => {
+      for (const end = clock.t + ms; clock.t < end; clock.t += REPORT_EVERY_MS) report.add({ people: [person()] });
+    };
+    play(REPORT_KEEP_MS);
+    report.missed();
+    const looks = (): number => Number(/Looks: (\d+)/.exec(report.text(INFO))?.[1]);
+    const all = looks();
+    expect(all).toBeGreaterThan(590);
+    clock.t += 60 * 60_000;
+    expect(looks()).toBe(all);
+    expect(report.text(INFO)).toContain('MISSED pressed: 1');
+    // But nothing of it is shown as if it were now.
     expect(report.lines()).toEqual([]);
-    expect(report.text(INFO)).toContain('Looks: 0');
+    play(10_000);
+    expect(looks()).toBe(20);
+    expect(report.text(INFO)).toContain('MISSED pressed: 0');
   });
 
   it('clear() forgets everything', () => {

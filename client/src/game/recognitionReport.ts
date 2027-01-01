@@ -1,5 +1,5 @@
-// The report for testers (docs/design/recognition.md, SPEC §5.5): why a person in view has a name, or has none. The last 5 minutes stay in
-// memory as numbers; the tester shares them as text. Nothing is sent by itself.
+// The report for testers (docs/design/recognition.md, SPEC §5.5): why a person in view has a name, or has none. The last 5 minutes of
+// play stay in memory as numbers; the tester shares them as text. Nothing is sent by itself.
 //
 // What goes in is changed at the door: players become P1, P2, ... and no id, name, picture or outfit description is kept.
 // Pure and platform-free: time comes in, text goes out.
@@ -15,6 +15,8 @@ export const REPORT_EVERY_MS = 500;
 export const REPORT_MAX_MISSED = 100;
 /** A little early is fine: timers are not exact. */
 const MIN_GAP_MS = REPORT_EVERY_MS * 0.8;
+/** An older look says nothing about now. */
+const FRESH_MS = 2000;
 const MAX_SAMPLES = REPORT_KEEP_MS / MIN_GAP_MS;
 const MAX_PEOPLE = 8;
 const MAX_PLAYERS = 24;
@@ -64,6 +66,7 @@ const REASONS: Record<NameReason, string> = {
   not_read: 'not read',
   too_far: 'too far from every scan',
   better_elsewhere: 'somebody fits better',
+  same_place: 'at the place of somebody with a name',
   second_reading: 'waiting for 2nd reading',
   dismissed: 'NOT pressed',
   no_scan: 'no scan to compare',
@@ -103,35 +106,36 @@ export function createRecognitionReport({ now }: { now: () => number }): Recogni
     return parts.join(', ');
   };
 
-  const prune = (): void => {
-    const from = now() - REPORT_KEEP_MS;
+  /** Counted back from the newest look, not from now: the match can still be shared long after its end. Called only when something is added. */
+  const prune = (newestAt: number): void => {
+    const from = newestAt - REPORT_KEEP_MS;
     while (rows.length > 0 && (rows[0].at < from || rows.length > MAX_SAMPLES)) rows.shift();
     while (marks.length > 0 && (marks[0].at < from || marks.length > REPORT_MAX_MISSED)) marks.shift();
-    if (newest && newest.at < from) newest = null;
   };
+
+  const fresh = (at: number): Row | null => (newest && at - newest.at <= FRESH_MS ? newest : null);
 
   return {
     add({ people, fps, inferenceMs }) {
       const at = now();
-      prune();
+      prune(at);
       // Nothing left that uses the old numbers: count from P1 again, so a long evening never runs out of them.
-      if (!newest && rows.length === 0 && marks.length === 0) numbers.clear();
+      if (rows.length === 0 && marks.length === 0) numbers.clear();
       const seen = people.slice(0, MAX_PEOPLE);
       newest = { at, fps: finite(fps), ms: finite(inferenceMs), people: seen.map(personLine), reasons: seen.map((p) => p.reason) };
       const last = rows[rows.length - 1];
       if (!last || at - last.at >= MIN_GAP_MS) rows.push(newest);
-      prune();
+      prune(at);
     },
     missed() {
-      marks.push({ ...(newest ?? NOTHING), at: now() });
-      prune();
+      const at = now();
+      marks.push({ ...(fresh(at) ?? NOTHING), at });
+      prune(at);
     },
     lines() {
-      prune();
-      return newest?.people.slice() ?? [];
+      return fresh(now())?.people.slice() ?? [];
     },
     text(info) {
-      prune();
       const at = now();
       const ago = (r: Row): string => `-${(Math.max(0, at - r.at) / 1000).toFixed(1)} s`;
       const row = (r: Row): string[] => [

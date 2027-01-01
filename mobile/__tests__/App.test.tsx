@@ -901,6 +901,17 @@ it('scans the outfit, saves it on the phone and gives it to the room', async () 
   await press('scan-again');
   expect(has('scan-result')).toBe(false);
   await frames();
+  // Neither kept nor sent: the scan stays on the screen for another try.
+  const full = jest.spyOn(NeonTagStorage, 'setItem').mockImplementation(() => {
+    throw new Error('full');
+  });
+  const sent = jest.spyOn(FakeSocket.last, 'send').mockImplementation(() => {
+    throw new Error('closed');
+  });
+  await press('scan-save');
+  expect([has('scan-result'), words().includes('Tap Save again')]).toEqual([true, true]);
+  full.mockRestore();
+  sent.mockRestore();
   await press('scan-save');
   expect(FakeSocket.last.requests).toContainEqual(expect.objectContaining({ t: 'signature', signature: descriptor }));
   expect(loadSavedSignature(NeonTagStorage as never)?.signature).toEqual(descriptor);

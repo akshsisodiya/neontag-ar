@@ -308,14 +308,18 @@ export class AppController {
   }
 
   /** Keeps the scan on this phone and gives it to the room, without a connection as soon as it is back (onWelcome). */
-  saveOutfit(res: SignatureResult): void {
+  /** False when the scan is neither kept nor sent: the player has to try again. */
+  saveOutfit(res: SignatureResult): boolean {
     const { storage, store, conn } = this.services;
-    saveSignature(res, storage);
-    if (store.room && !conn.send({ t: 'signature', signature: res.signature, swatch: res.swatch })) {
-      this.showToast('Outfit saved. The others get it when you are back online.');
-      return;
+    const kept = saveSignature(res, storage);
+    const sent = store.room !== null && conn.send({ t: 'signature', signature: res.signature, swatch: res.swatch });
+    if (!kept && !sent) {
+      this.showToast(store.room ? 'Not connected. Tap Save again once reconnected.' : 'Could not save the outfit. Try again.', 'error');
+      return false;
     }
-    this.showToast('Outfit saved', 'success');
+    if (store.room && !sent) this.showToast('Outfit saved. The others get it when you are back online.');
+    else this.showToast('Outfit saved', 'success');
+    return true;
   }
 
   /** The saved scan that this player would need, but that may be of other clothes: too old to be sent without asking. */

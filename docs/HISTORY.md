@@ -8,7 +8,11 @@ to ADRs / designs for details.
 - Study and plan in three steps, with real pictures and simulated matches: `docs/design/recognition.md`. Step 1 is built, for web and native (ADR-0060): private place ("Normal") as the default, best fit instead of questions,
   FIRE always shoots, WHO? / NOT, hints, lost people stay 1 s, old scans are asked about, a scan made offline is sent after the reconnect. No protocol change.
 - **Report for testers** (Settings, off by default): 5 minutes of numbers about why people have a name or none, a MISSED button, Share. No names, pictures or outfit numbers.
-- The match simulation was run again with the committed code: the same as the prototype within one or two points (62 / 36 % named with four strangers, 75 / 66 % alone, 57 / 32 % with four players; table in ADR-0060).
+- The match simulation was run again with the committed code: the same as the prototype within one or two points (62 / 37 % named with four strangers, 75 / 66 % alone, 58 / 32 % with four players; table in ADR-0060).
+- **Review of step 1**, each fault shown by a test first: WHO? could stay hidden for a person without a name; the 60 s rule left the only opponent nameless after coming back (removed); a wrong pick that was corrected came back; an enemy was
+  shown as a teammate; an opponent who had closed the app still counted; on the web nobody was asked about an old scan in a running match; the report was empty five minutes after a match; the hint "Step closer" came too often.
+  The iPhone app tells version and model to the report (Swift change only read, not compiled here).
+- Checks: typecheck (web and app), 1506 root tests, 243 Jest tests, all 39 E2E tests, web build, both app bundles. Not run: Gradle, Xcode, `swift test`.
 - The release text no longer says that the app's graphics are simpler than the web's (true until ADR-0055).
 - Not proven: real phones, real light. Next: the owner's match with the report (`docs/phone-test.md`, part 3), then step 2 (person detector) and step 3 (outfit description).
 

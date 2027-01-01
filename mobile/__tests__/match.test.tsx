@@ -219,6 +219,22 @@ describe('the report for testers', () => {
     expect(message).toMatch(/Phone: iPhone, iOS/);
     expect(message).not.toMatch(/anna/i);
   });
+
+  it('can be switched on and off in the menu of the match', async () => {
+    await match({ place: 'private' });
+    await tap('hud-menu');
+    expect([checked('menu-report-on'), has('menu-report')]).toEqual([false, false]);
+    await press('menu-report-on');
+    expect([checked('menu-report-on'), has('menu-report')]).toEqual([true, true]);
+    await press('menu-resume');
+    await play(600);
+    expect(has('hud-missed')).toBe(true);
+    await tap('hud-menu');
+    await press('menu-report-on');
+    await press('menu-resume');
+    await play(200);
+    expect(has('hud-missed')).toBe(false);
+  });
 });
 
 describe('movement', () => {

@@ -137,6 +137,91 @@ describe('private place: a player in view has a name', () => {
   });
 });
 
+describe('a person without a name is never without the WHO? button either', () => {
+  it('public: the outfit was read once or twice and then no more', () => {
+    for (const others of Object.values(OTHERS)) {
+      for (const readings of [1, 2]) {
+        const m = match('public', others);
+        m.see(person(0.5, OUTFIT.anna));
+        m.run(96 * readings);
+        m.see(person(0.5, null));
+        m.run(600);
+        expect([m.names(), m.who()?.kind]).toEqual([[], 'who']);
+        m.run(1000);
+        expect(m.engine.peopleInView()[0].reason).not.toBe('second_reading');
+      }
+    }
+  });
+
+  it('two players in line: each has a name and can be hit', () => {
+    const m = match('private', [anna(), bo()]);
+    m.see(person(0.46, OUTFIT.anna), person(0.5, OUTFIT.bo));
+    m.run(1000);
+    expect(m.names().sort()).toEqual(['Anna', 'Bo']);
+    m.press();
+    expect(m.lastHit()).toBe('p3');
+  });
+
+  it('found twice at the same place: WHO? is there for the second one', () => {
+    const m = match('private', [anna(), bo()]);
+    m.see(person(0.455, OUTFIT.anna), person(0.5, wornAt(0.3)));
+    m.run(1000);
+    expect(m.names()).toHaveLength(1);
+    for (const p of m.engine.peopleInView()) if (p.playerId === null) expect(p.reason).toBe('same_place');
+    expect(m.who()).not.toBeNull();
+  });
+
+  it('does not flash up before the name of somebody who has just appeared', () => {
+    const m = match('private', [anna(), bo()]);
+    m.see(person(0.5, OUTFIT.anna));
+    for (let i = 0; i < 40; i++) {
+      m.run(16);
+      expect(m.who()?.kind).not.toBe('who');
+    }
+    expect(m.names()).toEqual(['Anna']);
+  });
+});
+
+describe('the other players of the room', () => {
+  const teams = (m: ReturnType<typeof match>, bobs: number[] | null): void =>
+    m.push({
+      settings: { ...testRoom().settings, place: 'private', mode: 'teams', bonuses: false },
+      players: [testPlayer('p1', { team: 0 }), { ...anna(), team: 0 }, { ...bo(bobs), team: 1 }],
+    });
+
+  it('teams: an enemy without a scan is not taken for a teammate; WHO? names them and the shot counts', () => {
+    const m = match('private', [anna(), bo(null)]);
+    teams(m, null);
+    m.see(person(0.5, wornAt(0.7, GREY)));
+    m.run(1000);
+    expect([m.names(), m.state.crosshair, m.who()?.kind]).toEqual([[], 'unknown', 'who']);
+    m.engine.pressWho();
+    m.engine.pickWho('p3');
+    m.run(50);
+    m.press();
+    expect(m.lastHit()).toBe('p3');
+  });
+
+  it('teams: a teammate who fits is shown as one', () => {
+    const m = match('private', [anna(), bo()]);
+    teams(m, OUTFIT.bo);
+    m.see(person(0.5, wornAt(0.3)));
+    m.run(1000);
+    expect([m.names(), m.state.crosshair]).toEqual([['Anna'], 'ally']);
+  });
+
+  it('somebody closed the app: the last opponent is named without a scan and can be hit', () => {
+    const m = match('private', [anna(null), bo()]);
+    m.see(person(0.5, OUTFIT.me));
+    m.run(1000);
+    expect(m.names()).toEqual([]);
+    m.push({ players: [testPlayer('p1'), anna(null), { ...bo(), connected: false }] });
+    m.run(500);
+    m.press();
+    expect([m.names(), m.lastHit()]).toEqual([['Anna'], 'p2']);
+  });
+});
+
 describe('FIRE always shoots', () => {
   it('a stranger without a name who is nearer to the crosshair does not take the shot from Anna within the aim assist', () => {
     const m = match('private');
@@ -198,6 +283,26 @@ describe('FIRE always shoots', () => {
     m.run(600);
     five();
     expect(m.state.hud?.hint).toBeNull();
+  });
+
+  it('whoever shoots on and on at nobody sees the hint now and then; whoever misses somebody does not see it', () => {
+    const shown = (x: number | null): number => {
+      const m = match('private');
+      if (x !== null) m.see(person(x, OUTFIT.anna));
+      m.run(600);
+      let n = 0;
+      for (let i = 0; i < 80; i++) {
+        m.press();
+        m.run(300);
+        if (m.state.hud?.hint === 'nobody_found') n++;
+      }
+      return n;
+    };
+    // 25 seconds: once, for 4 seconds.
+    expect(shown(null)).toBeGreaterThan(8);
+    expect(shown(null)).toBeLessThan(16);
+    expect(shown(0.72)).toBe(0);
+    expect(shown(0.97)).toBeGreaterThan(8);
   });
 });
 
@@ -279,6 +384,35 @@ describe('WHO? and NOT ANNA', () => {
     m.engine.closeWho();
     m.run(1000);
     expect([m.names(), m.who()]).toMatchObject([[], { kind: 'who', choices: null }]);
+  });
+
+  it('a wrong pick is corrected once: the wrong name does not come back with the outfit', () => {
+    for (const place of ['private', 'public'] as const) {
+      const m = match(place, [anna(), bo()]);
+      const pick = (id: string): void => {
+        m.engine.pressWho();
+        m.run(50);
+        if (!m.who()?.choices) m.engine.pressWho();
+        expect(m.engine.pickWho(id)).toBe(true);
+        m.run(500);
+      };
+      const away = (): void => {
+        m.see();
+        m.run(4000);
+        m.see(person(0.5, OUTFIT.bo));
+        m.run(1000);
+      };
+      m.see(person(0.5, OUTFIT.bo));
+      m.run(1000);
+      pick('p2');
+      expect(m.names()).toEqual(['Anna']);
+      away();
+      pick('p3');
+      for (let i = 0; i < 3; i++) {
+        away();
+        expect([place, m.names()]).toEqual([place, ['Bo']]);
+      }
+    }
   });
 
   it('two players fit equally: a guess, with WHO? instead of NOT, and picking makes it sure', () => {

@@ -112,7 +112,7 @@ export function SettingsScreen() {
                   last={!report.on}
                 />
                 {report.on ? (
-                  <LinkRow icon="share" label="Share report" hint="The last 5 minutes: no pictures, no names" onPress={() => app.shareTesterReport()} testID="settings-report-share" last />
+                  <LinkRow icon="share" label="Share the report" hint="The last 5 minutes: no pictures, no names" onPress={() => app.shareTesterReport()} testID="settings-report-share" last />
                 ) : null}
               </Card>
               <GraphicsNote />

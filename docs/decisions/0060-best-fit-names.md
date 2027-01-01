@@ -19,7 +19,10 @@ a player in view without a name who cannot be hit is **not acceptable**; a stran
 - **FIRE always shoots, in both places, and answers no question.** WHO? and NOT beside the crosshair correct names. What the user picks beats every rule and teaches the outfit in this light until the match ends. It stays on the phone.
 - **In a public place a shot at a person without a name counts when the outfit clearly points to one player.** Nothing is drawn on that person and no name is given. Otherwise somebody who keeps shooting and never looks at the
   button would hit nobody.
-- **An outfit scan is used for 12 hours**; then the player is asked whether they still wear it.
+- **Whoever has no name has WHO?**: the button waits at most 0.4 s for the name of somebody who has just appeared, whatever the reason.
+- **A teammate's name needs a clear fit**, because it swallows shots: otherwise an enemy without a scan was shown as the nearest teammate. **A player without a connection** comes last for new names and does not count when the game asks
+  whether there is only one opponent.
+- **An outfit scan is used for 12 hours**; then the player is asked whether they still wear it, in the lobby or in a running match.
 - **A report for testers** (off by default) keeps 5 minutes of numbers in memory: who was found, outfit distances, the reason. Players are P1, P2, …; no pictures, names or outfit numbers. Only the tester can share it.
 
 ## What it costs
@@ -34,22 +37,24 @@ All **simulated**: the real engine, tracker and naming code; made-up people, wal
 
 | | Before, public (default) | Before, private | **This decision, committed code** | Prototype, same matches |
 |---|---|---|---|---|
-| Opponent named, share of the time in view, 4 strangers (good / bad light) | 19 / 5 % | 44 / 12 % | **62 / 36 %** | 62 / 37 % |
+| Opponent named, share of the time in view, 4 strangers (good / bad light) | 19 / 5 % | 44 / 12 % | **62 / 37 %** | 62 / 37 % |
 | Same, with the lower detection rates measured in crowds | 10 / 3 % | 32 / 10 % | **50 / 35 %** | 50 / 34 % |
 | 2 players alone | not run | not run | **75 / 66 %** | 74 / 65 % |
-| 4 players | not run | not run | **57 / 32 %** | 56 / 30 % |
-| 4 players, 3 strangers | not run | not run | **49 / 28 %** | 48 / 26 % |
+| 4 players | not run | not run | **58 / 32 %** | 56 / 30 % |
+| 4 players, 3 strangers | not run | not run | **50 / 28 %** | 48 / 26 % |
 | Shots at the opponent that count, 4 strangers | 19 / 6 % | 34 / 11 % | **54 / 37 %** | 54 / 37 % |
-| Some stranger has the name, share of the match, 4 strangers | 1 / 0.4 % | 11 / 13 % | **36 / 49 %** | 34 / 49 % |
+| Some stranger has the name, share of the match, 4 strangers | 1 / 0.4 % | 11 / 13 % | **39 / 49 %** | 34 / 49 % |
 | The name of another player is shown, 4 players | not run | not run | 8 / 27 % | 8 / 26 % |
 
 - Two standard errors of "named": 3 to 7 points. The columns "before" and the others come from the same seeds. (The design has other matches for the rows "not run": today 25 / 5 % for two alone, 7 / 2 % for four.)
 - Name within one second: 63 / 58 % of the opponents; typical gap 0.7 / 1.7 s.
-- The player taps WHO? after 2 s without a name: 64 / 53 %. Nobody scanned: 31 / 32 %, with WHO? 55 / 52 %. A scan of other clothes: 27 / 26 %, with WHO? 50 / 50 %.
+- The player taps WHO? after 2 s without a name: 64 / 53 %. Nobody scanned: 31 / 32 %, with WHO? 55 / 52 %. A scan of other clothes: 28 / 26 %, with WHO? 50 / 51 %.
 - Public place under the new rules: 13 / 3 % named, but 40 / 13 % of the shots count; with WHO? 43 / 42 % named.
 - **The target of 90 % is not reached.** In a quarter of the time the detector does not find the person at all; no naming rule can help there. Steps 2 and 3 of the design are for that.
 
 ## Alternatives considered
+- **For 60 s after a player went out of sight, somebody else has to fit about as well as they did** (in the design, built first, then removed): tests showed the only opponent without a name for 55 s when they came back with another side to
+  the camera, most of all after WHO?. Without the rule the simulation names the opponent as often (62 / 37 %, crowds 50 / 35 %); some stranger has the name 1 to 3 points more of the match (39 instead of 36 % in good light).
 - FIRE confirms "Anna?" as before: a press without a shot, and whoever keeps shooting is never asked (92 % of their shots at the opponent were lost in the simulation).
 - Movement as a condition or as a vote: fewer names, see the design, "Not now".
 - Shots that wait up to 400 ms for a name: 2 to 3 points more hits, but it touches the order of shots and the server's rate limit. Later, if at all.

@@ -61,8 +61,20 @@ class SceneDelegate: RCTDefaultReactNativeFactoryDelegate, UIWindowSceneDelegate
     reactNativeFactory?.startReactNative(
       withModuleName: "NeonTag",
       in: window,
+      initialProperties: startProperties(),
       connectionOptions: connectionOptions
     )
+  }
+
+  /// App.tsx shows the version in Settings; version and model stand in the report for testers.
+  private func startProperties() -> [String: Any] {
+    let info = Bundle.main.infoDictionary
+    let version = info?["CFBundleShortVersionString"] as? String ?? "?"
+    let build = info?["CFBundleVersion"] as? String ?? "0"
+    var system = utsname()
+    uname(&system)
+    let model = withUnsafeBytes(of: &system.machine) { String(decoding: $0.prefix(while: { $0 != 0 }), as: UTF8.self) }
+    return ["versionName": "\(version) (\(build))", "versionCode": Int(build) ?? 1, "deviceModel": model]
   }
 
   // A phone that falls asleep in the lobby or in a match loses its connection and then its place in the room.

@@ -73,7 +73,14 @@ export function pickAimedTarget(
 export function identityCandidates(room: RoomSnapshot | null, myId: string | null): IdentityCandidate[] {
   if (!room) return [];
   const out: IdentityCandidate[] = [];
-  for (const p of room.players) if (p.id !== myId) out.push({ playerId: p.id, signature: p.signature });
+  const me = room.players.find((p) => p.id === myId);
+  for (const p of room.players) {
+    if (p.id === myId) continue;
+    const c: IdentityCandidate = { playerId: p.id, signature: p.signature };
+    if (relationTo(me, p, room.settings.mode) === 'ally') c.ally = true;
+    if (!p.connected) c.away = true;
+    out.push(c);
+  }
   return out;
 }
 

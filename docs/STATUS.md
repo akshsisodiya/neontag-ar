@@ -53,7 +53,7 @@ handoff's docs.
 - **Live:** Render free plan, Singapore (ADR-0026), auto-deploys from `main`.
 - **#110 players are found and named: step 1 built (2027-01-01, ADR-0060), branch `claude/issue-110-recognition`, web and native.** A new room's *Place* is **Normal** (private): the best fitting person gets the name without a question,
   "Anna?" is a guess that can be hit, FIRE always shoots, WHO? and NOT beside the crosshair correct names, a lost person stays for 1 s, a scan older than 12 hours is asked about.
-  - Simulated only: the opponent is named 62 % (good light) and 36 % (harsh light) of the time in view with four strangers, before 19 and 5 %; with the detection rates of crowds 50 and 35 %. The price: some stranger has the name
+  - Simulated only: the opponent is named 62 % (good light) and 37 % (harsh light) of the time in view with four strangers, before 19 and 5 %; with the detection rates of crowds 50 and 35 %. The price: some stranger has the name
     during a third to a half of the match. **The goal of 90 % is not reached**: in a quarter of the time the detector does not find the person.
   - **Owner:** play part 3 of `docs/phone-test.md` with the report for testers on, and write into #110. Answer the decisions in `docs/design/recognition.md` (1, 2 and 5 are built as recommended).
   - **Next:** step 2 (person detector, only after the time per picture is known on an iPhone 13 and a mid-range Android phone; check the terms of the model file) and step 3 (better outfit description, scan from four sides). Not built.

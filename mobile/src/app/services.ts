@@ -25,14 +25,14 @@ import { TesterReport } from './testerReport';
 
 export const SERVER_STORAGE_KEY = 'neontag.server';
 
-/** The installed Android app, for example 1.0.7 and 7 (docs/release.md). */
+/** The installed app: on Android for example 1.0.7 and 7 (docs/release.md), on iOS 1.0 (12) and 12 (docs/testflight.md). */
 export interface AppVersion {
   readonly versionName: string;
   readonly versionCode: number;
 }
 
 export interface Services {
-  /** null where the native side does not tell it (iOS). */
+  /** null where the native side does not tell it (tests, the preview). */
   readonly version: AppVersion | null;
   readonly storage: KeyValueStorage;
   readonly server: string;
@@ -61,7 +61,8 @@ export function storeServer(storage: KeyValueStorage, server: string): void {
   else storage.setItem(SERVER_STORAGE_KEY, server);
 }
 
-export function createServices(version: AppVersion | null = null): Services {
+/** `deviceModel`: see StartProps in App.tsx. */
+export function createServices(version: AppVersion | null = null, deviceModel: string | null = null): Services {
   const storage = createStorage(NeonTagStorage);
   const settings = loadSettings(storage);
   const server = parseServer(storage.getItem(SERVER_STORAGE_KEY) ?? '', __DEV__) ?? DEFAULT_SERVER;
@@ -93,7 +94,7 @@ export function createServices(version: AppVersion | null = null): Services {
   };
   const motionAnswer = new MotionAnswer({ settings, saveSettings, storage });
   const motion = new NativeMotionSensor(NeonTagMotion, () => NeonTagVision.nowMs(), () => motionAnswer.value);
-  const report = new TesterReport({ settings, saveSettings, version });
+  const report = new TesterReport({ settings, saveSettings, version, deviceModel });
   let wasAway = false;
   const appState = AppState.addEventListener('change', (state) => {
     if (state === 'active') {

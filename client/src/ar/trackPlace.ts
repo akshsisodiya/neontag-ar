@@ -1,7 +1,9 @@
-// Where a person stands in the picture, for recognising that two tracks are the same person. Shared by the naming rules of both places.
+// Where a person stands in the picture, for recognising that two tracks are the same person, and comparing outfits.
+// Shared by the naming rules of both places.
 
 import type { Landmark } from '../types';
 import { LM } from '../types';
+import { descriptorDistance } from './descriptor';
 
 /** The app is landscape-only (ADR-0033): normalized y × this is in the same unit as normalized x. */
 export const Y_TO_X = 9 / 16;
@@ -33,6 +35,18 @@ export function measurePlace(lms: readonly Landmark[], out: Place): void {
   out.x = (ls.x + rs.x) / 2;
   out.y = ((ls.y + rs.y) / 2) * Y_TO_X;
   out.w = Math.max(MIN_BODY_WIDTH, Math.hypot(ls.x - rs.x, (ls.y - rs.y) * Y_TO_X));
+}
+
+/** Two views of one person are mostly nearer than this. */
+const SAME_PERSON = 0.25;
+
+/**
+ * The user has just said that the person in `outfit` is somebody else: was the `look` of this player learned from that person by a wrong
+ * pick? It would bring the wrong name back every time the person is seen again.
+ */
+export function wronglyTaught(pl: { scan: number[] | null; look: number[] | null }, outfit: number[] | null): boolean {
+  const d = descriptorDistance(pl.look, outfit);
+  return d !== null && d <= SAME_PERSON && d < (descriptorDistance(pl.scan, outfit) ?? 1);
 }
 
 export function sameOutfit(a: readonly number[] | null, b: readonly number[] | null): boolean {

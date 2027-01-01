@@ -188,7 +188,12 @@ describe('BestFit: several opponents', () => {
 
   it('a second pose found on the same person gets no second name', () => {
     const r = new Room(several()).see({ a: { x: 0.5, outfit: RED }, dup: { x: 0.52, outfit: redAt(0.4) } }, 10);
-    expect(r.names()).toEqual({ a: 'alice' });
+    expect([r.names(), r.why('dup')]).toEqual([{ a: 'alice' }, 'same_place']);
+  });
+
+  it('two players in line, one behind the other: their outfits differ, so both have a name', () => {
+    const r = new Room(several()).see({ a: { x: 0.5, outfit: RED }, b: { x: 0.54, outfit: BLUE } }, 2);
+    expect(r.names()).toEqual({ a: 'alice', b: 'bob' });
   });
 
   it('ignores malformed and duplicate players', () => {
@@ -232,11 +237,16 @@ describe('BestFit: gaps', () => {
     expect(r.see({ a, l }, 5).names()).toEqual({ a: 'alice' });
   });
 
-  it('for a minute after the player went out of sight, a stranger who fits much worse does not get the name', () => {
-    const z = { x: 0.9, outfit: redAt(0.75) };
-    const r = new Room(scanned()).see({ a: { x: 0.2, outfit: RED } }, 20).see({}, 30).see({ z }, 500);
-    expect([r.who('z'), r.why('z')]).toEqual([null, 'better_elsewhere']);
-    expect(r.see({ z }, 100).names()).toEqual({ z: 'alice' });
+  it('who comes back looking much less like the scan than before is named as fast as anybody', () => {
+    const others = { y: { x: 0.2, outfit: GREEN }, z: { x: 0.8, outfit: GREEN } };
+    for (const around of [{}, others]) {
+      for (const picked of [false, true]) {
+        const r = new Room(scanned()).see({ ...around, a: { x: 0.5, outfit: redAt(0.1) } }, 20);
+        if (picked) r.pick('a');
+        r.see(around, 40);
+        expect(r.see({ ...around, b: { x: 0.5, outfit: redAt(0.7) } }, 2).names()).toEqual({ b: 'alice' });
+      }
+    }
   });
 
   it('a name goes after 4 pictures of somebody else, and comes back with the outfit', () => {
@@ -304,11 +314,75 @@ describe('BestFit: what the user says', () => {
     expect(r.see({}, 20).see({ b: { x: 0.9, outfit: GREEN } }, 20).names()).toEqual({});
   });
 
+  it('a wrong pick that is corrected does not come back', () => {
+    const b = { x: 0.5, outfit: BLUE };
+    const r = new Room(several()).see({ b }, 5);
+    r.pick('b', 'alice');
+    r.see({}, 30).see({ b }, 5);
+    r.pick('b', 'bob');
+    for (let i = 0; i < 3; i++) expect(r.see({}, 30).see({ b }, 2).names()).toEqual({ b: 'bob' });
+    // Also when the correction came before the outfit was read again.
+    const q = new Room(several()).see({ b }, 5);
+    q.pick('b', 'alice');
+    q.see({}, 15).see({ c: { x: 0.5, outfit: null } });
+    expect(q.names()).toEqual({ c: 'alice' });
+    q.pick('c', 'bob');
+    expect(q.see({}, 30).see({ b }, 2).names()).toEqual({ b: 'bob' });
+  });
+
   it('no scan at all: the user picks, and the player is found again beside strangers', () => {
     const r = new Room(unscanned()).see({ s, a }, 5);
     r.pick('a');
     expect(r.see({ s, a }, 5).see({ s }, 30).names()).toEqual({});
     expect(r.see({ s, b: { x: 0.9, outfit: redAt(0.3) } }, 2).names()).toEqual({ b: 'alice' });
+  });
+});
+
+describe('BestFit: players at whom a shot does not count', () => {
+  const ally = (signature: number[] | null): IdentityCandidate => ({ ...cand('alice', signature), ally: true });
+  const away = (playerId: string, signature: number[] | null): IdentityCandidate => ({ ...cand(playerId, signature), away: true });
+
+  it('a teammate needs a good fit: an enemy who was not scanned is nobody, not the teammate', () => {
+    const r = new Room([ally(RED), cand('bob', null)]).see({ z: { x: 0.5, outfit: redAt(0.7) } }, 20);
+    expect([r.names(), r.why('z')]).toEqual([{}, 'too_far']);
+    expect(r.see({ z: { x: 0.5, outfit: redAt(0.4) } }, 2).names()).toEqual({ z: 'alice' });
+    // Kept with a little less, and while nothing can be read.
+    expect(r.see({ z: { x: 0.5, outfit: redAt(0.55) } }, 20).see({ z: { x: 0.5, outfit: null } }, 20).names()).toEqual({ z: 'alice' });
+    expect(r.see({ z: { x: 0.5, outfit: redAt(0.7) } }, 4).names()).toEqual({});
+  });
+
+  it('a weak fit with a teammate does not keep an enemy from their name', () => {
+    const r = new Room([ally(RED), cand('bob', GREEN)]).see({ b: { x: 0.5, outfit: blendDescriptors(RED, GREEN, 0.6) as number[] } }, 2);
+    expect(r.resolver.describe(r.id('b'))?.distances[0].distance).toBeLessThan(0.75);
+    expect(r.names()).toEqual({ b: 'bob' });
+  });
+
+  it('a teammate who was lost is named again where they stood, also without an outfit', () => {
+    const r = new Room([ally(RED), cand('bob', BLUE)]).see({ a: { x: 0.5, outfit: RED } }, 5).see({}, 15);
+    expect(r.see({ f: { x: 0.52, outfit: null } }, 10).names()).toEqual({ f: 'alice' });
+  });
+
+  it('an opponent without a connection: the other one counts as the only one, and comes first', () => {
+    const r = new Room([cand('alice', null), away('bob', BLUE)]).see({ a: { x: 0.5, outfit: RED } }, 2);
+    expect(r.names()).toEqual({ a: 'alice' });
+    const near = new Room([cand('alice', RED), away('bob', redAt(0.3))]).see({ a: { x: 0.5, outfit: redAt(0.35) } }, 2);
+    expect(near.names()).toEqual({ a: 'alice' });
+  });
+
+  it('a short loss of the connection takes no name away and forgets no pick', () => {
+    const r = new Room(several()).see({ a: { x: 0.3, outfit: RED }, b: { x: 0.7, outfit: BLUE } }, 5);
+    r.pick('b', 'bob');
+    for (const c of [[cand('alice', RED), away('bob', BLUE)], several(), [away('alice', RED), away('bob', BLUE)], several()]) {
+      r.cands = c;
+      expect(r.see({ a: { x: 0.3, outfit: RED }, b: { x: 0.7, outfit: BLUE } }, 5).names()).toEqual({ a: 'alice', b: 'bob' });
+      expect(r.why('b')).toBe('picked');
+    }
+  });
+
+  it('the only opponent loses the connection: the guess stays', () => {
+    const r = new Room(unscanned()).see({ a: { x: 0.5, outfit: RED } }, 5);
+    r.cands = [away('alice', null)];
+    expect(r.see({ a: { x: 0.5, outfit: RED } }, 20).names()).toEqual({ a: 'alice' });
   });
 });
 

@@ -252,6 +252,10 @@ export interface TrackerApi {
 export interface IdentityCandidate {
   playerId: string;
   signature: number[] | null;
+  /** On my team: a name needs better evidence, because shots at a teammate do not count. */
+  ally?: boolean;
+  /** Has no connection right now, so shots at them do not count either. */
+  away?: boolean;
 }
 
 /** Why a person has a name, or has none. */
@@ -263,8 +267,10 @@ export type NameReason =
   | 'not_read'
   /** The outfit is too far from every scan. */
   | 'too_far'
-  /** Somebody fits better, or the player fitted much better until a moment ago. */
+  /** Somebody else fits better and has the name. */
   | 'better_elsewhere'
+  /** Found at the place of somebody who has a name: probably the same person twice. */
+  | 'same_place'
   /** Waiting for the next picture to say the same. */
   | 'second_reading'
   /** The user said that this is not them. */

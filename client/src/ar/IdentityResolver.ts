@@ -20,7 +20,7 @@ import { BestFit, DEFAULT_BEST_FIT } from './BestFit';
 import { descriptorDistance, isDescriptor } from './descriptor';
 import type { MovementSource } from './movement';
 import { measurePose } from './poseGeometry';
-import { MIN_BODY_WIDTH, Y_TO_X, measurePlace, nearPlace, sameOutfit, samePlace, type Place } from './trackPlace';
+import { MIN_BODY_WIDTH, Y_TO_X, measurePlace, nearPlace, sameOutfit, samePlace, wronglyTaught, type Place } from './trackPlace';
 
 export interface IdentityOptions {
   /** Largest outfit distance that can name a person; and with one opponent and no bystanders around. */
@@ -285,6 +285,14 @@ export class IdentityResolver implements IdentityResolverApi {
     const pl = this.players.find((x) => x.id === playerId);
     if (!p || !pl) return false;
     const before = pl.holder;
+    if (p.lock && p.lock !== pl) {
+      // The wrong name must not come back with this outfit.
+      p.lock.look = null;
+      this.unlearn(p.lock);
+    }
+    for (const other of this.players) {
+      if (other !== pl && (other.holder === p || other.holder?.confirmed !== 'tap') && wronglyTaught(other, p.track.descriptor)) other.look = null;
+    }
     if (before !== p) {
       // The name moves: the clothes learned from the other person were the wrong ones.
       if (before?.confirmed) this.unlearn(pl);
@@ -324,7 +332,8 @@ export class IdentityResolver implements IdentityResolverApi {
 
   private whyNot(p: Person, best: Player): NameReason {
     if (p.dismissed.has(best)) return 'dismissed';
-    if (p.winning) return 'second_reading';
+    // No further reading for some pictures: then the next one will not give a name.
+    if (p.winning && p.outfitAge < this.opts.acquireAfter) return 'second_reading';
     if (!p.track.descriptor) return 'not_read';
     if (!p.distances.size) return 'no_scan';
     return this.distance(p, best) > this.accept ? 'too_far' : 'better_elsewhere';

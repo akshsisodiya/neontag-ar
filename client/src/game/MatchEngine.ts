@@ -225,6 +225,11 @@ const UNKNOWN_COLOR = '#E5867A';
 const HUD_INTERVAL_MS = 100;
 /** This many shots in a row at nobody: the detector does not find the person. */
 const SHOTS_AT_NOBODY = 5;
+const NOBODY_HINT_EVERY_MS = 30_000;
+/** Somebody found within this share of the screen width from the crosshair was simply missed. */
+const NEAR_MISS = 0.25;
+/** WHO? waits at most this long for the picture that may give a new person their name. */
+const WHO_WAIT_MS = 400;
 const HINT_MS = 4000;
 const DOUBLE_TAP_MS = 400;
 const GO_SHOW_MS = 900;
@@ -283,7 +288,11 @@ export class MatchEngine {
   private hint: MatchHint | null = null;
   private hintUntil = 0;
   private saidDifferent = false;
+  /** All names were forgotten at this time. */
+  private freshAt = 0;
   private shotsAtNobody = 0;
+  /** Not before this time again. */
+  private nobodyHintAt = 0;
   private aim: AimResult | null = null;
   /** The crosshair and how far beside somebody it still counts (px), this frame. */
   private readonly centre = { x: 0, y: 0 };
@@ -483,6 +492,8 @@ export class MatchEngine {
     this.hint = null;
     this.saidDifferent = false;
     this.shotsAtNobody = 0;
+    this.nobodyHintAt = 0;
+    this.freshAt = this.p.now();
   }
 
   // =========================================================================================================
@@ -549,8 +560,10 @@ export class MatchEngine {
       if (whoButton.aimed !== null && !this.inView(whoButton.aimed)) whoButton.lost();
     }
     const id = whoButton.trackId;
-    // Right after somebody appears the next picture gives the name: no button that flashes up.
-    const waiting = id !== null && !whoButton.open && this.identity.fit(id)?.reason === 'second_reading';
+    // Right after somebody appears the next picture gives the name: no button that flashes up. But never for longer, whatever the reason:
+    // a person without a name must not be without the button too.
+    const appeared = Math.max(this.freshAt, this.lastTracks.find((t) => t.id === id)?.firstSeen ?? 0);
+    const waiting = id !== null && !whoButton.open && now - appeared < WHO_WAIT_MS && this.identity.fit(id)?.reason === 'second_reading';
     this.whoShown = id === null || waiting ? null : this.whoView(id, before);
     if (this.whoShown?.kind !== before?.kind || this.whoShown?.name !== before?.name || this.whoShown?.choices !== before?.choices) this.hudDirty = true;
 
@@ -740,7 +753,8 @@ export class MatchEngine {
     const next = identityCandidates(this.p.store.room, this.p.store.myId);
     const prev = this.candidates;
     const same =
-      next.length === prev.length && next.every((c, i) => c.playerId === prev[i].playerId && c.signature === prev[i].signature);
+      next.length === prev.length &&
+      next.every((c, i) => c.playerId === prev[i].playerId && c.signature === prev[i].signature && c.ally === prev[i].ally && c.away === prev[i].away);
     if (same) return;
     this.candidates = next;
     this.movement?.evidence.setPlayers(next.map((c) => c.playerId));
@@ -1131,6 +1145,11 @@ export class MatchEngine {
     if (events.length > 0) this.hudDirty = true;
   }
 
+  /** Somebody was found beside the crosshair: the shot missed them, so nothing is wrong with distance or light. */
+  private someoneNear(): boolean {
+    return pickAimedTarget(this.scene.bodies, this.centre, NEAR_MISS * this.width) !== null;
+  }
+
   private fireShot(weapon: AnyWeaponId, now: number): void {
     if (this.bonus.aimed) {
       // The crosshair is on the bonus target: this shot is a claim (or a plain miss while a claim is in flight).
@@ -1148,9 +1167,10 @@ export class MatchEngine {
     const aim = this.aim;
     const target = aim ? this.scene.targets[aim.index] : undefined;
     const label = aim ? this.claims[aim.index] : null;
-    if (aim || this.practice) this.shotsAtNobody = 0;
-    else if (++this.shotsAtNobody >= SHOTS_AT_NOBODY) {
+    if (aim || this.practice || this.someoneNear()) this.shotsAtNobody = 0;
+    else if (++this.shotsAtNobody >= SHOTS_AT_NOBODY && now >= this.nobodyHintAt) {
       this.shotsAtNobody = 0;
+      this.nobodyHintAt = now + NOBODY_HINT_EVERY_MS;
       this.showHint('nobody_found', now);
     }
     const claim = buildShotClaim(aim, label);

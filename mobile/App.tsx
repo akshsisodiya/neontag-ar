@@ -60,8 +60,13 @@ function Shell() {
   );
 }
 
-/** The start properties come from MainActivity.kt; iOS sends none. */
-export default function App({ versionName, versionCode }: Partial<AppVersion>) {
+/** From MainActivity.kt and SceneDelegate.swift. */
+interface StartProps extends Partial<AppVersion> {
+  /** iOS only, for example iPhone14,5: React Native tells the model only on Android. */
+  deviceModel?: string;
+}
+
+export default function App({ versionName, versionCode, deviceModel }: StartProps) {
   // A new number replaces every service: the server address changed.
   const [run, setRun] = useState(0);
   const [app, setApp] = useState<AppController | null>(null);
@@ -83,7 +88,7 @@ export default function App({ versionName, versionCode }: Partial<AppVersion>) {
   const restart = useCallback(() => setRun((n) => n + 1), []);
   useEffect(() => {
     const version = versionName && versionCode ? { versionName, versionCode } : null;
-    const services = createServices(version);
+    const services = createServices(version, deviceModel);
     const controller = new AppController(services, (server) => {
       storeServer(services.storage, server);
       restart();
@@ -95,7 +100,7 @@ export default function App({ versionName, versionCode }: Partial<AppVersion>) {
       controller.dispose();
       services.dispose();
     };
-  }, [run, restart, versionName, versionCode]);
+  }, [run, restart, versionName, versionCode, deviceModel]);
   return (
     <SafeAreaProvider style={styles.root}>
       <StatusBar barStyle="light-content" hidden />

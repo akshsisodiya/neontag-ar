@@ -13,6 +13,7 @@ import {
   createRoom,
   expectNoErrors,
   launchPlayer,
+  openHome,
   startMatch,
   waitForDebug,
   waitRoute,
@@ -273,6 +274,40 @@ test('lobby: an old scan is used only after "Still wearing this?"; a scan made o
     expectNoErrors([host, guest]);
   } finally {
     await closePlayers([host, guest]);
+  }
+});
+
+test('a running match asks about an old scan too, so that the others can name whoever joins late', async () => {
+  let host: Player | undefined;
+  let late: Player | undefined;
+  let bob: Bot | undefined;
+  try {
+    host = await launchPlayer('host', 'empty_room', LANDSCAPE);
+    const code = await createRoom(host, 'Alice');
+    bob = await bot('Bob', code);
+    await startMatch(host.page);
+    await waitRoute(host.page, 'game');
+
+    late = await launchPlayer('late', 'empty_room', LANDSCAPE);
+    const l = late.page;
+    await openHome(late, 'Cara');
+    await l.evaluate(([sig, at]) => localStorage.setItem('neontag.signature', JSON.stringify({ signature: sig, swatch: '#a63d30', savedAt: at })), [SHAPE, Date.now() - 14 * HOUR] as const);
+    await l.getByTestId('home-code').pressSequentially(code.toLowerCase(), { delay: 40 });
+    await l.getByTestId('home-join').click();
+    await waitRoute(l, 'game');
+    const ask = l.getByTestId('confirm');
+    await expect(ask).toContainText('Still wearing this?');
+    await expect(ask).toContainText('14 hours old');
+    await shot(l, 'game-old-scan-844x390');
+    const signed = (): boolean => bob!.room().players.find((p) => p.name === 'Cara')?.signature != null;
+    expect(signed()).toBe(false);
+    await l.getByTestId('confirm-ok').click();
+    await expect(ask).toBeHidden();
+    await expect.poll(signed).toBe(true);
+    expectNoErrors([host, late]);
+  } finally {
+    bob?.drop();
+    await closePlayers([host, late]);
   }
 });
 

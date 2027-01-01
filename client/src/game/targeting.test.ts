@@ -149,8 +149,12 @@ describe('labels and relations', () => {
     const r = room([player('me'), player('bob', { alive: false, signature: [1] }), player('cara', { connected: false })]);
     expect(identityCandidates(r, 'me')).toEqual([
       { playerId: 'bob', signature: [1] },
-      { playerId: 'cara', signature: null },
+      { playerId: 'cara', signature: null, away: true },
     ]);
+    const teams = room([player('me', { team: 0 }), player('bob', { team: 0 }), player('cara', { team: 1 })]);
+    expect(identityCandidates(teams, 'me').map((c) => c.ally === true)).toEqual([false, false]);
+    teams.settings.mode = 'teams';
+    expect(identityCandidates(teams, 'me').map((c) => c.ally === true)).toEqual([true, false]);
     expect(identityCandidates(null, 'me')).toEqual([]);
   });
 

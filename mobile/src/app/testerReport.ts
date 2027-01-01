@@ -12,6 +12,8 @@ interface ReportDeps {
   settings: Readonly<Pick<LocalSettings, 'testerReport'>>;
   saveSettings(patch: Partial<LocalSettings>): void;
   version: AppVersion | null;
+  /** iOS only: the model as Apple counts it, for example iPhone14,5. */
+  deviceModel?: string | null;
 }
 
 export class TesterReport {
@@ -43,8 +45,8 @@ export class TesterReport {
 
   /** @param place of the room, if there is one. */
   text(place: string | null): string {
-    const { version } = this.deps;
-    return shorten(this.report.text({ app: `${Platform.OS} app ${version?.versionName ?? '(version unknown)'}`, phone: phoneModel(), place }), MAX_SHARED);
+    const { version, deviceModel } = this.deps;
+    return shorten(this.report.text({ app: `${Platform.OS} app ${version?.versionName ?? '(version unknown)'}`, phone: phoneModel(deviceModel), place }), MAX_SHARED);
   }
 
   async share(place: string | null): Promise<void> {
@@ -61,15 +63,15 @@ export function shorten(text: string, max: number): string {
   return `${head}\n[left out: ${text.length - head.length - tail.length} letters]\n${tail}`;
 }
 
-/** Android tells maker and model. iOS tells only the kind of device and the system. Never the name that the owner gave the phone. */
-export function phoneModel(): string {
+/** Android tells maker and model. iOS tells only the kind of device, so the native side passes the model. Never the name that the owner gave the phone. */
+export function phoneModel(model?: string | null): string {
   if (Platform.OS === 'android') {
     const { Manufacturer, Model, Release } = Platform.constants;
     return `${Manufacturer} ${Model}, Android ${Release}`;
   }
   if (Platform.OS === 'ios') {
     const { interfaceIdiom, osVersion } = Platform.constants;
-    return `${interfaceIdiom === 'pad' ? 'iPad' : 'iPhone'}, iOS ${osVersion}`;
+    return `${model || (interfaceIdiom === 'pad' ? 'iPad' : 'iPhone')}, iOS ${osVersion}`;
   }
   return Platform.OS;
 }

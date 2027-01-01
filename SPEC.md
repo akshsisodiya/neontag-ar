@@ -465,11 +465,12 @@ Given tracks and candidates (= the *other* players in the room, see §7.3). No c
 - **Fit** = 5 · (0.66 − d), −6..9, `d` = outfit distance to the scan (or to the outfit seen at a `pick`, whichever is nearer); half of a positive fit for a partial view. With one opponent a person without
   outfit, or an opponent without scan, fits −0.9. Nobody below −1 (d 0.86) gets a name. +1.5 for a track that begins within 1.5 body widths (size ratio ≤ 1.7) of where the name was lost ≤ 2.5 s ago.
 - **Assign**: all pairs, best first. A named person leads by 0.5 when their outfit was compared. Two pictures in a row give or move a name, one where it was lost. Undetected people keep a name but get none; a track
-  born after the holder was last seen, where the holder was, takes over. Second poses on a named person get none.
-- **Warm**: for 60 s after a player went out of sight, a person with a full view must fit at most 2 worse than they usually did.
-- **Release**: fit below −1.5 in 4 pictures in a row, full views only.
+  born after the holder was last seen, where the holder was, takes over. Second poses on a named person get none (`same_place`), unless both full views differ by more than 0.5: two players in line.
+- **Candidates**: `ally` (teams) needs a fit of 0.8 (or the place where the name was lost), because shots at a teammate do not count. `away` (no connection) comes after everybody else for new names and does not count for "one opponent";
+  a name already given stays.
+- **Release**: fit 0.5 below the limit (−1.5; teammates 0.3) in 4 pictures in a row, full views only.
 - **Sure** (`identity.sure`): full view, fit ≥ 0.8 and 0.5 better than for any other player (0.4 slack once sure), or picked. Confidence: picked 1, sure 0.8, guess 0.4.
-- `pick(trackId, playerId)`: the user says who it is. Moves the name at once, holds until the person is lost, keeps the outfit as second reference until a new scan, `dismiss` or `reset()`. `dismiss(trackId, playerId)`: the
+- `pick(trackId, playerId)`: the user says who it is. Moves the name at once, holds until the person is lost, keeps the outfit as second reference until a new scan, `dismiss`, `reset()`, or until the user says that somebody in that outfit is another player. `dismiss(trackId, playerId)`: the
   name does not come back to this person until they are lost or picked. `forgetPeople()` keeps the picked outfits, `reset()` nothing.
 - `fit(trackId)` = `{playerId, fit, sure, reason}`, `describe(trackId)` = `PersonIdentity` (reason, limit, distances), `countsFor(trackId)` = the player whom a shot hits. Reasons: `NameReason` in `types.ts`.
 
@@ -805,13 +806,15 @@ query); the subtitle says "Score limit reached" for `kill_limit`. Bonuses off: u
   - `HudView.who` = `{kind, name, choices}` or null. `kind 'not'`: "NOT ANNA"; `'who'`: "WHO?", for people without a name and for guesses among several opponents. `choices` ≠ null: the list is open, likeliest first.
   - `MatchEngine.pressWho()` (also the key X): one opponent → names or un-names at once; several → opens the list ("not" takes the name away first); closes an open list. A second press within 0.4 s is ignored.
     `pickWho(playerId)`: for the person for whom the list was opened, else whoever the button would be about now; false = nobody, the list stays. `closeWho()`. The list closes itself after 10 s. `dismiss()`: NOT without a list.
-  - `HudView.hint` for 4 s: `looks_different` (first person too far from every scan, once per match), `nobody_found` (5 shots in a row at nobody).
+  - A person who appeared less than 0.4 s ago and waits for the second reading has no button yet. After that everybody without a name has one, whatever the reason.
+  - `HudView.hint` for 4 s: `looks_different` (first person too far from every scan, once per match), `nobody_found` (5 shots in a row with nobody found within a quarter of the screen width; at most every 30 s).
   - Forgotten: everything at the end of a match, at the countdown and in another room; people only (picked outfits stay) with a new camera picture or a hidden page.
   - `peopleInView()`: what the naming knows about each person, worked out only on demand, for the report of testers. Player ids must not leave the phone.
 - **Report for testers** (`LocalSettings.testerReport`, off by default; `game/recognitionReport.ts`, pure, shared by both apps): `createRecognitionReport({ now })` → `add({people, fps, inferenceMs})` about every `REPORT_EVERY_MS`
-  = 500 ms, `missed()` (button MISSED: keeps what the newest look saw), `lines()` for the panel, `text({app, phone, place})` for Share, `clear()`. In memory only: the last 5 minutes, at most 750 looks of 8 people and 100 MISSED.
+  = 500 ms, `missed()` (button MISSED: keeps what the newest look saw), `lines()` for the panel, `text({app, phone, place})` for Share, `clear()`. In memory only: the last 5 minutes before the newest look (so it can be shared long after the match), at most 750 looks of 8 people and 100 MISSED.
   Players are turned into P1, P2, … when they go in; no ids, names, pictures or outfit numbers are kept. Nothing is sent: the tester shares the text through the phone's share sheet or as a file.
-- Outfit scan (`signatureStore.ts`): `savedAt`; `isOldScan` after 12 h or without an age: ask "Still wearing this?" before using it, `saveSignature` renews it; `scanToSend(saved, serverSignature)` = the scan the server lacks.
+- Outfit scan (`signatureStore.ts`): `savedAt`; `isOldScan` after 12 h or without an age: ask "Still wearing this?" before using it, `saveSignature` renews it; `scanToSend(saved, serverSignature)` = the scan the server lacks. Asked in the lobby, and in a running match
+  when the server has no scan of this player (joined late, or no answer in the lobby): the game's own confirm dialog, "No" keeps the match going without a scan.
 - Public place (ADR-0044; `place` follows the room, practice has none):
   - `MovementLink` (`game/movementLink.ts`): reads the phone every 60 ms, sends batches every 250 ms only during countdown / playing with an open connection, takes in
     `motions`, gives each detection picture's people to `MovementEvidence`, does part of the comparison per drawn picture. Starts anew with the tracker (new camera

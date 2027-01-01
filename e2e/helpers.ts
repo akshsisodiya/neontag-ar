@@ -8,7 +8,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocket } from 'ws';
 import { PROTOCOL_VERSION } from '../shared/constants';
-import type { ClientMessage, ServerMessage } from '../shared/protocol';
+import type { ClientMessage, RoomSnapshot, ServerMessage } from '../shared/protocol';
 import type { GameDebugState } from '../client/src/game/GameController';
 import type { CalibrationDebugState } from '../client/src/ui/screens/CalibrateScreen';
 
@@ -306,6 +306,8 @@ export async function claimBonusBySweep(page: Page, n: number, timeout = 45_000)
 export interface Bot {
   id: string;
   send(m: ClientMessage): void;
+  /** The newest snapshot of the room. */
+  room(): RoomSnapshot;
   /** Hears `left`. */
   gone: Promise<string>;
   drop(): void;
@@ -317,11 +319,13 @@ export function bot(name: string, code: string): Promise<Bot> {
     let left: (reason: string) => void = () => undefined;
     const gone = new Promise<string>((r) => (left = r));
     const send = (m: ClientMessage): void => ws.send(JSON.stringify(m));
+    let room: RoomSnapshot;
     ws.on('error', reject);
     ws.on('open', () => send({ t: 'join', v: PROTOCOL_VERSION, code, name }));
     ws.on('message', (data) => {
       const m = JSON.parse(String(data)) as ServerMessage;
-      if (m.t === 'welcome') resolve({ id: m.playerId, send, gone, drop: () => ws.terminate() });
+      if (m.t === 'welcome' || m.t === 'room') room = m.room;
+      if (m.t === 'welcome') resolve({ id: m.playerId, send, room: () => room, gone, drop: () => ws.terminate() });
       if (m.t === 'left') left(m.reason);
       if (m.t === 'error') reject(new Error(m.message));
     });
