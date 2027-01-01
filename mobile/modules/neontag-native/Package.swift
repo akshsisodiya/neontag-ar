@@ -7,7 +7,7 @@ let package = Package(
   name: "NeonTagLogic",
   targets: [
     .target(
-      name: "NeonTagFrame", path: "cpp", exclude: ["test"], sources: ["neontag_frame.cpp"], publicHeadersPath: ".",
+      name: "NeonTagFrame", path: "cpp", exclude: ["test"], sources: ["neontag_frame.cpp", "neontag_outfit.cpp"], publicHeadersPath: ".",
       cxxSettings: [.unsafeFlags(["-ffp-contract=off"])]),
     .target(name: "NeonTagLogic", dependencies: ["NeonTagFrame"], path: "ios/Logic"),
     .testTarget(name: "NeonTagLogicTests", dependencies: ["NeonTagLogic", "NeonTagFrame"], path: "ios/Tests"),

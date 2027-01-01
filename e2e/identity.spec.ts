@@ -4,11 +4,11 @@
 import { expect, test, type Page } from '@playwright/test';
 import {
   LANDSCAPE,
-  calibrationState,
   closePlayers,
   createRoom,
   debug,
   expectNoErrors,
+  finishScan,
   joinRoom,
   launchPlayer,
   lobbyNames,
@@ -26,20 +26,16 @@ const HOST = 'Host';
 const BLACK = 'Ash';
 const RED = 'Ruby';
 
-/** Lobby -> Scan -> wait for a finished scan -> Save -> back in the lobby. Returns the scanned swatch. */
+/** Lobby -> Scan -> the front is scanned -> Finish now -> Save -> back in the lobby. Returns the scanned swatch. */
 async function scanOutfit(page: Page): Promise<string> {
   await page.getByTestId('lobby-scan').click();
   await waitRoute(page, 'calibrate');
-  await expect
-    .poll(async () => (await calibrationState(page))?.done ?? false, { message: 'outfit scan finishes', timeout: 90_000 })
-    .toBe(true);
-  const state = await calibrationState(page);
-  expect(state?.signatureLength).toBe(56);
-  expect(state?.samples).toBeGreaterThanOrEqual(12);
-  await expect(page.getByTestId('cal-result')).toBeVisible();
+  const state = await finishScan(page);
+  expect(state).toMatchObject({ done: true, signatureLength: 56, outfit: true });
+  expect(state.samples).toBeGreaterThanOrEqual(3);
   await page.getByTestId('cal-save').click();
   await waitRoute(page, 'lobby');
-  return state?.swatch ?? '';
+  return state.swatch ?? '';
 }
 
 /** Hue (degrees) and saturation of a #RRGGBB colour. */

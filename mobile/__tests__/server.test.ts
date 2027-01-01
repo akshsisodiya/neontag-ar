@@ -15,6 +15,7 @@ import { createServices, storeServer, type Services } from '../src/app/services'
 import { DESCRIPTOR_LENGTH, MOTION_WHY, MatchEngine, type DetectedPose, type Place } from '../src/logic';
 import { LobbyMovement } from '../src/motion';
 import { createStorage } from '../src/platform/storage';
+import { wear } from '../../client/src/ar/test-helpers';
 import { OUTFIT, fakePorts, person, picture } from '../../client/src/game/test-helpers';
 import type { SkiaModule } from '../src/draw/skia';
 import * as fakeSkia from './helpers/fakeSkia';
@@ -108,7 +109,7 @@ it('creates, joins, gets ready, resumes after a relaunch, and follows a match wi
   const signature = new Array<number>(DESCRIPTOR_LENGTH).fill(0);
   signature[0] = 1;
   signature[28] = 1;
-  guest.app.saveOutfit({ signature, swatch: '#aabbcc', quality: 1, samples: 12 });
+  guest.app.saveOutfit({ signature, outfit: null, swatch: '#aabbcc', quality: 1, samples: 12 });
   await until('outfit shared', () => host.services.store.player(guestId ?? '')?.swatch === '#aabbcc');
 
   // The guest's app is closed and started again: same player, same room, without a tap.
@@ -206,19 +207,19 @@ function play({ services }: { services: Services }) {
 }
 
 /** Asha and Bo with scanned outfits in one room; the countdown has begun. */
-async function twoInCountdown(place: Place) {
-  const phone = (name: string, signature: number[]): { app: AppController; services: Services } => {
+async function twoInCountdown(place: Place, outfits: Array<string | null> = [null, null]) {
+  const phone = (name: string, signature: number[], outfit: string | null): { app: AppController; services: Services } => {
     NeonTagStorage.clear();
     storeServer(createStorage(NeonTagStorage), address);
     const started = startApp();
     started.app.saveName(name);
-    started.app.saveOutfit({ signature, swatch: '#aabbcc', quality: 1, samples: 12 });
+    started.app.saveOutfit({ signature, outfit, swatch: '#aabbcc', quality: 1, samples: 12 });
     return started;
   };
-  const asha = phone('Asha', OUTFIT.anna);
+  const asha = phone('Asha', OUTFIT.anna, outfits[0]);
   asha.app.create();
   await until('room created', () => asha.app.route.name === 'lobby');
-  const bo = phone('Bo', OUTFIT.bo);
+  const bo = phone('Bo', OUTFIT.bo, outfits[1]);
   bo.app.setJoinCode(asha.services.store.room?.code ?? '');
   bo.app.join();
   await until('joined', () => bo.app.route.name === 'lobby');
@@ -242,12 +243,16 @@ async function shoot(press: (down: boolean) => void, what: string, done: () => b
 }
 
 it('two phones play a match through the real server: hit, kill, respawn, results', async () => {
-  const { asha, bo, ashaId } = await twoInCountdown('private');
+  // Asha scanned with this version, Bo with an older one; both phones read both descriptions.
+  const red = wear({ top: [190, 30, 40], legs: [70, 90, 130] });
+  const { asha, bo, ashaId, boId } = await twoInCountdown('private', [red.text, null]);
+  expect([ashaId, boId].map((id) => bo.services.store.player(id)?.outfit)).toEqual([red.text, null]);
 
   const a = play(asha);
   const b = play(bo);
-  a.people.push(person(0.5, OUTFIT.bo));
-  b.people.push(person(0.5, OUTFIT.anna));
+  a.people.push({ ...person(0.5, OUTFIT.bo), outfit: wear({ top: [40, 130, 60], legs: [25, 25, 28] }).outfit });
+  // Her old numbers would not fit: it is the newer description that counts.
+  b.people.push({ ...person(0.5, OUTFIT.me), outfit: red.outfit });
   await until('match runs', () => a.state.hud?.fireState === 'ready' && b.state.hud?.fireState === 'ready');
   await until('both see each other', () => a.state.drawn[0] === 'Bo' && b.state.drawn[0] === 'Asha');
   expect(a.state.calls).toEqual(expect.arrayContaining(['sfx.play countdown', 'sfx.play go']));

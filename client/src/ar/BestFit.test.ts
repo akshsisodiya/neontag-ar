@@ -1,15 +1,19 @@
 // The rules of a private place, the default. A public place: IdentityResolver.public.test.ts.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { IdentityCandidate, Track } from '../types';
+import { DEFAULT_BEST_FIT } from './BestFit';
+import { Clothes, OLD_SCALE } from './clothes';
 import { blendDescriptors, descriptorDistance } from './descriptor';
 import { IdentityResolver } from './IdentityResolver';
-import { syntheticDescriptor, uprightPose } from './test-helpers';
+import { syntheticDescriptor, uprightPose, wear } from './test-helpers';
+import { COMPARED_AT_ONCE } from './spread';
 import { DEFAULT_TRACKER_OPTIONS } from './Tracker';
 
 // Shirt bins: 0 = red, 8 = green, 16 = blue; trousers bin 26 = grey, 5 = orange.
 const RED = syntheticDescriptor(0, 26);
 const BLUE = syntheticDescriptor(16, 26);
 const GREEN = syntheticDescriptor(8, 5);
+const ORANGE = syntheticDescriptor(3, 14);
 
 const cand = (playerId: string, signature: number[] | null): IdentityCandidate => ({ playerId, signature });
 /** The red outfit with a share of blue shirt: distance to RED grows with `share`. */
@@ -18,6 +22,8 @@ const reddish = (share: number): number[] => blendDescriptors(RED, BLUE, share) 
 interface Body {
   x: number;
   outfit: number[] | null;
+  /** The newer description. */
+  worn?: Uint8Array;
   partial?: boolean;
   w?: number;
 }
@@ -65,6 +71,7 @@ class Room {
         t.matchedFrames++;
         if (b.outfit) {
           t.descriptor = b.outfit;
+          t.outfit = b.worn ?? null;
           t.descriptorPartial = b.partial === true;
           t.descriptorSeq++;
         }
@@ -123,9 +130,36 @@ describe('BestFit: one opponent', () => {
     expect([r.names(), r.sure('a')]).toEqual([{ a: 'alice' }, false]);
   });
 
-  it('not to somebody in clearly other clothes', () => {
-    const r = new Room(scanned()).see({ z: { x: 0.5, outfit: GREEN } }, 30);
+  it('not to somebody in clearly other clothes, as long as others are around', () => {
+    const r = new Room(scanned()).see({ z: { x: 0.5, outfit: GREEN }, y: { x: 0.9, outfit: ORANGE } }, 10);
     expect([r.who('z'), r.why('z')]).toEqual([null, 'too_far']);
+    // Alone in view, but y was there a moment ago.
+    r.see({ z: { x: 0.5, outfit: GREEN } }, 95);
+    expect(r.who('z')).toBeNull();
+    // Nobody else for 10 s: there is no stranger who could take the name from the player.
+    r.see({ z: { x: 0.5, outfit: GREEN } }, 10);
+    expect([r.who('z'), r.sure('z')]).toEqual(['alice', false]);
+    // Somebody else comes: the usual limits hold again.
+    r.see({ z: { x: 0.5, outfit: GREEN }, y: { x: 0.9, outfit: ORANGE } }, 5);
+    expect(r.names()).toEqual({});
+  });
+
+  it('alone in very different light: a name by the newer description too, but not with nothing in common', () => {
+    const scan = wear({ top: [190, 30, 40], legs: [70, 90, 130] });
+    const named = (top: [number, number, number], legs: [number, number, number]): unknown[] => {
+      const seen = wear({ top, legs });
+      const r = new Room([{ ...cand('alice', scan.descriptor), outfit: scan.text }]).see({ a: { x: 0.5, outfit: seen.descriptor, worn: seen.outfit } }, 5);
+      const fit = OLD_SCALE.slope * (OLD_SCALE.neutral - (r.resolver.describe(r.id('a'))?.distances[0].distance as number));
+      return [fit < DEFAULT_BEST_FIT.floor, fit < DEFAULT_BEST_FIT.aloneFloor, r.who('a')];
+    };
+    expect(named([190, 30, 40], [240, 240, 235])).toEqual([false, false, 'alice']);
+    expect(named([120, 20, 90], [40, 40, 60])).toEqual([true, false, 'alice']);
+    expect(named([40, 190, 60], [240, 240, 90])).toEqual([true, true, null]);
+  });
+
+  it('a second pose found on the same person is no company', () => {
+    const r = new Room(scanned()).see({ a: { x: 0.5, outfit: GREEN }, twice: { x: 0.51, outfit: GREEN } }, 4);
+    expect(Object.values(r.names())).toEqual(['alice']);
   });
 
   it('whose outfit cannot be read, or who has no scan: somebody in view has the name, unsure', () => {
@@ -417,7 +451,7 @@ describe('BestFit: the players in the room', () => {
     r.cands = [cand('alice', RED.slice())];
     expect(r.see({ a: { x: 0.5, outfit: BLUE } }).who('a')).toBe('alice');
     r.cands = [cand('alice', GREEN)];
-    expect(r.see({ a: { x: 0.5, outfit: BLUE } }, 10).who('a')).toBeNull();
+    expect(r.see({ a: { x: 0.5, outfit: BLUE }, y: { x: 0.9, outfit: ORANGE } }, 10).who('a')).toBeNull();
   });
 
   it('forgets a player who left, not what is known about the others', () => {
@@ -425,6 +459,37 @@ describe('BestFit: the players in the room', () => {
     r.pick('a');
     r.cands = [cand('alice', RED)];
     expect(r.see({ a: { x: 0.3, outfit: GREEN }, b: { x: 0.7, outfit: BLUE } }, 5).names()).toEqual({ a: 'alice' });
+  });
+
+  it('a full room is compared in several steps, and an unchanged room costs nothing', () => {
+    const shades = Array.from({ length: 7 }, (_, i) => reddish(i / 7));
+    const room = (): IdentityCandidate[] => shades.map((d, i) => cand(`p${i}`, d.slice()));
+    const people = Object.fromEntries([0, 2, 4, 6].map((k, i) => [`p${k}`, { x: 0.15 + 0.23 * i, outfit: shades[k] }]));
+    const r = new Room(room());
+    const compared = vi.spyOn(Clothes.prototype, 'distance');
+    const count = (step: () => void): number => {
+      compared.mockClear();
+      step();
+      return compared.mock.calls.length;
+    };
+    try {
+      expect(count(() => r.see(people))).toBe(28);
+      r.see(people);
+      expect(r.names()).toEqual({ p0: 'p0', p2: 'p2', p4: 'p4', p6: 'p6' });
+      for (let i = 0; i < 5; i++) r.render();
+      expect(count(() => r.see(people))).toBe(COMPARED_AT_ONCE);
+      expect([1, 2, 3].map(() => count(() => r.render()))).toEqual([12, 4, 0]);
+      // A picture with every step: everybody is still compared in turn.
+      expect([1, 2, 3].map(() => count(() => r.see(people)))).toEqual([12, 12, 12]);
+      expect(r.names()).toEqual({ p0: 'p0', p2: 'p2', p4: 'p4', p6: 'p6' });
+      while (count(() => r.render()) > 0);
+      r.cands = room();
+      expect(count(() => r.render())).toBe(0);
+      r.cands = [...room(), cand('new', GREEN)];
+      expect(count(() => r.render())).toBe(4);
+    } finally {
+      compared.mockRestore();
+    }
   });
 
   it('only rewrites track.identity when it changes', () => {

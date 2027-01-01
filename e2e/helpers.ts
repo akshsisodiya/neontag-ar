@@ -121,6 +121,14 @@ export async function calibrationState(page: Page): Promise<CalibrationDebugStat
   });
 }
 
+/** The person in the fake camera does not turn: waits until the front is scanned, then finishes the outfit scan early. */
+export async function finishScan(page: Page): Promise<CalibrationDebugState> {
+  await expect.poll(async () => (await calibrationState(page))?.canFinish ?? false, { message: 'the front is scanned', timeout: 90_000 }).toBe(true);
+  await page.getByTestId('cal-finish').click();
+  await expect(page.getByTestId('cal-result')).toBeVisible();
+  return (await calibrationState(page))!;
+}
+
 /** Opens the home page and waits until the socket to the game server is open. */
 export async function openHome(p: Player, name: string): Promise<void> {
   await p.page.goto('/');
@@ -313,7 +321,8 @@ export interface Bot {
   drop(): void;
 }
 
-export function bot(name: string, code: string): Promise<Bot> {
+/** Without a code: the host of a new room. */
+export function bot(name: string, code?: string): Promise<Bot> {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(`${BASE_URL.replace('http', 'ws')}/ws`);
     let left: (reason: string) => void = () => undefined;
@@ -321,7 +330,7 @@ export function bot(name: string, code: string): Promise<Bot> {
     const send = (m: ClientMessage): void => ws.send(JSON.stringify(m));
     let room: RoomSnapshot;
     ws.on('error', reject);
-    ws.on('open', () => send({ t: 'join', v: PROTOCOL_VERSION, code, name }));
+    ws.on('open', () => send(code ? { t: 'join', v: PROTOCOL_VERSION, code, name } : { t: 'create', v: PROTOCOL_VERSION, name }));
     ws.on('message', (data) => {
       const m = JSON.parse(String(data)) as ServerMessage;
       if (m.t === 'welcome' || m.t === 'room') room = m.room;

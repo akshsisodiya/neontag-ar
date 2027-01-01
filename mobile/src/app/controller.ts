@@ -14,7 +14,9 @@ import {
   phaseNavigation,
   sanitizeName,
   saveSignature,
+  scanTakenText,
   scanToSend,
+  signatureMessage,
   SERVER_RESTART_TEXT,
   wantsOtherLook,
   type ClientMessage,
@@ -23,6 +25,7 @@ import {
   type Phase,
   type RoomEndReason,
   type SavedSignature,
+  type ScanGuide,
   type Route,
   type SignatureResult,
 } from '../logic';
@@ -51,8 +54,8 @@ export interface Dialog {
   text: string;
   okLabel: string;
   cancelLabel: string;
-  /** A colour that the question is about. */
-  swatch?: string;
+  /** The colours of this scan beside the text. */
+  scan?: Pick<SavedSignature, 'swatch' | 'outfit'>;
   onOk(): void;
   /** The cancel button. The back button closes the dialog without an answer. */
   onCancel?(): void;
@@ -307,12 +310,14 @@ export class AppController {
     return sent;
   }
 
-  /** Keeps the scan on this phone and gives it to the room, without a connection as soon as it is back (onWelcome). */
-  /** False when the scan is neither kept nor sent: the player has to try again. */
+  /**
+   * Keeps the scan on this phone and gives it to the room, without a connection as soon as it is back (onWelcome).
+   * False when the scan is neither kept nor sent: the player has to try again.
+   */
   saveOutfit(res: SignatureResult): boolean {
     const { storage, store, conn } = this.services;
     const kept = saveSignature(res, storage);
-    const sent = store.room !== null && conn.send({ t: 'signature', signature: res.signature, swatch: res.swatch });
+    const sent = store.room !== null && conn.send(signatureMessage(res));
     if (!kept && !sent) {
       this.showToast(store.room ? 'Not connected. Tap Save again once reconnected.' : 'Could not save the outfit. Try again.', 'error');
       return false;
@@ -320,6 +325,16 @@ export class AppController {
     if (store.room && !sent) this.showToast('Outfit saved. The others get it when you are back online.');
     else this.showToast('Outfit saved', 'success');
     return true;
+  }
+
+  /** The match has begun before this scan was saved. */
+  keepScan(guide: ScanGuide): void {
+    const { storage, store, conn } = this.services;
+    const hasScan = !!store.me()?.signature;
+    const res = guide.unsaved(hasScan);
+    const saved = !!res && [saveSignature(res, storage), conn.send(signatureMessage(res))].includes(true);
+    const text = scanTakenText(saved, hasScan, guide.state);
+    if (text) this.showToast(text, saved ? 'success' : 'info');
   }
 
   /** The saved scan that this player would need, but that may be of other clothes: too old to be sent without asking. */
@@ -349,11 +364,11 @@ export class AppController {
       okLabel: q.yes,
       // Nobody can scan during a match.
       cancelLabel: lobby ? q.no : 'No',
-      swatch: scan.swatch,
+      scan,
       onOk: () => {
         // As good as new from now on. Without a connection it is sent after the way back.
         saveSignature(scan, storage);
-        conn.send({ t: 'signature', signature: scan.signature, swatch: scan.swatch });
+        conn.send(signatureMessage(scan));
         next();
       },
       onCancel: () => {
@@ -501,8 +516,8 @@ export class AppController {
     if (resumed) this.showToast(`Back in room ${room.code}`, 'success');
     // The scan saved on this phone, when the server has none or an older one. One of another day only after a question (askAboutScan).
     const me = store.me();
-    const saved = me ? scanToSend(loadSavedSignature(storage), me.signature) : null;
-    if (saved) conn.send({ t: 'signature', signature: saved.signature, swatch: saved.swatch });
+    const saved = me ? scanToSend(loadSavedSignature(storage), me) : null;
+    if (saved) conn.send(signatureMessage(saved));
     // And the character picked earlier on this phone.
     const { look } = this.services.settings;
     if (me && wantsOtherLook(me, look)) conn.send({ t: 'name', name: me.name, look });

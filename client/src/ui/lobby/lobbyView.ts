@@ -3,6 +3,7 @@
 
 import { MAX_PLAYERS, TEAM_NAMES, type GameSettings } from '../../../../shared/constants';
 import type { PlayerState, RoomSnapshot } from '../../../../shared/protocol';
+import type { LookAlikes } from '../../game/lookAlikes';
 import { isLegacyClient } from '../../game/targeting';
 import { confirmedByTapOnly, durationLabel, modeLabel, outfitScanMatters, placeLabel, startBlockReason } from '../format';
 import { lookOf } from './looks';
@@ -44,13 +45,14 @@ export function describePlayer(p: StagePlayer): string {
   return parts.join(', ');
 }
 
-/** What the sheet of a player explains. */
-export function playerFacts(p: StagePlayer): { title: string; text: string }[] {
+/** What the sheet of a player explains. `alike`: names of the players who look like them (alikeNames). */
+export function playerFacts(p: StagePlayer, alike: readonly string[] = []): { title: string; text: string }[] {
   const facts: { title: string; text: string }[] = [];
   if (p.offline) facts.push({ title: 'Offline.', text: 'This phone has lost its connection to the room.' });
   if (!p.scanned) facts.push({ title: 'Scan needed.', text: `Without it the game can only guess who ${p.name} is.` });
   if (p.tap) facts.push({ title: 'Confirm by tap.', text: `This phone shares no movement. Aim at ${p.name} and tap WHO? beside the crosshair.` });
   if (p.old) facts.push({ title: 'Update app.', text: 'This older app version gets no bonus targets.' });
+  if (alike.length > 0) facts.push({ title: `Looks like ${listNames(alike)}.`, text: 'The phones may mix them up. A jacket and a new scan help.' });
   if (facts.length === 0) facts.push({ title: 'All set.', text: 'The outfit is scanned.' });
   return facts;
 }
@@ -104,10 +106,47 @@ export function mainButton(room: RoomSnapshot, me: PlayerState | null, o: { onli
   return { action: 'ready', icon: 'check', label: 'I’m ready', sub: !o.online ? 'Reconnecting…' : ready, disabled: !o.online || !me, filled: scanned };
 }
 
-/** The outfit button. `old`: a saved scan waits for an answer to "Still wearing this?". */
-export function scanButton(scanned: boolean, small: boolean, old = false): { label: string; sub: string } {
+/** Names in a sentence: "Bo", "Bo and Cy", "Bo, Cy and 2 others". */
+function listNames(names: readonly string[]): string {
+  const shown = names.length <= 3 ? names : [...names.slice(0, 2), `${names.length - 2} others`];
+  return shown.length < 2 ? shown.join() : `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}`;
+}
+
+/** Who looks like this player (ids from LookAlikeFinder). */
+export function alikeNames(pairs: readonly LookAlikes[], players: readonly Pick<PlayerState, 'id' | 'name'>[], id: string): string[] {
+  const others = pairs.flatMap(({ a, b }) => (a === id ? [b] : b === id ? [a] : []));
+  return others.flatMap((o) => players.find((p) => p.id === o)?.name ?? []);
+}
+
+/** The one line about outfits that the phones will mix up, or null. My own comes first; the sheets of the players have all of them. */
+export function lookAlikeNote(pairs: readonly LookAlikes[], players: readonly Pick<PlayerState, 'id' | 'name'>[], meId: string | null): string | null {
+  const mine = meId === null ? [] : alikeNames(pairs, players, meId);
+  if (mine.length > 1) return `You look like ${listNames(mine)}. Put on a jacket and scan again.`;
+  if (mine.length === 1) return `You and ${mine[0]} look alike. One of you could put on a jacket and scan again.`;
+  for (const { a, b } of pairs) {
+    const names = [a, b].flatMap((id) => players.find((p) => p.id === id)?.name ?? []);
+    if (names.length === 2) return `${listNames(names)} look alike. One of them could put on a jacket and scan again.`;
+  }
+  return null;
+}
+
+/** "5 min ago"; null when the time is not known. */
+export function scanAge(savedAt: number, now: number): string | null {
+  const min = Math.floor((now - savedAt) / 60_000);
+  if (savedAt <= 0 || !(min >= 0)) return null;
+  if (min < 1) return 'just now';
+  if (min < 60) return `${min} min ago`;
+  return min < 48 * 60 ? `${Math.floor(min / 60)} h ago` : `${Math.floor(min / 1440)} days ago`;
+}
+
+/**
+ * The outfit button. `old`: a saved scan waits for an answer to "Still wearing this?". `better`: scanned with an older version of the app
+ * (wantsBetterScan); it works, but a new scan is better. `age`: scanAge() of the scan, when known.
+ */
+export function scanButton(scanned: boolean, small: boolean, old = false, { better = false, age = null }: { better?: boolean; age?: string | null } = {}): { label: string; sub: string } {
   if (old) return { label: 'Outfit scan', sub: small ? 'Old scan' : 'Still the same?' };
-  if (scanned) return { label: 'Rescan outfit', sub: 'Scanned' };
+  if (scanned && better) return { label: 'Scan again', sub: small ? 'Works better' : 'For better recognition' };
+  if (scanned) return { label: 'Rescan outfit', sub: age ? `Scanned ${age}` : 'Scanned' };
   return small ? { label: 'Scan outfit', sub: 'Not scanned' } : { label: 'Scan your outfit', sub: 'So the game knows you' };
 }
 

@@ -122,12 +122,22 @@ describe('validateClientMessage', () => {
   });
 
   it('signature: valid descriptor or null, swatch #RRGGBB or null', () => {
-    expect(ok({ t: 'signature', signature: sig(), swatch: '#aabbcc' })).toEqual({ t: 'signature', signature: sig(), swatch: '#aabbcc' });
-    expect(ok({ t: 'signature', signature: null, swatch: null })).toEqual({ t: 'signature', signature: null, swatch: null });
+    expect(ok({ t: 'signature', signature: sig(), swatch: '#aabbcc' })).toEqual({ t: 'signature', signature: sig(), swatch: '#aabbcc', outfit: null });
+    expect(ok({ t: 'signature', signature: null, swatch: null })).toEqual({ t: 'signature', signature: null, swatch: null, outfit: null });
     expect(fail({ t: 'signature', signature: sig().slice(1), swatch: null }).code).toBe('BAD_REQUEST');
     expect(fail({ t: 'signature', signature: [...sig().slice(1), 2], swatch: null }).code).toBe('BAD_REQUEST');
     expect(fail({ t: 'signature', signature: sig(), swatch: 'red' }).code).toBe('BAD_REQUEST');
     expect(fail({ t: 'signature', swatch: null }).code).toBe('BAD_REQUEST');
+  });
+
+  it('signature: the newer description is optional, and nothing else than 72 bytes as text', () => {
+    const msg = { t: 'signature', signature: sig(), swatch: null };
+    const outfit = `1:${'Ab+/'.repeat(24)}`;
+    expect(ok({ ...msg, outfit })).toEqual({ ...msg, outfit });
+    expect(ok({ ...msg, outfit: null })).toEqual({ ...msg, outfit: null });
+    for (const wrong of ['', outfit.slice(0, -1), `${outfit}A`, `${outfit}\n`, outfit.replace('1:', '2:'), outfit.replace('/', '_'), outfit.replace('/', '='), 7, [], {}, true]) {
+      expect(fail({ ...msg, outfit: wrong }).code).toBe('BAD_REQUEST');
+    }
   });
 
   it('settings must be a valid patch', () => {

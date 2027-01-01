@@ -329,3 +329,7 @@ export const DESCRIPTOR_REGION_BINS =
   DESCRIPTOR_HUE_BINS * DESCRIPTOR_SAT_LEVELS + DESCRIPTOR_ACHROMATIC_BINS; // 28
 export const DESCRIPTOR_REGIONS = 2;
 export const DESCRIPTOR_LENGTH = DESCRIPTOR_REGION_BINS * DESCRIPTOR_REGIONS; // 56
+
+// The newer description beside it (client/src/ar/outfit.ts): 72 bytes, sent as this prefix + 96 base64 characters.
+export const OUTFIT_BYTES = 72;
+export const OUTFIT_TEXT_PREFIX = '1:';

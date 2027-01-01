@@ -1,6 +1,8 @@
 // Helpers for the vision unit tests: synthetic poses and RGBA images (no DOM needed).
 // Only imported by *.test.ts files.
 
+import { computeDescriptor } from './descriptor';
+import { describeOutfit, encodeOutfit } from './outfit';
 import type { DetectedPose, DetectionFrame, Landmark } from '../types';
 import { FULL_FRAME, LM, NUM_LANDMARKS } from '../types';
 
@@ -170,4 +172,26 @@ export function syntheticDescriptor(shirtBin: number, trouserBin: number | null,
     d[28 + ((trouserBin + 1) % 28)] += spread;
   }
   return d;
+}
+
+export interface Worn {
+  descriptor: number[];
+  outfit: Uint8Array;
+  /** As the server hands it out. */
+  text: string;
+}
+
+/** Both descriptions of somebody in these clothes, read from a drawn picture. `light`: brightness of red, green and blue. */
+export function wear({ top, middle = top, legs, light = [1, 1, 1], noise = 8, seed = 1 }: { top: RGB; middle?: RGB; legs: RGB; light?: RGB; noise?: number; seed?: number }): Worn {
+  const lit = (c: RGB): RGB => [c[0] * light[0], c[1] * light[1], c[2] * light[2]];
+  const image = makeImage(360, 640, lit([150, 155, 160]));
+  fillRect(image, 90, 140, 270, 330, lit(top));
+  fillRect(image, 150, 140, 210, 330, lit(middle));
+  fillRect(image, 90, 325, 270, 640, lit(legs));
+  addNoise(image, noise, seed);
+  const pose = uprightPose({ cx: 0.5, shoulderY: 0.25, shoulderW: 0.28, torsoH: 0.25, thighH: 0.2 });
+  const descriptor = computeDescriptor(image, pose);
+  const outfit = describeOutfit(image, pose);
+  if (!descriptor || !outfit) throw new Error('not readable');
+  return { descriptor, outfit, text: encodeOutfit(outfit) };
 }

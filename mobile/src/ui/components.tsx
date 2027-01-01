@@ -24,6 +24,7 @@ import type { ConnectionStatus } from '../logic';
 import { color, font, radius } from '../theme/tokens';
 import { Icon, Logo, type IconName } from './Icon';
 import { Appear, usePressScale } from './motion';
+import { OutfitSwatch } from './OutfitSwatch';
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
@@ -343,9 +344,9 @@ export function DialogView({ dialog, onOk, onCancel }: { dialog: Dialog; onOk():
           <T variant="heading" accessibilityRole="header">
             {dialog.title}
           </T>
-          {dialog.swatch ? (
+          {dialog.scan ? (
             <View style={styles.dialogSwatch}>
-              <View style={[styles.swatch, { backgroundColor: dialog.swatch }]} testID="dialog-swatch" />
+              <OutfitSwatch {...dialog.scan} style={styles.swatch} testID="dialog-swatch" />
               <T style={styles.fill}>{dialog.text}</T>
             </View>
           ) : (

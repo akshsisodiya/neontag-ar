@@ -15,7 +15,7 @@ import { VisionPipeline } from './ar/VisionPipeline';
 import { Haptics } from './audio/Haptics';
 import { Sfx } from './audio/Sfx';
 import { gfx } from './fx/gfxFiles';
-import { loadSavedSignature, scanToSend } from './game/signatureStore';
+import { loadSavedSignature, scanToSend, signatureMessage } from './game/signatureStore';
 import { Connection, defaultSocketUrl } from './net/Connection';
 import { feedServerClock } from './net/serverClock';
 import { RoomStore } from './state/RoomStore';
@@ -291,8 +291,8 @@ function boot(): void {
     // The outfit scan saved on this phone, when the server has none or another one (a scan made without a connection). An old one only
     // after "Still wearing this?" in the lobby.
     const me = store.me();
-    const scan = me ? scanToSend(loadSavedSignature(), me.signature) : null;
-    if (scan) conn.send({ t: 'signature', signature: scan.signature, swatch: scan.swatch });
+    const scan = me ? scanToSend(loadSavedSignature(), me) : null;
+    if (scan) conn.send(signatureMessage(scan));
     // And the character picked earlier on this phone.
     if (me && wantsOtherLook(me, settings.look)) conn.send({ t: 'name', name: me.name, look: settings.look });
   });

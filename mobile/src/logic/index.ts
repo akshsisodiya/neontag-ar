@@ -26,6 +26,7 @@ export * from '../../../client/src/state/settings';
 
 // Vision after detection: descriptors, tracking, identity, outfit scan, body shapes, screen mapping.
 export * from '../../../client/src/ar/descriptor';
+export * from '../../../client/src/ar/outfit';
 export * from '../../../client/src/ar/frameMath';
 export * from '../../../client/src/ar/Tracker';
 export * from '../../../client/src/ar/IdentityResolver';
@@ -67,6 +68,8 @@ export {
   loadSavedSignature,
   saveSignature,
   scanToSend,
+  signatureMessage,
+  wantsBetterScan,
   SCAN_MAX_AGE_MS,
   type SavedSignature,
 } from '../../../client/src/game/signatureStore';
@@ -83,6 +86,8 @@ export * from '../../../client/src/game/arView';
 export * from '../../../client/src/game/droneStage';
 export * from '../../../client/src/game/bonusStage';
 export * from '../../../client/src/game/whoButton';
+export * from '../../../client/src/game/scanGuide';
+export * from '../../../client/src/game/lookAlikes';
 export * from '../../../client/src/game/recognitionReport';
 export * from '../../../client/src/game/matchPorts';
 export * from '../../../client/src/game/MatchEngine';
@@ -105,6 +110,7 @@ export * from '../../../client/src/audio/names';
 export * from '../../../client/src/ui/errors';
 export * from '../../../client/src/ui/format';
 export * from '../../../client/src/ui/routing';
+export * from '../../../client/src/ui/steady';
 
 // The squad stage of the lobby: who stands where, labels, characters, words of the bars and sheets.
 export * from '../../../client/src/ui/lobby/looks';

@@ -8,6 +8,7 @@ import {
   clampAnchor,
   isHitZone,
   isValidSettingsPatch,
+  isValidOutfit,
   isValidSignature,
   isAnyWeaponId,
   isValidLook,
@@ -127,7 +128,10 @@ function build(o: Obj, t: string): ClientMessage {
         return bad('"signature" must be null or an array of finite numbers in [0, 1] of the descriptor length');
       }
       if (swatch !== null && !isValidSwatch(swatch)) return bad('"swatch" must be null or #RRGGBB');
-      return { t, signature, swatch };
+      // Absent (older clients) = no newer description.
+      const outfit = o.outfit ?? null;
+      if (outfit !== null && !isValidOutfit(outfit)) return bad('"outfit" must be null or "1:" and 96 base64 characters');
+      return { t, signature, swatch, outfit };
     }
     case 'settings': {
       const settings = o.settings;

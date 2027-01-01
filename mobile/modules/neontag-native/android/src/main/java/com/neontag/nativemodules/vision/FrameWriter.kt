@@ -19,7 +19,7 @@ object FrameWriter {
   const val LANDMARK_FLOATS = 33 * 4
   const val MAX_POSES = 8
   /** NT_FRAME_CAPACITY. */
-  const val CAPACITY = 12 * 8 + MAX_POSES * (LANDMARK_FLOATS + 1 + 56) * 4
+  const val CAPACITY = 12 * 8 + MAX_POSES * ((LANDMARK_FLOATS + 1 + 56 + 1) * 4 + 72)
 
   init {
     System.loadLibrary("neontagframe")

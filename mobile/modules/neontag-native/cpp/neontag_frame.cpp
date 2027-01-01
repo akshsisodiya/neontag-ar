@@ -209,12 +209,6 @@ double visibleTorsoDepth(const Quads &q, double W, double H) {
   return std::max(0.0, t);
 }
 
-bool validImage(const nt_image *img) {
-  return img && img->data && img->width > 0 && img->height > 0 && img->pixel_stride > 0 &&
-         img->row_stride >= img->width * img->pixel_stride && std::min({img->red, img->green, img->blue}) >= 0 &&
-         std::max({img->red, img->green, img->blue}) < img->pixel_stride;
-}
-
 int compute(const nt_image &img, const float *lms, double *out) {
   const double W = img.width;
   const double H = img.height;
@@ -248,10 +242,16 @@ int compute(const nt_image &img, const float *lms, double *out) {
 
 }  // namespace
 
+int nt_valid_image(const nt_image *img) {
+  return img && img->data && img->width > 0 && img->height > 0 && img->pixel_stride > 0 &&
+         img->row_stride >= img->width * img->pixel_stride && std::min({img->red, img->green, img->blue}) >= 0 &&
+         std::max({img->red, img->green, img->blue}) < img->pixel_stride;
+}
+
 int nt_descriptor(const nt_image *image, const float *landmarks, float *out) {
   if (!out) return NT_DESCRIPTOR_NONE;
   std::fill(out, out + NT_DESCRIPTOR_LENGTH, 0.0f);
-  if (!landmarks || !validImage(image)) return NT_DESCRIPTOR_NONE;
+  if (!landmarks || !nt_valid_image(image)) return NT_DESCRIPTOR_NONE;
   double bins[NT_DESCRIPTOR_LENGTH] = {};
   const int kind = compute(*image, landmarks, bins);
   if (kind != NT_DESCRIPTOR_NONE) {
@@ -276,7 +276,15 @@ size_t nt_write_frame(uint8_t *target, size_t capacity, const nt_frame_header *h
     float pose[NT_POSE_FLOATS];
     const float *lms = landmarks + i * NT_LANDMARK_FLOATS;
     std::memcpy(pose, lms, NT_LANDMARK_FLOATS * sizeof(float));
-    pose[NT_LANDMARK_FLOATS] = static_cast<float>(nt_descriptor(image, lms, pose + NT_LANDMARK_FLOATS + 1));
+    float *rest = pose + NT_LANDMARK_FLOATS;
+    const int kind = nt_descriptor(image, lms, rest + 1);
+    rest[0] = static_cast<float>(kind);
+    rest += 1 + NT_DESCRIPTOR_LENGTH;
+    rest[0] = nt_light(image, lms);
+    // Both descriptions or only the old one: the kind (whole or partial view) holds for both.
+    uint8_t outfit[NT_OUTFIT_BYTES] = {};
+    if (kind != NT_DESCRIPTOR_NONE) nt_outfit(image, lms, outfit);
+    std::memcpy(rest + 1, outfit, sizeof(outfit));
     std::memcpy(p, pose, sizeof(pose));
     p += sizeof(pose);
   }

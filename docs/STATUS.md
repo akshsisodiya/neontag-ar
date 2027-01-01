@@ -56,7 +56,13 @@ handoff's docs.
   - Simulated only: the opponent is named 62 % (good light) and 37 % (harsh light) of the time in view with four strangers, before 19 and 5 %; with the detection rates of crowds 50 and 35 %. The price: some stranger has the name
     during a third to a half of the match. **The goal of 90 % is not reached**: in a quarter of the time the detector does not find the person.
   - **Owner:** play part 3 of `docs/phone-test.md` with the report for testers on, and write into #110. Answer the decisions in `docs/design/recognition.md` (1, 2 and 5 are built as recommended).
-  - **Next:** step 2 (person detector, only after the time per picture is known on an iPhone 13 and a mid-range Android phone; check the terms of the model file) and step 3 (better outfit description, scan from four sides). Not built.
+  - **Next:** step 2 (person detector, only after the time per picture is known on an iPhone 13 and a mid-range Android phone; check the terms of the model file) and the rest of step 3 ("Point at each other", "Crowded place"). Not built.
+  - **Step 3a-3c, the part under the screens (#112, ADR-0061), branch `claude/issue-110-outfit`:** new outfit description, optional field in the protocol, tracker and naming rules on one scale for old and new, `ScanGuide`, `LookAlikeFinder`.
+    Web screens built: guided scan (front, side, back, side; finish early after the front), colours and age of the scan, "Scan again", look-alike note. Open: time per comparison on a phone; Swift and Kotlin parts were not compiled.
+    Measured with the committed code (ADR-0061): people from behind are recognised in 87 % of real photos (before 63 %). Simulated: with four strangers named 69 / 47 % of the time in view in good / bad light (step 1: 62 / 37 %), a stranger has the name
+    26 / 29 % of the match (39 / 49 %). The goal of 90 % is still not reached. Two players alone: 77 / 64 % (76 / 63 %),
+    with a lower limit for the only opponent while nobody else is around.
+    To try with people: is the instruction readable and the sound loud enough from 3 m, and do real side views pass?
   - **Not proven:** nothing of this has been on a phone.
 - **#57 UI refresh: merged (2026-12-23).** The owner picked direction **A · Graphite** and approved
   building it. The whole app now uses it (ADR-0035): Home, Lobby, Results, sheets, banners, rotate prompt, in-match

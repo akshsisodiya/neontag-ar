@@ -8,6 +8,7 @@ import { MAX_NAME_LENGTH, ROOM_CODE_LENGTH, clampName, figureFor, isValidRoomCod
 import { PRIVACY_URL, SUPPORT_URL } from '../platform/server';
 import { color, font, radius } from '../theme/tokens';
 import { Button, Card, IconButton, LiveText, Page, T } from '../ui/components';
+import { OutfitSwatch } from '../ui/OutfitSwatch';
 import { Fold } from '../ui/Rows';
 
 const WARM_AFTER_MS = 300;
@@ -127,12 +128,12 @@ export function HomeScreen() {
                 <Button
                   icon="shirt"
                   label={scan ? 'Rescan outfit' : 'Scan outfit'}
-                  accessibilityLabel={scan ? 'Rescan outfit. One is saved on this phone' : undefined}
+                  accessibilityLabel={scan ? `Rescan outfit. ${scan.outfit ? 'One is saved on this phone' : 'Better with a new scan'}` : undefined}
                   onPress={() => app.navigate({ name: 'scan', returnTo: 'home' })}
                   testID="home-scan"
                   style={styles.tool}
                 />
-                {scan ? <View style={[styles.swatch, { backgroundColor: scan.swatch }]} pointerEvents="none" /> : null}
+                {scan ? <OutfitSwatch swatch={scan.swatch} outfit={scan.outfit} style={styles.swatch} /> : null}
               </View>
             </View>
         </Card>
@@ -168,7 +169,7 @@ export function HomeScreen() {
 /** The web app's, for a phone that shows no link or code to scan. */
 const STEPS = [
   ['Gather.', 'One player taps Create room and shares the code. Everyone else joins with it.'],
-  ['Dress apart.', 'Wear clearly different coloured tops, then scan your outfit so the game can recognise you.'],
+  ['Dress apart.', 'Wear clearly different coloured tops, then scan your outfit and turn around once, so the game can recognise you from all sides.'],
   ['Hunt.', 'When the match starts, point your phone at other players: their name and health float above their heads.'],
   ['Fire.', 'Put the crosshair on a player and hold or tap FIRE. Headshots hit hardest; the scope helps at long range.'],
   ['Say who it is.', 'Names appear by clothes. “Anna?” is a guess, and you can hit it. No name? Aim at the person and tap WHO? beside the crosshair. Wrong name? Tap NOT.'],

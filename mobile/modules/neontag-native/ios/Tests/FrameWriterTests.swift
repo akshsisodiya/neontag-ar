@@ -27,18 +27,19 @@ final class FrameWriterTests: XCTestCase {
     let size = FrameWriter.write(info, landmarks: landmarks, pixels: pixels, to: target, capacity: capacity)
     guard size > 0 else { return (size, [], []) }
     let header = (0..<12).map { target.load(fromByteOffset: $0 * 8, as: Double.self) }
+    // The last 72 bytes of a person are not floats, only carried as such.
     let floats = stride(from: 96, to: size, by: 4).map { target.load(fromByteOffset: $0, as: Float.self) }
     return (size, header, floats)
   }
 
   func testCapacityMatchesTheContract() {
-    XCTAssertEqual(FrameWriter.capacity, 12 * 8 + 8 * (33 * 4 + 1 + 56) * 4)
+    XCTAssertEqual(FrameWriter.capacity, 12 * 8 + 8 * ((33 * 4 + 1 + 56 + 1) * 4 + 72))
   }
 
   func testHeaderOfAnEmptyFrame() {
     let (size, header, _) = write(PoseLandmarks(), nil)
     XCTAssertEqual(size, 96)
-    XCTAssertEqual(header, [1, 7, 1234.5, 1280, 720, 0.25, 0.125, 0.5, 0.75, 12.25, 1, 0])
+    XCTAssertEqual(header, [2, 7, 1234.5, 1280, 720, 0.25, 0.125, 0.5, 0.75, 12.25, 1, 0])
   }
 
   func testTooSmallBuffer() {
@@ -72,16 +73,23 @@ final class FrameWriterTests: XCTestCase {
       write(landmarks, PixelView(data: $0.baseAddress!, width: width, height: height, rowBytes: row))
     }
     var expected = [Float](repeating: 0, count: Int(NT_DESCRIPTOR_LENGTH))
+    var outfit = [UInt8](repeating: 0, count: Int(NT_OUTFIT_BYTES))
+    var light: Float = 0
     let kind = rgba.withUnsafeBufferPointer { p -> Int32 in
       var image = nt_image(
         data: p.baseAddress!, width: Int32(width), height: Int32(height), row_stride: Int32(width * 4), pixel_stride: 4,
         red: 0, green: 1, blue: 2)
+      XCTAssertEqual(nt_outfit(&image, landmarks.values, &outfit), 6)
+      light = nt_light(&image, landmarks.values)
       return nt_descriptor(&image, landmarks.values, &expected)
     }
     XCTAssertEqual(kind, NT_DESCRIPTOR_FULL)
     XCTAssertEqual(header[11], 1)
     XCTAssertEqual(floats[132], 1)
-    XCTAssertEqual(Array(floats[133...]), expected)
+    XCTAssertEqual(Array(floats[133..<189]), expected)
+    XCTAssertEqual(floats[189], light)
+    XCTAssertGreaterThan(light, 0)
+    XCTAssertEqual(floats[190...].flatMap { withUnsafeBytes(of: $0.bitPattern) { Array($0) } }, outfit)
     XCTAssertGreaterThan(expected.reduce(0, +), 0)
   }
 

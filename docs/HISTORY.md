@@ -3,6 +3,30 @@
 Newest first. One entry per working session: what was done, why, and what is next. Keep it short and link
 to ADRs / designs for details.
 
+## 2027-01-01 (#112: faults found in the review of step 3)
+- **Names:** two players alone in very different light lost names compared with step 1. The only opponent now has a lower limit while nobody else is around: 77 / 64 % named (59 % before, step 1 63 %). The price with strangers: none to one point.
+- **Speed:** a full room (4 in view, 7 opponents) took 7.7 ms for naming in one render step without JIT; now at most 3.8 ms, over three steps. A room snapshot without a new scan compares nothing.
+- **Scan:** a bystander behind the player blocked every side view; two people could end up in one scan; dark scans were called good; points that jump in the dark, a hidden far shoulder or company could hold it up for ever. All fixed in `ScanGuide`, each shown by a test.
+- A scan is not lost any more when the host starts the match. The web page keeps the screen of the phone on during the scan. The smallest screens say how far away to put the phone.
+- Removed: the old `Calibration` class and its texts, which no screen used.
+
+## 2027-01-01 (#112: the guided scan and the lobby in the web app)
+- The scan asks for front, side, back and the other side, with large words and a sound after each side, because nobody can read the phone with their back to it. "Finish now" works after the front.
+- Lobby: colours and age of the scan, "Scan again" for scans of older apps, and who looks alike. The note says "put on a jacket **and scan again**": a jacket over an old scan makes it worse.
+- Whoever still has to turn is no longer told to hold still (`scanInstruction`, both apps).
+- Tried with rendered people from four sides as the camera picture (8 outfits, the real detector): all eight scans finished. Not tried with real people or on a phone.
+
+## 2027-01-01 (#112: outfits by body area, the part under the screens)
+- Why: clothes with several colours and open jackets were mixed up. Two histograms call a blue and a red jacket over white shirts almost the same, and a jacket from behind something else.
+- New description of 72 bytes (`outfit.ts`, C++ twin), sent beside the old numbers as an optional field; old and new apps, servers and saved scans work in every mix (tests with the real engine and the real server). ADR-0061.
+- For the screens, not used yet: `ScanGuide` (four sides, what is wrong with the picture), `LookAlikeFinder`, `wantsBetterScan`.
+- Measured with this code on real photos: from behind 87 % (before 63 %) of people fit their own front scan better than five strangers, multicolour clothes 87 % (62 %), open jackets 83 % (52 %). The same as the prototype.
+- Match simulation with this code: with four strangers the opponent is named 69 / 47 % of the time in view in good / bad light (step 1: 62 / 37 %), and a stranger has the name 26 / 29 % of the match (39 / 49 %). Four players 64 / 34 % (58 / 32 %).
+- Found on the way, not changed: two players alone in very different light are named less often (59 instead of 63 %), because the limit for a name is stricter in effect; and the prototype was better with four players because it moved a lost person along
+  with the turn of the phone, which step 1 never did. Both with numbers in ADR-0061, "Open".
+- Times: ADR-0061.
+- Not done: Swift, Kotlin and Gradle were not compiled, nothing was on a phone, E2E was not run.
+
 ## 2027-01-01 (#110: every player in view gets a name)
 - Why: in the owner's match with two phones and about four strangers the opponent often had no name and could not be hit, and a stranger had the name. The owner: the first is not acceptable, the second now and then is.
 - Study and plan in three steps, with real pictures and simulated matches: `docs/design/recognition.md`. Step 1 is built, for web and native (ADR-0060): private place ("Normal") as the default, best fit instead of questions,

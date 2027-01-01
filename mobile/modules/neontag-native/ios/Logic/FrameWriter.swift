@@ -26,7 +26,9 @@ struct PixelView {
 /// Swift side of cpp/neontag_frame.h.
 enum FrameWriter {
   /// NT_FRAME_CAPACITY; Swift does not import that macro.
-  static let capacity = Int(NT_HEADER_VALUES) * 8 + Int(NT_MAX_POSES) * (Int(NT_NUM_LANDMARKS) * 4 + 1 + Int(NT_DESCRIPTOR_LENGTH)) * 4
+  static let capacity =
+    Int(NT_HEADER_VALUES) * 8 + Int(NT_MAX_POSES)
+    * ((Int(NT_NUM_LANDMARKS) * 4 + 1 + Int(NT_DESCRIPTOR_LENGTH) + 1) * 4 + Int(NT_OUTFIT_BYTES))
 
   /// Writes the frame with the outfit descriptors computed from `pixels`; returns the byte count, 0 when it does not fit.
   static func write(

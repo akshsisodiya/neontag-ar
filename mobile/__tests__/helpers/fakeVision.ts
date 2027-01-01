@@ -24,6 +24,8 @@ export interface FakePose {
   landmarks: Landmark[];
   kind: 0 | 1 | 2;
   descriptor: number[];
+  outfit?: Uint8Array;
+  light?: number;
 }
 
 export interface FakeFrame {
@@ -49,6 +51,9 @@ export function encodeFrame(f: FakeFrame): Uint8Array {
     p.landmarks.forEach((l, k) => floats.set([l.x, l.y, l.z, l.v], o + k * 4));
     floats[o + LANDMARK_FLOATS] = p.kind;
     floats.set(p.descriptor, o + LANDMARK_FLOATS + 1);
+    const light = o + LANDMARK_FLOATS + 1 + p.descriptor.length;
+    floats[light] = p.light ?? -1;
+    if (p.outfit) new Uint8Array(buf).set(p.outfit, HEADER_VALUES * 8 + (light + 1) * 4);
   });
   return new Uint8Array(buf);
 }

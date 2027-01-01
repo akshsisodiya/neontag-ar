@@ -169,10 +169,11 @@ detector saw, so the outfit descriptor is computed natively without copying pict
 result and sends `onFrameReady` once until JS called `readFrame`: a busy JS thread skips frames and never builds a queue.
 `readFrame` copies into one buffer that JS owns. `generation` (from `startDetection`) lets JS drop results from before a stop.
 
-**Outfit descriptor.** A web player and a native player compare outfits, so the numbers must be equal. `cpp/neontag_frame.cpp`
+**Outfit descriptions.** A web player and a native player compare outfits, so the numbers must be equal. `cpp/neontag_frame.cpp`
 is one port of `descriptor.ts` for both platforms; `__tests__/nativeFrame.test.ts` compiles it on the development computer
 and compares it with `descriptor.ts` on several hundred random poses (tolerance 1e-6, transport is float32). It must be
-compiled with `-ffp-contract=off`. Change both files together.
+compiled with `-ffp-contract=off`. Change both files together. `cpp/neontag_outfit.cpp` is the twin of `outfit.ts` (ADR-0061); its 72 bytes must be
+identical, also on `client/src/ar/outfit.cases.json`. Layout version 2: after the 56 numbers of a person come the light (float, −1 = unknown) and these 72 bytes.
 
 **Preview.** `NeonTagCameraPreview` shows the running camera like CSS `object-fit: cover`, scaled by `zoom` around its centre
 (what `Viewport` computes), front camera mirrored. It attaches to the camera session; it does

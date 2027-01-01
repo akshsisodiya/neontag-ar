@@ -1,4 +1,4 @@
-// VisionPipelineApi (client/src/types.ts) on top of the native detector, so the reused Tracker, Calibration and
+// VisionPipelineApi (client/src/types.ts) on top of the native detector, so the reused Tracker, outfit scan and
 // IdentityResolver work as on the web. The native side does GPU -> CPU fallback and detector rebuilds; this class adds
 // what needs the whole picture: generations, the hang watchdog and the restart budget (ADR-0023).
 

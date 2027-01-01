@@ -4,7 +4,8 @@
 // Layout (little endian, as on every supported CPU):
 //   NT_HEADER_VALUES x float64: version, generation, captureMs, width, height, cropX, cropY, cropW, cropH,
 //                               inferenceMs, delegate (0 CPU, 1 GPU), poseCount
-//   poseCount x NT_POSE_FLOATS x float32: 33 x (x, y, z, v), descriptor kind (NT_DESCRIPTOR_*), 56 descriptor bins
+//   poseCount x NT_POSE_FLOATS x float32: 33 x (x, y, z, v), descriptor kind (NT_DESCRIPTOR_*), 56 descriptor bins,
+//                                         light at the person (0..1, -1 = not known), then 72 bytes of outfit (all zero = none)
 // Landmarks are relative to the analysed crop, as MediaPipe returns them; JS maps them to the full frame.
 
 #pragma once
@@ -16,12 +17,13 @@
 extern "C" {
 #endif
 
-#define NT_LAYOUT_VERSION 1
+#define NT_LAYOUT_VERSION 2
 #define NT_HEADER_VALUES 12
 #define NT_NUM_LANDMARKS 33
 #define NT_LANDMARK_FLOATS (NT_NUM_LANDMARKS * 4)
 #define NT_DESCRIPTOR_LENGTH 56
-#define NT_POSE_FLOATS (NT_LANDMARK_FLOATS + 1 + NT_DESCRIPTOR_LENGTH)
+#define NT_OUTFIT_BYTES 72
+#define NT_POSE_FLOATS (NT_LANDMARK_FLOATS + 1 + NT_DESCRIPTOR_LENGTH + 1 + NT_OUTFIT_BYTES / 4)
 #define NT_MAX_POSES 8
 #define NT_FRAME_CAPACITY (NT_HEADER_VALUES * 8 + NT_MAX_POSES * NT_POSE_FLOATS * 4)
 
@@ -65,6 +67,18 @@ typedef struct {
  * landmarks: 33 x (x, y, z, v) relative to the image. Returns NT_DESCRIPTOR_*; `out` (56 values) is zeroed for NONE.
  */
 int nt_descriptor(const nt_image *image, const float *landmarks, float *out);
+
+/** 1 when the fields of the image fit together. */
+int nt_valid_image(const nt_image *image);
+
+/**
+ * Newer outfit description of one person (neontag_outfit.cpp), a port of describeOutfit in client/src/ar/outfit.ts. Returns the number of
+ * body areas that could be read; `out` (NT_OUTFIT_BYTES) is zeroed for the others.
+ */
+int nt_outfit(const nt_image *image, const float *landmarks, uint8_t *out);
+
+/** pictureLight of outfit.ts: 0..1, or -1 without a usable body. */
+float nt_light(const nt_image *image, const float *landmarks);
 
 /**
  * Writes a whole frame. landmarks: pose_count x 33 x (x, y, z, v), v = min(visibility, presence) with a missing score

@@ -56,6 +56,17 @@ export function Appear({ way = 'fade', ms = 180, style, ...rest }: AppearProps) 
   return <Animated.View {...rest} style={[style, { opacity: v, transform: place(v, way) as never }]} />;
 }
 
+/** Shows itself once and fades away; also with less motion, because nothing moves. */
+export function Flash({ ms, style }: { ms: number; style: StyleProp<ViewStyle> }) {
+  const [v] = useState(() => new Animated.Value(1));
+  useEffect(() => {
+    const a = run(v, 0, ms, Easing.in(Easing.quad));
+    a.start();
+    return () => a.stop();
+  }, [v, ms]);
+  return <Animated.View style={[style, { opacity: v }]} pointerEvents="none" />;
+}
+
 /** Grows for a moment when `of` changes, away from its edge `from`. */
 export function Bump({ of, from, children }: { of: string; from: 'left' | 'right'; children: ReactNode }) {
   const [v] = useState(() => new Animated.Value(1));

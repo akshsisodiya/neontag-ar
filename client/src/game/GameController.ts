@@ -23,7 +23,8 @@ import { MatchEngine, type MatchDebugState, type PlayMode } from './MatchEngine'
 import { ConfirmDialog, ErrorOverlay, LoadingOverlay, MenuSheet, type MenuItem } from './overlays';
 import type { PracticeBonusOptions } from './PracticeAuthority';
 import { REPORT_EVERY_MS } from './recognitionReport';
-import { isOldScan, loadSavedSignature, saveSignature } from './signatureStore';
+import { isOldScan, loadSavedSignature, saveSignature, signatureMessage } from './signatureStore';
+import { ScreenLock } from './wakeLock';
 
 /** Debug / test snapshot exposed as `window.__neontag.debug()` while the game screen is mounted (SPEC §3). */
 export interface GameDebugState extends MatchDebugState {
@@ -126,7 +127,7 @@ export class GameController {
   private height = 1;
   private orient = '';
   private keyFiring = false;
-  private wakeLock: WakeLockSentinel | null = null;
+  private readonly screenLock = new ScreenLock();
   private debugFn: (() => GameDebugState) | null = null;
   private fovFn: ((deg: number) => void) | null = null;
   private centerFn: (() => boolean) | null = null;
@@ -215,7 +216,7 @@ export class GameController {
       if (document.hidden) this.pause();
       else this.resume();
     });
-    this.requestWakeLock();
+    this.screenLock.request();
     this.raf = requestAnimationFrame(this.loop);
     void this.startCamera();
     void this.startVision();
@@ -235,7 +236,7 @@ export class GameController {
       this.pipeline?.setCrop(FULL_FRAME);
       this.pipelineRunning = false;
       this.ctx.camera.stop();
-      this.releaseWakeLock();
+      this.screenLock.release();
     } finally {
       // Also when the camera or the detector fails to stop: no movement may be sent after leaving.
       if (this.mounted) this.engine.stop();
@@ -454,7 +455,7 @@ export class GameController {
     this.engine.pause();
     if (this.pipeline && this.pipelineRunning) this.pipeline.stop();
     this.pipelineRunning = false;
-    this.releaseWakeLock();
+    this.screenLock.release();
   }
 
   private resume(): void {
@@ -463,32 +464,8 @@ export class GameController {
     // iOS ends the camera track while the page is in the background: restart it.
     if (this.cameraState === 'ok' && !this.ctx.camera.active) void this.startCamera();
     else this.maybeRun();
-    this.requestWakeLock();
+    this.screenLock.request();
     if (!this.raf) this.raf = requestAnimationFrame(this.loop);
-  }
-
-  private requestWakeLock(): void {
-    if (this.disposed || this.paused || document.hidden) return;
-    if (!('wakeLock' in navigator) || !navigator.wakeLock || this.wakeLock) return;
-    navigator.wakeLock
-      .request('screen')
-      .then((sentinel) => {
-        if (this.disposed || this.paused) {
-          sentinel.release().catch(() => undefined);
-          return;
-        }
-        this.wakeLock = sentinel;
-        sentinel.addEventListener('release', () => {
-          if (this.wakeLock === sentinel) this.wakeLock = null;
-        });
-      })
-      .catch(() => undefined); // Not allowed (battery saver, no gesture yet): the screen may dim.
-  }
-
-  private releaseWakeLock(): void {
-    const s = this.wakeLock;
-    this.wakeLock = null;
-    s?.release().catch(() => undefined);
   }
 
   private measure(): void {
@@ -736,7 +713,7 @@ export class GameController {
     }
     // As good as new from now on. Without a connection main.ts sends it after the reconnect.
     saveSignature(scan);
-    conn.send({ t: 'signature', signature: scan.signature, swatch: scan.swatch });
+    conn.send(signatureMessage(scan));
   }
 
   private async endMatch(): Promise<void> {

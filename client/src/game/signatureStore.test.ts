@@ -8,6 +8,8 @@ import {
   saveSignature,
   scanToSend,
   SCAN_MAX_AGE_MS,
+  signatureMessage,
+  wantsBetterScan,
   SIGNATURE_STORAGE_KEY,
   type SignatureStorage,
 } from './signatureStore';
@@ -28,12 +30,15 @@ function memoryStorage(): SignatureStorage & { data: Map<string, string> } {
 
 const SIG = Array.from({ length: DESCRIPTOR_LENGTH }, (_, i) => (i === 3 ? 0.6 : i === 30 ? 1 : 0.4 / (DESCRIPTOR_LENGTH - 2)));
 
+const OUTFIT = `1:${'Ab+/'.repeat(24)}`;
+const OTHER = `1:${'A'.repeat(96)}`;
+
 describe('signatureStore', () => {
   it('round-trips a signature through storage', () => {
     const st = memoryStorage();
     expect(saveSignature({ signature: SIG, swatch: '#141414' }, st)).toBe(true);
     expect(st.data.has(SIGNATURE_STORAGE_KEY)).toBe(true);
-    expect(loadSavedSignature(st)).toEqual({ signature: SIG, swatch: '#141414', savedAt: expect.any(Number) as number });
+    expect(loadSavedSignature(st)).toEqual({ signature: SIG, outfit: null, swatch: '#141414', savedAt: expect.any(Number) as number });
     clearSavedSignature(st);
     expect(loadSavedSignature(st)).toBeNull();
   });
@@ -50,12 +55,36 @@ describe('signatureStore', () => {
     }
   });
 
+  it('keeps the newer description, and the rest of the scan when that one is not valid', () => {
+    const st = memoryStorage();
+    saveSignature({ signature: SIG, outfit: OUTFIT, swatch: '#141414' }, st);
+    expect(loadSavedSignature(st)?.outfit).toBe(OUTFIT);
+    for (const outfit of ['2:abc', 5, {}, OUTFIT.slice(1)]) {
+      st.data.set(SIGNATURE_STORAGE_KEY, JSON.stringify({ signature: SIG, outfit, swatch: '#141414', savedAt: 5 }));
+      expect(loadSavedSignature(st)).toEqual({ signature: SIG, outfit: null, swatch: '#141414', savedAt: 5 });
+    }
+  });
+
+  it('is sent again for the newer description, but not to a server that does not know it', () => {
+    const saved = { signature: SIG, outfit: OUTFIT, swatch: '#141414', savedAt: 1000 };
+    const send = (outfit: string | null | undefined, scan = saved): boolean => scanToSend(scan, { signature: SIG, outfit }, 2000) !== null;
+    expect([send(null), send(OTHER), send(OUTFIT), send(undefined)]).toEqual([true, true, false, false]);
+    const old = { ...saved, outfit: null } as unknown as typeof saved;
+    expect([send(null, old), send(OTHER, old), send(undefined, old)]).toEqual([false, false, false]);
+    expect(signatureMessage(saved)).toEqual({ t: 'signature', signature: SIG, swatch: '#141414', outfit: OUTFIT });
+  });
+
+  it('suggests a new scan for one without the newer description, where the server knows it', () => {
+    const wants = (signature: number[] | null, outfit?: string | null): boolean => wantsBetterScan({ signature, outfit });
+    expect([wants(SIG, null), wants(SIG, OUTFIT), wants(SIG, undefined), wants(null, null), wantsBetterScan(null)]).toEqual([true, false, false, false, false]);
+  });
+
   it('is sent when the server has no scan or another one, not when it is the same or too old', () => {
-    const saved = { signature: SIG, swatch: '#141414', savedAt: 1000 };
+    const saved = { signature: SIG, outfit: null, swatch: '#141414', savedAt: 1000 };
     const rounded = SIG.map((v) => Math.round(v * 1e4) / 1e4);
-    expect(scanToSend(saved, null, 2000)).toBe(saved);
-    expect(scanToSend(saved, [...SIG].reverse(), 2000)).toBe(saved);
-    expect(scanToSend(saved, rounded, 2000)).toBeNull();
+    expect(scanToSend(saved, { signature: null }, 2000)).toBe(saved);
+    expect(scanToSend(saved, { signature: [...SIG].reverse() }, 2000)).toBe(saved);
+    expect(scanToSend(saved, { signature: rounded }, 2000)).toBeNull();
     expect(scanToSend(saved, null, 1000 + SCAN_MAX_AGE_MS)).toBeNull();
     expect(scanToSend(null, null, 2000)).toBeNull();
   });

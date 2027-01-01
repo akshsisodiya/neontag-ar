@@ -24,6 +24,7 @@ import {
 import { color, font, radius } from '../../theme/tokens';
 import { Button, MAX_FONT_SCALE, Segmented, T } from '../../ui/components';
 import { Icon } from '../../ui/Icon';
+import { OutfitSwatch } from '../../ui/OutfitSwatch';
 import { Sheet } from '../../ui/Sheet';
 import { BarButton } from './bars';
 import { Figure, Heads } from './Figure';
@@ -168,6 +169,10 @@ export function InviteSheet({ pictures, code, link, players, onCopyCode, onCopyL
 interface PlayerSheetProps {
   pictures: LobbyPictures | null;
   p: StagePlayer;
+  /** The colours of the scan. */
+  outfit: string | null | undefined;
+  /** Names of the players who look like them. */
+  alike: readonly string[];
   canKick: boolean;
   online: boolean;
   onKick(): void;
@@ -176,7 +181,7 @@ interface PlayerSheetProps {
 
 const PERSON_GLOW = { at: 0.45, rx: 64, ry: 84, from: '#2b353b', to: '#11141700' };
 
-export function PlayerSheet({ pictures, p, canKick, online, onKick, onClose }: PlayerSheetProps) {
+export function PlayerSheet({ pictures, p, outfit, alike, canKick, online, onKick, onClose }: PlayerSheetProps) {
   const state = [p.team === null ? '' : TEAM_NAMES[p.team], p.host ? 'Host' : p.offline ? 'Offline' : p.ready ? 'Ready' : 'Not ready'].filter(Boolean).join(' · ');
   return (
     <Sheet
@@ -188,12 +193,13 @@ export function PlayerSheet({ pictures, p, canKick, online, onKick, onClose }: P
       aside={
         <View style={styles.person}>
           <Figure pictures={pictures} look={p.look} scanned={p.scanned} pose={p.ready && !p.host && !p.offline ? 'ready' : 'idle'} swatch={p.swatch} offline={p.offline} glow={PERSON_GLOW} below={6} />
+          {p.scanned ? <OutfitSwatch swatch={p.swatch} outfit={outfit} style={styles.personColours} testID="lobby-player-colours" /> : null}
         </View>
       }
       bodyStyle={styles.personBody}
       testID="lobby-player-sheet">
       <View style={styles.personFacts}>
-        {playerFacts(p).map((f) => (
+        {playerFacts(p, alike).map((f) => (
           <T key={f.title} style={styles.personFact}>
             <T style={[styles.personFact, styles.personTitle]}>{f.title}</T>
             {` ${f.text}`}
@@ -295,6 +301,7 @@ const styles = StyleSheet.create({
   actions: { flexDirection: 'row', gap: 10 },
   action: { flex: 1, minHeight: 48 },
   person: { width: 146, height: 182 },
+  personColours: { position: 'absolute', right: 10, bottom: 10, width: 34, height: 34, borderRadius: 9, borderWidth: 1, borderColor: 'rgba(255, 255, 255, 0.42)' },
   personBody: { minHeight: 132, justifyContent: 'space-between' },
   personFacts: { gap: 10 },
   personFact: { fontSize: 14, lineHeight: 21 },

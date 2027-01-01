@@ -29,7 +29,8 @@
 			</array>
 		</dict>
 	</array>
-	<!-- Same answers as in App Store Connect; why: docs/testflight.md, "Privacy answers". -->
+	<!-- Same answers as in App Store Connect; why: docs/testflight.md, "Privacy answers".
+	     Gameplay content includes outfit colours; they can contain the colour of bare arms and legs. -->
 	<key>NSPrivacyCollectedDataTypes</key>
 	<array>
 		<dict>
