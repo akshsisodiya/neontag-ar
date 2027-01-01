@@ -2,7 +2,7 @@
 
 Status: **proposal, 2027-01-01, checked and corrected by a second run the same day** (see "Second check"). **Step 1 is built** (2027-01-01, ADR-0060, without the waiting shots of 1c; it has not been on a phone). Step 2 is not built. Of step 3, 3a to 3c are built (ADR-0061): description, guided scan, look-alike note; 3d and 3e are not.
 With the committed code the pictures give what the table in 3a says (87, 87, 83, 47 and 91 %), and the simulated owner's case is named 69 / 47 % of the time in good / bad light, 57 / 39 % with crowd rates (prototype: 68 / 47 and 55 / 39 %). Four players: 64 / 34 %, where the
-prototype had 67 / 38 %: it moved a lost person along with the turn of the phone, which was not built. So for four players the sentence "worked equally well" under "Files and contracts" is not true. Two players alone in bad light are named less often than after step 1 (59 instead of 63 %).
+prototype had 67 / 38 %: it moved a lost person along with the turn of the phone, which was not built. So for four players the sentence "worked equally well" under "Files and contracts" is not true. Two players alone: 77 / 64 %, with a lower limit for the only opponent while nobody else is in view (without it 59 % in bad light).
 The built rules give what the prototype gave: numbers in ADR-0060. Different from the text below: a name goes at a fit of -1.5, not -2, which these outfit distances never reach. The margin of 2 for 60 s is gone: it left a player who came back without a name for a minute.
 Teammates need a fit of .8. Players without a connection come last.
 
@@ -292,7 +292,7 @@ To measure before release: milliseconds per picture on an iPhone 13, a mid-range
 | New description `outfit` beside the old one: text `1:` + 96 base64 characters (72 bytes: per area 3 x red, green, blue, share) | new `client/src/ar/outfit.ts`, twin in `cpp/`, `frameBuffer.ts`, `FrameWriter.kt`, Swift |
 | `signature` message and `PlayerState`: optional `outfit: string \| null`; server checks the format, stores and passes it on | `shared/protocol.ts`, `shared/rules.ts`, `server/validate.ts`, `server/Room.ts` |
 | Constants of the fit on the new scale: `m = .47, a = 7.6` (floor etc. unchanged) | resolver |
-| Scan with four sides, quality check, look-alike note, "point at each other" (calls the storing part of `pick`) | `Calibration.ts`, `CalibrateScreen.ts`, `ScanScreen.tsx`, both lobbies |
+| Scan with four sides, quality check, look-alike note, "point at each other" (calls the storing part of `pick`) | `scanGuide.ts`, `Calibration.ts`, `CalibrateScreen.ts`, `ScanScreen.tsx`, both lobbies |
 | Privacy page, `PrivacyInfo.xcprivacy`, `docs/testflight.md`: the numbers can contain the colour of bare arms and legs | as named |
 
 ## Old and new versions together

@@ -4,7 +4,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DESCRIPTOR_LENGTH } from '../shared/constants';
-import { LANDSCAPE, PORTRAIT, SMALL_LANDSCAPE, bot, calibrationState, checkLobby, closePlayers, createRoom, expectNoErrors, finishScan, launchPlayer, openHome, waitRoute, type Bot, type Player } from './helpers';
+import { LANDSCAPE, PORTRAIT, SMALL_LANDSCAPE, bot, calibrationState, checkLobby, closePlayers, createRoom, expectNoErrors, finishScan, joinRoom, launchPlayer, openHome, waitRoute, type Bot, type Player } from './helpers';
 
 type Side = 'front' | 'left' | 'back' | 'right';
 
@@ -221,5 +221,37 @@ test('lobby: a scan of an older app works and a better one is offered; who looks
   } finally {
     for (const b of bots) b.drop();
     await closePlayers([host]);
+  }
+});
+
+test('the host starts while somebody scans: the front is kept; the screen stays on during the scan', async () => {
+  let guest: Player | undefined;
+  let host: Bot | undefined;
+  try {
+    host = await bot('Hosty');
+    guest = await launchPlayer('guest', 'solo_red_landscape', LANDSCAPE);
+    const g = guest.page;
+    await g.addInitScript(() => {
+      const locks = { asked: 0, released: 0 };
+      (window as unknown as { __locks: typeof locks }).__locks = locks;
+      const request = async (): Promise<unknown> => (locks.asked++, { addEventListener: () => undefined, release: async () => void locks.released++ });
+      Object.defineProperty(navigator, 'wakeLock', { value: { request } });
+    });
+    const locks = (): Promise<unknown> => g.evaluate(() => ({ ...(window as unknown as { __locks: object }).__locks }));
+    await joinRoom(guest, 'Gwen', host.room().code);
+    await g.getByTestId('lobby-scan').click();
+    await waitRoute(g, 'calibrate');
+    expect(await locks()).toEqual({ asked: 1, released: 0 });
+    await expect.poll(async () => (await calibrationState(g))?.canFinish ?? false, { timeout: 90_000 }).toBe(true);
+    host.send({ t: 'start' });
+    await waitRoute(g, 'game');
+    await expect(g.getByText('The match starts. Your scan is saved.')).toBeVisible();
+    await expect.poll(() => host!.room().players.find((p) => p.name === 'Gwen')?.outfit).toMatch(/^1:/);
+    expect(await g.evaluate(() => localStorage.getItem('neontag.signature'))).toContain('"outfit":"1:');
+    expect(await locks()).toEqual({ asked: 2, released: 1 });
+    expectNoErrors([guest]);
+  } finally {
+    host?.drop();
+    await closePlayers([guest]);
   }
 });

@@ -14,6 +14,7 @@ import {
   phaseNavigation,
   sanitizeName,
   saveSignature,
+  scanTakenText,
   scanToSend,
   signatureMessage,
   SERVER_RESTART_TEXT,
@@ -24,6 +25,7 @@ import {
   type Phase,
   type RoomEndReason,
   type SavedSignature,
+  type ScanGuide,
   type Route,
   type SignatureResult,
 } from '../logic';
@@ -52,7 +54,6 @@ export interface Dialog {
   text: string;
   okLabel: string;
   cancelLabel: string;
-  /** A colour that the question is about. */
   /** The colours of this scan beside the text. */
   scan?: Pick<SavedSignature, 'swatch' | 'outfit'>;
   onOk(): void;
@@ -324,6 +325,16 @@ export class AppController {
     if (store.room && !sent) this.showToast('Outfit saved. The others get it when you are back online.');
     else this.showToast('Outfit saved', 'success');
     return true;
+  }
+
+  /** The match has begun before this scan was saved. */
+  keepScan(guide: ScanGuide): void {
+    const { storage, store, conn } = this.services;
+    const hasScan = !!store.me()?.signature;
+    const res = guide.unsaved(hasScan);
+    const saved = !!res && [saveSignature(res, storage), conn.send(signatureMessage(res))].includes(true);
+    const text = scanTakenText(saved, hasScan, guide.state);
+    if (text) this.showToast(text, saved ? 'success' : 'info');
   }
 
   /** The saved scan that this player would need, but that may be of other clothes: too old to be sent without asking. */

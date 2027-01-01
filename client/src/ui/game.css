@@ -1835,10 +1835,6 @@
     font-size: 11px;
     line-height: 14px;
   }
-  /* No room for the long instructions: only "Upright fits you better." */
-  .nt-cal .nt-cal__hint-base {
-    display: none;
-  }
   .nt-cal .nt-cal__result {
     gap: 8px;
   }

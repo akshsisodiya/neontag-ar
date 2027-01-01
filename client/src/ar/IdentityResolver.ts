@@ -20,6 +20,7 @@ import { BestFit, DEFAULT_BEST_FIT } from './BestFit';
 import { Clothes, SeenClothes, nearest } from './clothes';
 import type { MovementSource } from './movement';
 import { measurePose } from './poseGeometry';
+import { Spread } from './spread';
 import { MIN_BODY_WIDTH, Y_TO_X, measurePlace, nearPlace, samePlace, sameScan, scanData, scannedClothes, wronglyTaught, type Place, type ScanData } from './trackPlace';
 
 export interface IdentityOptions {
@@ -162,6 +163,10 @@ interface Person extends Place {
   outfitAge: number;
   /** Outfit distance to each player (only players with a known outfit). */
   distances: Map<Player, number>;
+  /** See Spread. */
+  waiting: Player[];
+  /** The outfit of these distances was a partial view. */
+  partial: boolean;
   /** Players this person was shown not to be: only an outfit match can name them so again. */
   rejected: Set<Player>;
   /** Consecutive full outfit views that contradict the lock. */
@@ -205,6 +210,7 @@ export class IdentityResolver implements IdentityResolverApi {
   private crowdedUntil = Number.NEGATIVE_INFINITY;
   private isPublic = false;
   private movement: MovementSource | null = null;
+  private readonly compare = new Spread<Person, Player>((p, pl) => nearest((pl.scan ?? pl.learned)?.distance(p.clothes) ?? null, this.lookDistance(p, pl)));
   private accept = 0;
   private now = 0;
 
@@ -228,7 +234,13 @@ export class IdentityResolver implements IdentityResolverApi {
     this.accept = accept;
 
     this.forgetLearned(now);
-    for (const p of people) if (p.newOutfit) this.measure(p);
+    this.compare.begin();
+    for (const p of people) {
+      if (!p.newOutfit) continue;
+      this.compare.renew(p, players, p.lock, p.partial !== p.track.descriptorPartial);
+      p.partial = p.track.descriptorPartial;
+    }
+    this.compare.drain(people);
     for (const p of people) if (p.newOutfit) this.checkLock(p, accept);
     this.checkMovement(now);
     for (const p of people) if (p.newOutfit) this.compete(p, accept);
@@ -305,7 +317,7 @@ export class IdentityResolver implements IdentityResolverApi {
     p.rejected.delete(pl);
     const { descriptor, descriptorPartial, outfit } = p.track;
     pl.look = descriptor && !descriptorPartial ? new Clothes(descriptor.slice(), outfit) : null;
-    for (const q of this.people) this.measure(q);
+    this.measureAll();
     this.confirm(p, 'tap');
     this.publish(p);
     return true;
@@ -380,7 +392,7 @@ export class IdentityResolver implements IdentityResolverApi {
       this.unlearn(pl);
       if (pl.look) {
         pl.look = null;
-        for (const q of this.people) this.measure(q);
+        this.measureAll();
       }
     }
     this.publish(p);
@@ -647,7 +659,7 @@ export class IdentityResolver implements IdentityResolverApi {
     if (pl.holder) this.unlock(pl.holder);
     pl.lostAt = Number.NEGATIVE_INFINITY;
     for (const p of this.people) {
-      p.distances.delete(pl);
+      this.compare.forget(p, pl);
       if (p.rivalOf === pl) p.rivalOf = null;
       p.rejected.delete(pl);
       if (p.winning === pl) {
@@ -741,12 +753,9 @@ export class IdentityResolver implements IdentityResolverApi {
 
   // ---- Rules ------------------------------------------------------------------------------------------------
 
-  private measure(p: Person): void {
-    for (const pl of this.players) {
-      const d = nearest((pl.scan ?? pl.learned)?.distance(p.clothes) ?? null, this.lookDistance(p, pl));
-      if (d === null) p.distances.delete(pl);
-      else p.distances.set(pl, d);
-    }
+  /** After something the user said. */
+  private measureAll(): void {
+    for (const p of this.people) for (const pl of this.players) this.compare.measure(p, pl);
   }
 
   private lookDistance(p: Person, pl: Player): number | null {
@@ -955,6 +964,8 @@ function newPerson(track: Track): Person {
     newOutfit: false,
     outfitAge: 0,
     distances: new Map(),
+    waiting: [],
+    partial: false,
     rejected: new Set(),
     contradictions: 0,
     winning: null,

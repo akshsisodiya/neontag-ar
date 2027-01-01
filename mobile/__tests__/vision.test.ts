@@ -1,5 +1,5 @@
 import { uprightPose } from '../../client/src/ar/test-helpers';
-import { Calibration, DESCRIPTOR_LENGTH, OUTFIT_BYTES, Tracker, type DetectionFrame } from '../src/logic';
+import { DESCRIPTOR_LENGTH, OUTFIT_BYTES, ScanGuide, Tracker, type DetectionFrame } from '../src/logic';
 import { ClockSync } from '../src/vision/clock';
 import { FRAME_CAPACITY, FrameBuffer } from '../src/vision/frameBuffer';
 import { CameraCancelled, NativeCamera, NativeCameraError } from '../src/vision/NativeCamera';
@@ -115,17 +115,13 @@ describe('NativeVisionPipeline', () => {
     const { native, pipeline, advance } = setup();
     await pipeline.init();
     pipeline.start();
-    const scan = new Calibration();
-    const statuses = new Set<string>();
-    scan.onProgress((p) => statuses.add(p.status));
-    scan.start(pipeline);
-    const done = scan.result();
-    for (let i = 0; i < 200 && !statuses.has('done'); i++) {
-      advance(50);
+    const scan = new ScanGuide();
+    pipeline.onFrame((f) => scan.add(f));
+    for (let i = 0; i < 20 && !scan.state.canFinish; i++) {
+      advance(100);
       native.publish({ poses: [person] });
     }
-    expect(statuses).toContain('done');
-    expect((await done).signature).toHaveLength(DESCRIPTOR_LENGTH);
+    expect(scan.result()?.signature).toHaveLength(DESCRIPTOR_LENGTH);
     pipeline.dispose();
   });
 

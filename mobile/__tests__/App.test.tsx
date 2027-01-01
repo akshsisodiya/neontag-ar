@@ -969,6 +969,42 @@ it('can finish after the front, scan again, and try again when nothing could be 
   expect(has('screen-lobby')).toBe(true);
 });
 
+it('the host starts before the scan is saved: a full scan, or the first one, is kept; a part does not replace a scan', async () => {
+  await start();
+  await online();
+  const scan = async (sides: Parameters<typeof turned>[0][]): Promise<void> => {
+    await press('lobby-scan');
+    await layout();
+    for (const side of sides) await look([turned(side)], 600);
+  };
+  const sent = (): number => FakeSocket.last.requests.filter((r) => r.t === 'signature').length;
+  await enter(room());
+  await scan(['front']);
+  await update(room({ phase: 'countdown' }));
+  expect([has('screen-scan'), sent(), words().includes('Your scan is saved')]).toEqual([false, 1, true]);
+  expect(loadSavedSignature(NeonTagStorage as never)).toMatchObject({ signature: descriptor });
+
+  const scanned = { ...player('me'), signature: clothes.descriptor, outfit: clothes.text, swatch: '#be1e28' };
+  await update(room({ players: [scanned, player('bob')] }));
+  await scan(['front', 'left']);
+  await update(room({ phase: 'countdown', players: [scanned, player('bob')] }));
+  expect([sent(), words().includes('Your earlier scan is used')]).toEqual([1, true]);
+
+  await update(room({ players: [scanned, player('bob')] }));
+  // Finished, but not saved yet.
+  await scan(['front', 'left', 'back', 'right']);
+  expect(has('scan-result')).toBe(true);
+  await update(room({ phase: 'countdown', players: [scanned, player('bob')] }));
+  expect([sent(), words().includes('Your scan is saved')]).toEqual([2, true]);
+
+  // Going back saves nothing.
+  await update(room({ players: [scanned, player('bob')] }));
+  await scan(['front']);
+  await press('back');
+  await update(room({ phase: 'countdown', players: [scanned, player('bob')] }));
+  expect(sent()).toBe(2);
+});
+
 it('says who looks alike before the match, how old the scan is, and when a new scan would be better', async () => {
   const other = wear({ top: [40, 130, 60], legs: [25, 25, 28] });
   const mine = { signature: clothes.descriptor, outfit: clothes.text, swatch: '#be1e28' };

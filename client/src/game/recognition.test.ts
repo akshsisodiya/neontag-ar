@@ -309,8 +309,11 @@ describe('FIRE always shoots', () => {
 describe('WHO? and NOT ANNA', () => {
   it('one opponent: one press names, one press takes the name away, a double tap does not undo it', () => {
     const m = match('private');
+    // Somebody else was there a moment ago: alone, a person in other clothes has the name too.
+    m.see(person(0.5, OUTFIT.bo), person(0.8, OUTFIT.me));
+    m.run(300);
     m.see(person(0.5, OUTFIT.bo));
-    m.run(600);
+    m.run(300);
     expect([m.names(), m.who()?.kind, m.state.hud?.hint]).toEqual([[], 'who', 'looks_different']);
     m.engine.pressWho();
     m.run(50);
@@ -462,8 +465,11 @@ describe('what is forgotten', () => {
   /** A stranger picked as Anna, whose outfit is now known as hers. */
   const picked = () => {
     const m = match('private');
+    // Somebody else was there a moment ago: alone, a person in other clothes has the name too.
+    m.see(person(0.5, OUTFIT.bo), person(0.8, OUTFIT.me));
+    m.run(300);
     m.see(person(0.5, OUTFIT.bo));
-    m.run(600);
+    m.run(300);
     m.engine.pressWho();
     m.run(1000);
     expect(m.names()).toEqual(['Anna']);
@@ -490,6 +496,7 @@ describe('what is forgotten', () => {
         m.run(500);
         m.push({ phase: 'playing', phaseEndsAt: m.conn.serverNow() + 60_000 });
       }
+      m.see(person(0.5, OUTFIT.bo), person(0.8, OUTFIT.me));
       m.run(1000);
       expect([end, m.names()]).toEqual([end, []]);
     }

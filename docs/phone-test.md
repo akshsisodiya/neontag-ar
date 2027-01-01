@@ -22,6 +22,7 @@ its system version. No photos of people. Do not go on after a **STOP** point tha
    Scan the QR code with the other phone's camera once. Tap your own character and choose another one: the other phone shows it too.
 2. Both scan their outfit in the lobby, in the clothes and the light of today. Lean the phone somewhere 2 to 3 metres away, so that you are in view down to the knees, and turn around once: front, side, back, other side.
    Can you read the large words from there? Do you hear a sound after each side? Does every side pass within a few seconds? Write down a side that hangs. Are the colours of top and trousers right?
+   Once, let somebody else stand 3 metres behind you: the scan must go on. Once, let the other person step in after your front: the scan must ask for the face again and not mix you two. Once, tap *Start* on the other phone during a scan: a message says what became of the scan.
    Once, tap **Finish now** after the front: the scan can be saved too. Once, let the other person hold the phone and scan you with the back camera.
    The lobby shows the colours and the age of the scan. If you two wear nearly the same, it says that you look alike. Scan all four sides again, then start.
 3. Aim at the other person from about 3 metres. The name comes within a second, without a question. **Press FIRE at once: the first press must count.** A name with a question mark ("Anna?") can be hit too.
@@ -51,6 +52,8 @@ This match replaces our guesses, so it matters most. Two players with phones, an
 
 Write into #110, for each match: indoors or outdoors, light, how many people, how often MISSED, how often NOT, and add the two reports.
 **Good:** at 2 to 8 metres the name is there within a second, and only a few MISSED. We do not expect it every time yet: in simulated matches the name is there about 70 % of the time with strangers around, and 75 % with two people alone; in very different light less, 45 to 60 %.
+
+10. If you can: a room with more than two phones and four people in view at once. Does the picture stutter? In the largest room comparing outfits is the most work (ADR-0061); so far it was only measured on a computer.
 
 ## 4. At the end
 - Is the phone hot? How much battery did 15 minutes take?

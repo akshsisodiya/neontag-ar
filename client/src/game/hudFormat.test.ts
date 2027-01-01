@@ -7,7 +7,6 @@ import {
   shieldText,
   specialBadge,
   timerText,
-  calibrationPrompt,
   cameraHelp,
   countdownText,
   detectPlatform,
@@ -21,7 +20,6 @@ import {
   weaponName,
   weaponShortName,
   ammoCells,
-  calibrationColor,
   qualityBars,
   weaponCaption,
   weaponTitle,
@@ -99,12 +97,10 @@ describe('hudFormat', () => {
     expect(cameraHelp('unknown', 'other', 'boom').lines[0]).toBe('boom');
   });
 
-  it('has a prompt for every calibration status and a quality hint', () => {
-    for (const s of ['no_person', 'multiple_people', 'too_close', 'too_far', 'hold_still', 'capturing', 'done'] as const) {
-      expect(calibrationPrompt(s).length).toBeGreaterThan(3);
-    }
-    expect(qualityHint(0.9).good).toBe(true);
-    expect(qualityHint(0.2).good).toBe(false);
+  it('rates a scan, and says why it could be better', () => {
+    expect(qualityHint({ quality: 0.9 })).toEqual({ good: true, text: 'Good scan' });
+    expect(qualityHint({ quality: 0.2 }).good).toBe(false);
+    for (const weak of ['dark', 'legs', 'shaky'] as const) expect(qualityHint({ quality: 0.9, weak })).toMatchObject({ good: false, text: expect.stringContaining('ry again') });
   });
 });
 
@@ -129,19 +125,14 @@ describe('Graphite HUD helpers', () => {
     expect(ammoCells(Number.NaN, 12)).toEqual({ cells: 10, filled: 0 });
   });
 
-  it('colours the scan by status and rates quality in four steps', () => {
-    expect(calibrationColor('capturing')).toBe('#8FD3CA');
-    expect(calibrationColor('no_person')).toBe('#8FD3CA');
-    expect(calibrationColor('done')).toBe('#9FD39A');
-    expect(calibrationColor('too_far')).toBe('#E2C48F');
-    expect(calibrationColor('multiple_people')).toBe('#E5867A');
+  it('rates the quality of a scan in four steps', () => {
     expect(qualityBars(0.1)).toBe(1);
     expect(qualityBars(0.3)).toBe(2);
     expect(qualityBars(0.55)).toBe(3);
     expect(qualityBars(0.95)).toBe(4);
     expect(qualityBars(Number.NaN)).toBe(1);
     // A "good scan" (qualityHint) always shows at least three bars.
-    expect(qualityBars(0.55) >= 3).toBe(qualityHint(0.55).good);
+    expect(qualityBars(0.55) >= 3).toBe(qualityHint({ quality: 0.55 }).good);
   });
 });
 

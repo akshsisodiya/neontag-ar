@@ -4,7 +4,7 @@ import { BONUS_POINTS, WEAPONS } from '../../../shared/constants';
 import type { AnyWeaponId } from '../../../shared/constants';
 import type { Reward } from '../../../shared/protocol';
 import { isBonusWeaponId, weaponDef } from '../../../shared/rules';
-import type { CalibrationStatus, CameraErrorCode } from '../types';
+import type { CameraErrorCode, SignatureResult } from '../types';
 import type { FireState, MatchHint, WhoView } from './hudView';
 
 /** Match clock "m:ss" (seconds rounded up so 0:00 means time is up). */
@@ -275,37 +275,8 @@ export function cameraHelp(code: CameraErrorCode, platform: Platform, detail = '
 }
 
 // ---------------------------------------------------------------------------------------------------------
-// Calibration
+// Outfit scan
 // ---------------------------------------------------------------------------------------------------------
-
-const PROMPTS: Record<CalibrationStatus, string> = {
-  no_person: 'Step into view: head to hips visible',
-  multiple_people: 'Only one person in view, please',
-  too_close: 'Step back a little',
-  too_far: 'Come a bit closer',
-  hold_still: 'Hold still…',
-  capturing: 'Scanning… keep still',
-  done: 'Scan complete',
-};
-
-export function calibrationPrompt(status: CalibrationStatus): string {
-  return PROMPTS[status] ?? '';
-}
-
-/** Accent of the scan guide, progress ring and skeleton per status (Graphite palette). */
-export function calibrationColor(status: CalibrationStatus): string {
-  switch (status) {
-    case 'done':
-      return '#9FD39A';
-    case 'too_close':
-    case 'too_far':
-      return '#E2C48F';
-    case 'multiple_people':
-      return '#E5867A';
-    default:
-      return '#8FD3CA';
-  }
-}
 
 /** Scan quality as a 4-step meter (1..4 lit bars; 3+ = a good scan, matching qualityHint). */
 export function qualityBars(quality: number): number {
@@ -316,9 +287,14 @@ export function qualityBars(quality: number): number {
   return 1;
 }
 
-/** Quality hint shown with the scan result. */
-export function qualityHint(quality: number): { good: boolean; text: string } {
-  return quality >= 0.55
-    ? { good: true, text: 'Good scan' }
-    : { good: false, text: 'Try better light (or hold still) and rescan' };
+/** Said with the scan result, and how to make it better. */
+const WEAK_TEXT: Record<NonNullable<SignatureResult['weak']>, string> = {
+  dark: 'It was dark. Try again with more light',
+  legs: 'Legs not seen. Step back and try again',
+  shaky: 'The picture was shaking. Try again',
+};
+
+export function qualityHint({ quality, weak }: Pick<SignatureResult, 'quality' | 'weak'>): { good: boolean; text: string } {
+  if (weak) return { good: false, text: WEAK_TEXT[weak] };
+  return quality >= 0.55 ? { good: true, text: 'Good scan' } : { good: false, text: 'Hold still and try again' };
 }

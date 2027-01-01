@@ -1,4 +1,4 @@
-// Small pose measurements shared by the Tracker and Calibration (aspect-corrected, pure).
+// Small pose measurements shared by the Tracker and the outfit scan (aspect-corrected, pure).
 
 import type { Landmark } from '../types';
 import { LM } from '../types';

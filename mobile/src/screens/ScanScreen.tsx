@@ -10,7 +10,6 @@ import {
   ScanGuide as Guide,
   Steady,
   Viewport,
-  SCAN_STEPS,
   decodeOutfit,
   outfitColours,
   qualityBars,
@@ -73,7 +72,7 @@ export function ScanScreen() {
     // Nothing left to analyse while the player decides.
     vision.stop();
     sfx.play('scan_done');
-    setResult({ scan, allSides: guide.state.done });
+    setResult({ scan, allSides: guide.state.complete });
   }, [guide, restart, vision, sfx]);
 
   useEffect(() => {
@@ -84,23 +83,28 @@ export function ScanScreen() {
       const { w, h } = size.current;
       // The frame size can change with the way the phone is held.
       viewport.configure({ screenW: w, screenH: h, videoW: f.videoWidth, videoH: f.videoHeight, zoom: 1, mirror: camera.facing === 'user' });
-      const before = guide.state.step;
+      const before = guide.state.sides;
       const state = guide.add(f);
       if (state.done) return finish();
-      const next = state.step !== before;
-      if (next) sfx.play('ui_join');
+      const next = state.sides !== before;
+      if (state.sides > before) sfx.play('ui_join');
       setProgress({ state, say: say.offer(scanInstruction(state), f.captureTime, next), bones: state.pose ? skeleton(state.pose.landmarks, viewport) : [] });
     });
     vision.start();
     return off;
   }, [camera, guide, vision, sfx, scanning, finish]);
 
+  // The host has started the match, which takes this screen away.
+  useEffect(() => () => {
+    if (app.route.name === 'match') app.keepScan(guide);
+  }, [app, guide]);
+
   const onSize = useCallback((w: number, h: number) => {
     size.current = { w, h };
     setPicture({ w, h });
   }, []);
   const { state, bones, say } = progress;
-  const sides = state.step === null ? 0 : SCAN_STEPS.indexOf(state.step);
+  const { sides } = state;
 
   return (
     <ArStage
@@ -186,7 +190,7 @@ function Result({ scan, allSides, panel, low, onSave, onAgain }: Finished & Pane
     return c && c.top.length > 0 ? c : { top: [{ colour: scan.swatch, share: 1 }], legs: [] };
   }, [scan]);
   const button = low ? styles.buttonLow : styles.button;
-  const hint = qualityHint(scan.quality);
+  const hint = qualityHint(scan);
   const tone = hint.good ? color.accent : color.warn;
   return (
     <Appear way="pop" style={[styles.panel, panel]} testID="scan-result">

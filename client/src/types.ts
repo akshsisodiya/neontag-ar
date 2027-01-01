@@ -345,32 +345,8 @@ export interface SignatureResult {
   /** 0..1 consistency of the samples (low = moving / bad light). */
   quality: number;
   samples: number;
-}
-
-export type CalibrationStatus =
-  | 'no_person'
-  | 'multiple_people'
-  | 'too_close'
-  | 'too_far'
-  | 'hold_still'
-  | 'capturing'
-  | 'done';
-
-export interface CalibrationProgress {
-  status: CalibrationStatus;
-  /** 0..1 capture progress. */
-  fraction: number;
-  /** The pose being used (for drawing a guide skeleton), if any. */
-  pose: DetectedPose | null;
-}
-
-export interface CalibrationApi {
-  /** Begin collecting descriptors from the vision pipeline's frames. */
-  start(pipeline: VisionPipelineApi): void;
-  stop(): void;
-  onProgress(cb: (p: CalibrationProgress) => void): () => void;
-  /** Resolves when enough samples were captured. */
-  result(): Promise<SignatureResult>;
+  /** Why the scan could be better: too dark, legs not seen, the person or the phone was shaking. */
+  weak?: 'dark' | 'legs' | 'shaky' | null;
 }
 
 // ===========================================================================

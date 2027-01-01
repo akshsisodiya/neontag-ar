@@ -12,8 +12,9 @@ import { Disposer, h, setHidden, setText, toggleClass } from '../../game/dom';
 import { icon, ICONS } from '../../game/Hud';
 import { cameraHelp, detectPlatform, qualityBars, qualityHint } from '../../game/hudFormat';
 import { ErrorOverlay, LoadingOverlay } from '../../game/overlays';
-import { DEFAULT_SCAN_OPTIONS, SCAN_STEPS, ScanGuide, scanInstruction, type ScanProblem, type ScanState, type ScanStep } from '../../game/scanGuide';
+import { DEFAULT_SCAN_OPTIONS, SCAN_STEPS, ScanGuide, scanInstruction, scanTakenText, type ScanProblem, type ScanState, type ScanStep } from '../../game/scanGuide';
 import { saveSignature, signatureMessage } from '../../game/signatureStore';
+import { ScreenLock } from '../../game/wakeLock';
 import { FULL_FRAME, LM } from '../../types';
 import { swatchBackground } from '../lobby/swatch';
 import { isHandheld, readTraits } from '../orientation';
@@ -141,7 +142,11 @@ class CalibrateController {
   private readonly d = new Disposer();
   private readonly guide = new ScanGuide();
   private readonly viewport = new Viewport();
+  /** The player looks at the phone from 3 m away and does not touch it. */
+  private readonly screenLock = new ScreenLock();
   private disposed = false;
+  /** Saved, or left without saving. */
+  private settled = false;
   /** Scanning is held: the page is hidden. */
   private paused = false;
 
@@ -297,13 +302,16 @@ class CalibrateController {
     this.installDebug();
     this.measure();
     this.updateHint();
+    this.screenLock.request();
     void this.startCamera();
     void this.startVision();
   }
 
   unmount(): void {
     if (this.disposed) return;
+    this.keepForMatch();
     this.disposed = true;
+    this.screenLock.release();
     this.stopScan();
     this.d.dispose();
     this.pipeline?.stop();
@@ -316,6 +324,18 @@ class CalibrateController {
     this.loading.dispose();
     this.error.dispose();
     this.root.remove();
+  }
+
+  /** The host has started the match, which takes this screen away. */
+  private keepForMatch(): void {
+    const { store, conn } = this.ctx;
+    const phase = store.room?.phase;
+    if (this.settled || (phase !== 'countdown' && phase !== 'playing')) return;
+    const hasScan = !!store.me()?.signature;
+    const res = this.guide.unsaved(hasScan);
+    const saved = !!res && [saveSignature(res), conn.send(signatureMessage(res))].includes(true);
+    const text = scanTakenText(saved, hasScan, this.guide.state);
+    if (text) this.ctx.toast(text, saved ? 'success' : 'info');
   }
 
   // -------------------------------------------------------------------------------------------------------
@@ -465,11 +485,11 @@ class CalibrateController {
 
   private onFrame(frame: DetectionFrame): void {
     if (this.disposed || !this.stopFrames) return;
-    const before = this.guide.state.step;
+    const before = this.guide.state.sides;
     const state = this.guide.add(frame);
     this.progress = state;
-    const next = state.step !== before;
-    this.showState(state, next);
+    const next = state.sides > before;
+    this.showState(state, state.sides !== before);
     if (state.done) {
       this.finish();
       return;
@@ -488,11 +508,10 @@ class CalibrateController {
 
   private showState(state: ScanState, atOnce: boolean): void {
     setText(this.statusEl, this.say.offer(scanInstruction(state), performance.now(), atOnce));
-    const now = state.step ? SCAN_STEPS.indexOf(state.step) : SCAN_STEPS.length;
     const { perStep } = DEFAULT_SCAN_OPTIONS;
     this.tiles.forEach(({ el, fill }, i) => {
-      toggleClass(el, 'is-done', i < now);
-      toggleClass(el, 'is-now', i === now);
+      toggleClass(el, 'is-done', i < state.sides);
+      toggleClass(el, 'is-now', i === state.sides);
       const scale = `scaleX(${Math.min(1, state.taken[i] / perStep).toFixed(2)})`;
       if (fill.style.transform !== scale) fill.style.transform = scale;
     });
@@ -523,7 +542,7 @@ class CalibrateController {
     this.result = res;
     this.pipeline?.stop(); // Nothing left to analyse; saves battery while the player decides.
     this.swatchEl.style.background = swatchBackground(res.swatch, res.outfit);
-    const q = qualityHint(res.quality);
+    const q = qualityHint(res);
     setText(this.qualityEl, q.text);
     toggleClass(this.qualityEl, 'is-good', q.good);
     toggleClass(this.qualityEl, 'is-bad', !q.good);
@@ -531,7 +550,7 @@ class CalibrateController {
     toggleClass(this.meterEl, 'is-bad', !q.good);
     this.meterEl.setAttribute('aria-label', `Scan quality ${bars} of ${QUALITY_STEPS}`);
     Array.from(this.meterEl.children).forEach((el, i) => toggleClass(el, 'is-on', i < bars));
-    setHidden(this.frontOnlyEl, this.guide.state.done);
+    setHidden(this.frontOnlyEl, this.guide.state.complete);
     setHidden(this.statusEl, true);
     setHidden(this.panel, true);
     setHidden(this.resultEl, false);
@@ -598,9 +617,15 @@ class CalibrateController {
 
   private exit(): void {
     if (this.disposed) return;
+    this.settled = true;
     // The next screen is landscape-only: from a tap, Android may enter fullscreen and lock it (ADR-0033 / ADR-0038).
     void this.ctx.orientation.requestLandscape();
     this.ctx.navigate(this.returnTo === 'lobby' ? { name: 'lobby' } : { name: 'home' });
+  }
+
+  /** The smallest phones sideways, as in game.css: no room for long hints. */
+  private isSmall(): boolean {
+    return this.width > this.height && this.height <= 500 && this.width <= 720;
   }
 
   private updateHint(): void {
@@ -613,11 +638,15 @@ class CalibrateController {
           ? 'The frame lights up when to turn again.'
           : 'A sound tells you when to turn again.'
         : selfie
-          ? 'Prop the phone up 2–3 m away, so that you are in view down to the knees.'
-          : 'Let a friend point this camera at you from 2–3 m away, down to the knees.',
+          ? this.isSmall()
+            ? 'Put the phone 2–3 m away.'
+            : 'Prop the phone up 2–3 m away, so that you are in view down to the knees.'
+          : this.isSmall()
+            ? 'A friend points the camera at you from 2–3 m.'
+            : 'Let a friend point this camera at you from 2–3 m away, down to the knees.',
     );
     // Upright fits a standing person best; sideways works too (ADR-0038). Not for desktop windows.
-    setHidden(this.hintTurnEl, turning || !(this.handheld && this.width > this.height));
+    setHidden(this.hintTurnEl, turning || this.isSmall() || !(this.handheld && this.width > this.height));
     const label = this.flipBtn.querySelector('span');
     if (label) label.textContent = selfie ? 'Back camera' : 'Selfie camera';
     this.flipBtn.setAttribute('aria-label', selfie ? 'Use the back camera (a friend scans you)' : 'Use the selfie camera');
@@ -637,6 +666,7 @@ class CalibrateController {
   private resume(): void {
     if (!this.paused || this.disposed) return;
     this.paused = false;
+    this.screenLock.request();
     // iOS ends the camera track while the page is hidden: restart it.
     if (this.cameraState === 'ok' && !this.ctx.camera.active) void this.startCamera();
     else this.maybeRun();

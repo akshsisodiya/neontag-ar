@@ -3,6 +3,13 @@
 Newest first. One entry per working session: what was done, why, and what is next. Keep it short and link
 to ADRs / designs for details.
 
+## 2027-01-01 (#112: faults found in the review of step 3)
+- **Names:** two players alone in very different light lost names compared with step 1. The only opponent now has a lower limit while nobody else is around: 77 / 64 % named (59 % before, step 1 63 %). The price with strangers: none to one point.
+- **Speed:** a full room (4 in view, 7 opponents) took 7.7 ms for naming in one render step without JIT; now at most 3.8 ms, over three steps. A room snapshot without a new scan compares nothing.
+- **Scan:** a bystander behind the player blocked every side view; two people could end up in one scan; dark scans were called good; points that jump in the dark, a hidden far shoulder or company could hold it up for ever. All fixed in `ScanGuide`, each shown by a test.
+- A scan is not lost any more when the host starts the match. The web page keeps the screen of the phone on during the scan. The smallest screens say how far away to put the phone.
+- Removed: the old `Calibration` class and its texts, which no screen used.
+
 ## 2027-01-01 (#112: the guided scan and the lobby in the web app)
 - The scan asks for front, side, back and the other side, with large words and a sound after each side, because nobody can read the phone with their back to it. "Finish now" works after the front.
 - Lobby: colours and age of the scan, "Scan again" for scans of older apps, and who looks alike. The note says "put on a jacket **and scan again**": a jacket over an old scan makes it worse.

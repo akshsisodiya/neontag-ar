@@ -121,7 +121,8 @@ Fixed module entry points (other modules import exactly these names):
 | `client/src/ar/Viewport.ts` | `class Viewport` | `ViewportApi` |
 | `client/src/ar/BodyModel.ts` | `buildBody(landmarks, viewport): BodyShapes \| null`, `hitTestBody(body, p, tolerancePx): BodyHit \| null`, `anchorToScreen(body, anchor): Vec2`, `screenToAnchor(body, p): BodyAnchor` | — |
 | `client/src/ar/descriptor.ts` | `computeDescriptor(img: {data, width, height}, landmarks): number[] \| null`, `descriptorDistance(a, b): number \| null`, `averageDescriptors(list): number[] \| null`, `descriptorSwatch(desc): string` | — |
-| `client/src/ar/Calibration.ts` | `class Calibration` | `CalibrationApi` |
+| `client/src/ar/Calibration.ts` | `summarizeSamples` | `SignatureResult` |
+| `client/src/game/scanGuide.ts` | `class ScanGuide`, `scanInstruction` | `ScanState` |
 | `client/src/fx/FxEngine.ts` | `class FxEngine` (`constructor(canvas: HTMLCanvasElement, options?)`: canvas factory and pictures, given by the page and by the native app; `plain`: less to draw, for slow phones) | `FxEngineApi` |
 | `client/src/audio/Sfx.ts` | `class Sfx` | `SfxEngineApi` |
 | `client/src/audio/Haptics.ts` | `class Haptics` | `HapticsApi` |
@@ -473,12 +474,13 @@ Given tracks and candidates (= the *other* players in the room, see §7.3). No c
 
 **Private place** (the default, `BestFit.ts`, ADR-0060, `docs/design/recognition.md`): the best fitting person in view gets the name.
 - **Fit** = 5 · (0.66 − d), −6..9, `d` = outfit distance to the scan (or to the outfit seen at a `pick`, whichever is nearer); half of a positive fit for a partial view. With one opponent a person without
-  outfit, or an opponent without scan, fits −0.9. Nobody below −1 (d 0.86; 0.60 between two newer descriptions, §5.3.1) gets a name. +1.5 for a track that begins within 1.5 body widths (size ratio ≤ 1.7) of where the name was lost ≤ 2.5 s ago.
+  outfit, or an opponent without scan, fits −0.9. Nobody below −1 (d 0.86; 0.60 between two newer descriptions, §5.3.1) gets a name; for the only opponent −3 (`aloneFloor`; 0.86 between two newer ones), when no two different people were in view together for 10 s. +1.5 for a track that begins within 1.5 body widths (size ratio ≤ 1.7) of where the name was lost ≤ 2.5 s ago.
 - **Assign**: all pairs, best first. A named person leads by 0.5 when their outfit was compared. Two pictures in a row give or move a name, one where it was lost. Undetected people keep a name but get none; a track
   born after the holder was last seen, where the holder was, takes over. Second poses on a named person get none (`same_place`), unless both full views differ by more than 0.5: two players in line.
 - **Candidates**: `ally` (teams) needs a fit of 0.8 (or the place where the name was lost), because shots at a teammate do not count. An enemy is not named on a person whom a free teammate fits better by 0.5 (and at least −1): no name, WHO?. `away` (no connection) comes after everybody else for new names and does not count for "one opponent";
   a name already given stays.
-- **Release**: fit 0.5 below the limit (−1.5; teammates 0.3) in 4 pictures in a row, full views only.
+- **Comparing** (`spread.ts`): at most 12 outfit distances per update; the person's own name and unknown pairs first, the others in turn in the next updates.
+- **Release**: fit 0.5 below the limit (−1.5, alone −3.5; teammates 0.3) in 4 pictures in a row, full views only.
 - **Sure** (`identity.sure`): full view, fit ≥ 0.8 and 0.5 better than for any other player (0.4 slack once sure), or picked. Confidence: picked 1, sure 0.8, guess 0.4.
 - `pick(trackId, playerId)`: the user says who it is. Moves the name at once, holds until the person is lost, keeps the outfit as second reference until a new scan, `dismiss`, `reset()`, or until the user says that somebody in that outfit is another player. `dismiss(trackId, playerId)`: the
   name does not come back to this person until they are lost or picked. `forgetPeople()` keeps the picked outfits, `reset()` nothing.
@@ -547,17 +549,15 @@ nose and one ear with v ≥ 0.5 (face close-up; the predicted shoulder positions
   camera-frame +x = screen right when unmirrored): `wireAnchor(anchor, mirrored)` negates `u` for a mirrored
   (selfie) view, in both directions (ADR-0024).
 
-### 5.8 Calibration
-Consumes pipeline frames. Near-duplicate poses of one person are suppressed first (`suppressNearDuplicates`,
-the Tracker's rule). Picks the pose with the largest shoulder width. Status: no pose → `no_person`;
-a second pose with shoulder width > 60 % of the largest → `multiple_people`; shoulders v < 0.5 → `no_person`;
-shoulder width (in units of the frame's shorter side) < 0.1 → `too_far`, > 0.75 → `too_close`; shoulder-mid moved > 0.04 since the previous
-frame → `hold_still`; else `capturing` and the frame's descriptor is collected. 12 samples → `done`; result =
-average, quality = clamp(1 − 2·mean distance to the average, 0, 1), swatch = `descriptorSwatch`, `outfit` = the joined newer descriptions as text.
+### 5.8 Outfit scan
+**Guided scan** (`game/scanGuide.ts`, no DOM): `ScanGuide.add(frame)` → `ScanState`; front, side, back, other side, 3 pictures each, ≥ 200 ms apart; `canFinish` after the front; `done`; `complete` = pictures of all sides; `sides` = finished ones; `result()`.
+- **Person**: near-duplicate poses are suppressed first (`suppressNearDuplicates`, the Tracker's rule). Before the first picture the largest person, by shoulders to hips; then who stands within 0.7 torso lengths and 1.4 x the size of the place before. After 0.4 s without them
+  the clothes decide (distance ≤ 0.52, old scale, to all sides so far); else `other_person`: no pictures until a front fits, and after 2.5 s of another front (not of somebody smaller in the background) the scan begins again.
+- **Problems**, and after how long they are accepted: `no_person`, `other_person`, `several_people` (> 60 % of the torso length; 8 s), `shoulder_hidden` (from the side), `too_far` (torso < 0.12 of the shorter side), `too_close`, `hold_still` (> 0.8 torso lengths a second; 6 s),
+  `too_dark` (light < 0.235; 4 s), `legs_hidden` (4 s). Missing for < 0.4 s does not start the wait again. Front for back, left for right, half turned count after 2.5 s, a side for the back after 8 s. A side (not the front) that is shown but not readable is left out after 8 s.
+- **Result** (`summarizeSamples`): the old signature is the average of the front pictures; quality = clamp(1 − 2·mean distance to it, 0, 1); `outfit` = the newer descriptions of all sides joined. `weak` = `dark`, `shaky` or `legs` when a third of the pictures or more were only accepted after
+  waiting; the quality is then at most 0.5 and `qualityHint` says why. `unsaved(hasScan)` = what is kept when the match starts before Save: all four sides and not weak, or anything for a player without a scan. `scanInstruction(state)` = the text for the player.
 
-**Guided scan** (`game/scanGuide.ts`, no DOM): `ScanGuide.add(frame)` → `ScanState`; front, side, back, other side, 3 pictures each, ≥ 200 ms apart; `canFinish` after the front; `result()`. Problems: `no_person`, `several_people` (> 60 % of
-the size), `too_far` (torso < 0.12 of the shorter side), `too_close`, `hold_still` (> 0.8 torso lengths a second), `too_dark` (light < 0.235), `legs_hidden`. The last two are accepted after 4 s; a side that the detector may have mistaken
-(front for back, left for right, half turned) after 2.5 s. The old signature comes from the front only. `scanInstruction(state)` = the text for the player.
 **Look-alikes** (`game/lookAlikes.ts`): `LookAlikeFinder.find(players)` = pairs of players with distance < 0.38 (0.5 where one of them has only the old numbers).
 
 ### 5.9 Vision tests & harness
@@ -934,8 +934,8 @@ query); the subtitle says "Score limit reached" for `kill_limit`. Bonuses off: u
 ### 7.4 Calibrate screen
 Front camera (toggle back), mirrored preview, guide skeleton (own small canvas drawing), status text per
 `ScanGuide` (§5.8): `scanInstruction` in large letters (`ui/steady.ts`: shown after 300 ms, a new side at once), four tiles with the pictures taken, a sound and a flash after each side; **Finish now** from the
-front on; a pause keeps the sides, another camera starts again. Done → swatch (`lobby/swatch.ts`) + quality hint ("Good"/"Try better light"), a note when sides are missing → Save
-(`signature` message, or local storage only when not in a room) → navigate back; Retry; Cancel. Works with the phone
+front on; a pause keeps the sides, another camera starts again. Done → swatch (`lobby/swatch.ts`) + quality hint ("Good scan", or why it could be better), a note when sides are missing → Save
+(`signature` message, or local storage only when not in a room) → navigate back; Retry; Cancel. The match starts first: `unsaved()` is saved and sent, a toast says what happened. The screen of the phone stays on (`game/wakeLock.ts`, also in a match). Works with the phone
 upright (recommended by the hint) or sideways, also when it is turned during a scan (ADR-0038).
 
 ### 7.5 PWA

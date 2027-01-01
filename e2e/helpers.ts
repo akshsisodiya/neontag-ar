@@ -321,7 +321,8 @@ export interface Bot {
   drop(): void;
 }
 
-export function bot(name: string, code: string): Promise<Bot> {
+/** Without a code: the host of a new room. */
+export function bot(name: string, code?: string): Promise<Bot> {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(`${BASE_URL.replace('http', 'ws')}/ws`);
     let left: (reason: string) => void = () => undefined;
@@ -329,7 +330,7 @@ export function bot(name: string, code: string): Promise<Bot> {
     const send = (m: ClientMessage): void => ws.send(JSON.stringify(m));
     let room: RoomSnapshot;
     ws.on('error', reject);
-    ws.on('open', () => send({ t: 'join', v: PROTOCOL_VERSION, code, name }));
+    ws.on('open', () => send(code ? { t: 'join', v: PROTOCOL_VERSION, code, name } : { t: 'create', v: PROTOCOL_VERSION, name }));
     ws.on('message', (data) => {
       const m = JSON.parse(String(data)) as ServerMessage;
       if (m.t === 'welcome' || m.t === 'room') room = m.room;

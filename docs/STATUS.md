@@ -60,7 +60,8 @@ handoff's docs.
   - **Step 3a-3c, the part under the screens (#112, ADR-0061), branch `claude/issue-110-outfit`:** new outfit description, optional field in the protocol, tracker and naming rules on one scale for old and new, `ScanGuide`, `LookAlikeFinder`.
     Web screens built: guided scan (front, side, back, side; finish early after the front), colours and age of the scan, "Scan again", look-alike note. Open: time per comparison on a phone; Swift and Kotlin parts were not compiled.
     Measured with the committed code (ADR-0061): people from behind are recognised in 87 % of real photos (before 63 %). Simulated: with four strangers named 69 / 47 % of the time in view in good / bad light (step 1: 62 / 37 %), a stranger has the name
-    26 / 29 % of the match (39 / 49 %). The goal of 90 % is still not reached. **Open:** two players alone in very different light are named a little less often than after step 1 (59 instead of 63 %); a lower limit for a lone opponent should fix it.
+    26 / 29 % of the match (39 / 49 %). The goal of 90 % is still not reached. Two players alone: 77 / 64 % (76 / 63 %),
+    with a lower limit for the only opponent while nobody else is around.
     To try with people: is the instruction readable and the sound loud enough from 3 m, and do real side views pass?
   - **Not proven:** nothing of this has been on a phone.
 - **#57 UI refresh: merged (2026-12-23).** The owner picked direction **A · Graphite** and approved
