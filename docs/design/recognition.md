@@ -1,6 +1,6 @@
 # Finding and naming players reliably (issue #110)
 
-Status: **proposal, 2027-01-01.** Nothing here is built. If accepted, it replaces the balance of ADR-0036 and ADR-0044.
+Status: **proposal, 2027-01-01, checked and corrected by a second run the same day** (see "Second check"). Nothing here is built. If accepted, it replaces the balance of ADR-0036 and ADR-0044.
 
 ## Goal
 
@@ -17,14 +17,17 @@ No number comes from a real match or from a phone in play.
 
 ## In short
 
-- Today the opponent in the owner's case is named **20 %** of the time in view, and 19 % of the shots at them count [sim, good light].
+- Today the opponent in the owner's case is named only **10 to 20 %** of the time in view [sim, good light]. The lower number uses the measured rates for pictures
+  with more than 3 people, which fits that evening better; the higher one treats a crowd like a single person.
 - Two causes. The detector does not find the person. Or the person is found, but the strict rules for a "Public place" wait for a tap or for matching
-  phone movement. That is the default, and the native app cannot change it.
-- Three steps raise this to about **63 %, 73 % and 82 %** in good light. For people who stand upright and free it is **90 %**, with a name within 1 second in 97 % of cases [sim].
-- **In very different light the target is not reached:** 3 % today, 60 % after all steps, 67 % if the players point at each other once before the match [sim].
-- The price: in the owner's case some stranger carries the name during 33 % of the match after step 1 and 19 % after step 3, mostly while the real opponent is
-  out of the picture. Today it is under 1 % [sim, good light]. The owner has to accept this (decision 1).
-- Not recommended now: a learned fingerprint of clothes, a larger pose model, and movement as a condition for a name.
+  phone movement. That is the default.
+- **Possible today, without a new version:** the host sets Place to "Only players here" in the lobby settings (web, and native since 1.0.3), and both scan again in the
+  clothes of the day. That lifts 10-20 % to 32-44 % [sim, good light].
+- Three steps raise it to about **49-63 %, 71-75 % and 79-85 %** in good light. People who stand upright and free reach 90 % [sim, rates for one person in the picture].
+- **The target of 90 % is not reached in the owner's case,** and in very different light it is far away: 3 % today, 50-60 % after all steps [sim].
+- The price: in the owner's case some stranger carries the name during about 35 % of the match after steps 1 and 2 and 16-20 % after step 3 in good light, in bad light about 50 %
+  and 30-34 %. Mostly the real opponent is out of the picture then. Today it is about 1 % [sim]. The owner has to accept this (decision 1).
+- Not recommended now: a learned fingerprint of clothes, a larger pose model, movement as a condition for a name, and shots that wait for a name.
 
 ## What goes wrong today
 
@@ -32,7 +35,7 @@ No number comes from a real match or from a phone in play.
 |---|---|
 | The person is not found. The whole picture is shrunk before the search. | At 2-3 / 3-4.5 / 4.5-6.5 / 6.5-9 m the app finds 62 / 51 / 27 / 13 % of people [real, n = 269 / 300 / 271 / 244, photos with at most 4 people] |
 | A larger pose model does not help. | Lite, full, heavy: 43 / 44 / 45 % at 2-8 m [real, n = 508] |
-| In a public place even a perfect fit gets no name by itself. | With a better detector but today's public rules: still only 23 % named [sim] |
+| In a public place even a perfect fit gets no name by itself. | With a better detector but today's public rules: still only 23 % named [sim]. Somebody who reads and answers every "Anna?" gets 25 instead of 19 % [sim] |
 | Somebody who keeps shooting never answers "Anna?". | 92 % of their shots at the opponent are lost [sim, n = 168] |
 | A confirmed name is gone after about 1.5 s without the person. | Test fails on `main` |
 | Two colour histograms say too little, above all from behind. | The right person fits better than 5 random strangers in 63 % of pictures from behind; multicolour 62 %, open jacket 52 % [real, n = 763 / 417 / 257] |
@@ -57,7 +60,9 @@ Each step can be released alone. Every step needs its own issue, tests, SPEC upd
 ### Step 1: names without questions (small, no new model, no native code)
 
 **1a. Change the default place to private.** One constant on the server. It also helps every app already installed, because the server makes the room
-settings. Expected: 20 to 45 % named [sim, good light].
+settings. Expected: 10-20 to 32-45 % named [sim, good light]. The host can already choose this today, on web and native.
+The name "Only players here" would be wrong as the default with strangers around: rename it in the same change ("Normal", with a new `placeRule` text in
+`client/src/ui/format.ts`, used by both apps). Installed native apps keep the old words until their update.
 
 **1b. New naming rules, "best fit".**
 
@@ -75,7 +80,9 @@ settings. Expected: 20 to 45 % named [sim, good light].
 
 - A lost track stays for 1 s instead of .45 s.
 - A named person within the aim assist wins over an unnamed person who is nearer to the crosshair.
-- A shot at a person without a name waits up to 400 ms. If the name comes, the hit counts.
+- *Not in the first release:* a shot at a person without a name waits up to 400 ms, and counts if the name comes. It brings only 2 to 3 points more hits [sim], touches
+  the order of shots, and the server limits the rate: if all waiting shots are sent at once, 8 % of the rifle's shots are refused (43 of 522, real server rule,
+  a 400 ms wait every 2 s). Blaster and rail lose none. If it is built, it needs a change on the server or at most 3 waiting shots.
 
 **1d. Fix a wrong name fast.**
 
@@ -84,7 +91,8 @@ settings. Expected: 20 to 45 % named [sim, good light].
 - The chosen name stays with the tracked person. Their outfit as seen now, in this light, is kept on this phone for this match as a second reference.
   In very different light this alone lifts step 1 from 34 to 53 % [sim; the player taps after 2 s without a name].
 
-**1e. Certain faults.** A saved scan gets its age; after 12 hours the lobby asks "Still wearing this?". The native app sends a new scan after a reconnect.
+**1e. Certain faults.** A saved scan gets its age; after 12 hours the lobby asks "Still wearing this?". A new scan saved without a connection is sent after the reconnect: today **both** apps send it only if the server has no scan at all, so
+an old one stays (test fails for native; same condition in `client/src/main.ts`, read, not tested).
 The nameplate shows "Anna?" in a lighter style while the fit is low. Both styles can be hit.
 
 **1f. Report for testers**, see below.
@@ -100,17 +108,25 @@ A small person detector, EfficientDet-Lite0 int8 (4.6 MB), runs beside today's l
 
 | | Today | With the detector |
 |---|---|---|
-| Found at 2-8 m, single photos, at most 4 people [real, n = 508] | 43 % | 78 % |
+| Found at 2-8 m, single photos, at most 4 people [real, n = 508; 97 % of the photos belong to the detector's own training set] | 43 % | 78 % |
+| **Same, only photos the detector was not trained on** [real, n = 127] | 48 % | 78 % |
 | Present in a shaky video, free-standing person [real photos, simulated hand, 153 scenes] | 63 % | 81 % |
-| Never found within 15 pictures, same scenes | 26 % | 5 % |
+| Same, photos not used for training [44 scenes] | 70 % | 87 % |
+| Same, more than 4 people in the picture [27 scenes, 24 of them training photos] | 22 % | 60 % |
+| Never found within 15 pictures, the 153 scenes | 26 % | 5 % |
 | Standing person from behind at 5 m: skeleton today, box found with the detector [real, n = 110] | 56 % | 99 % |
-| Work per picture on a desktop processor | 33 ms | 64 ms |
+| Work per picture on a desktop processor; with more than 4 people | 33 ms | 64 ms; 81 ms |
+
+These times say nothing about a phone. With more than 4 people a body is also drawn where no labelled person stands about once per picture (today 0.01); some of them are real people the photo
+labels leave out. Keep at least 6 people: today's limit of 4 would drop the opponent behind 4 nearer strangers.
 
 Fallback without a new file: today's pose model on the whole picture and both halves finds 63 % instead of 43 %, for 2.7 times the work.
 
 ### Step 3: a better outfit description and scan
 
 **3a. New description.** Six body areas (chest, belly, waist, arms, thighs, shins) with up to three colours each, compared under 25 kinds of light. 72 bytes. No new model.
+The table was measured with the person mask of the pose model switched on, which all three apps have switched off. **Without the mask the result is the same** (87 % from behind,
+ 47 instead of 48 for fixed cameras, 91 instead of 93 for renders), and so is the match simulation. So leave the mask off and do not build it.
 
 | Right person fits better than 5 strangers | Today | New |
 |---|---|---|
@@ -141,6 +157,19 @@ and strangers 5 % of their time. In very different light it fails (21 %), so it 
 | Movement as an extra vote for best fit | 74 instead of 82 % in good light, 57 instead of 60 % in bad light [sim] |
 | Face recognition, things to wear | Ruled out by the owner (ADR-0004) |
 
+## Order, and what the owner would notice
+
+| Order | What | Noticed at home with two phones? | What still fails |
+|---|---|---|---|
+| 0 | Now: "Only players here", new scan | Yes: 25 to 48 % named with nobody else in view [sim] | Far away, from behind, other light |
+| 1 | 1f report and 1a first, then 1b, the first two points of 1c, 1d, 1e | Yes: 69 %; a name without a question, and WHO? as a way out | People who are not found; strangers named often |
+| 2 | Person detector, **only after** the time per picture on an iPhone 13 and a mid-range Android phone is known | Yes, most at 4 to 8 m: 90 % | Strangers still named as often as after step 1 |
+| 3 | New outfit description without mask, scan with four sides | Hardly with two people alone (92 %). Clearly with others in view: strangers are named half as often | Very different light, look-alikes |
+| Later | "Point at each other", "Crowded place", waiting shots | Only in other light / with many strangers | |
+
+The detector comes before the outfit because misses matter most to the owner. In the owner's case with crowd rates it adds 22 points (11 in bad light), the outfit alone 6 to 9.
+The outfit has no speed or licence risk and answers the complaint about multicolour clothes, so build both at the same time. If the detector is too slow on the phones, the outfit goes first.
+
 ## Expected result
 
 Real game engine, tracker and movement code; real resolver for "today", a prototype of the rules above for the steps. Made-up people and phone movement, error rates and
@@ -159,6 +188,26 @@ similar. "Bad light" = phone scan against fixed cameras elsewhere, harsher than 
 | Step 3 + "point at each other" | not measurable / 67 % | - / 80 % | - / .5 s | - / 67 % | - / 17 % |
 
 Uncertainty of "named": about ± 3 to 7 points in good light, ± 3 to 10 in bad light.
+
+This table uses the same detection rate for one person and for five. Step 3 is without waiting shots 72 to 74 % of shots that count.
+
+### Second check (new random matches, seeds 1001-1040, 40 matches per cell, same people)
+
+"From behind": only pictures from behind are compared, so never the photo the scan was made from. "Crowd rates": with more than 3 people in view the measured rates of the 27 crowd
+scenes. The outfit is the one without mask. Named, time in view [sim]:
+
+| Owner's case | Today public | Today private | Step 1 | Step 1 + outfit | Step 1 + detector | All |
+|---|---|---|---|---|---|---|
+| Good light, one rate for all | 19 % | 44 % | 62 % | 68 % | 75 % | 84 % |
+| Good light, from behind | 14 % | 34 % | 56 % | 67 % | 66 % | 82 % |
+| Bad light | 5 % | 12 % | 37 % | 47 % | 36 % | 54 % |
+| **Good light, crowd rates** | 10 % | 32 % | 49 % | 55 % | 71 % | 79 % |
+| From behind, crowd rates | 8 % | 25 % | 44 % | 53 % | 66 % | 78 % |
+| Bad light, crowd rates | 3 % | 10 % | 32 % | 39 % | 43 % | 50 % |
+| Some stranger has the name, share of the match, good light, crowd rates | 1 % | 10 % | 36 % | 21 % | 31 % | 17 % |
+| Same, bad light | 1 % | 11 % | 46 % | 30 % | 46 % | 31 % |
+
+Two standard errors: 2 to 6 points for the good-light rows with crowd rates, up to 10 in bad light. The first results hold; the row with crowd rates is the more honest forecast.
 
 **How much depends on finding people** (owner's case, named, good / bad light)
 
@@ -179,6 +228,8 @@ Uncertainty of "named": about ± 3 to 7 points in good light, ± 3 to 10 in bad 
 | 4 players, 3 strangers | 7 / 2 % | 55 / 27 % | 64 / 32 % | 74 / 45 % | 62 % |
 
 Weak points, stated openly:
+- **Names in empty places:** a wrongly found body carries a name during 3 % of the match in the owner's case after step 3 (5 % in bad light), with 4 players 8 % (15 %), and 14 % (20 %) after step 2 [sim].
+  A shot there hits that player. Step 2 therefore needs two finds before a body without skeleton gets a name.
 - **4 players:** the name of *another* player is shown 5 % (good) or 17 % (bad light) of the time after step 3, after step 1 it is 9 and 26 %.
 - **4 players, 3 strangers:** a stranger in view carries some name 33 to 42 % of their time after step 3. That is more than "now and then": use "Crowded place" there.
 - A shot at a stranger with Anna's name hits Anna, even if she is elsewhere. The server trusts the shooter's phone (ADR-0005).
@@ -210,9 +261,9 @@ per picture. **Share** makes a text file. No pictures, no names of players (P1, 
 | `IdentityResolverApi`: add `pick(trackId, playerId): boolean`, `fit(trackId): { playerId, fit, sure, reason } \| null`; `dismiss` works in both places; `candidate` and `confirmByTap` go with step 3e | `client/src/types.ts` |
 | `coastMs` 1000; remove `assume` for a scanned opponent | `client/src/ar/Tracker.ts`, resolver |
 | `pickAimedTarget`: first among bodies with a shootable label, then all | `client/src/game/targeting.ts` |
-| Waiting shots: `fireShot` plays the shot at once and sends it within 400 ms, with the claim if the name came; sent at once when the shooter dies, pauses or the match ends; order of `seq` kept | `client/src/game/MatchEngine.ts` |
+| *Later, not in the first release.* Waiting shots: `fireShot` plays the shot at once and sends it within 400 ms, with the claim if the name came; sent at once when the shooter dies, pauses or the match ends; order of `seq` kept | `client/src/game/MatchEngine.ts` |
 | WHO? / NOT ANNA, light nameplate (`TargetLabel.sure`) | `Hud.ts`, `client/src/fx`, `mobile/src/screens/match/MatchHudView.tsx` |
-| `SavedSignature.savedAt`, lobby question, scan sent after reconnect | `signatureStore.ts`, `LobbyScreen.ts`, `mobile/src/app/controller.ts`, `mobile/src/screens/LobbyScreen.tsx` |
+| `SavedSignature.savedAt`, lobby question, scan sent after reconnect | `signatureStore.ts`, `client/src/main.ts`, `LobbyScreen.ts`, `mobile/src/app/controller.ts`, `mobile/src/screens/LobbyScreen.tsx` |
 | Report: pure ring buffer and text in `client/src/game/recognitionReport.ts`, exported by `mobile/src/logic/index.ts` | both settings screens |
 
 `pick` takes the name from whoever had it, clears a NOT for that player, stores the current outfit as second reference (the better of scan and reference counts) and holds until the
@@ -243,7 +294,7 @@ To measure before release: milliseconds per picture on an iPhone 13, a mid-range
 ## Old and new versions together
 
 - **No new protocol number.** A server refuses clients with a higher number than its own. New fields are optional instead, as with `look`. An old server ignores them.
-- Step 1 changes no message. Old apps in a room with the new default use today's private rules (45 instead of 20 %). `place` keeps its two values on the wire.
+- Step 1 changes no message. Old apps in a room with the new default use today's private rules (32-45 instead of 10-20 %). `place` keeps its two values on the wire.
 - Step 2 is only on the phone. Web and native may be updated at different times.
 - Step 3: new apps send the old 56 numbers **and** the new description. Two players compare the new one if both have it, else the old one. So each phone also keeps reading the old description while
   a player without `outfit` is in the room. The old fields can go one release after everybody has updated.
@@ -264,7 +315,7 @@ To measure before release: milliseconds per picture on an iPhone 13, a mid-range
 
 | Item | Source and terms | State |
 |---|---|---|
-| EfficientDet-Lite0 int8 | Google, MediaPipe model store (`storage.googleapis.com/mediapipe-models`). Code repository: Apache 2.0 | The terms of the **file itself** were not found. Check its official page before shipping. Trained on COCO photos, which have mixed Flickr terms; that is so for most public person detectors |
+| EfficientDet-Lite0 int8 | Google, MediaPipe model store (`storage.googleapis.com/mediapipe-models`). Code repository: Apache 2.0 | The terms of the **file itself** were not found; the official page could not be opened from here. Google's TF Hub text (`tensorflow/tfhub.dev`, `efficientdet/lite0/detection`) names `google/automl` (Apache 2.0) as its source and COCO 2017 as training data, without a licence line. A package on pub.dev calls the file Apache 2.0 and says Google has no model card for it: not an official source. Check before shipping. COCO photos have mixed Flickr terms; that is so for most public person detectors |
 | Pose model (lite) | as today | unchanged |
 | New outfit description | own code, no training | free |
 | Test pictures | COCO photos with open licences; MEVA / MEVID actors, CC BY 4.0 (Kitware / IARPA); Rocketbox avatars, MIT | for measuring only, not in the repository |
@@ -273,7 +324,8 @@ To measure before release: milliseconds per picture on an iPhone 13, a mid-range
 
 - No real phone film of a match. Hand movement, walking and aim are made up; a player is simulated at 15 analysed pictures a second. At 8 a second step 3 gives 77 % instead of 82 %.
 - Good light is too kind (front views and scan come from the same photo). Bad light is too harsh (surveillance cameras, some wrongly cut pictures).
-- The detection rates with more than 4 people rest on 27 crowd scenes, and the rate for the recommended variant there is an estimate.
+- The detection rates with more than 4 people rest on 27 crowd scenes, 24 of them from the detector's training photos.
+- No server takes part in the simulation: shots refused for their rate are not counted. The simulated app keeps at most 4 people.
 - Reading the outfit from a guessed body (box only) was not measured; the simulation assumes that 20 % of readings fail instead of 13 %.
 - Settings were chosen on other people than those reported, but in the same simulation.
 
