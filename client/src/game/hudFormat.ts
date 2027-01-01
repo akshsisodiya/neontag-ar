@@ -107,9 +107,8 @@ export function hintText(hint: MatchHint): string {
   return HINTS[hint];
 }
 
-/** Text on the FIRE button. `confirm` is never true any more; it goes with HudView.confirmReady. */
-export function fireLabel(state: FireState, confirm = false): string {
-  if (confirm) return 'YES';
+/** Text on the FIRE button. */
+export function fireLabel(state: FireState): string {
   switch (state) {
     case 'reloading':
       return 'RELOAD';

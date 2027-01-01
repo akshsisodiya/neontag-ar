@@ -72,6 +72,9 @@ interface NoticeEl {
   row: NoticeRow;
 }
 
+/** A list of players takes no tap this soon after it opened. */
+const DOUBLE_TAP_MS = 350;
+
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 /** Small stroke icon (24×24 viewBox) built with DOM APIs. */
@@ -172,6 +175,7 @@ export class Hud {
   private readonly whoBtn: HTMLButtonElement;
   private readonly whoList: HTMLElement;
   private shownChoices: readonly WhoChoice[] | null = null;
+  private listShownAt = 0;
   private readonly hint: HTMLElement;
   private readonly report: HTMLElement;
   private readonly reportLines: HTMLElement;
@@ -328,12 +332,13 @@ export class Hud {
     // Beside the crosshair, above the thumb on FIRE. Not read out: it comes and goes with the aim.
     this.whoBtn = this.tapButton({ class: 'nt-who__btn', attrs: { 'data-testid': 'hud-who' } }, () => cb.who?.());
     this.whoList = h('div', { class: 'nt-who__list', hidden: true, attrs: { role: 'group', 'aria-label': 'Who is this?', 'data-testid': 'hud-who-list' } });
-    // One listener for the buttons of every list. Where the button was is "Close": a second tap by mistake names nobody.
+    // One listener for the buttons of every list. The second tap of a double tap on WHO? must name nobody.
     d.on(this.whoList, 'pointerdown', (e) => {
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       const b = e.target instanceof Element ? e.target.closest('button') : null;
       if (!b) return;
       e.preventDefault();
+      if (performance.now() - this.listShownAt < DOUBLE_TAP_MS) return;
       if (b.dataset.player) cb.pickWho?.(b.dataset.player);
       else cb.who?.();
     });
@@ -548,6 +553,7 @@ export class Hud {
     setHidden(this.whoBtn, choices !== null);
     setHidden(this.whoList, choices === null);
     if (!choices) return;
+    this.listShownAt = performance.now();
     toggleClass(this.whoList, 'is-wide', choices.length > 2);
     this.whoList.replaceChildren(
       ...choices.map((c) => {

@@ -45,12 +45,6 @@ export interface HudView {
   who?: WhoView | null;
   /** A short hint for the player, else null. */
   hint?: MatchHint | null;
-  /** @deprecated FIRE answers no question any more: these three are never set. They go with the boxes that show them. */
-  confirmName?: string | null;
-  /** @deprecated */
-  confirmReady?: boolean;
-  /** @deprecated */
-  undoName?: string | null;
 }
 
 /** Which button the person under the crosshair gets (MatchEngine.pressWho, pickWho, closeWho). */

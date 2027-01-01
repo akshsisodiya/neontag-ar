@@ -683,11 +683,11 @@
 /* WHO? / NOT ANNA: at the height of the crosshair, between it and the thumb on FIRE, clear of the person in the middle. The list
    grows upwards from the same place. Left-handed: mirrored. */
 .nt-game .nt-who {
-  --side: clamp(10px, calc(50vw - 260px), 128px);
+  --side: clamp(10px, calc(50vw - 286px), 128px);
   position: absolute;
   right: calc(var(--safe-r) + var(--side));
   bottom: calc(50% - 22px);
-  width: min(176px, calc(50vw - var(--side) - var(--safe-r) - 76px));
+  width: min(200px, calc(50vw - var(--side) - var(--safe-r) - 76px));
   display: flex;
   justify-content: flex-end;
   pointer-events: none;
@@ -695,13 +695,14 @@
 .nt-game[data-hand='left'] .nt-who {
   right: auto;
   left: calc(var(--safe-l) + var(--side));
-  width: min(176px, calc(50vw - var(--side) - var(--safe-l) - 76px));
+  width: min(200px, calc(50vw - var(--side) - var(--safe-l) - 76px));
   justify-content: flex-start;
 }
-/* Upright the thumb is far below the crosshair: right above FIRE and its neighbours. */
+/* Upright the thumb is far below the crosshair: right above FIRE and its neighbours, with room to the side. */
 @media (orientation: portrait) and (min-height: 600px) {
-  .nt-game .nt-who {
-    bottom: calc(var(--safe-b) + 156px);
+  .nt-game[data-hand] .nt-who {
+    width: min(240px, 64vw);
+    bottom: calc(var(--safe-b) + 170px);
   }
 }
 .nt-game .nt-who[hidden],
@@ -750,8 +751,8 @@
 .nt-game .nt-who__list button {
   display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 0 10px;
+  gap: 6px;
+  padding: 0 8px;
   border: 0;
   border-radius: 0;
   background: none;
@@ -761,9 +762,16 @@
   background: var(--g-accent-line);
 }
 .nt-game .nt-who__name span {
+  display: -webkit-box;
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
+  font-size: 12px;
+  line-height: 15px;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 .nt-game .nt-who__chip {
   flex: none;
@@ -1224,6 +1232,12 @@
   .nt-game :is(.nt-banner, .nt-hint) {
     top: calc(var(--safe-t) + 70px);
   }
+  .nt-game .nt-hud:is(.has-banner, .has-hint) .nt-feed {
+    top: calc(var(--safe-t) + 106px);
+  }
+  .nt-game .nt-hud:is(.has-banner, .has-hint) .nt-feed__row:nth-child(n + 3) {
+    display: none;
+  }
   /* Left-handed, feed and notices share the right edge: under the reconnect banner only the newest row fits. */
   .nt-game[data-hand='left'] .has-banner .nt-feed__row:nth-child(n + 2) {
     display: none;
@@ -1239,8 +1253,9 @@
 
 /* Left-handed on a short screen: room for the two newest kill-feed rows (newest first) above the notices. */
 @media (max-height: 380px) {
-  /* The hint pushes the feed down: only the newest row stays clear of WHO? */
-  .nt-game .has-hint .nt-feed__row:nth-child(n + 2) {
+  /* Only the newest rows stay clear of WHO?, and only one below the banner or a hint. */
+  .nt-game .nt-hud:has(> .nt-who:not([hidden])) .nt-feed__row:nth-child(n + 3),
+  .nt-game .nt-hud:is(.has-banner, .has-hint) .nt-feed__row:nth-child(n + 2) {
     display: none;
   }
   .nt-game[data-hand='left'] .nt-feed__row:nth-child(n + 3) {
