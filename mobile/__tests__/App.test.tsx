@@ -1,3 +1,4 @@
+import type { ReactElement } from 'react';
 import { AccessibilityInfo, AppState, BackHandler, Linking, Platform, Share, StyleSheet } from 'react-native';
 import renderer, { act, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
@@ -5,17 +6,17 @@ jest.mock('react-native-safe-area-context', () => jest.requireActual('react-nati
 jest.mock('../modules/neontag-native/src', () => jest.requireActual('./helpers/nativeModules'));
 jest.mock('../src/draw/skiaPackage', () => jest.requireActual('./helpers/fakeSkia'));
 
-import { uprightPose } from '../../client/src/ar/test-helpers';
+import { uprightPose, wear } from '../../client/src/ar/test-helpers';
 import { closeLobbyPictures } from '../src/draw/lobbyPictures';
 import { resetMatchGraphics } from '../src/draw/matchGraphics';
 import App from '../App';
-import { CLOSE_SERVER_RESTART, DESCRIPTOR_LENGTH, RELAUNCH_STAMP_MS, loadSavedSignature, saveSignature, type RoomSnapshot } from '../src/logic';
+import { CLOSE_SERVER_RESTART, DESCRIPTOR_LENGTH, LM, RELAUNCH_STAMP_MS, loadSavedSignature, saveSignature, type RoomSnapshot } from '../src/logic';
 import type { FakePose } from './helpers/fakeVision';
 import { Skeleton } from '../src/ui/Skeleton';
 import type { Bone } from '../src/ui/poseOverlay';
 import { FakeSocket, player, room } from './helpers/fakeServer';
 import { Skia, fake as drawing } from './helpers/fakeSkia';
-import { NeonTagMotion, NeonTagStorage, NeonTagVision } from './helpers/nativeModules';
+import { NeonTagMotion, NeonTagSound, NeonTagStorage, NeonTagVision } from './helpers/nativeModules';
 
 const vision = NeonTagVision;
 const motion = NeonTagMotion;
@@ -90,6 +91,24 @@ const update = async (r: RoomSnapshot): Promise<void> => run(() => FakeSocket.la
 const landmarks = uprightPose({ cx: 0.5, shoulderY: 0.35, shoulderW: 0.12, torsoH: 0.25, thighH: 0.2 });
 const descriptor = Array.from({ length: DESCRIPTOR_LENGTH }, (_, i) => (i === 3 || i === 30 ? 1 : 0));
 const person: FakePose = { landmarks, kind: 1, descriptor };
+
+const clothes = wear({ top: [190, 30, 40], middle: [230, 230, 225], legs: [70, 90, 130] });
+type Side = 'front' | 'left' | 'back' | 'right';
+/** The same person, turned on the spot. */
+const turned = (side: Side): FakePose => {
+  const across = { front: 1, left: 0.1, back: -1, right: 0.1 }[side];
+  const ahead = { front: 0, left: -0.02, back: 0, right: 0.02 }[side];
+  return { ...person, outfit: clothes.outfit, light: 0.5, landmarks: landmarks.map((l, i) => ({ ...l, x: 0.5 + (l.x - 0.5) * across + (i === LM.NOSE ? ahead : 0) })) };
+};
+const look = async (poses: FakePose[], ms: number): Promise<void> => {
+  for (let t = 0; t < ms; t += 50) {
+    await run(() => {
+      jest.advanceTimersByTime(50);
+      vision.clock += 50;
+      vision.publish({ poses });
+    });
+  }
+};
 
 const realSocket = globalThis.WebSocket;
 beforeEach(() => {
@@ -709,7 +728,7 @@ it('reads changing messages out on iOS, where live regions do nothing', async ()
     expect(say.mock.calls).toEqual([[expect.stringContaining('Enter an address like')]]);
     await press('back');
     await press('home-scan');
-    expect(say).toHaveBeenLastCalledWith('Step into view: head to hips visible');
+    expect(say).toHaveBeenLastCalledWith('Face the camera');
     jest.spyOn(console, 'warn').mockImplementation(() => undefined);
     await run(() => vision.detectorError.emit({ code: 'detector_failed', message: 'x' }));
     expect(say).toHaveBeenLastCalledWith(expect.stringMatching(/^Person detection stopped\. Try again/));
@@ -879,43 +898,105 @@ it('offers another try when the detector stops', async () => {
   expect(words()).toContain('Nobody in view');
 });
 
-it('scans the outfit, saves it on the phone and gives it to the room', async () => {
+it('guides once around the player, saves the scan on the phone and gives it to the room', async () => {
+  const play = jest.spyOn(NeonTagSound, 'play');
+  const played = (): string[] => play.mock.calls.map(([name]) => name);
   await start();
   await online();
   await enter(room());
   await press('lobby-scan');
   await layout();
   expect(vision.calls).toContain('startCamera user');
-  expect(words()).toContain('Step into view');
-  const frames = async (): Promise<void> => {
-    for (let i = 0; i < 12; i++) {
-      await run(() => {
-        jest.advanceTimersByTime(50);
-        vision.clock += 50;
-        vision.publish({ poses: [person] });
-      });
-    }
-  };
-  await frames();
-  expect(has('scan-result')).toBe(true);
+  const says = (): string => words(tree.root.findAll((n) => n.props.testID === 'scan-instruction' && typeof n.type === 'string')[0].props).trim();
+  await look([], 400);
+  expect(says()).toBe('Stand in front of the camera');
+  expect(has('scan-finish')).toBe(false);
+  await look([turned('front')], 600);
+  expect([says(), played()]).toEqual(['Turn to the side', ['ui_join']]);
+  // One bad picture changes no words.
+  await look([], 50);
+  expect(says()).toBe('Turn to the side');
+  await look([turned('left')], 600);
+  expect(says()).toBe('Turn your back to the camera');
+  // The camera pauses: the sides that are done stay.
+  await run(() => vision.cameraState.emit({ state: 'interrupted', code: '', message: '' }));
+  await run(() => vision.cameraState.emit({ state: 'running', code: '', message: '' }));
+  await look([turned('back')], 600);
+  expect(says()).toBe('Turn to your other side');
+  expect(get('scan-sides').props.accessibilityLabel).toBe('3 of 4 sides done');
+  await look([turned('right')], 600);
+  expect([has('scan-result'), has('scan-not-all'), played()]).toEqual([true, false, ['ui_join', 'ui_join', 'ui_join', 'scan_done']]);
+  // Top and legs.
+  expect(new Set(find('scan-colours').map((n) => (n.props.children as ReactElement<{ style: { backgroundColor: string } }>[]).map((c) => c.props.style.backgroundColor).join())).size).toBe(2);
+
+  await press('scan-save');
+  const sent = FakeSocket.last.requests.find((r) => r.t === 'signature');
+  expect(sent).toMatchObject({ signature: descriptor, outfit: expect.stringMatching(/^1:/) });
+  expect(loadSavedSignature(NeonTagStorage as never)).toMatchObject({ signature: descriptor, outfit: (sent as { outfit: string }).outfit });
+  expect(has('screen-lobby')).toBe(true);
+});
+
+it('can finish after the front, scan again, and try again when nothing could be kept', async () => {
+  await start();
+  await online();
+  await enter(room());
+  await press('lobby-scan');
+  await layout();
+  await look([turned('front')], 600);
+  await press('scan-finish');
+  expect([has('scan-result'), has('scan-not-all')]).toEqual([true, true]);
   await press('scan-again');
-  expect(has('scan-result')).toBe(false);
-  await frames();
+  expect([has('scan-result'), has('scan-finish')]).toEqual([false, false]);
+  await look([turned('front')], 600);
+  // Another camera sees other colours.
+  await press('flip');
+  expect(has('scan-finish')).toBe(false);
+  await look([turned('front')], 600);
+  await press('scan-finish');
   // Neither kept nor sent: the scan stays on the screen for another try.
   const full = jest.spyOn(NeonTagStorage, 'setItem').mockImplementation(() => {
     throw new Error('full');
   });
-  const sent = jest.spyOn(FakeSocket.last, 'send').mockImplementation(() => {
+  const closed = jest.spyOn(FakeSocket.last, 'send').mockImplementation(() => {
     throw new Error('closed');
   });
   await press('scan-save');
   expect([has('scan-result'), words().includes('Tap Save again')]).toEqual([true, true]);
   full.mockRestore();
-  sent.mockRestore();
+  closed.mockRestore();
   await press('scan-save');
   expect(FakeSocket.last.requests).toContainEqual(expect.objectContaining({ t: 'signature', signature: descriptor }));
-  expect(loadSavedSignature(NeonTagStorage as never)?.signature).toEqual(descriptor);
   expect(has('screen-lobby')).toBe(true);
+});
+
+it('says who looks alike before the match, how old the scan is, and when a new scan would be better', async () => {
+  const other = wear({ top: [40, 130, 60], legs: [25, 25, 28] });
+  const mine = { signature: clothes.descriptor, outfit: clothes.text, swatch: '#be1e28' };
+  const bob = { ...player('bob'), name: 'Bob', signature: clothes.descriptor, outfit: clothes.text, swatch: '#be1e28' };
+  const cy = { ...player('cy'), name: 'Cy', signature: other.descriptor, outfit: other.text, swatch: '#28823c' };
+  saveSignature(mine, NeonTagStorage as never);
+  await start();
+  await online();
+  await enter(room({ players: [{ ...player('me'), ...mine }, cy] }));
+  await names();
+  expect(has('lobby-look-alike')).toBe(false);
+  expect(words()).toContain('Scanned just now');
+
+  await update(room({ players: [{ ...player('me'), ...mine }, bob, cy] }));
+  await names();
+  expect(words()).toContain('You and Bob look alike. One of you could put on a jacket and scan again.');
+  await act(async () => (tree.root.findAll((n) => n.props.testID === 'lobby-player' && n.props.onPress)[1].props.onPress as () => void)());
+  expect(words()).toMatch(/Looks like/);
+  await press('lobby-player-sheet-close');
+
+  // My scan is from an older app, then: an older server knows nothing of the newer description.
+  await update(room({ players: [{ ...player('me'), ...mine, outfit: null }, cy] }));
+  expect(words()).toContain('Scan again');
+  expect(has('lobby-look-alike')).toBe(false);
+  await update(room({ players: [{ ...player('me'), ...mine, outfit: undefined }, cy] }));
+  expect(words()).toContain('Rescan outfit');
+  await run(() => jest.advanceTimersByTime(5 * 60_000));
+  expect(words()).toContain('Scanned 5 min ago');
 });
 
 it('names every button for screen readers and keeps touch targets at 44 pt', async () => {

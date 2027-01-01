@@ -7,7 +7,7 @@ import { SERVER_STORAGE_KEY } from '../src/app/services';
 import { advance, settle } from './clock';
 import { device } from './device';
 import { drawViews } from './fakes/SkiaPictureView';
-import { NeonTagMotion, NeonTagStorage, NeonTagVision, outfit } from './fakes/native';
+import { NeonTagMotion, NeonTagStorage, NeonTagVision, clothes, outfit } from './fakes/native';
 import { Bot, everybody, net } from './server';
 
 const CODE = 'Y5WK';
@@ -29,6 +29,8 @@ export interface RoomOptions {
   settings?: Partial<GameSettings>;
   /** This phone's outfit is scanned. */
   scanned?: boolean;
+  /** That scan is from an older version of the app. */
+  older?: boolean;
   /** One entry per other player, in order. Default: scanned and ready. */
   others?: Array<{ scanned?: boolean; ready?: boolean; offline?: boolean; name?: string; /** Which of the people in the photo it is. */ outfit?: number }>;
 }
@@ -98,7 +100,7 @@ export class Phone {
   }
 
   /** From Home into the lobby of a room with others. */
-  async room({ players = 2, host = true, settings, scanned = true, others = [] }: RoomOptions = {}): Promise<void> {
+  async room({ players = 2, host = true, settings, scanned = true, older = false, others = [] }: RoomOptions = {}): Promise<void> {
     const add = (i: number, code: string | null): Bot => {
       const bot = new Bot(others[i]?.name ?? NAMES[i], code);
       this.bots.push(bot);
@@ -115,10 +117,11 @@ export class Phone {
     const patch = { ...DEFAULT_SETTINGS, ...settings };
     if (host) sendAsMe({ t: 'settings', settings: patch });
     else this.bots[0]?.send({ t: 'settings', settings: patch });
-    if (scanned) sendAsMe({ t: 'signature', signature: outfit(1), swatch: '#5d6a72' });
+    if (scanned) sendAsMe({ t: 'signature', signature: outfit(1), swatch: '#5d6a72', outfit: older ? null : clothes(1).text });
     this.bots.forEach((b, i) => {
       const o = { scanned: true, ready: true, offline: false, ...others[i] };
-      if (o.scanned) b.send({ t: 'signature', signature: outfit(o.outfit ?? (i === 0 ? 0 : i + 1)), swatch: SWATCHES[i] });
+      const person = o.outfit ?? (i === 0 ? 0 : i + 1);
+      if (o.scanned) b.send({ t: 'signature', signature: outfit(person), swatch: SWATCHES[i], outfit: clothes(person).text });
       if (o.ready) b.send({ t: 'ready', ready: true, motion: i % 3 !== 1 });
       if (o.offline) b.offline();
     });
@@ -128,7 +131,7 @@ export class Phone {
 
   /** The phone has a scan from two days ago. */
   oldScan(): void {
-    NeonTagStorage.setItem('neontag.signature', JSON.stringify({ signature: outfit(1), swatch: '#5d6a72', savedAt: Date.now() - 50 * 3_600_000 }));
+    NeonTagStorage.setItem('neontag.signature', JSON.stringify({ signature: outfit(1), outfit: clothes(1).text, swatch: '#5d6a72', savedAt: Date.now() - 50 * 3_600_000 }));
   }
 
   /** From the lobby into the running match, after the countdown and the protection at the start. */

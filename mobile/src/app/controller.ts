@@ -53,7 +53,8 @@ export interface Dialog {
   okLabel: string;
   cancelLabel: string;
   /** A colour that the question is about. */
-  swatch?: string;
+  /** The colours of this scan beside the text. */
+  scan?: Pick<SavedSignature, 'swatch' | 'outfit'>;
   onOk(): void;
   /** The cancel button. The back button closes the dialog without an answer. */
   onCancel?(): void;
@@ -308,8 +309,10 @@ export class AppController {
     return sent;
   }
 
-  /** Keeps the scan on this phone and gives it to the room, without a connection as soon as it is back (onWelcome). */
-  /** False when the scan is neither kept nor sent: the player has to try again. */
+  /**
+   * Keeps the scan on this phone and gives it to the room, without a connection as soon as it is back (onWelcome).
+   * False when the scan is neither kept nor sent: the player has to try again.
+   */
   saveOutfit(res: SignatureResult): boolean {
     const { storage, store, conn } = this.services;
     const kept = saveSignature(res, storage);
@@ -350,7 +353,7 @@ export class AppController {
       okLabel: q.yes,
       // Nobody can scan during a match.
       cancelLabel: lobby ? q.no : 'No',
-      swatch: scan.swatch,
+      scan,
       onOk: () => {
         // As good as new from now on. Without a connection it is sent after the way back.
         saveSignature(scan, storage);

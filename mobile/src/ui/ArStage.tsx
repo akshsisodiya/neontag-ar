@@ -38,7 +38,7 @@ export function ArStage({ session, title, onBack, onSize, overlay, children, tes
         <View style={styles.bar} pointerEvents="box-none">
           <IconButton icon="close" label="Back" variant="panel" onPress={onBack} testID="back" />
           <View style={styles.title}>
-            <T variant="kicker" accessibilityRole="header" style={styles.titleText}>
+            <T variant="kicker" accessibilityRole="header" numberOfLines={1} style={styles.titleText}>
               {title}
             </T>
           </View>
@@ -127,7 +127,7 @@ const styles = StyleSheet.create({
   overlay: { ...StyleSheet.absoluteFill, overflow: 'hidden' },
   safe: { flex: 1, paddingHorizontal: 16, paddingVertical: 10 },
   bar: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  title: { backgroundColor: color.hudPanel, borderRadius: 15, height: 30, paddingHorizontal: 12, justifyContent: 'center' },
+  title: { flexShrink: 1, backgroundColor: color.hudPanel, borderRadius: 15, height: 30, paddingHorizontal: 12, justifyContent: 'center' },
   titleText: { color: color.text2 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   message: { maxWidth: 400, borderRadius: radius.lg },

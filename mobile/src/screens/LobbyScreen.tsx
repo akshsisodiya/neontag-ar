@@ -7,15 +7,21 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApp } from '../app/AppContext';
 import { lobbyPictures } from '../draw/lobbyPictures';
 import {
+  LookAlikeFinder,
   MAX_PLAYERS,
+  alikeNames,
   durationLabel,
   inviteUrl,
   isSmallStage,
+  loadSavedSignature,
+  lookAlikeNote,
   mainButton,
   motionButton,
+  scanAge,
   scanButton,
   settingsLine,
   stagePlayers,
+  wantsBetterScan,
   withPendingSettings,
   type GameSettings,
   type MotionStatus,
@@ -25,9 +31,10 @@ import {
 import { LobbyMovement } from '../motion';
 import { copyText } from '../platform/clipboard';
 import { color, radius } from '../theme/tokens';
-import { T } from '../ui/components';
+import { LiveText, T } from '../ui/components';
 import { Icon } from '../ui/Icon';
 import { Appear } from '../ui/motion';
+import { OutfitSwatch } from '../ui/OutfitSwatch';
 import { BarButton, CodeBar, IconBar, L, LengthBar, OnlineBar, SettingsBar, TeamBar, TwoLines, styles as bar } from './lobby/bars';
 import { QrCode } from './lobby/QrCode';
 import { InviteSheet, LookSheet, MotionSheet, PlayerSheet, SettingsSheet } from './lobby/sheets';
@@ -39,6 +46,8 @@ const START_LOCK_MS = 2000;
 const PENDING_MS = 2500;
 /** How often the lobby looks whether the motion sensors deliver. */
 const MOTION_LOOK_MS = 250;
+/** The age of the scan on its button. */
+const AGE_MS = 30_000;
 /** Until then the host's phone may not have found out whether its sensors work (the host has no Ready). */
 const HOST_SETTLED_MS = 4000;
 
@@ -52,7 +61,7 @@ export function LobbyScreen() {
 
 function Lobby({ room }: { room: RoomSnapshot }) {
   const app = useApp();
-  const { store, conn, server, motionAnswer } = app.services;
+  const { store, conn, server, motionAnswer, storage } = app.services;
   const me = store.me() ?? null;
   const host = store.isHost();
   const online = conn.status === 'open';
@@ -98,6 +107,10 @@ function Lobby({ room }: { room: RoomSnapshot }) {
       movement.release();
     };
   }, [movement]);
+  useEffect(() => {
+    const timer = setInterval(() => renderAgain((n) => n + 1), AGE_MS);
+    return () => clearInterval(timer);
+  }, []);
   const answer = motionAnswer.value;
   const motionStatus: MotionStatus = answer === 'denied' ? 'refused' : answer === 'unknown' ? 'ask' : movement.works === false ? 'silent' : 'allowed';
 
@@ -163,6 +176,12 @@ function Lobby({ room }: { room: RoomSnapshot }) {
   const [duties, setDuties] = useState(290);
   const [mainWidth, setMainWidth] = useState(small ? 200 : 244);
 
+  const [finder] = useState(() => new LookAlikeFinder());
+  const pairs = finder.find(room.players);
+  const alike = lookAlikeNote(pairs, room.players, me?.id ?? null);
+  const [alikeHeight, setAlikeHeight] = useState(small ? 24 : 29);
+  const belowBar = pad.top + 44 + (small ? 4 : 6);
+
   const teams = room.settings.mode === 'teams';
   const players = stagePlayers(room, store.myId, hostSettled).map((p) => (p.me && lookTap !== null ? { ...p, look: lookTap } : p));
   const right = size.w - pad.right;
@@ -171,7 +190,7 @@ function Lobby({ room }: { room: RoomSnapshot }) {
     height: size.h,
     left: pad.left,
     right,
-    top: pad.top + 44 + 2,
+    top: alike === null ? pad.top + 44 + 2 : belowBar + alikeHeight + 2,
     bottom: size.h - pad.bottom - barHeight,
     gap: teams ? null : { left: pad.left + duties, right: right - mainWidth },
   });
@@ -183,7 +202,13 @@ function Lobby({ room }: { room: RoomSnapshot }) {
   const next = main.filled && !main.disabled;
   const scanned = me?.signature != null;
   const old = app.oldScan() !== null;
-  const scan = scanButton(scanned, small, old);
+  const better = wantsBetterScan(me);
+  // After a new scan, and after "Still wearing this? Yes", the room has other numbers.
+  const scanKey = `${me?.swatch ?? ''} ${me?.outfit ?? ''}`;
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `scanKey` stands for the scan in the storage.
+  const saved = useMemo(() => loadSavedSignature(storage), [storage, scanKey]);
+  const age = saved && saved.swatch === me?.swatch ? scanAge(saved.savedAt, Date.now()) : null;
+  const scan = scanButton(scanned, small, old, { better, age });
   const motion = motionButton(motionStatus, small);
   const count = room.players.length;
   const myself = players.find((p) => p.me);
@@ -217,6 +242,17 @@ function Lobby({ room }: { room: RoomSnapshot }) {
           {room.results ? <IconBar icon="trophy" label="Last match results" onPress={() => app.navigate({ name: 'results' })} testID="lobby-results" /> : null}
           <OnlineBar small={small} />
         </View>
+        {/* Two outfits that the phones will mix up: said before the match. */}
+        {alike === null ? null : (
+          <View style={[styles.alikeRow, { top: belowBar, left: pad.left, right: pad.right }]} pointerEvents="none">
+            <View style={[styles.alike, small && styles.alikeSmall]} onLayout={({ nativeEvent }) => setAlikeHeight(nativeEvent.layout.height)} testID="lobby-look-alike">
+              <Icon name="shirt" size={small ? 14 : 16} ink={color.warn} />
+              <LiveText maxFontSizeMultiplier={1.1} numberOfLines={2} style={[styles.alikeText, small && styles.alikeTextSmall]}>
+                {alike}
+              </LiveText>
+            </View>
+          </View>
+        )}
         {/* Read out when the host changes it. */}
         {host ? null : (
           <T style={styles.spoken} accessibilityLiveRegion="polite" testID="lobby-length-value">
@@ -246,13 +282,13 @@ function Lobby({ room }: { room: RoomSnapshot }) {
         <View style={[styles.bar, { gap: small && teams ? 5 : gap, bottom: pad.bottom, left: pad.left, right: pad.right }]} pointerEvents="box-none">
           <View style={[styles.duties, { gap }]} pointerEvents="box-none" onLayout={({ nativeEvent }) => setDuties(nativeEvent.layout.width)}>
             <BarButton
-              label={old ? 'Saved outfit scan: still wearing this?' : scanned ? 'Rescan my outfit' : 'Scan my outfit'}
+              label={old ? 'Saved outfit scan: still wearing this?' : better ? 'Scan my outfit again for better recognition' : scanned ? `Rescan my outfit${age ? `, scanned ${age}` : ''}` : 'Scan my outfit'}
               onPress={() => (old ? app.askAboutScan({ again: true }) : app.navigate({ name: 'scan', returnTo: 'lobby' }))}
               next={!scanned}
               testID="lobby-scan"
-              style={[styles.big, small && styles.bigSmall, { height: barHeight }, !scanned && !small && !teams && styles.scanNext]}>
-              {scanned ? <View style={[styles.swatch, { backgroundColor: me?.swatch ?? 'transparent' }]} /> : <Icon name="shirt" ink={color.onAccent} />}
-              <TwoLines label={scan.label} sub={scan.sub} big={!scanned && !small} ink={scanned ? undefined : color.onAccent} subInk={scanned ? undefined : color.onAccent2} />
+              style={[styles.big, small && styles.bigSmall, { height: barHeight }, !scanned && !small && !teams && styles.scanNext, better && styles.scanBetter]}>
+              {scanned ? <OutfitSwatch swatch={me?.swatch} outfit={me?.outfit} style={styles.swatch} testID="lobby-swatch" /> : <Icon name="shirt" ink={color.onAccent} />}
+              <TwoLines label={scan.label} sub={scan.sub} big={!scanned && !small} ink={better ? color.accent : scanned ? undefined : color.onAccent} subInk={scanned ? undefined : color.onAccent2} />
               {!scanned && !small ? (
                 <View style={styles.end}>
                   <Icon name="forward" size={16} ink={color.onAccent} />
@@ -323,6 +359,8 @@ function Lobby({ room }: { room: RoomSnapshot }) {
         <PlayerSheet
           pictures={pictures}
           p={person}
+          outfit={store.player(person.id)?.outfit}
+          alike={alikeNames(pairs, room.players, person.id)}
           canKick={host && !person.me}
           online={online}
           onKick={() => {
@@ -347,6 +385,12 @@ const styles = StyleSheet.create({
   big: { gap: 11, paddingHorizontal: 14 },
   bigSmall: { gap: 8, paddingHorizontal: 10 },
   scanNext: { minWidth: 268 },
+  scanBetter: { borderColor: color.accentLine },
+  alikeRow: { position: 'absolute', alignItems: 'center' },
+  alike: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 5, borderWidth: 1, borderColor: 'rgba(226, 196, 143, 0.4)', borderRadius: radius.md, backgroundColor: 'rgba(15, 18, 21, 0.8)' },
+  alikeSmall: { paddingHorizontal: 10, paddingVertical: 3 },
+  alikeText: { flexShrink: 1, color: color.warn, fontFamily: bar.label.fontFamily, fontSize: 13, lineHeight: 17 },
+  alikeTextSmall: { fontSize: 12, lineHeight: 16 },
   swatch: { width: 22, height: 22, borderRadius: radius.sm, borderWidth: 1, borderColor: 'rgba(255, 255, 255, 0.42)' },
   /** Nothing to do there: no box around it. */
   bare: { paddingHorizontal: 10, borderColor: 'transparent', backgroundColor: 'transparent' },

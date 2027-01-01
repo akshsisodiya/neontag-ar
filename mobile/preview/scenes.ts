@@ -230,9 +230,61 @@ export const SCENES: Scene[] = [
       await p.shot('nobody');
       p.device.photo = 'solo_landscape';
       await p.wait(350);
-      await p.shot('progress');
-      await p.wait(9000);
+      await p.shot('front');
+      await p.wait(600);
+      await p.shot('turn');
+      for (const side of ['side', 'back', 'other_side'] as const) {
+        p.device.turned = side;
+        await p.wait(350);
+        await p.shot(side);
+        await p.wait(500);
+      }
       await p.shot('result');
+    },
+  },
+  {
+    name: 'scan-early',
+    async run(p) {
+      p.device.insets = { top: 0, bottom: 21, left: 47, right: 47 };
+      await p.start();
+      await p.press('home-scan', 900);
+      await p.shot('offer');
+      p.device.photo = 'duo_landscape';
+      await p.wait(600);
+      await p.shot('two');
+      await p.press('scan-finish');
+      await p.shot();
+      await p.press('scan-save');
+      await p.shot('home');
+    },
+  },
+  {
+    // Upright: only the layout. The app itself is locked to landscape.
+    name: 'scan-upright',
+    sizes: ['390x844', '320x568'],
+    async run(p) {
+      p.device.photo = 'empty_room';
+      await p.start();
+      await p.press('home-scan', 600);
+      await p.shot('nobody');
+      p.device.photo = 'solo_landscape';
+      await p.wait(900);
+      await p.shot('turn');
+      await p.press('scan-finish');
+      await p.shot('result');
+    },
+  },
+  lobby('look-alike', { players: 4, others: [{ outfit: 1 }, { outfit: 5 }, { outfit: 5 }] }),
+  lobby('look-alike-8', { players: 8, older: true, others: [{ name: 'Wolfgang-Amadeus', outfit: 2 }, { name: 'Maximilian Weber', outfit: 2 }, {}, {}, {}, {}, {}] }),
+  lobby('look-alike-teams', { players: 6, settings: { mode: 'teams' }, others: [{ outfit: 1 }, {}, {}, { outfit: 1 }, {}] }),
+  {
+    name: 'look-alike-player',
+    async run(p) {
+      await p.start();
+      await p.room({ players: 3, others: [{ outfit: 1 }, {}] });
+      document.querySelectorAll<HTMLElement>('[data-testid="lobby-player"]')[1].click();
+      await p.wait(400);
+      await p.shot();
     },
   },
   {

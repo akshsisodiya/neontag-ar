@@ -115,7 +115,7 @@ TestFlight → **Test Information**:
 **What to Test** (per build)
 > 1. Settings → Advanced → AR check: does the skeleton sit on the person, with the back and with the front camera? Try both ways of holding the phone sideways.
 >    Turn to the right: does the number after "Turn" go up, in both ways of holding the phone?
-> 2. Outfit scan: does it finish? Is the colour right?
+> 2. Outfit scan: prop the phone up and turn around once. Can you read the instructions from there and hear the sound after each side? Are the colours right?
 > 3. Lobby: create a room and join it from another phone. Are both players shown?
 > 4. Match with two or more players: is the right name above the head? Do hits, sound and vibration come without delay? Do WHO? and
 >    NOT beside the crosshair put a wrong name right? Hold FIRE and tap RELOAD with the other hand.

@@ -4,8 +4,9 @@
 import { FakeMotion } from '../../__tests__/helpers/fakeMotion';
 import { FakeVision, type FakePose } from '../../__tests__/helpers/fakeVision';
 import duo from '../../../e2e/fixtures/duo_landscape.landmarks.json';
-import { DESCRIPTOR_LENGTH, type CropRect, type Landmark } from '../../src/logic';
-import { device, type Photo } from '../device';
+import { wear, type RGB, type Worn } from '../../../client/src/ar/test-helpers';
+import { DESCRIPTOR_LENGTH, LM, type CropRect, type Landmark } from '../../src/logic';
+import { device, type Photo, type Turned } from '../device';
 
 const store = new Map<string, string>();
 export const NeonTagStorage = {
@@ -40,6 +41,29 @@ export const outfit = (person: number): number[] => {
   return v.map((x) => x / length);
 };
 
+const CLOTHES: Array<{ top: RGB; middle?: RGB; legs: RGB }> = [
+  { top: [142, 47, 53], legs: [40, 44, 60] },
+  { top: [70, 104, 120], middle: [226, 224, 214], legs: [44, 52, 84] },
+  { top: [63, 130, 90], legs: [120, 104, 80] },
+  { top: [200, 205, 210], middle: [40, 60, 130], legs: [30, 30, 34] },
+  { top: [200, 150, 40], legs: [60, 80, 120] },
+  { top: [84, 60, 150], legs: [170, 160, 140] },
+  { top: [225, 130, 150], legs: [90, 90, 96] },
+  { top: [30, 32, 36], middle: [190, 40, 40], legs: [150, 130, 100] },
+];
+const worn: Worn[] = [];
+/** The newer description of the same person. */
+export const clothes = (person: number): Worn => (worn[person] ??= wear(CLOTHES[person % CLOTHES.length]));
+
+const ACROSS: Record<Turned, number> = { front: 1, side: 0.15, back: -1, other_side: 0.15 };
+/** As the detector sees somebody who has turned on the spot. */
+function turn(pose: readonly Landmark[]): Landmark[] {
+  const across = ACROSS[device.turned];
+  const middle = (pose[LM.LEFT_SHOULDER].x + pose[LM.RIGHT_SHOULDER].x) / 2;
+  const ahead = device.turned === 'side' ? -0.02 : device.turned === 'other_side' ? 0.02 : 0;
+  return pose.map((l, i) => ({ ...l, x: middle + (l.x - middle) * across + (i === LM.NOSE ? ahead : 0) }));
+}
+
 class PreviewVision extends FakeVision {
   private region: CropRect = { x: 0, y: 0, w: 1, h: 1 };
   override nowMs(): number {
@@ -58,9 +82,11 @@ class PreviewVision extends FakeVision {
     if (!this.detecting) return;
     const { x, y, w, h } = this.region;
     const poses: FakePose[] = PEOPLE[device.photo].map((landmarks, i) => ({
-      landmarks: landmarks.map((l) => ({ ...l, x: (l.x - x) / w, y: (l.y - y) / h })),
+      landmarks: turn(landmarks).map((l) => ({ ...l, x: (l.x - x) / w, y: (l.y - y) / h })),
       kind: 1,
       descriptor: outfit(i),
+      outfit: clothes(i).outfit,
+      light: 0.5,
     }));
     this.publish({ captureMs: performance.now(), crop: this.region, poses });
   }
