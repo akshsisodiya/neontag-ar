@@ -1,6 +1,7 @@
 // HTTP(S) + WebSocket server wiring (SPEC §4.1). Creates everything in-process so tests can run a
 // real server on port 0: routes /healthz, /ws (upgrade) and static files, drives the room tick
-// loop and the WebSocket keepalive. /motion-test/ws is the separate relay of the hidden test page (ADR-0043).
+// loop and the WebSocket keepalive. /motion-test/ws is the separate relay of the hidden test page (ADR-0043), /api/ and /auth/ are the
+// optional accounts (ADR-0059).
 
 import { createServer as createHttpServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
@@ -10,6 +11,7 @@ import { WebSocket, WebSocketServer, type RawData } from 'ws';
 import { CLOSE_SERVER_RESTART, MAX_MESSAGE_BYTES, SERVER_TICK_MS } from '../shared/constants';
 import { MOTION_TEST_WS_PATH } from '../shared/motionTest';
 import type { Rng } from '../shared/bonus';
+import { ACCOUNTS_OFF, type AccountService } from './account';
 import type { IdSource } from './ids';
 import { TRUST_NOBODY, resolveClientAddress, type ClientAddress, type ClientAddressConfig } from './clientAddress';
 import type { AddressLimitValues } from './addressLimits';
@@ -45,6 +47,8 @@ export interface GameServerOptions {
   bonusConfig?: BonusConfig | null;
   /** Git commit of this build for /healthz; the release workflow waits for it (ADR-0042). */
   commit?: string | null;
+  /** Optional sign-in (ADR-0059); null / undefined = switched off. Closed together with the server. */
+  accounts?: AccountService | null;
 }
 
 export interface GameServer {
@@ -115,6 +119,7 @@ export function createGameServer(opts: GameServerOptions = {}): GameServer {
   const addressConfig = opts.clientAddress ?? { trust: TRUST_NOBODY, header: null };
   const addressOf = (req: IncomingMessage): ClientAddress => resolveClientAddress(req.socket.remoteAddress, req.headers, addressConfig);
 
+  const accounts = opts.accounts ?? ACCOUNTS_OFF;
   const motionTest = createMotionTest({ clock, keepaliveMs, ...opts.motionTest });
 
   let closing = false;
@@ -154,6 +159,7 @@ export function createGameServer(opts: GameServerOptions = {}): GameServer {
       sendPlain(res, 426, 'This is a WebSocket endpoint: upgrade required', head, { Upgrade: 'websocket' });
       return;
     }
+    if (await accounts.handle(req, res, path)) return;
     if (serveStatic) {
       await serveStatic(req, res);
       return;
@@ -164,7 +170,9 @@ export function createGameServer(opts: GameServerOptions = {}): GameServer {
   const onRequest = (req: IncomingMessage, res: ServerResponse): void => {
     applySecurityHeaders(res);
     handleRequest(req, res).catch((e: unknown) => {
-      log.error(`HTTP ${req.method ?? '?'} ${req.url ?? ''} failed`, e);
+      // Without the query of a sign-in: it carries codes.
+      const url = req.url ?? '';
+      log.error(`HTTP ${req.method ?? '?'} ${/^\/(auth|api)\//.test(url) ? url.split('?')[0] : url} failed`, e);
       if (!res.headersSent) sendPlain(res, 500, 'Internal server error', false);
       else res.destroy();
     });
@@ -314,7 +322,7 @@ export function createGameServer(opts: GameServerOptions = {}): GameServer {
           resolve();
         });
         server.closeIdleConnections();
-      });
+      }).then(() => accounts.close());
       return closePromise;
     },
   };

@@ -3,6 +3,7 @@
 import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { REWARD_KINDS, type RewardKind } from '../shared/constants';
+import { parseAccountConfig, type AccountConfig } from './account/config';
 import { TRUST_NOBODY, parseTrustProxy, type ClientAddressConfig, type TrustProxy } from './clientAddress';
 import type { BonusConfig } from './Room';
 
@@ -28,6 +29,8 @@ export interface ServerConfig {
   commit: string | null;
   /** Where the client's address comes from (TRUST_PROXY, CLIENT_IP_HEADER; ADR-0046). */
   clientAddress: ClientAddressConfig;
+  /** Optional sign-in (DATABASE_URL, AUTH_*; ADR-0059); null = off. */
+  accounts: AccountConfig | null;
   /** Settings that were ignored, to be logged. */
   warnings: string[];
 }
@@ -58,6 +61,7 @@ Options:
 
 Environment: PORT, HOST, STATIC_DIR, HTTPS=1, TLS_CERT, TLS_KEY, NO_QR=1, TRUST_PROXY, CLIENT_IP_HEADER,
              RENDER_GIT_COMMIT (set by Render; shown by /healthz)
+Optional sign-in: DATABASE_URL, AUTH_PUBLIC_ORIGIN, AUTH_SECRET, AUTH_APPLE_*, AUTH_GOOGLE_* (docs/sign-in.md)
 Test only (never in production): NEONTAG_TEST_HOOKS=1 enables BONUS_FIRST_MS, BONUS_INTERVAL_MS
 (${TEST_DELAY_MIN_MS}-${TEST_DELAY_MAX_MS}) and BONUS_FORCE_REWARD (weapon | shield | heal, or a comma-separated list cycled per claim).`;
 
@@ -216,13 +220,15 @@ export function parseConfig(
     return { ok: false, error: 'TLS_CERT and TLS_KEY must be set together' };
   }
   const address = parseClientAddress(trustProxy, env.CLIENT_IP_HEADER);
+  const accounts = parseAccountConfig(env);
   return {
     ok: true,
     config: {
       port, host, staticDir, https, tlsCert, tlsKey, qr, dev, bonusConfig,
       commit: parseCommit(env.RENDER_GIT_COMMIT),
       clientAddress: address.config,
-      warnings: address.warnings,
+      accounts: accounts.config,
+      warnings: [...address.warnings, ...accounts.warnings],
     },
   };
 }

@@ -8,6 +8,7 @@
 import { existsSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createAccountService } from './account';
 import { createGameServer, type GameServer } from './app';
 import { findProjectRoot, parseConfig, USAGE, type ServerConfig } from './config';
 import { certificateIps, getLanAddresses, lanUrls, localHostnames, type LanAddress } from './lan';
@@ -146,6 +147,11 @@ async function main(): Promise<void> {
     );
   }
   for (const warning of cfg.warnings) consoleLogger.warn(warning);
+  if (cfg.accounts) {
+    const providers = [cfg.accounts.apple && 'Apple', cfg.accounts.google && 'Google'].filter(Boolean).join(' and ');
+    consoleLogger.info(`Sign-in with ${providers} at ${cfg.accounts.origin}`);
+    if (cfg.accounts.testProviderUrl) consoleLogger.warn('Sign-in uses PRETENDED providers: anybody can be anybody. Only for tests.');
+  }
   const server = createGameServer({
     staticDir: cfg.staticDir,
     tls,
@@ -153,6 +159,7 @@ async function main(): Promise<void> {
     bonusConfig: cfg.bonusConfig,
     commit: cfg.commit,
     clientAddress: cfg.clientAddress,
+    accounts: cfg.accounts && createAccountService(cfg.accounts, { logger: consoleLogger, clientAddress: cfg.clientAddress }),
   });
   const addr = await server.listen(cfg.port, cfg.host);
   printBanner(cfg, addr.port, lan, tls, root);
