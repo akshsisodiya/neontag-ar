@@ -83,6 +83,7 @@ export * from '../../../client/src/game/arView';
 export * from '../../../client/src/game/droneStage';
 export * from '../../../client/src/game/bonusStage';
 export * from '../../../client/src/game/whoButton';
+export * from '../../../client/src/game/recognitionReport';
 export * from '../../../client/src/game/matchPorts';
 export * from '../../../client/src/game/MatchEngine';
 
