@@ -278,7 +278,8 @@ const STEP_TEXT: Record<ScanStep, string> = {
 
 /** The one thing the player should do now, for both apps. */
 export function scanInstruction({ problem, step, turned }: Pick<ScanState, 'problem' | 'step' | 'turned'>): string {
-  if (problem) return PROBLEM_TEXT[problem];
+  // Somebody who is still turning has to move.
+  if (problem && (problem !== 'hold_still' || turned || !step)) return PROBLEM_TEXT[problem];
   if (!step) return 'Scan finished';
   return turned ? 'Hold still' : STEP_TEXT[step];
 }

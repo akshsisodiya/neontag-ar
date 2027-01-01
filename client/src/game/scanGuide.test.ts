@@ -47,6 +47,11 @@ describe('shownSide', () => {
   });
 });
 
+it('does not tell somebody who still has to turn to hold still', () => {
+  expect(scanInstruction({ step: 'side', turned: false, problem: 'hold_still' })).toBe('Turn to the side');
+  expect(scanInstruction({ step: 'side', turned: true, problem: 'hold_still' })).toBe('Hold still');
+});
+
 describe('ScanGuide', () => {
   it('front, side, back, other side: twelve pictures, then one scan with both descriptions', () => {
     const { guide, show } = setup();
