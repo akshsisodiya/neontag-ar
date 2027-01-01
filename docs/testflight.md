@@ -117,8 +117,8 @@ TestFlight → **Test Information**:
 >    Turn to the right: does the number after "Turn" go up, in both ways of holding the phone?
 > 2. Outfit scan: does it finish? Is the colour right?
 > 3. Lobby: create a room and join it from another phone. Are both players shown?
-> 4. Match with two or more players: is the right name above the head? Do hits, sound and vibration come without delay? In a public place, does the
->    game ask "Anna?", and do FIRE (yes) and X (no) work? Hold FIRE and tap RELOAD with the other hand.
+> 4. Match with two or more players: is the right name above the head? Do hits, sound and vibration come without delay? Do WHO? and
+>    NOT beside the crosshair put a wrong name right? Hold FIRE and tap RELOAD with the other hand.
 > 5. Practice: do the drones stay in their place when you turn?
 > 6. During a match: leave the app and come back. Turn the phone. Take a call.
 > The first connection can take about a minute, because the test server sleeps when nobody plays.

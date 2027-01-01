@@ -57,6 +57,9 @@ describe('releaseNotes', () => {
     expect(text).not.toContain('Uninstall it first');
     expect(text).toContain(`https://github.com/o/r/blob/${metadata.commit}/${NOTICES}`);
     expect(existsSync(NOTICES)).toBe(true);
+    // The app draws the web app's own graphics since ADR-0055.
+    expect(text).toContain('effects are the same as in the web app');
+    expect(text).not.toContain('simpler than in the web app');
   });
 
   it('tells testers to uninstall first when the key changed', () => {

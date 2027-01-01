@@ -1,6 +1,6 @@
 # Test on two real phones
 
-For the owner. About 30 minutes, two people, two phones. Best: one iPhone and one Android phone. One of them may use the web app instead.
+For the owner. About 45 minutes, two people, two phones, and for part 3 three or four more people. Best: one iPhone and one Android phone. One of them may use the web app instead.
 Go down the list and write **yes** or **no** for each point into issue [#80](https://github.com/akshsisodiya/neontag-ar/issues/80), with the phone model and
 its system version. No photos of people. Do not go on after a **STOP** point that says no: report it first.
 
@@ -17,12 +17,12 @@ its system version. No photos of people. Do not go on after a **STOP** point tha
 9. Settings on the phone: make the text large. In practice nothing is cut off.
 
 ## 2. A match together (15 minutes)
-1. One phone makes a room, the other joins with the code. Place: *Public place*. The app asks "Share your movement?". Say *Allow* on both. **STOP if you cannot join.**
+1. One phone makes a room, the other joins with the code. Leave *Place* on *Normal*. **STOP if you cannot join.**
    The lobby opens with its picture, not as names on an empty screen. When the second player joins, name and scan mark arrive together with the figure. Both players stand on the arena as characters: grey before the outfit scan, in the colour of the top after it, thumbs up when ready.
    Scan the QR code with the other phone's camera once. Tap your own character and choose another one: the other phone shows it too.
-2. Start. In the countdown hold the phone up and tilt it.
-3. Aim at the other person from about 3 metres. If the game asks "Name?", tap **X**. **Then press FIRE at once: the first press must count.**
-4. When it asks again, press FIRE for yes. The right name is above the head.
+2. Both scan their outfit in the lobby, in the clothes and the light of today. Start.
+3. Aim at the other person from about 3 metres. The name comes within a second, without a question. **Press FIRE at once: the first press must count.** A name with a question mark ("Anna?") can be hit too.
+4. Tap **NOT** beside the crosshair: the name goes. Tap **WHO?**: it comes back.
    The name and its health bar are next to the head, not behind the clock.
 5. Shoot. You see the flash, the bolt and the hit. **Please record the screen for the first minute** and add how it felt. The hit counts on both phones. Sound and vibration come without delay.
 6. Try 5 and 10 metres. Up to where does it find the person?
@@ -30,9 +30,25 @@ its system version. No photos of people. Do not go on after a **STOP** point tha
 8. Take a phone call, end it, and play on. The sound is back.
 9. End the match. In the results both names can be read completely.
 10. Back in the lobby, the cup at the top shows the last results again. Leave the room, tap the code on *Home* and type the code of another room: exactly what you type appears.
-11. Play once more and say *Don't allow*. Names now come only after a tap.
+11. Play once more with *Place* on *Public place*. The app asks "Share your movement?". In the countdown hold the phone up and tilt it. Fewer names come by themselves: aim at the person and tap **WHO?**.
+12. The next day, or 12 hours later: join a room again. The lobby asks "Still wearing this?".
 
-## 3. At the end
+## 3. Are players recognised? (15 minutes, issue [#110](https://github.com/akshsisodiya/neontag-ar/issues/110))
+This match replaces our guesses, so it matters most. Two players with phones, and **three or four people who do not play** and walk around in the picture. Ask them first.
+1. On both phones: *Settings → Report for testers* on. Both players scan their outfit now.
+2. Make a room with *Place* on *Normal*. Play 5 minutes **indoors**. Small text in the picture says for each person why there is a name or none.
+3. Stand and walk at 2, 4, 6 and 8 metres from each other. Turn your back for a while. Let the others walk between you.
+4. **Tap MISSED each time the other player is in front of you and has no name.** Also when nothing is drawn on them at all.
+5. A stranger has the name? Look if the player is in the picture too, then tap **NOT**. Count how often. Does the name come back to the same stranger?
+6. After the match: *Settings → Share the report*. Do it on both phones **before you close the app**: it keeps only the last 5 minutes and is gone when the app closes.
+   It has numbers, the phone model and the app version. No pictures and no names.
+7. The same again **outdoors**, and once in the evening or in weak light.
+8. Once more, but one player puts on other clothes after the scan. What happens? Does **WHO?** help?
+
+Write into #110, for each match: indoors or outdoors, light, how many people, how often MISSED, how often NOT, and add the two reports.
+**Good:** at 2 to 8 metres the name is there within a second, and only a few MISSED. We do not expect it every time yet: in simulated matches the name is there about 60 % of the time with strangers around, and 75 % with two people alone.
+
+## 4. At the end
 - Is the phone hot? How much battery did 15 minutes take?
 - With VoiceOver (iPhone) or TalkBack (Android) switched on: double tap on FIRE and MENU in practice works.
 - What was hard to understand?

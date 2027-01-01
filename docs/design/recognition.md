@@ -1,6 +1,7 @@
 # Finding and naming players reliably (issue #110)
 
-Status: **proposal, 2027-01-01, checked and corrected by a second run the same day** (see "Second check"). Nothing here is built. If accepted, it replaces the balance of ADR-0036 and ADR-0044.
+Status: **proposal, 2027-01-01, checked and corrected by a second run the same day** (see "Second check"). **Step 1 is built** (2027-01-01, ADR-0060, without the waiting shots of 1c; it has not been on a phone). Steps 2 and 3 are not built.
+The built rules give what the prototype gave: numbers in ADR-0060. Different from the text below: a name goes at a fit of -1.5, not -2, which these outfit distances never reach.
 
 ## Goal
 

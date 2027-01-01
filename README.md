@@ -161,7 +161,7 @@ do not**, so use (a) or (b) to test installation.
   somewhere else after 3 seconds, a little faster each time. Bonus targets come faster in practice (the first
   after 6 s); they give the Nova Cannon, and once a preview of the match shield.
 - Menu ☰: sound, vibration, left-handed layout (mirrors the controls and the gun), skeleton overlay, leave.
-- Desktop keys (for testing): Space / Enter fire, R reload, Q switch weapon, E or Z scope, X "not this player", Esc menu.
+- Desktop keys (for testing): Space / Enter fire, R reload, Q switch weapon, E or Z scope, X the WHO? / NOT button, Esc menu.
 
 <p>
   <img src="docs/screenshots/game-guest-dead.png" width="400" alt="Eliminated: respawn countdown">
@@ -172,40 +172,42 @@ do not**, so use (a) or (b) to test installation.
 The camera sees *people*, not *players*: the game has to decide which detected person is which player.
 
 - **Everyone should scan their outfit**, so that the game can tell players apart and leave other people in the room
-  alone. Two players can play without a scan, but then only somebody who is alone in the picture is taken for the opponent.
+  alone. Two players can play without a scan, but then anybody in the picture can get the opponent's name.
+  A scan counts for 12 hours; then the lobby asks "Still wearing this?".
   Look at a player's shirt once; the name then stays on them when you aim at the face.
 - **Scan** in the lobby opens the selfie camera (or the back camera, so a friend can scan you). Stand back until your whole upper body and hips are in view and
   hold still for about two seconds. The game samples colours on your shirt and trousers into a colour
   histogram (12 hues × 2 saturation levels + 4 grey levels, per region), averages 12 good frames and uploads
   this **signature** to the room. The swatch next to your name shows the colour it saw.
 - During the match every phone computes the same histogram for each person it sees, compares it with the
-  signatures of the other players (Hellinger distance, shirt 65 % / trousers 35 %) and gives a name to a person who
-  clearly matches that player best for three readings in a row. The name then stays until the clothes say
-  otherwise. Unsure people get a grey **?** and
-  cannot be shot for points.
-- That is all in a room for **Only players here**. In a **Public place** (the default) the colours only suggest a name, see below.
+  signatures of the other players (Hellinger distance, shirt 65 % / trousers 35 %). Every player's name goes to the
+  person who fits best. **"Anna?"** with a question mark is a guess: you can hit that person all the same.
+- **No name?** Aim at the person and tap **WHO?** beside the crosshair. **Wrong name?** Tap **NOT ANNA**. With several opponents you choose
+  from a list. The name then stays on that person until they are out of the picture, and the phone knows their clothes better for the rest of the match.
+- A stranger can get a player's name, mostly while that player is out of the picture. Tap **NOT**: that person does not get it again while they stay in the picture.
+- That is how a **Normal** room works (the default). A **Public place** is stricter, see below.
 
 ### Beta: playing in a public place
 What beta players should know:
-- The host chooses **Place** in the lobby. *Public place*: other people are around. *Only players here*: names appear by clothes alone, as before.
+- The host chooses **Place** in the lobby. *Normal* (the default): names appear by clothes alone. *Public place*: many strangers are around; fewer wrong names, but more often no name.
 - Hold the phone up and tilt it a little when the countdown asks for it. The game compares how people move with how the phones move. When it is sure, the name appears.
-- Often it is not sure and asks **"Anna?"**. Tap **FIRE** for yes. That tap does not shoot. Tap **✕** if it is somebody else. While you are shooting, FIRE goes on shooting.
-- Said yes to the wrong person? **✕** stays beside the name for 5 seconds. Later: aim at them without shooting for 3 seconds, and it comes back.
-- A **ring** instead of the cross means: no name. Shots do not count, and nothing is drawn on that person.
-- After two people walk past each other very closely, the game may ask again.
+- Often it is not sure. Then aim at the person and tap **WHO?**. Wrong person? Tap **NOT ANNA**. **FIRE** always shoots.
+- Nothing is drawn on a person without a name. A **ring** instead of the cross means: shots do not count. With a cross they count, because the clothes clearly match a player.
+- After two people walk past each other very closely, a name may be gone.
 - Your phone's movement (turn, tilt and compass direction, no pictures) goes through the server to the players in your room, only during a match in a public place. It is never stored. You can refuse on an
-  iPhone; the others then confirm you with a tap. Android phones do not ask: choose *Only players here* if you do not want it.
-- This is new and was not measured on real phones. Everyone should scan their outfit; without it the game can only guess, and ✕ goes on to the next name.
+  iPhone; the others then name you with WHO?. Android phones do not ask: choose *Normal* if you do not want it.
+- This is new and was not measured on real phones. Everyone should scan their outfit; without it the game can only guess.
 
 <p>
-  <img src="docs/screenshots/public-ask.png" width="400" alt="Public place: a ring on a person without a name, and the question Bob? with YES on the fire button">
+  <img src="docs/screenshots/public-ask.png" width="400" alt="Public place: a person without a name under the crosshair">
 </p>
 
 Please report, with the phone model and how many people were in view:
-- a name on somebody who does not play (did it come by itself, or after you tapped yes?);
+- a name on somebody who does not play (did it come by itself, or after you tapped WHO?);
 - a player who never gets a name, or loses it again and again;
-- how often you were asked, and whether you shot by mistake or confirmed by mistake;
+- how often you needed WHO? and NOT, and whether you tapped them by mistake;
 - *Confirm by tap* next to a player who allowed motion access;
+- best with the report: *Settings → Report for testers* shows in a match why a person has a name or none. Tap **MISSED** when a player in front of you has no name, and share the report afterwards. It has numbers only;
 - a slow or jerky picture, a hot phone, or a battery that empties fast.
 
 **Tips**
@@ -305,7 +307,7 @@ npm run e2e              # production build + Playwright
     claims the Nova Cannon and keeps it across a page reload, claims a shield that absorbs the guest's hit, the
     results show the score, and the host turns bonus targets off.
   - `lobby` — a full room on the lobby stage: characters, teams, one player's sheet, invite, the motion question.
-  - `public-place` — a public place: nothing is drawn on a person without a name, "Bob?" is confirmed with FIRE without a shot, then shots hit; the place changes
+  - `public-place` — a public place: nothing is drawn on a person without a name, FIRE shoots and names nobody, WHO? names Bob, then shots hit; the place changes
     between matches; motion access refused.
   - `identity` — three players: two guests scan black and red outfits through the real scan screen; the
     host's landscape camera shows both people and must label left = black guest, right = red guest.

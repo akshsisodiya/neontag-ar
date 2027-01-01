@@ -33,11 +33,13 @@
 > game will have bonus points target which will get them exclusive weapons for some duration or ability like shield
 > or health
 
+> (2027-01-01, #110, in short, not verbatim) a player in view who has no name and cannot be hit is not acceptable; a stranger who gets a name now and then can be tolerated
+
 ## Phase 1 — proof of concept (in progress)
 | ID | Requirement | Implemented in |
 |---|---|---|
 | R1 | Players see each other through the phone camera (AR view) | `client/src/ar` (camera, pose detection, tracking), Game screen |
-| R2 | Each opponent's health ("life") is shown above their head, with their name | `client/src/fx` nameplates; identity: `client/src/ar/IdentityResolver.ts` |
+| R2 | Each opponent's health ("life") is shown above their head, with their name | `client/src/fx` nameplates; identity: `client/src/ar/IdentityResolver.ts`, `BestFit.ts` |
 | R3 | Gunshots are animated on screen, on the opponent's body: tracers, impacts, scorch marks that stick to the body, damage numbers, kill burst | `client/src/fx` |
 | R4 | Players join a match with a common room code (also link and QR code) | `server/RoomManager.ts`, Home / Lobby screens |
 | R5 | Multiplayer with server-authoritative health, kills and match rules | `server/Room.ts` |
@@ -45,6 +47,7 @@
 | R7 | Testable on real phones (needs trusted HTTPS) | README "Testing on phones", `docs/deployment.md` |
 | R13 | Bonus targets: each player gets private bonus targets; claiming one gives bonus points and, for a while, an exclusive weapon (Nova Cannon), a shield or health; a lobby toggle; the same rules in practice; a subtle visual style (issue #56, ADR-0034) | `shared/bonus.ts`, `server/Room.ts`; client: `client/src/game/bonusTarget.ts`, `GameController.ts`, `PracticeAuthority.ts`, `WeaponState.ts`, `Hud.ts`, `client/src/fx/bonus.ts`, Lobby / Results |
 | R14 | The game is called "Light Ops"; App Store name "Light Ops: AR Laser Tag", app ID `com.lightops.app` on both platforms (issue #100, ADR-0045) | Every text players see; guard: `client/src/ui/appName.test.ts` |
+| R15 | A player in view has a name and can be hit; a stranger who gets a name now and then is tolerable (issue #110, ADR-0060). Target: a scanned opponent 2 to 8 m away is named 90 % of the time in view, within 1 second. Step 1 of `docs/design/recognition.md` is built; the target is **not reached** yet | `client/src/ar/BestFit.ts`, `client/src/game/whoButton.ts`, `recognitionReport.ts` |
 
 ## Phase 2 — accounts and social (proposed, `docs/design/accounts-friends-invites.md`)
 | ID | Requirement |

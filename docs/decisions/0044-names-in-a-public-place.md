@@ -1,5 +1,5 @@
 # ADR-0044: In a public place a name needs the phone's movement or a tap
-- Status: Accepted (beta; to be reviewed with what beta players report); ADR-0059 changes the default place and FIRE as YES
+- Status: Accepted (beta; to be reviewed with what beta players report); ADR-0060 replaces the default place, the question "Anna?" and FIRE as YES
 - Date: 2026-12-24
 - Decided by: product owner (do not wait for Test A, let beta players try it); details by engineering, `docs/design/player-identity.md` (#91)
 

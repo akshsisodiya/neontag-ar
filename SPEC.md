@@ -18,18 +18,18 @@ This document is the contract between modules. Type-level contracts live in
    pre-fill the join code.
 2. **Lobby** (ADR-0056, §7.6.1) — all players stand together on one stage, you in front; labels say name, ready, offline, "Confirm by tap", "Scan needed". Room code (tap to copy), QR code of
    the join link, share, copy, invite sheet; **Scan outfit** (calibration), **Ready** toggle; the **match length** up front (issue #53: the host picks 2 / 3 / 5 / 10 min —
-   `SETTINGS_OPTIONS.durationSec`, default 5 — in one tap; on small phones in the settings sheet); all host-only match settings in a sheet (length, place: only players here / public place,
-   ADR-0044, ADR-0059, mode FFA/Teams, kill limit, max health, respawn time, bonus targets), which guests read as rules; host-only **Start** (needs ≥ 2 connected players); a tap on a player
+   `SETTINGS_OPTIONS.durationSec`, default 5 — in one tap; on small phones in the settings sheet); all host-only match settings in a sheet (length, place: Normal (private) / Public place,
+   ADR-0044, ADR-0060, mode FFA/Teams, kill limit, max health, respawn time, bonus targets), which guests read as rules; host-only **Start** (needs ≥ 2 connected players); a tap on a player
    shows what the words mean, and lets the host remove them; a tap on yourself changes your character. The in-game HUD clock starts at the chosen length.
 3. **Outfit scan (calibration)** — selfie camera by default (toggle: back camera, "let a friend scan you").
    Live mirrored preview with a skeleton guide; status prompts (step back / come closer / hold still /
    only one person please); progress ring; result swatch; **Save** uploads the signature (`signature` msg).
 4. **Countdown** 3-2-1-GO (server phase `countdown`, 3 s), then **Game**:
    - Full-screen back camera. Overlay canvas draws for every detected person: name + health bar above the
-     head (player/team colour; grey "?" when unidentified in a private place, nothing at all in a public one), shield bubble while spawn-protected,
+     head (player/team colour; lighter with "Anna?" for a guess; grey "?" when unidentified in a private place, nothing at all in a public one), shield bubble while spawn-protected,
      "ELIMINATED · 3s" when dead.
    - Centre crosshair; turns red with the target's name when on an enemy ("LOCKED · BOB"), green on allies.
-   - Only players here (private place, the default, ADR-0059): everybody who fits an opponent at all has a name and can be hit; a name that is only a guess says "Anna?".
+   - Normal (private place, the default, ADR-0060): everybody who fits an opponent at all has a name and can be hit; a name that is only a guess says "Anna?".
    - Public place (ADR-0044): a person gets a name when they move like that player's phone or when the user picks it. A hollow ring instead of the cross = shots do not count.
    - **WHO?** / **NOT ANNA** beside the crosshair corrects names in both. FIRE always shoots and never answers a question.
    - Big **FIRE** button (hold for automatic weapons), **Reload**, **Weapon switch** (3 weapons), **Scope**
@@ -355,7 +355,7 @@ elsewhere, 4102 refused: the page does not reconnect. Nothing is stored or logge
 comparison and the evaluation use `shared/motionMatch.ts`.
 
 ### 4.7 Phone movement in a public place (ADR-0044)
-- `GameSettings.place`: `'public'` | `'private'` (default since ADR-0059), a host setting like the others.
+- `GameSettings.place`: `'public'` | `'private'` (default since ADR-0060), a host setting like the others.
 - Client → server `motion {t0, s, compass, clockErr, screen}` (`MotionBatch`, `shared/motionWire.ts`): readings every `MOTION_SAMPLE_MS` = 60 ms, a batch every
   `MOTION_BATCH_MS` = 250 ms, times on the server clock. Accepted only in a public place during `countdown` / `playing`; too many (`MOTION_MSG_RATE`), too old or
   from the future: dropped without an error.
@@ -461,7 +461,7 @@ backgrounding) — `active` becomes false.
 ### 5.5 IdentityResolver
 Given tracks and candidates (= the *other* players in the room, see §7.3). No candidates → all identities null. State advances once per new detection. A player labels at most one person.
 
-**Private place** (the default, `BestFit.ts`, ADR-0059, `docs/design/recognition.md`): the best fitting person in view gets the name.
+**Private place** (the default, `BestFit.ts`, ADR-0060, `docs/design/recognition.md`): the best fitting person in view gets the name.
 - **Fit** = 5 · (0.66 − d), −6..9, `d` = outfit distance to the scan (or to the outfit seen at a `pick`, whichever is nearer); half of a positive fit for a partial view. With one opponent a person without
   outfit, or an opponent without scan, fits −0.9. Nobody below −1 (d 0.86) gets a name. +1.5 for a track that begins within 1.5 body widths (size ratio ≤ 1.7) of where the name was lost ≤ 2.5 s ago.
 - **Assign**: all pairs, best first. A named person leads by 0.5 when their outfit was compared. Two pictures in a row give or move a name, one where it was lost. Undetected people keep a name but get none; a track
@@ -473,7 +473,7 @@ Given tracks and candidates (= the *other* players in the room, see §7.3). No c
   name does not come back to this person until they are lost or picked. `forgetPeople()` keeps the picked outfits, `reset()` nothing.
 - `fit(trackId)` = `{playerId, fit, sure, reason}`, `describe(trackId)` = `PersonIdentity` (reason, limit, distances), `countsFor(trackId)` = the player whom a shot hits. Reasons: `NameReason` in `types.ts`.
 
-**Public place** (ADR-0036, ADR-0044, ADR-0059). A **lock** binds one player and one track.
+**Public place** (ADR-0036, ADR-0044, ADR-0060). A **lock** binds one player and one track.
 A *reading* is a new outfit view (`descriptorSeq` changed), `d` its outfit distance to a player.
 - **Bystanders around**: more people than opponents were in view at once (duplicate poses count once) in the last 10 s.
 - **Limit**: 0.5; 0.6 with one opponent and no bystanders around.
@@ -763,7 +763,8 @@ or best after T", and discloses the catch-up ("… trailing players find them sl
 (`isLegacyClient`).
 Motion access: where the phone would ask (iOS) and nothing was decided yet, the first Ready or Start opens a sheet that says why (`motionQuestion`); "Allow and …" calls
 `ctx.motion.request()` first thing in the tap, "Not now" is remembered like a refusal. Without it the others confirm by tap and bonus targets use screen mode. Home's Join asks too.
-Place (ADR-0044): `lobby-setting-place` in the settings sheet, one line on what it means (`placeRule`). In a public place the bottom bar has a "Motion" button; its sheet says what the
+Old outfit scan (ADR-0060): with a saved scan for which `isOldScan` is true the lobby asks "Still wearing this?" (`oldScanQuestion`): yes renews and sends it, no opens the scan. It is not sent before. A scan made offline is sent after the reconnect (`scanToSend`).
+Place (ADR-0044, ADR-0060; "Normal" = private): `lobby-setting-place` in the settings sheet, one line on what it means (`placeRule`). In a public place the bottom bar has a "Motion" button; its sheet says what the
 phone shares and why (`MOTION_WHY`, `ui/motionConsent.ts`) with an "Allow" button where the phone would ask. The sensors are asked for at Join, Ready, Start and "Allow"
 (first thing in the tap). `LocalSettings.motionRefused` remembers a refusal; then only "Allow" and Practice ask. Where no tap is needed the lobby starts the sensors,
 keeps looking whether they deliver (a phone at rest may send nothing) and reports it (`ready` with `motion`).
@@ -778,10 +779,10 @@ query); the subtitle says "Score limit reached" for `kill_limit`. Bonuses off: u
 - **Who does what (ADR-0049):** `game/MatchEngine.ts` plays the match and has no DOM; the native app uses the same file. `game/GameController.ts` is the browser shell: page
   elements, camera and detector start-up with overlays, menu, keyboard, wake lock, page visibility, the rAF loop, `window.__neontag`.
 - **Engine:** `new MatchEngine(ports, options)`, `setScreen(w, h, pixelRatio)`, `start()`, then `frame(now)` once per drawn picture and `onDetection(frame)` per detector result; `fireDown`,
-  `fireUp`, `reload`, `switchWeapon`, `scope`, `dismiss` (✕), `recenter`, `motionTapped`; `pause` / `resume` (background), `forgetPeople` (new camera stream), `resendCrop` (detector started
+  `fireUp`, `reload`, `switchWeapon`, `scope`, `pressWho`, `pickWho`, `closeWho`, `dismiss`, `recenter`, `motionTapped`; `pause` / `resume` (background), `forgetPeople` (new camera stream), `resendCrop` (detector started
   anew), `debug()`, `stop()`. `ports` (`game/matchPorts.ts`): store, connection, clocks, motion sensor, compass, camera size, detector, effects, HUD, sound, haptics, settings, `inputBlocked`,
   `movementRefused`, `releaseControls`, `showCamera`. `options.practicePeople: false`: practice with drones and bonus targets only.
-- **Order in a frame:** size → viewport, zoom, crop → tracks → names → bodies → drones → bonus target → aim → "Anna?" → authority, own state, phase, countdown → weapon → `fx.render` →
+- **Order in a frame:** size → viewport, zoom, crop → tracks → names → bodies → drones → bonus target → aim → WHO? / NOT → authority, own state, phase, countdown → weapon → `fx.render` →
   heartbeat → HUD (≤ 10 Hz). `GameController.test.ts` compares scripted runs with recordings (`game/recordings/`): every call to the outside, in order.
 - Mount: start back camera, `ensureVision` (progress overlay), `pipeline.start(video)`, wake lock, rAF loop.
 - Each detection frame → `tracker.update`. Each render frame: `tracks = tracker.tracks(now)`;
@@ -799,7 +800,7 @@ query); the subtitle says "Score limit reached" for `kill_limit`. Bonuses off: u
   Kill feed (last 4, 5 s). Respawn of me → `fx.respawn()`.
 - Scope: toggles zoom 1 ↔ `WEAPONS[w].zoom` (also resets on weapon switch / death), sets CSS transform,
   viewport zoom and `pipeline.setCrop(viewport.visibleCrop())` (full frame when zoom = 1).
-- **Names and FIRE** (ADR-0059, both places): FIRE always shoots. `pickAimedTarget(bodies, point, tol, layers, shootable)` prefers, within the tolerance, people at whom a shot can count. `WhoButton` (`game/whoButton.ts`): the
+- **Names and FIRE** (ADR-0060, both places): FIRE always shoots. `pickAimedTarget(bodies, point, tol, layers, shootable)` prefers, within the tolerance, people at whom a shot can count. `WhoButton` (`game/whoButton.ts`): the
   button is about the person really nearest the crosshair (not with a bonus target aimed, when dead or outside countdown / playing), stays 1.5 s after the aim slipped onto nobody, changes to somebody else after 0.3 s.
   - `HudView.who` = `{kind, name, choices}` or null. `kind 'not'`: "NOT ANNA"; `'who'`: "WHO?", for people without a name and for guesses among several opponents. `choices` ≠ null: the list is open, likeliest first.
   - `MatchEngine.pressWho()` (also the key X): one opponent → names or un-names at once; several → opens the list ("not" takes the name away first); closes an open list. A second press within 0.4 s is ignored.
@@ -807,6 +808,9 @@ query); the subtitle says "Score limit reached" for `kill_limit`. Bonuses off: u
   - `HudView.hint` for 4 s: `looks_different` (first person too far from every scan, once per match), `nobody_found` (5 shots in a row at nobody).
   - Forgotten: everything at the end of a match, at the countdown and in another room; people only (picked outfits stay) with a new camera picture or a hidden page.
   - `peopleInView()`: what the naming knows about each person, worked out only on demand, for the report of testers. Player ids must not leave the phone.
+- **Report for testers** (`LocalSettings.testerReport`, off by default; `game/recognitionReport.ts`, pure, shared by both apps): `createRecognitionReport({ now })` → `add({people, fps, inferenceMs})` about every `REPORT_EVERY_MS`
+  = 500 ms, `missed()` (button MISSED: keeps what the newest look saw), `lines()` for the panel, `text({app, phone, place})` for Share, `clear()`. In memory only: the last 5 minutes, at most 750 looks of 8 people and 100 MISSED.
+  Players are turned into P1, P2, … when they go in; no ids, names, pictures or outfit numbers are kept. Nothing is sent: the tester shares the text through the phone's share sheet or as a file.
 - Outfit scan (`signatureStore.ts`): `savedAt`; `isOldScan` after 12 h or without an age: ask "Still wearing this?" before using it, `saveSignature` renews it; `scanToSend(saved, serverSignature)` = the scan the server lacks.
 - Public place (ADR-0044; `place` follows the room, practice has none):
   - `MovementLink` (`game/movementLink.ts`): reads the phone every 60 ms, sends batches every 250 ms only during countdown / playing with an open connection, takes in
@@ -1066,7 +1070,7 @@ title sized by min(10 % of the width, 12 % of the height)). Portrait rules remai
 - Lobby stage (`lobby.spec.ts`, ADR-0056): a room of eight (one browser, seven sockets) at 844×390 and 568×320: right pictures and words, everything on the screen, 44 px targets, no button over
   another, characters, teams, a player's sheet and kick, invite sheet, the motion question before Start.
 - Public place (`public-place.spec.ts`, ADR-0044): nothing on an unnamed person, FIRE shoots and names nobody, WHO? names Bob, then a hit; movement sent and received; a change to private
-  between matches; motion refused: remembered, marked in the lobby, still playable; NOT and a shot at a stranger. Specs that need names at once choose "Only players here" (`setPlace`).
+  between matches; motion refused: remembered, marked in the lobby, still playable; NOT and a shot at a stranger. Specs that need names at once choose the private place (`setPlace`).
   No E2E test gets a name by movement: the filmed people do not move with the simulated phones (unit tests: `IdentityResolver.public.test.ts`, `movement.test.ts`).
 - Movement test page (`motion-test.spec.ts`, §4.6): a filming page and two player pages with synthetic sensor events, table, marks, saved file through
   the evaluation script; more than 4 people in one picture with the limit at 8 (`crowd_landscape`); a lost camera comes back; not in the game's downloads or caches, not answered by the game.
@@ -1102,7 +1106,7 @@ vision contract are in `docs/design/native-app.md`; setup is in `mobile/README.m
 - **Practice** (ADR-0051): three drones and bonus targets, no room or connection needed. `practicePeople: false`: people in the picture are nothing, the detector does not run. Stands still in the menu, in the
   background and while the camera is away. Without a motion sensor the drones move on the screen. Menu: sound, vibration, side of the FIRE button (`leftHanded`), leave; the back button opens and closes it.
 - **Online match** (ADR-0052): the engine runs from the countdown to the end, also while the camera or the detector still loads. HUD and drawing appear with the first analysed picture and then stay; until then there is the message and the menu button. The HUD also waits for the pictures of the first weapon, the shots and the drones, at most 4 s (ADR-0058); meanwhile the menu button (practice: EXIT too) works and no gun is drawn.
-  Clock, team scores, ping, kill feed (3 rows), "RECONNECTING…". Public place: "Anna?" below the crosshair (above it on screens up to 360 high), FIRE says YES, X says no and takes a name back; a hint to tilt the phone in the countdown, only for
+  Clock, team scores, ping, kill feed (3 rows), "RECONNECTING…". WHO? / NOT beside the crosshair with the list of players, and the two hints (§7.3); with the report for testers on, its panel and MISSED. Public place: a hint to tilt the phone in the countdown, only for
   players who share movement. Who has not answered the movement question yet is asked when the match begins. Menu: also sharing movement (public place), *End match* (host), leave after a question.
   In the background the engine rests, as on the web. Results as in §7.2, the jingle plays once.
 - **Sound:** the sounds of §6 as files, played by `NeonTagSound`; `settings.muted` switches them off. No heartbeat at low health: only the picture shows it.
