@@ -1,6 +1,6 @@
 /**
- * Golden test of modules/neontag-native/cpp/neontag_frame.cpp: the same pictures and poses go through the C++ code
- * (compiled for this computer) and through client/src/ar/descriptor.ts; the results must be equal.
+ * Golden test of modules/neontag-native/cpp/neontag_frame.cpp and neontag_outfit.cpp: the same pictures and poses go through the C++ code
+ * (compiled for this computer) and through client/src/ar/descriptor.ts and outfit.ts; the results must be equal.
  *
  * @jest-environment node
  */
@@ -9,7 +9,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { addNoise, fillRect, makeImage, rng, uprightPose, type RGB, type SynthImage } from '../../client/src/ar/test-helpers';
-import { LM, computeDescriptor, isPartialView, mapToFullFrame, type Landmark } from '../src/logic';
+import { OUTFIT_CASES, drawOutfitCase } from '../../client/src/ar/outfit-cases';
+import { LM, computeDescriptor, describeOutfit, encodeOutfit, isPartialView, mapToFullFrame, pictureLight, type Landmark } from '../src/logic';
 import { FRAME_CAPACITY, FrameBuffer, MAX_POSES } from '../src/vision/frameBuffer';
 
 const CPP = path.join(__dirname, '../modules/neontag-native/cpp');
@@ -25,6 +26,8 @@ interface Case {
 
 const f32 = (lms: Landmark[]): Landmark[] =>
   lms.map((l) => ({ x: Math.fround(l.x), y: Math.fround(l.y), z: Math.fround(l.z), v: Math.fround(l.v) }));
+
+const f32or = (v: number | null): number | null => (v === null ? null : Math.fround(v));
 
 function buildCases(): Case[] {
   const r = rng(42);
@@ -97,18 +100,25 @@ suite('native frame writer', () => {
   });
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-  it('computes the same descriptors as descriptor.ts', () => {
-    const exe = path.join(dir, 'frame');
+  const exe = (): string => path.join(dir, 'frame');
+  const write = (cases: Case[]): Buffer => {
+    writeFileSync(path.join(dir, 'in'), Buffer.concat(cases.map(serialize)));
+    execFileSync(exe(), [path.join(dir, 'in'), path.join(dir, 'out')]);
+    return readFileSync(path.join(dir, 'out'));
+  };
+
+  beforeAll(() => {
     execFileSync(compiler ?? 'c++', [
       '-std=c++17', '-O2', '-Wall', '-Wextra', '-Werror', '-ffp-contract=off', `-I${CPP}`,
-      path.join(CPP, 'neontag_frame.cpp'), path.join(CPP, 'test/frame_cli.cpp'), '-o', exe,
+      path.join(CPP, 'neontag_frame.cpp'), path.join(CPP, 'neontag_outfit.cpp'), path.join(CPP, 'test/frame_cli.cpp'), '-o', exe(),
     ]);
-    const cases = buildCases();
-    writeFileSync(path.join(dir, 'in'), Buffer.concat(cases.map(serialize)));
-    execFileSync(exe, [path.join(dir, 'in'), path.join(dir, 'out')]);
-    const out = readFileSync(path.join(dir, 'out'));
+  });
 
-    const seen = { none: 0, full: 0, partial: 0 };
+  it('computes the same descriptions as descriptor.ts and outfit.ts', () => {
+    const cases = buildCases();
+    const out = write(cases);
+
+    const seen = { none: 0, full: 0, partial: 0, outfit: 0 };
     const fb = new FrameBuffer();
     let at = 0;
     cases.forEach((c, i) => {
@@ -126,14 +136,18 @@ suite('native frame writer', () => {
         expect(pose?.landmarks).toEqual(mapped);
         const expected = computeDescriptor(c.image, lms);
         const label = `case ${i} pose ${k}`;
+        expect([label, pose?.light]).toEqual([label, f32or(pictureLight(c.image, lms))]);
         if (!expected) {
           seen.none++;
-          expect([label, pose?.descriptor]).toEqual([label, null]);
+          expect([label, pose?.descriptor, pose?.outfit]).toEqual([label, null, null]);
           return;
         }
         const partial = isPartialView(lms, c.image.width, c.image.height);
         seen[partial ? 'partial' : 'full']++;
         expect([label, pose?.descriptorPartial]).toEqual([label, partial]);
+        const outfit = describeOutfit(c.image, lms);
+        if (outfit) seen.outfit++;
+        expect([label, pose?.outfit && encodeOutfit(pose.outfit)]).toEqual([label, outfit && encodeOutfit(outfit)]);
         // float32 on the way; one sample more or less in any bin would be at least 1 / 81.
         const worst = Math.max(...expected.map((v, b) => Math.abs(v - (pose?.descriptor?.[b] ?? NaN))));
         expect([label, worst < 1e-6]).toEqual([label, true]);
@@ -141,12 +155,29 @@ suite('native frame writer', () => {
     });
     expect(at).toBe(out.length);
     // The random poses cover every path.
-    expect(Math.min(seen.none, seen.full, seen.partial)).toBeGreaterThan(20);
+    expect(Math.min(seen.none, seen.full, seen.partial, seen.outfit)).toBeGreaterThan(20);
+  });
+
+  it('finds the known descriptions of outfit.cases.json', () => {
+    const cases = OUTFIT_CASES.map((c): Case => {
+      const { image, landmarks } = drawOutfitCase(c);
+      return { image, poses: [landmarks], layout: 'bgra-padded' };
+    });
+    const out = write(cases);
+    const fb = new FrameBuffer();
+    let at = 0;
+    for (const c of OUTFIT_CASES) {
+      const size = out.readInt32LE(at);
+      new Uint8Array(fb.buffer).set(out.subarray(at + 4, at + 4 + size));
+      at += 4 + size;
+      const pose = fb.read(size)?.poses[0];
+      expect([c.name, pose?.outfit ? encodeOutfit(pose.outfit) : null, pose?.light]).toEqual([c.name, c.outfit, f32or(c.light)]);
+    }
   });
 
   it('agrees on the layout constants', () => {
     const h = readFileSync(path.join(CPP, 'neontag_frame.h'), 'utf8');
     expect(h).toContain(`#define NT_MAX_POSES ${MAX_POSES}\n`);
-    expect(FRAME_CAPACITY).toBe(12 * 8 + 8 * (33 * 4 + 1 + 56) * 4);
+    expect(FRAME_CAPACITY).toBe(12 * 8 + 8 * ((33 * 4 + 1 + 56 + 1) * 4 + 72));
   });
 });

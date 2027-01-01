@@ -72,6 +72,11 @@ export interface PlayerState {
   headshots: number;
   /** Outfit colour signature (length DESCRIPTOR_LENGTH) or null if not scanned yet. */
   signature: number[] | null;
+  /**
+   * The same scan in the newer description (isValidOutfit: "1:" + 96 base64 characters), or null when it came from an app that does not
+   * know it. Not there on older servers. Two outfits are compared by it when both have it, else by `signature`.
+   */
+  outfit?: string | null;
   /** Representative outfit colour (#RRGGBB) shown in the lobby, or null. */
   swatch: string | null;
   joinedAt: number;
@@ -188,8 +193,11 @@ export type ClientMessage =
   | { t: 'ready'; ready: boolean; motion?: boolean }
   /** Lobby only, teams mode only. */
   | { t: 'team'; team: TeamId }
-  /** Upload (or clear) the outfit signature. Allowed in any phase. */
-  | { t: 'signature'; signature: number[] | null; swatch: string | null }
+  /**
+   * Upload (or clear) the outfit signature. Allowed in any phase. The optional `outfit` is the newer description of the same scan; a scan
+   * without it clears the one of the scan before. Older servers ignore it.
+   */
+  | { t: 'signature'; signature: number[] | null; swatch: string | null; outfit?: string | null }
   /** Host only, lobby only. Unknown keys / values outside SETTINGS_OPTIONS -> error BAD_REQUEST. */
   | { t: 'settings'; settings: Partial<GameSettings> }
   /** Host only, lobby only, needs MIN_PLAYERS_TO_START connected players. */

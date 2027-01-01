@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Place } from '../../../shared/constants';
 import type { PlayerState, RoomSnapshot, ServerMessage } from '../../../shared/protocol';
 import { blendDescriptors, descriptorDistance } from '../ar/descriptor';
-import { syntheticDescriptor } from '../ar/test-helpers';
+import { syntheticDescriptor, wear, type Worn } from '../ar/test-helpers';
 import { RoomStore } from '../state/RoomStore';
 import type { DetectedPose } from '../types';
 import { MatchEngine } from './MatchEngine';
@@ -516,4 +516,69 @@ it('the report of testers: numbers and a reason for everybody in view', () => {
   expect(a.height).toBeLessThan(1);
   expect(stranger).toMatchObject({ playerId: null, countsFor: null, reason: 'too_far' });
   expect(unread).toMatchObject({ playerId: null, reason: 'not_read', outfit: 'none' });
+});
+
+describe('old and new apps in one room', () => {
+  const RED = { top: [190, 30, 40], legs: [70, 90, 130] } as const;
+  const STRIPED = { top: [30, 40, 90], middle: [235, 235, 230], legs: [25, 25, 28] } as const;
+  /** The daylight of the scan, and a lamp. */
+  const LAMP = [0.85, 0.7, 0.5] as const;
+  const scans = { Anna: wear(RED), Bo: wear(STRIPED) };
+  const seen = { Anna: wear({ ...RED, light: LAMP, seed: 2 }), Bo: wear({ ...STRIPED, light: LAMP, seed: 2 }) };
+  /** undefined = an older server; null = an older app of that player. */
+  const scanned = (p: PlayerState, w: Worn, app: 'old' | 'new', server: 'old' | 'new'): PlayerState => ({
+    ...p,
+    signature: w.descriptor,
+    outfit: server === 'old' ? undefined : app === 'old' ? null : w.text,
+  });
+  const inView = (x: number, w: Worn, mine: 'old' | 'new'): DetectedPose => ({ ...person(x, w.descriptor), outfit: mine === 'new' ? w.outfit : null });
+  const both = ['old', 'new'] as const;
+
+  for (const server of both) {
+    for (const mine of both) {
+      for (const annas of both) {
+        for (const bos of both) {
+          it(`server ${server}, my app ${mine}, Anna's ${annas}, Bo's ${bos}: names are right, hits count, WHO? works`, () => {
+            const others = [scanned(anna(), scans.Anna, annas, server), scanned(bo(), scans.Bo, bos, server)];
+            const m = match('private', others);
+            m.see(inView(0.5, seen.Anna, mine), inView(0.8, seen.Bo, mine));
+            m.run(1500);
+            expect([m.at(0.5), m.at(0.8)]).toEqual(['Anna', 'Bo']);
+            m.press();
+            expect(m.lastHit()).toBe('p2');
+            m.see(inView(0.5, seen.Bo, mine));
+            m.run(2500);
+            expect(m.at(0.5)).toBe('Bo');
+            m.press();
+            expect(m.lastHit()).toBe('p3');
+
+            const p = match('public', others);
+            p.see(inView(0.5, seen.Bo, mine));
+            p.run(1000);
+            expect(p.who()?.kind).toBe('who');
+            p.engine.pressWho();
+            // The one who fits best is at the top of the list.
+            expect(p.who()?.choices?.map((c) => c.playerId)).toEqual(['p3', 'p2']);
+            p.engine.pickWho('p3');
+            p.run(200);
+            expect(p.names()).toEqual(['Bo']);
+            p.press();
+            expect(p.lastHit()).toBe('p3');
+          });
+        }
+      }
+    }
+  }
+
+  it('a scan that changes from old to new, or back, during the match takes no name away', () => {
+    const list = (app: 'old' | 'new') => [testPlayer('p1'), scanned(anna(), scans.Anna, app, 'new'), scanned(bo(), scans.Bo, 'new', 'new')];
+    const m = match('private', list('old').slice(1));
+    m.see(inView(0.5, seen.Anna, 'new'));
+    m.run(1000);
+    for (const app of ['new', 'old'] as const) {
+      m.push({ players: list(app) });
+      m.run(500);
+      expect(m.names()).toEqual(['Anna']);
+    }
+  });
 });

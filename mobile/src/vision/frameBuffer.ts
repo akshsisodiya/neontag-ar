@@ -4,6 +4,7 @@ import {
   DESCRIPTOR_LENGTH,
   FULL_FRAME,
   NUM_LANDMARKS,
+  OUTFIT_BYTES,
   isFullFrame,
   mapToFullFrame,
   type CropRect,
@@ -11,15 +12,17 @@ import {
   type Landmark,
 } from '../logic';
 
-export const LAYOUT_VERSION = 1;
+export const LAYOUT_VERSION = 2;
 export const HEADER_VALUES = 12;
 export const LANDMARK_FLOATS = NUM_LANDMARKS * 4;
-export const POSE_FLOATS = LANDMARK_FLOATS + 1 + DESCRIPTOR_LENGTH;
+export const POSE_FLOATS = LANDMARK_FLOATS + 1 + DESCRIPTOR_LENGTH + 1 + OUTFIT_BYTES / 4;
 export const MAX_POSES = 8;
 const HEADER_BYTES = HEADER_VALUES * 8;
 export const FRAME_CAPACITY = HEADER_BYTES + MAX_POSES * POSE_FLOATS * 4;
 
 const PARTIAL = 2;
+/** From the start of a person, in floats. */
+const LIGHT = LANDMARK_FLOATS + 1 + DESCRIPTOR_LENGTH;
 
 export interface NativeFrame {
   generation: number;
@@ -39,6 +42,7 @@ export class FrameBuffer {
   readonly buffer = new ArrayBuffer(FRAME_CAPACITY);
   private readonly header = new Float64Array(this.buffer, 0, HEADER_VALUES);
   private readonly floats = new Float32Array(this.buffer, HEADER_BYTES);
+  private readonly bytes = new Uint8Array(this.buffer, HEADER_BYTES);
 
   /** Decodes the first `bytes` bytes; null when they are not a complete frame of this layout. */
   read(bytes: number): NativeFrame | null {
@@ -68,10 +72,15 @@ export class FrameBuffer {
     for (let o = offset; o < offset + LANDMARK_FLOATS; o += 4) landmarks.push({ x: f[o], y: f[o + 1], z: f[o + 2], v: f[o + 3] });
     mapToFullFrame(landmarks, crop);
     const kind = f[offset + LANDMARK_FLOATS];
-    if (kind === 0) return { landmarks, descriptor: null, descriptorPartial: false };
+    const light = f[offset + LIGHT] >= 0 ? f[offset + LIGHT] : null;
+    if (kind === 0) return { landmarks, descriptor: null, descriptorPartial: false, outfit: null, light };
     const start = offset + LANDMARK_FLOATS + 1;
     const descriptor: number[] = [];
     for (let k = 0; k < DESCRIPTOR_LENGTH; k++) descriptor.push(f[start + k]);
-    return { landmarks, descriptor, descriptorPartial: kind === PARTIAL };
+    // All zero = could not be read.
+    const at = (offset + LIGHT + 1) * 4;
+    let outfit: Uint8Array | null = null;
+    for (let k = at; k < at + OUTFIT_BYTES && !outfit; k++) if (this.bytes[k] !== 0) outfit = this.bytes.slice(at, at + OUTFIT_BYTES);
+    return { landmarks, descriptor, descriptorPartial: kind === PARTIAL, outfit, light };
   }
 }

@@ -10,6 +10,8 @@ import {
   KILL_POINTS,
   LOOK_COUNT,
   MAX_NAME_LENGTH,
+  OUTFIT_BYTES,
+  OUTFIT_TEXT_PREFIX,
   PLAYER_COLORS,
   ROOM_CODE_ALPHABET,
   ROOM_CODE_LENGTH,
@@ -257,6 +259,13 @@ export function isValidSignature(sig: unknown): sig is number[] {
     if (typeof x !== 'number' || !Number.isFinite(x) || x < 0 || x > 1) return false;
   }
   return true;
+}
+
+const OUTFIT_PATTERN = new RegExp(`^${OUTFIT_TEXT_PREFIX}[A-Za-z0-9+/]{${(OUTFIT_BYTES / 3) * 4}}$`);
+
+/** The newer outfit description as text. Every text of this form can be read. */
+export function isValidOutfit(outfit: unknown): outfit is string {
+  return typeof outfit === 'string' && OUTFIT_PATTERN.test(outfit);
 }
 
 export function isValidSwatch(swatch: unknown): swatch is string {

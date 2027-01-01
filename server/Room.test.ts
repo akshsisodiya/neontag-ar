@@ -166,6 +166,7 @@ describe('Room: membership and lobby', () => {
       hits: 0,
       headshots: 0,
       signature: null,
+      outfit: null,
       swatch: null,
       joinedAt: h.clock.now,
       protocol: 3,
@@ -291,6 +292,19 @@ describe('Room: membership and lobby', () => {
     expect(h.cmd(a, { t: 'signature', signature: sig.map(() => 7), swatch: null })?.code).toBe('BAD_REQUEST');
     expect(h.cmd(a, { t: 'signature', signature: sig, swatch: 'blue' })?.code).toBe('BAD_REQUEST');
     expect(h.room.player(a)?.signature).toBeNull();
+  });
+
+  it('the newer description goes with its scan: an older app that scans again clears it', () => {
+    const a = h.add('A');
+    const signature = new Array<number>(DESCRIPTOR_LENGTH).fill(0.5);
+    const outfit = `1:${'Ab+/'.repeat(24)}`;
+    const other = `1:${'A'.repeat(96)}`;
+    const scan = (extra: object): string | null | undefined => {
+      h.cmd(a, { t: 'signature', signature, swatch: null, ...extra });
+      return h.room.player(a)?.outfit;
+    };
+    expect([scan({ outfit }), scan({ outfit: other }), scan({}), scan({ outfit }), scan({ signature: null, outfit })]).toEqual([outfit, other, null, outfit, null]);
+    expect(h.cmd(a, { t: 'signature', signature, swatch: null, outfit: 'x' })?.code).toBe('BAD_REQUEST');
   });
 
   it('signature can be updated in any phase', () => {

@@ -9,11 +9,11 @@
 // State advances once per new picture, so the behaviour does not depend on the render rate.
 
 import type { IdentityCandidate, NameReason, PersonIdentity, Track, TrackFit } from '../types';
-import { descriptorDistance, isDescriptor } from './descriptor';
-import { MIN_BODY_WIDTH, measurePlace, nearPlace, sameOutfit, samePlace, wronglyTaught, type Place } from './trackPlace';
+import { Clothes, OLD_SCALE, SeenClothes, nearest } from './clothes';
+import { MIN_BODY_WIDTH, measurePlace, nearPlace, samePlace, sameScan, scanData, scannedClothes, wronglyTaught, type Place, type ScanData } from './trackPlace';
 
 export interface BestFitOptions {
-  /** fit = slope * (neutral - outfit distance), within minFit .. maxFit. */
+  /** fit = slope * (neutral - outfit distance), within minFit .. maxFit. Distances by the newer description are converted (clothes.ts). */
   neutral: number;
   slope: number;
   minFit: number;
@@ -46,10 +46,9 @@ export interface BestFitOptions {
   sureSlack: number;
 }
 
-/** For the two colour histograms of descriptor.ts, chosen on real pictures and in simulated matches (docs/design/recognition.md). */
+/** Chosen on real pictures and in simulated matches (docs/design/recognition.md). */
 export const DEFAULT_BEST_FIT: Readonly<BestFitOptions> = Object.freeze({
-  neutral: 0.66,
-  slope: 5,
+  ...OLD_SCALE,
   minFit: -6,
   maxFit: 9,
   floor: -1,
@@ -57,7 +56,7 @@ export const DEFAULT_BEST_FIT: Readonly<BestFitOptions> = Object.freeze({
   acquireAfter: 2,
   switchLead: 0.5,
   releaseAfter: 4,
-  // Not the 1 of the design: these distances end at 1 = a fit of -1.7, so a name would never go.
+  // Not the 1 of the design: distances of the histograms end at 1 = a fit of -1.7, so a name would never go.
   releaseMargin: 0.5,
   here: 1.5,
   hereMs: 2500,
@@ -80,12 +79,14 @@ const CONFIDENCE = { picked: 1, sure: 0.8, unsure: 0.4 };
 
 interface Player {
   id: string;
-  scan: number[] | null;
+  /** The scan as it came from the server, and made ready for comparing. */
+  data: ScanData;
+  scan: Clothes | null;
   ally: boolean;
   /** Without a connection right now: nobody can hit them, so they come after everybody else for new names. */
   away: boolean;
   /** Their outfit as this camera saw it in this light when the user picked them. Never leaves this phone. */
-  look: number[] | null;
+  look: Clothes | null;
   holder: Person | null;
   /** Where and when the last holder went out of sight. */
   lost: Place;
@@ -94,6 +95,7 @@ interface Player {
 
 interface Person extends Place {
   track: Track;
+  clothes: SeenClothes;
   seenFrames: number;
   seenOutfits: number;
   newFrame: boolean;
@@ -173,7 +175,7 @@ export class BestFit {
       p.lock.lostAt = NEVER;
       p.lock.look = null;
     }
-    for (const other of this.players) if (other !== pl && !other.holder?.pick && wronglyTaught(other, p.track.descriptor)) other.look = null;
+    for (const other of this.players) if (other !== pl && !other.holder?.pick && wronglyTaught(other, p.clothes)) other.look = null;
     this.lock(p, pl, 0);
     p.pick = pl;
     p.sure = true;
@@ -202,9 +204,9 @@ export class BestFit {
   }
 
   private keepLook(p: Person): void {
-    const { descriptor, descriptorPartial } = p.track;
+    const { descriptor, descriptorPartial, outfit } = p.track;
     if (!p.pick || p.pick.look || !descriptor || descriptorPartial) return;
-    p.pick.look = descriptor.slice();
+    p.pick.look = new Clothes(descriptor.slice(), outfit);
     this.measureAll();
   }
 
@@ -305,12 +307,10 @@ export class BestFit {
 
   private measure(p: Person): void {
     p.distances.clear();
-    const { descriptor } = p.track;
-    if (!descriptor) return;
+    if (!p.track.descriptor) return;
     for (const pl of this.players) {
-      const scan = descriptorDistance(pl.scan, descriptor);
-      const look = descriptorDistance(pl.look, descriptor);
-      if (scan !== null || look !== null) p.distances.set(pl, Math.min(scan ?? 1, look ?? 1));
+      const d = nearest(pl.scan?.distance(p.clothes) ?? null, pl.look?.distance(p.clothes) ?? null);
+      if (d !== null) p.distances.set(pl, d);
     }
   }
 
@@ -400,7 +400,7 @@ export class BestFit {
     if (!samePlace(p, q)) return false;
     const { track: a } = p;
     const { track: b } = q;
-    return a.descriptorPartial || b.descriptorPartial || (descriptorDistance(a.descriptor, b.descriptor) ?? 0) <= this.opts.apart;
+    return a.descriptorPartial || b.descriptorPartial || (p.clothes.distanceTo(q.clothes) ?? 0) <= this.opts.apart;
   }
 
   private isSure(p: Person): boolean {
@@ -456,21 +456,22 @@ export class BestFit {
     for (let i = 0; same && i < candidates.length; i++) {
       const c = candidates[i];
       const pl = this.players[i];
-      same = c.playerId === pl.id && c.signature === pl.scan && (c.ally === true) === pl.ally && (c.away === true) === pl.away;
+      same = c.playerId === pl.id && c.signature === pl.data.signature && (c.outfit ?? null) === pl.data.outfit && (c.ally === true) === pl.ally && (c.away === true) === pl.away;
     }
     if (same) return;
     const next: Player[] = [];
     for (const c of candidates) {
       if (!c || typeof c.playerId !== 'string' || next.some((pl) => pl.id === c.playerId)) continue;
-      const scan = isDescriptor(c.signature) ? c.signature : null;
+      const data = scanData(c);
       let pl = this.players.find((x) => x.id === c.playerId);
-      if (!pl) pl = { id: c.playerId, scan, ally: false, away: false, look: null, holder: null, lost: { x: 0, y: 0, w: 0 }, lostAt: NEVER };
-      else if (!sameOutfit(pl.scan, scan)) {
+      if (!pl) pl = { id: c.playerId, data, scan: scannedClothes(data), ally: false, away: false, look: null, holder: null, lost: { x: 0, y: 0, w: 0 }, lostAt: NEVER };
+      else if (!sameScan(pl.data, data)) {
         this.forgetPlayer(pl);
         pl.look = null;
+        pl.scan = scannedClothes(data);
       }
       // Every room snapshot brings a new, equal array: keep the latest so the check above stays cheap.
-      pl.scan = scan;
+      pl.data = data;
       pl.ally = c.ally === true;
       pl.away = c.away === true;
       next.push(pl);
@@ -508,6 +509,7 @@ export class BestFit {
       }
       if (p.seenOutfits === t.descriptorSeq) continue;
       p.seenOutfits = t.descriptorSeq;
+      p.clothes.set(t.descriptor, t.outfit);
       this.measure(p);
       this.keepLook(p);
     }
@@ -531,6 +533,7 @@ export class BestFit {
 function newPerson(track: Track): Person {
   return {
     track,
+    clothes: new SeenClothes(),
     x: 0,
     y: 0,
     w: MIN_BODY_WIDTH,

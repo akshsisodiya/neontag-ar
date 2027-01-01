@@ -1,9 +1,12 @@
 // Where a person stands in the picture, for recognising that two tracks are the same person, and comparing outfits.
 // Shared by the naming rules of both places.
 
-import type { Landmark } from '../types';
+import { isValidOutfit } from '../../../shared/rules';
+import type { IdentityCandidate, Landmark } from '../types';
 import { LM } from '../types';
-import { descriptorDistance } from './descriptor';
+import { Clothes, type SeenClothes } from './clothes';
+import { isDescriptor } from './descriptor';
+import { decodeOutfit } from './outfit';
 
 /** The app is landscape-only (ADR-0033): normalized y × this is in the same unit as normalized x. */
 export const Y_TO_X = 9 / 16;
@@ -41,17 +44,37 @@ export function measurePlace(lms: readonly Landmark[], out: Place): void {
 const SAME_PERSON = 0.25;
 
 /**
- * The user has just said that the person in `outfit` is somebody else: was the `look` of this player learned from that person by a wrong
+ * The user has just said that the person wearing `seen` is somebody else: was the `look` of this player learned from that person by a wrong
  * pick? It would bring the wrong name back every time the person is seen again.
  */
-export function wronglyTaught(pl: { scan: number[] | null; look: number[] | null }, outfit: number[] | null): boolean {
-  const d = descriptorDistance(pl.look, outfit);
-  return d !== null && d <= SAME_PERSON && d < (descriptorDistance(pl.scan, outfit) ?? 1);
+export function wronglyTaught(pl: { scan: Clothes | null; look: Clothes | null }, seen: SeenClothes): boolean {
+  const d = pl.look?.distance(seen) ?? null;
+  return d !== null && d <= SAME_PERSON && d < (pl.scan?.distance(seen) ?? 1);
 }
 
-export function sameOutfit(a: readonly number[] | null, b: readonly number[] | null): boolean {
+/** The scan of a player as it came from the server, in both descriptions. */
+export interface ScanData {
+  signature: readonly number[] | null;
+  outfit: string | null;
+}
+
+export function sameScan(a: ScanData, b: ScanData): boolean {
+  return a.outfit === b.outfit && sameNumbers(a.signature, b.signature);
+}
+
+function sameNumbers(a: readonly number[] | null, b: readonly number[] | null): boolean {
   if (a === b) return true;
   if (!a || !b || a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
   return true;
+}
+
+/** What can be used of a candidate's scan: nothing that did not pass the checks. */
+export function scanData(c: IdentityCandidate): ScanData {
+  return { signature: isDescriptor(c.signature) ? c.signature : null, outfit: isValidOutfit(c.outfit) ? c.outfit : null };
+}
+
+/** Null without a scan. */
+export function scannedClothes(data: ScanData): Clothes | null {
+  return data.signature || data.outfit ? new Clothes(data.signature, decodeOutfit(data.outfit)) : null;
 }

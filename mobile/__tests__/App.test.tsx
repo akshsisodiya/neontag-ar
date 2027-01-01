@@ -501,7 +501,7 @@ it('gives a scan saved earlier to the room', async () => {
   await online();
   await press('home-create');
   await enter(room());
-  expect(FakeSocket.last.requests).toContainEqual({ t: 'signature', signature: descriptor, swatch: '#aabbcc' });
+  expect(FakeSocket.last.requests).toContainEqual({ t: 'signature', signature: descriptor, swatch: '#aabbcc', outfit: null });
 });
 
 describe('a scan of another day', () => {
@@ -521,7 +521,7 @@ describe('a scan of another day', () => {
     expect(words()).toContain('Still wearing this?');
     expect([has('dialog-swatch'), sent()]).toEqual([true, []]);
     await press('dialog-ok');
-    expect(sent()).toEqual([{ t: 'signature', signature: descriptor, swatch: '#aabbcc' }]);
+    expect(sent()).toEqual([{ t: 'signature', signature: descriptor, swatch: '#aabbcc', outfit: null }]);
     expect(loadSavedSignature(NeonTagStorage as never)?.savedAt).toBeGreaterThan(Date.now() - HOUR);
   });
 
@@ -556,7 +556,7 @@ it('a scan made without a connection replaces the one in the room after the way 
   for (let i = 0; i < 100 && FakeSocket.last.readyState !== 0; i++) await run(() => jest.advanceTimersByTime(100));
   await run(() => FakeSocket.last.open());
   await enter(room({ players: [player('me', { signature: before, swatch: '#aabbcc' })] }));
-  expect(FakeSocket.last.requests).toContainEqual({ t: 'signature', signature: descriptor, swatch: '#ddeeff' });
+  expect(FakeSocket.last.requests).toContainEqual({ t: 'signature', signature: descriptor, swatch: '#ddeeff', outfit: null });
 });
 
 it('the report for testers is off at first; Settings switch it on, and share it', async () => {

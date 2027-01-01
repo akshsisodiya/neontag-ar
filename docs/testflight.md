@@ -144,7 +144,7 @@ the same; change both together.
 
 | Data type | Used for | Linked to the user | Tracking | Why |
 |---|---|---|---|---|
-| Gameplay Content | App Functionality | No | No | A room with player name, outfit colours, scores and, in a public place after a yes, the movement of the phone. Apple asks every app with multiplayer games to name it |
+| Gameplay Content | App Functionality | No | No | A room with player name, outfit colours (numbers; they can contain the colour of bare arms and legs), scores and, in a public place after a yes, the movement of the phone. Apple asks every app with multiplayer games to name it |
 | Performance Data | Analytics | No | No | MediaPipe, Google's library that finds people, tells Google how fast it runs |
 | Other Usage Data | Analytics | No | No | MediaPipe tells Google how often it is used, with its version and the app's |
 

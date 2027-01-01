@@ -85,6 +85,10 @@ export interface DetectedPose {
   descriptor: number[] | null;
   /** The descriptor covers only part of the shirt (torso cut off by the picture edge, SPEC §5.3). Local only. */
   descriptorPartial?: boolean;
+  /** Newer outfit description (outfit.ts, OUTFIT_BYTES); only together with `descriptor`, and partial like it. */
+  outfit?: Uint8Array | null;
+  /** How much light there is at this person, 0..1 (outfit.ts pictureLight), or null. */
+  light?: number | null;
 }
 
 export interface DetectionFrame {
@@ -227,9 +231,11 @@ export interface Track {
   landmarks: Landmark[];
   /** Running average of recent descriptors (or null): full views once there was one, else partial views. */
   descriptor: number[] | null;
-  /** `descriptor` comes from partial views only. */
+  /** Running average of the newer description. Changed in place: copy it to keep it. */
+  outfit?: Uint8Array | null;
+  /** `descriptor` and `outfit` come from partial views only. */
   descriptorPartial: boolean;
-  /** +1 whenever `descriptor` took in a new view. */
+  /** +1 whenever `descriptor` and `outfit` took in a new view. */
   descriptorSeq: number;
   firstSeen: number;
   lastSeen: number;
@@ -252,6 +258,8 @@ export interface TrackerApi {
 export interface IdentityCandidate {
   playerId: string;
   signature: number[] | null;
+  /** The newer description of the scan as text, as it came from the server; not there from older apps. */
+  outfit?: string | null;
   /** On my team: a name needs better evidence, because shots at a teammate do not count. */
   ally?: boolean;
   /** Has no connection right now, so shots at them do not count either. */
@@ -297,7 +305,7 @@ export interface PersonIdentity {
   reason: NameReason;
   /** Largest outfit distance that gives a name. */
   limit: number;
-  /** Every other player in the room; null = cannot be compared. */
+  /** Every other player in the room; null = cannot be compared. On one scale for old and new descriptions (clothes.ts). */
   distances: Array<{ playerId: string; distance: number | null }>;
 }
 
@@ -330,6 +338,8 @@ export interface IdentityResolverApi {
 /** Outfit scan result (calibration). */
 export interface SignatureResult {
   signature: number[];
+  /** The newer description as text; null when it could not be read. */
+  outfit: string | null;
   /** Representative outfit colour (#RRGGBB) for UI. */
   swatch: string;
   /** 0..1 consistency of the samples (low = moving / bad light). */

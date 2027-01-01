@@ -2,6 +2,7 @@
 // (VIS-4) and that only the descriptor regions are read back (VIS-6).
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { OUTFIT_BYTES } from '../../../shared/constants';
 import type { CropRect, Landmark } from '../types';
 import type { ImageDataLike, PixelRect } from './descriptor';
 import { PoseEngine, trackingResetNeeded, type EngineInput } from './poseEngine';
@@ -89,13 +90,15 @@ describe('PoseEngine.detect', () => {
     expect(calls.slice(6)).toEqual(['frame']);
   });
 
-  it('reads back only the rectangle the descriptor samples, once per frame', async () => {
+  it('reads back only the rectangle the descriptions sample, once per frame', async () => {
     const { engine } = engineWithStub([POSE, POSE]);
     const reads: PixelRect[] = [];
     const out = await engine.detect(input({}, reads));
     expect(reads.length).toBe(1);
-    expect(reads[0].w * reads[0].h).toBeLessThan(W * H * 0.6);
+    expect(reads[0].w * reads[0].h).toBeLessThan(W * H * 0.7);
     expect(out.poses.length).toBe(2);
     expect(out.poses[0].descriptor).not.toBeNull();
+    expect(out.poses[0].outfit).toHaveLength(OUTFIT_BYTES);
+    expect(out.poses[0].light).toBeGreaterThan(0);
   });
 });

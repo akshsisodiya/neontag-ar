@@ -754,7 +754,7 @@ export class MatchEngine {
     const prev = this.candidates;
     const same =
       next.length === prev.length &&
-      next.every((c, i) => c.playerId === prev[i].playerId && c.signature === prev[i].signature && c.ally === prev[i].ally && c.away === prev[i].away);
+      next.every((c, i) => c.playerId === prev[i].playerId && c.signature === prev[i].signature && c.outfit === prev[i].outfit && c.ally === prev[i].ally && c.away === prev[i].away);
     if (same) return;
     this.candidates = next;
     this.movement?.evidence.setPlayers(next.map((c) => c.playerId));

@@ -3,6 +3,13 @@
 Newest first. One entry per working session: what was done, why, and what is next. Keep it short and link
 to ADRs / designs for details.
 
+## 2027-01-01 (#112: outfits by body area, the part under the screens)
+- Why: clothes with several colours and open jackets were mixed up. Two histograms call a blue and a red jacket over white shirts almost the same, and a jacket from behind something else.
+- New description of 72 bytes (`outfit.ts`, C++ twin), sent beside the old numbers as an optional field; old and new apps, servers and saved scans work in every mix (tests with the real engine and the real server). ADR-0061.
+- For the screens, not used yet: `ScanGuide` (four sides, what is wrong with the picture), `LookAlikeFinder`, `wantsBetterScan`.
+- Measured on real photos with this code: 84 % of people seen from behind fit their own front scan better than five others. Times: ADR-0061.
+- Not done: Swift, Kotlin and Gradle were not compiled, nothing was on a phone, E2E was not run.
+
 ## 2027-01-01 (#110: every player in view gets a name)
 - Why: in the owner's match with two phones and about four strangers the opponent often had no name and could not be hit, and a stranger had the name. The owner: the first is not acceptable, the second now and then is.
 - Study and plan in three steps, with real pictures and simulated matches: `docs/design/recognition.md`. Step 1 is built, for web and native (ADR-0060): private place ("Normal") as the default, best fit instead of questions,

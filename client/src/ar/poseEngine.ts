@@ -10,6 +10,7 @@ import { FilesetResolver, PoseLandmarker } from '@mediapipe/tasks-vision';
 import type { PoseLandmarkerResult } from '@mediapipe/tasks-vision';
 import type { CropRect, DetectedPose, Landmark } from '../types';
 import { LM, NUM_LANDMARKS } from '../types';
+import { describeOutfit, outfitSampleBounds, pictureLight } from './outfit';
 import { computeDescriptor, descriptorSampleBounds, isPartialView, unionRect, type ImageDataLike, type PixelRect } from './descriptor';
 import { mapToFullFrame, toLandmark } from './frameMath';
 import {
@@ -357,15 +358,20 @@ export class PoseEngine {
         const lms: Landmark[] = new Array<Landmark>(NUM_LANDMARKS);
         for (let i = 0; i < NUM_LANDMARKS; i++) lms[i] = toLandmark(raw[i]);
         all.push(lms);
-        if (descriptorPossible(lms)) rect = unionRect(rect, descriptorSampleBounds(lms, input.width, input.height));
+        if (!descriptorPossible(lms)) continue;
+        rect = unionRect(rect, descriptorSampleBounds(lms, input.width, input.height));
+        rect = unionRect(rect, outfitSampleBounds(lms, input.width, input.height));
       }
       const pixels = rect ? safeRead(input, rect) : null;
       // Pass 2: descriptors from the same pixels, then landmarks mapped to full-frame coordinates.
       for (const lms of all) {
         const descriptor = pixels && descriptorPossible(lms) ? computeDescriptor(pixels, lms) : null;
         const descriptorPartial = descriptor !== null && isPartialView(lms, input.width, input.height);
+        // Both descriptions or only the old one: whether the view is partial holds for both.
+        const outfit = pixels && descriptor ? describeOutfit(pixels, lms) : null;
+        const light = pixels ? pictureLight(pixels, lms) : null;
         mapToFullFrame(lms, input.crop);
-        poses.push({ landmarks: lms, descriptor, descriptorPartial });
+        poses.push({ landmarks: lms, descriptor, descriptorPartial, outfit, light });
       }
     } finally {
       result.close();

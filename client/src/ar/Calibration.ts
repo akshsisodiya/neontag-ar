@@ -16,6 +16,7 @@ import type {
 } from '../types';
 import { LM } from '../types';
 import { averageDescriptors, descriptorDistance, descriptorSwatch } from './descriptor';
+import { encodeOutfit, mergeOutfits } from './outfit';
 import { measurePose, suppressNearDuplicates } from './poseGeometry';
 
 export interface CalibrationOptions {
@@ -103,8 +104,8 @@ export function evaluateCalibrationFrame(
   return out('capturing', best.descriptor);
 }
 
-/** Averages the collected descriptors into a signature (null when nothing usable was collected). */
-export function summarizeSamples(samples: readonly number[][]): SignatureResult | null {
+/** Averages the collected descriptors into a signature (null when nothing usable was collected), and joins the newer descriptions. */
+export function summarizeSamples(samples: readonly number[][], outfits: readonly Uint8Array[] = []): SignatureResult | null {
   const signature = averageDescriptors(samples);
   if (!signature) return null;
   let sum = 0;
@@ -116,8 +117,10 @@ export function summarizeSamples(samples: readonly number[][]): SignatureResult 
     n++;
   }
   const meanDistance = n > 0 ? sum / n : 1;
+  const outfit = mergeOutfits(outfits);
   return {
     signature,
+    outfit: outfit && encodeOutfit(outfit),
     swatch: descriptorSwatch(signature),
     quality: Math.min(1, Math.max(0, 1 - 2 * meanDistance)),
     samples: samples.length,
@@ -152,6 +155,7 @@ export class Calibration implements CalibrationApi {
   private unsubscribe: (() => void) | null = null;
   private readonly listeners = new Set<(p: CalibrationProgress) => void>();
   private samples: number[][] = [];
+  private outfits: Uint8Array[] = [];
   private prevMid: { x: number; y: number } | null = null;
   private pending: Deferred<SignatureResult> | null = null;
   private finished: SignatureResult | null = null;
@@ -168,6 +172,7 @@ export class Calibration implements CalibrationApi {
   start(pipeline: VisionPipelineApi): void {
     this.detach();
     this.samples = [];
+    this.outfits = [];
     this.prevMid = null;
     this.finished = null;
     this.unsubscribe = pipeline.onFrame(this.onFrame);
@@ -206,10 +211,13 @@ export class Calibration implements CalibrationApi {
     if (!this.unsubscribe) return;
     const ev = evaluateCalibrationFrame(frame, this.prevMid, this.opts);
     this.prevMid = ev.mid;
-    if (ev.status === 'capturing' && ev.descriptor) this.samples.push(ev.descriptor);
+    if (ev.status === 'capturing' && ev.descriptor) {
+      this.samples.push(ev.descriptor);
+      if (ev.pose?.outfit) this.outfits.push(ev.pose.outfit);
+    }
     const target = Math.max(1, this.opts.samples);
     if (this.samples.length >= target) {
-      const res = summarizeSamples(this.samples);
+      const res = summarizeSamples(this.samples, this.outfits);
       if (res) {
         this.detach();
         this.finished = res;
@@ -220,6 +228,7 @@ export class Calibration implements CalibrationApi {
       }
       // Unusable samples (should not happen): start collecting again.
       this.samples = [];
+      this.outfits = [];
     }
     this.emit({ status: ev.status, fraction: this.samples.length / target, pose: ev.pose });
   };

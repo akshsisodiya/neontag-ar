@@ -23,7 +23,7 @@ import { MatchEngine, type MatchDebugState, type PlayMode } from './MatchEngine'
 import { ConfirmDialog, ErrorOverlay, LoadingOverlay, MenuSheet, type MenuItem } from './overlays';
 import type { PracticeBonusOptions } from './PracticeAuthority';
 import { REPORT_EVERY_MS } from './recognitionReport';
-import { isOldScan, loadSavedSignature, saveSignature } from './signatureStore';
+import { isOldScan, loadSavedSignature, saveSignature, signatureMessage } from './signatureStore';
 
 /** Debug / test snapshot exposed as `window.__neontag.debug()` while the game screen is mounted (SPEC §3). */
 export interface GameDebugState extends MatchDebugState {
@@ -736,7 +736,7 @@ export class GameController {
     }
     // As good as new from now on. Without a connection main.ts sends it after the reconnect.
     saveSignature(scan);
-    conn.send({ t: 'signature', signature: scan.signature, swatch: scan.swatch });
+    conn.send(signatureMessage(scan));
   }
 
   private async endMatch(): Promise<void> {

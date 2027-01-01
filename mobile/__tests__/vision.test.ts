@@ -1,5 +1,5 @@
 import { uprightPose } from '../../client/src/ar/test-helpers';
-import { Calibration, DESCRIPTOR_LENGTH, Tracker, type DetectionFrame } from '../src/logic';
+import { Calibration, DESCRIPTOR_LENGTH, OUTFIT_BYTES, Tracker, type DetectionFrame } from '../src/logic';
 import { ClockSync } from '../src/vision/clock';
 import { FRAME_CAPACITY, FrameBuffer } from '../src/vision/frameBuffer';
 import { CameraCancelled, NativeCamera, NativeCameraError } from '../src/vision/NativeCamera';
@@ -40,6 +40,15 @@ describe('FrameBuffer', () => {
     expect(frame?.poses[0].descriptor).toEqual(descriptor);
     expect(frame?.poses.map((p) => p.descriptorPartial)).toEqual([false, true, false]);
     expect(frame?.poses[2].descriptor).toBeNull();
+  });
+
+  it('carries the newer description and the light', () => {
+    const outfit = Uint8Array.from({ length: OUTFIT_BYTES }, (_, i) => 255 - i);
+    const { fb, frame } = read({ ...base, crop: { x: 0, y: 0, w: 1, h: 1 }, poses: [person, { ...person, outfit, light: 0.5 }, { ...person, kind: 0, light: 0.25 }] });
+    expect(frame?.poses.map((p) => p.light)).toEqual([null, 0.5, 0.25]);
+    // A copy: the buffer is used again for the next picture.
+    new Uint8Array(fb.buffer).fill(0);
+    expect(frame?.poses.map((p) => p.outfit)).toEqual([null, outfit, null]);
   });
 
   it('rejects truncated data and another layout', () => {

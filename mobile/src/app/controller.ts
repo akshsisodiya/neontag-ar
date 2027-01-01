@@ -15,6 +15,7 @@ import {
   sanitizeName,
   saveSignature,
   scanToSend,
+  signatureMessage,
   SERVER_RESTART_TEXT,
   wantsOtherLook,
   type ClientMessage,
@@ -312,7 +313,7 @@ export class AppController {
   saveOutfit(res: SignatureResult): boolean {
     const { storage, store, conn } = this.services;
     const kept = saveSignature(res, storage);
-    const sent = store.room !== null && conn.send({ t: 'signature', signature: res.signature, swatch: res.swatch });
+    const sent = store.room !== null && conn.send(signatureMessage(res));
     if (!kept && !sent) {
       this.showToast(store.room ? 'Not connected. Tap Save again once reconnected.' : 'Could not save the outfit. Try again.', 'error');
       return false;
@@ -353,7 +354,7 @@ export class AppController {
       onOk: () => {
         // As good as new from now on. Without a connection it is sent after the way back.
         saveSignature(scan, storage);
-        conn.send({ t: 'signature', signature: scan.signature, swatch: scan.swatch });
+        conn.send(signatureMessage(scan));
         next();
       },
       onCancel: () => {
@@ -501,8 +502,8 @@ export class AppController {
     if (resumed) this.showToast(`Back in room ${room.code}`, 'success');
     // The scan saved on this phone, when the server has none or an older one. One of another day only after a question (askAboutScan).
     const me = store.me();
-    const saved = me ? scanToSend(loadSavedSignature(storage), me.signature) : null;
-    if (saved) conn.send({ t: 'signature', signature: saved.signature, swatch: saved.swatch });
+    const saved = me ? scanToSend(loadSavedSignature(storage), me) : null;
+    if (saved) conn.send(signatureMessage(saved));
     // And the character picked earlier on this phone.
     const { look } = this.services.settings;
     if (me && wantsOtherLook(me, look)) conn.send({ t: 'name', name: me.name, look });

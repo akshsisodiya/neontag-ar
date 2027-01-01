@@ -86,6 +86,7 @@ import {
   isHitZone,
   isValidLook,
   isValidSettingsPatch,
+  isValidOutfit,
   isValidSignature,
   isValidSwatch,
   limitReached,
@@ -379,6 +380,7 @@ export class Room {
       hits: 0,
       headshots: 0,
       signature: null,
+      outfit: null,
       swatch: null,
       joinedAt: now,
       protocol,
@@ -513,7 +515,7 @@ export class Room {
       case 'team':
         return this.setTeam(rec, msg.team);
       case 'signature':
-        return this.setSignature(rec, msg.signature, msg.swatch);
+        return this.setSignature(rec, msg.signature, msg.swatch, msg.outfit ?? null);
       case 'settings':
         return this.applySettings(rec, msg.settings);
       case 'start':
@@ -574,16 +576,20 @@ export class Room {
     return null;
   }
 
-  private setSignature(rec: PlayerRecord, signature: unknown, swatch: unknown): RoomError | null {
+  private setSignature(rec: PlayerRecord, signature: unknown, swatch: unknown, outfit: unknown): RoomError | null {
     if (signature !== null && !isValidSignature(signature)) {
       return err('BAD_REQUEST', 'Invalid outfit signature');
     }
     if (swatch !== null && !isValidSwatch(swatch)) return err('BAD_REQUEST', 'Invalid swatch colour');
+    if (outfit !== null && !isValidOutfit(outfit)) return err('BAD_REQUEST', 'Invalid outfit description');
+    // It belongs to the signature: older clients compare that one.
+    const described = signature === null ? null : outfit;
     const rounded =
       signature === null ? null : signature.map((x) => Math.round(x * SIGNATURE_PRECISION) / SIGNATURE_PRECISION);
     // Unchanged (e.g. re-sent after a resume): nothing to tell the others.
-    if (swatch === rec.state.swatch && sameSignature(rounded, rec.state.signature)) return null;
+    if (swatch === rec.state.swatch && described === rec.state.outfit && sameSignature(rounded, rec.state.signature)) return null;
     rec.state.signature = rounded;
+    rec.state.outfit = described;
     rec.state.swatch = swatch;
     this.broadcastPlayerUpdate(rec);
     return null;

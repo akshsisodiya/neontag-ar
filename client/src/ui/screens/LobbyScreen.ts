@@ -4,7 +4,7 @@
 
 import { LOOK_COUNT, MAX_PLAYERS, SETTINGS_OPTIONS, TEAM_COLORS, TEAM_NAMES, type GameSettings, type TeamId } from '../../../../shared/constants';
 import type { PlayerState, RoomSnapshot } from '../../../../shared/protocol';
-import { clearSavedSignature, isOldScan, loadSavedSignature, saveSignature, scanToSend, type SavedSignature } from '../../game/signatureStore';
+import { clearSavedSignature, isOldScan, loadSavedSignature, saveSignature, scanToSend, signatureMessage, type SavedSignature } from '../../game/signatureStore';
 import type { Screen } from '../../types';
 import { Disposer, copyText, h, icon, setClass, setText } from '../dom';
 import { fontsReady } from '../fonts';
@@ -366,8 +366,8 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
             // Without storage the answer holds for this lobby. Without a connection main.ts sends the scan after the reconnect.
             saveSignature(scan);
             saved = { ...scan, savedAt: Date.now() };
-            const send = scanToSend(saved, store.me()?.signature ?? null);
-            if (send) conn.send({ t: 'signature', signature: send.signature, swatch: send.swatch });
+            const send = scanToSend(saved, store.me());
+            if (send) conn.send(signatureMessage(send));
             sheet?.handle.close();
             render();
           },

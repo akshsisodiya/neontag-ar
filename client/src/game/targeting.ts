@@ -4,7 +4,7 @@
 
 import { BONUS_PROTOCOL_VERSION, BONUS_WEAPONS, SHIELD_MS, TEAM_COLORS, WEAPONS } from '../../../shared/constants';
 import type { AnyWeaponId, BonusWeaponId, GameMode, Place } from '../../../shared/constants';
-import { isBonusWeaponId, weaponDef } from '../../../shared/rules';
+import { isBonusWeaponId, isValidOutfit, weaponDef } from '../../../shared/rules';
 import type { BodyAnchor, PlayerState, RoomSnapshot, ShotClaim } from '../../../shared/protocol';
 import { hitTestBody } from '../ar/BodyModel';
 import type { BodyHit, BodyShapes, CrosshairState, IdentityCandidate, TargetLabel, Vec2 } from '../types';
@@ -76,7 +76,7 @@ export function identityCandidates(room: RoomSnapshot | null, myId: string | nul
   const me = room.players.find((p) => p.id === myId);
   for (const p of room.players) {
     if (p.id === myId) continue;
-    const c: IdentityCandidate = { playerId: p.id, signature: p.signature };
+    const c: IdentityCandidate = { playerId: p.id, signature: p.signature, outfit: isValidOutfit(p.outfit) ? p.outfit : null };
     if (relationTo(me, p, room.settings.mode) === 'ally') c.ally = true;
     if (!p.connected) c.away = true;
     out.push(c);

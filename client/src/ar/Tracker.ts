@@ -1,13 +1,15 @@
 // Multi-person tracker (SPEC §5.4): associates per-frame pose detections into persistent tracks with stable
-// ids, smooths landmarks (One Euro), averages outfit descriptors, and coasts briefly through missed frames.
+// ids, smooths landmarks (One Euro), averages outfit descriptions, and coasts briefly through missed frames.
 //
 // Coordinates stay in full-frame normalized camera coords; distances are aspect-corrected (units of the
 // frame's longest side) so gating behaves the same in portrait and landscape.
 
 import type { DetectedPose, DetectionFrame, Track, TrackerApi } from '../types';
 import { NUM_LANDMARKS } from '../types';
-import { blendDescriptors, descriptorDistance } from './descriptor';
+import { Clothes, SeenClothes } from './clothes';
+import { blendDescriptors } from './descriptor';
 import { DEFAULT_ONE_EURO, OneEuroVector, type OneEuroParams } from './OneEuro';
+import { blendOutfit } from './outfit';
 import { measurePose, suppressNearDuplicates } from './poseGeometry';
 
 export interface TrackerOptions {
@@ -67,6 +69,7 @@ const CHANNELS = NUM_LANDMARKS * 3;
 
 interface Detection {
   pose: DetectedPose;
+  clothes: SeenClothes;
   cx: number;
   cy: number;
   size: number;
@@ -76,6 +79,7 @@ interface Detection {
 interface TrackState {
   pub: Track;
   filter: OneEuroVector;
+  clothes: SeenClothes;
   /** Shoulder midpoint at the last match (aspect-corrected) and its velocity (units / ms). */
   cx: number;
   cy: number;
@@ -97,6 +101,8 @@ export class Tracker implements TrackerApi {
   private frameH = 0;
   /** Scratch buffer for filtering (aspect-corrected landmark coordinates). */
   private readonly buf = new Float64Array(CHANNELS);
+  /** For the people of the current picture. */
+  private readonly seen: SeenClothes[] = [];
 
   constructor(opts: Partial<TrackerOptions> = {}) {
     this.opts = { ...DEFAULT_TRACKER_OPTIONS, ...opts };
@@ -138,9 +144,9 @@ export class Tracker implements TrackerApi {
         const cost = dist / s.size + this.opts.scalePenalty * Math.abs(Math.log(d.size / s.size));
         if (!(cost < this.opts.gate)) continue;
         const partial = !!d.pose.descriptorPartial;
-        const outfit = partial === s.pub.descriptorPartial ? (descriptorDistance(s.pub.descriptor, d.pose.descriptor) ?? 0) : 0;
-        if (!partial && outfit > this.opts.otherOutfitDistance && dist > this.opts.otherOutfitMinMove * s.size) continue;
-        pairs.push({ ti, di, cost: cost + this.opts.appearancePenalty * outfit });
+        const outfit = partial === s.pub.descriptorPartial ? (s.clothes.distanceTo(d.clothes) ?? 0) : 0;
+        if (!partial && outfit > this.opts.otherOutfitDistance && dist > this.opts.otherOutfitMinMove * s.size && this.otherClothes(s, d)) continue;
+        pairs.push({ ti, di, cost: cost + this.opts.appearancePenalty * Math.min(1, outfit) });
       }
     }
     pairs.sort((a, b) => a.cost - b.cost);
@@ -197,13 +203,22 @@ export class Tracker implements TrackerApi {
   /** Valid detections with measurements; near-duplicate poses of the same person are suppressed. */
   private prepareDetections(poses: readonly DetectedPose[], W: number, H: number, L: number): Detection[] {
     const all: Detection[] = [];
+    let n = 0;
     for (const pose of poses) {
       if (!pose || !Array.isArray(pose.landmarks) || pose.landmarks.length < NUM_LANDMARKS) continue;
       const m = measurePose(pose.landmarks, W, H, L);
       if (!m) continue;
-      all.push({ pose, cx: m.cx, cy: m.cy, size: Math.max(m.size, this.opts.minSize), quality: m.quality });
+      const clothes = (this.seen[n++] ??= new SeenClothes());
+      clothes.set(pose.descriptor, pose.outfit);
+      all.push({ pose, clothes, cx: m.cx, cy: m.cy, size: Math.max(m.size, this.opts.minSize), quality: m.quality });
     }
     return suppressNearDuplicates(all);
+  }
+
+  /** Also in another light: the camera adapts while it moves. Rare, so nothing is kept ready for it. */
+  private otherClothes(s: TrackState, d: Detection): boolean {
+    const { descriptor, outfit } = s.pub;
+    return (new Clothes(descriptor, outfit).distance(d.clothes) ?? 0) > this.opts.otherOutfitDistance;
   }
 
   private createTrack(d: Detection, t: number, ax: number, ay: number, confirmed: boolean): TrackState {
@@ -218,6 +233,7 @@ export class Tracker implements TrackerApi {
       id: this.nextId++,
       landmarks,
       descriptor: d.pose.descriptor ? d.pose.descriptor.slice() : null,
+      outfit: d.pose.outfit ? d.pose.outfit.slice() : null,
       descriptorPartial: d.pose.descriptor !== null && !!d.pose.descriptorPartial,
       descriptorSeq: d.pose.descriptor ? 1 : 0,
       firstSeen: t,
@@ -230,6 +246,7 @@ export class Tracker implements TrackerApi {
     const state: TrackState = {
       pub,
       filter: new OneEuroVector(CHANNELS, this.opts.oneEuro),
+      clothes: new SeenClothes(),
       cx: d.cx,
       cy: d.cy,
       vx: 0,
@@ -237,6 +254,7 @@ export class Tracker implements TrackerApi {
       size: d.size,
       confirmed,
     };
+    state.clothes.set(pub.descriptor, pub.outfit);
     // Prime the filter with the first sample (passes through unchanged).
     this.filterInto(state, src, t, ax, ay, d.size);
     return state;
@@ -268,7 +286,7 @@ export class Tracker implements TrackerApi {
       const v = src[i].v;
       if (Number.isFinite(v)) tr.landmarks[i].v += a * (v - tr.landmarks[i].v);
     }
-    this.takeOutfit(tr, d.pose);
+    this.takeOutfit(s, d.pose);
     tr.matchedFrames++;
     tr.lastSeen = Math.max(tr.lastSeen, t);
     tr.stale = false;
@@ -276,12 +294,20 @@ export class Tracker implements TrackerApi {
   }
 
   /** A full view of the outfit replaces partial ones; a partial view never alters a full one. */
-  private takeOutfit(tr: Track, pose: DetectedPose): void {
+  private takeOutfit(s: TrackState, pose: DetectedPose): void {
+    const tr = s.pub;
     if (!pose.descriptor) return;
     const partial = !!pose.descriptorPartial;
     if (partial && tr.descriptor && !tr.descriptorPartial) return;
-    const base = !partial && tr.descriptorPartial ? null : tr.descriptor;
-    tr.descriptor = blendDescriptors(base, pose.descriptor, this.opts.descriptorWeight);
+    const { descriptorWeight } = this.opts;
+    const startOver = !partial && tr.descriptorPartial;
+    tr.descriptor = blendDescriptors(startOver ? null : tr.descriptor, pose.descriptor, descriptorWeight);
+    if (startOver) tr.outfit = null;
+    if (pose.outfit) {
+      if (tr.outfit) blendOutfit(tr.outfit, pose.outfit, descriptorWeight);
+      else tr.outfit = pose.outfit.slice();
+    }
+    s.clothes.set(tr.descriptor, tr.outfit);
     tr.descriptorPartial = partial;
     tr.descriptorSeq++;
   }

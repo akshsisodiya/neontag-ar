@@ -12,7 +12,7 @@ import { Disposer, h, setHidden, setText, toggleClass } from '../../game/dom';
 import { icon, ICONS } from '../../game/Hud';
 import { calibrationColor, calibrationPrompt, cameraHelp, detectPlatform, qualityBars, qualityHint } from '../../game/hudFormat';
 import { ErrorOverlay, LoadingOverlay } from '../../game/overlays';
-import { saveSignature } from '../../game/signatureStore';
+import { saveSignature, signatureMessage } from '../../game/signatureStore';
 import { FULL_FRAME, LM } from '../../types';
 import { isHandheld, readTraits } from '../orientation';
 import type {
@@ -490,7 +490,7 @@ class CalibrateController {
     // Local copy: survives reloads, and is sent when joining another room or when the connection is back (main.ts).
     const kept = saveSignature(res);
     if (this.ctx.store.room) {
-      const sent = this.ctx.conn.send({ t: 'signature', signature: res.signature, swatch: res.swatch });
+      const sent = this.ctx.conn.send(signatureMessage(res));
       if (!sent && !kept) {
         this.ctx.toast('Not connected. Tap Save again once reconnected.', 'error');
         return;

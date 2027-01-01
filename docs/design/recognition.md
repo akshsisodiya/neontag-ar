@@ -1,6 +1,6 @@
 # Finding and naming players reliably (issue #110)
 
-Status: **proposal, 2027-01-01, checked and corrected by a second run the same day** (see "Second check"). **Step 1 is built** (2027-01-01, ADR-0060, without the waiting shots of 1c; it has not been on a phone). Steps 2 and 3 are not built.
+Status: **proposal, 2027-01-01, checked and corrected by a second run the same day** (see "Second check"). **Step 1 is built** (2027-01-01, ADR-0060, without the waiting shots of 1c; it has not been on a phone). Step 2 is not built. Of step 3, the description and everything under the screens of 3a, 3b and 3c are built (ADR-0061).
 The built rules give what the prototype gave: numbers in ADR-0060. Different from the text below: a name goes at a fit of -1.5, not -2, which these outfit distances never reach. The margin of 2 for 60 s is gone: it left a player who came back without a name for a minute.
 Teammates need a fit of .8. Players without a connection come last.
 
