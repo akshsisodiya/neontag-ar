@@ -49,7 +49,7 @@ export function playerFacts(p: StagePlayer): { title: string; text: string }[] {
   const facts: { title: string; text: string }[] = [];
   if (p.offline) facts.push({ title: 'Offline.', text: 'This phone has lost its connection to the room.' });
   if (!p.scanned) facts.push({ title: 'Scan needed.', text: `Without it the game can only guess who ${p.name} is.` });
-  if (p.tap) facts.push({ title: 'Confirm by tap.', text: `This phone shares no movement. When the game asks “${p.name}?”, press FIRE to say yes.` });
+  if (p.tap) facts.push({ title: 'Confirm by tap.', text: `This phone shares no movement. Aim at ${p.name} and tap WHO? beside the crosshair.` });
   if (p.old) facts.push({ title: 'Update app.', text: 'This older app version gets no bonus targets.' });
   if (facts.length === 0) facts.push({ title: 'All set.', text: 'The outfit is scanned.' });
   return facts;
@@ -104,10 +104,18 @@ export function mainButton(room: RoomSnapshot, me: PlayerState | null, o: { onli
   return { action: 'ready', icon: 'check', label: 'I’m ready', sub: !o.online ? 'Reconnecting…' : ready, disabled: !o.online || !me, filled: scanned };
 }
 
-/** The outfit button. */
-export function scanButton(scanned: boolean, small: boolean): { label: string; sub: string } {
+/** The outfit button. `old`: a saved scan waits for an answer to "Still wearing this?". */
+export function scanButton(scanned: boolean, small: boolean, old = false): { label: string; sub: string } {
+  if (old) return { label: 'Outfit scan', sub: small ? 'Old scan' : 'Still the same?' };
   if (scanned) return { label: 'Rescan outfit', sub: 'Scanned' };
   return small ? { label: 'Scan outfit', sub: 'Not scanned' } : { label: 'Scan your outfit', sub: 'So the game knows you' };
+}
+
+/** The question about a saved scan that is too old to be used unasked (signatureStore.isOldScan). `savedAt` 0 = not known. */
+export function oldScanQuestion(savedAt: number, now: number): { title: string; text: string; no: string; yes: string } {
+  const hours = Math.floor((now - savedAt) / 3_600_000);
+  const age = savedAt <= 0 || hours < 1 ? 'from an earlier day' : hours < 48 ? `${hours} hours old` : `${Math.floor(hours / 24)} days old`;
+  return { title: 'Still wearing this?', text: `Your outfit scan is ${age}. In other clothes the others may not see who you are.`, no: 'No, scan again', yes: 'Yes, same clothes' };
 }
 
 /** Movement of this phone: allowed; not asked yet; refused; allowed, but no readings (`silent`). */

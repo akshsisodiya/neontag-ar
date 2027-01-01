@@ -2,9 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { DESCRIPTOR_LENGTH } from '../../../shared/constants';
 import {
   clearSavedSignature,
+  isOldScan,
   isValidSignature,
   loadSavedSignature,
   saveSignature,
+  scanToSend,
+  SCAN_MAX_AGE_MS,
   SIGNATURE_STORAGE_KEY,
   type SignatureStorage,
 } from './signatureStore';
@@ -30,9 +33,31 @@ describe('signatureStore', () => {
     const st = memoryStorage();
     expect(saveSignature({ signature: SIG, swatch: '#141414' }, st)).toBe(true);
     expect(st.data.has(SIGNATURE_STORAGE_KEY)).toBe(true);
-    expect(loadSavedSignature(st)).toEqual({ signature: SIG, swatch: '#141414' });
+    expect(loadSavedSignature(st)).toEqual({ signature: SIG, swatch: '#141414', savedAt: expect.any(Number) as number });
     clearSavedSignature(st);
     expect(loadSavedSignature(st)).toBeNull();
+  });
+
+  it('knows the age of a scan; one without an age, or from the future, counts as old', () => {
+    const st = memoryStorage();
+    saveSignature({ signature: SIG, swatch: '#141414' }, st);
+    const saved = loadSavedSignature(st)!;
+    const { savedAt } = saved;
+    expect([0, SCAN_MAX_AGE_MS - 1, SCAN_MAX_AGE_MS, -1].map((age) => isOldScan(saved, savedAt + age))).toEqual([false, false, true, true]);
+    for (const age of [undefined, null, 'x']) {
+      st.data.set(SIGNATURE_STORAGE_KEY, JSON.stringify({ signature: SIG, swatch: '#141414', savedAt: age }));
+      expect(isOldScan(loadSavedSignature(st)!)).toBe(true);
+    }
+  });
+
+  it('is sent when the server has no scan or another one, not when it is the same or too old', () => {
+    const saved = { signature: SIG, swatch: '#141414', savedAt: 1000 };
+    const rounded = SIG.map((v) => Math.round(v * 1e4) / 1e4);
+    expect(scanToSend(saved, null, 2000)).toBe(saved);
+    expect(scanToSend(saved, [...SIG].reverse(), 2000)).toBe(saved);
+    expect(scanToSend(saved, rounded, 2000)).toBeNull();
+    expect(scanToSend(saved, null, 1000 + SCAN_MAX_AGE_MS)).toBeNull();
+    expect(scanToSend(null, null, 2000)).toBeNull();
   });
 
   it('rejects invalid signatures and swatches', () => {

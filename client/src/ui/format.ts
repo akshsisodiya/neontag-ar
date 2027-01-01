@@ -18,7 +18,7 @@ export function modeLabel(mode: GameSettings['mode']): string {
 }
 
 export function placeLabel(place: Place): string {
-  return place === 'private' ? 'Only players here' : 'Public place';
+  return place === 'private' ? 'Normal' : 'Public place';
 }
 
 /**
@@ -38,8 +38,8 @@ export function matchRule(settings: GameSettings, teams: boolean): string {
 /** What the place means for the match, in one line (lobby). */
 export function placeRule(place: Place): string {
   return place === 'private'
-    ? 'Only players here: names appear by outfit colour alone.'
-    : 'Public place: a name appears when the person moves like that player’s phone, or when you confirm “Anna?” with FIRE. Shots at anybody else do not count.';
+    ? 'Normal: names appear by clothes. “Anna?” is a guess, and you can hit it. Tap WHO? or NOT beside the crosshair to put a name right.'
+    : 'Public place: a name appears when the person moves like that player’s phone, or when you tap WHO? Without a name a shot counts only if the clothes clearly match a player.';
 }
 
 /**
@@ -125,7 +125,7 @@ export function unscannedWarning(players: readonly PlayerState[], place: Place =
   const missing = players.filter((p) => !p.signature).length;
   if (missing === 0) return null;
   const who = `${missing} of ${players.length} players still need to scan their outfit`;
-  if (place === 'public') return `${who} — without it the game can only guess and ask who somebody is: FIRE for yes, ✕ for the next name.`;
+  if (place === 'public') return `${who} — without it you have to say who somebody is: aim at them and tap WHO?`;
   return `${who} — the game tells players from other people by their clothes.`;
 }
 

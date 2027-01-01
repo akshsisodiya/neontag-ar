@@ -55,8 +55,7 @@ describe('HudRows', () => {
 });
 
 it('names the buttons', () => {
-  expect(['ready', 'locked', 'reloading', 'switching', 'dead'].map((s) => fireLabel(s as 'ready', false))).toEqual(['FIRE', 'FIRE', 'RELOAD', 'SWITCH', '—']);
-  expect(fireLabel('reloading', true)).toBe('YES');
+  expect(['ready', 'locked', 'reloading', 'switching', 'dead'].map((s) => fireLabel(s as 'ready'))).toEqual(['FIRE', 'FIRE', 'RELOAD', 'SWITCH', '—']);
   expect([scopeLabel(1, 1.5), scopeLabel(1.5, 1.5)]).toEqual(['×1.5', '×1']);
   expect([isLowAmmo(8, 30), isLowAmmo(7, 30), isLowAmmo(1, 3), isLowAmmo(2, 3)]).toEqual([false, true, true, false]);
 });

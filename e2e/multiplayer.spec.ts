@@ -112,7 +112,7 @@ test('host shoots the guest: hit, kill, respawn, kill feed and results', async (
 
     // Names by outfit colour alone, as before; the public place has its own spec (public-place.spec.ts).
     await setPlace(h, 'private');
-    await expect(g.getByTestId('lobby-settings-summary')).toContainText('Only players here');
+    await expect(g.getByTestId('lobby-settings-summary')).toContainText('Normal');
 
     // ---- Start + countdown ---------------------------------------------------------------------------------
     await startMatch(h);

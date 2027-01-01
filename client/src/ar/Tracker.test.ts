@@ -55,7 +55,7 @@ describe('Tracker', () => {
     expect(tr.tracks(2 * DT).map((t) => t.id)).toEqual([1, 2]);
   });
 
-  it('coasts unmatched tracks for 450 ms, fading over the last 300 ms', () => {
+  it('coasts unmatched tracks for 1 s, fading over the last 300 ms', () => {
     const tr = new Tracker();
     tr.update(makeFrame([makeDetected(BASE)], 0));
     tr.update(makeFrame([makeDetected(BASE)], 100));
@@ -63,12 +63,13 @@ describe('Tracker', () => {
     let ts = tr.tracks(220);
     expect(ts).toHaveLength(1);
     expect(ts[0].stale).toBe(true);
-    expect(ts[0].alpha).toBe(1); // age 120 ms ≤ 150 ms
-    ts = tr.tracks(100 + 300);
+    expect(ts[0].alpha).toBe(1);
+    expect(tr.tracks(100 + 700)[0].alpha).toBe(1);
+    ts = tr.tracks(100 + 850);
     expect(ts[0].alpha).toBeCloseTo(0.5);
-    ts = tr.tracks(100 + 440);
+    ts = tr.tracks(100 + 990);
     expect(ts[0].alpha).toBeCloseTo(10 / 300);
-    expect(tr.tracks(100 + 451)).toHaveLength(0);
+    expect(tr.tracks(100 + 1001)).toHaveLength(0);
     expect(tr.size).toBe(0);
   });
 
@@ -204,16 +205,17 @@ describe('Tracker', () => {
     tr.update(makeFrame([makeDetected(BASE), makeDetected(OTHER)], DT));
     expect(tr.tracks(DT + 1).map((t) => t.id)).toEqual([1]);
     // Following frames contradict it: never shown, even after 150 ms, then forgotten.
-    for (let i = 2; i <= 9; i++) {
+    let i = 2;
+    for (; tr.size > 1 && i < 50; i++) {
       tr.update(makeFrame([makeDetected(BASE)], i * DT));
       expect(tr.tracks(i * DT + 1).map((t) => t.id)).toEqual([1]);
     }
     expect(tr.size).toBe(1);
     // A real newcomer: hidden after its first match, shown after the second.
-    tr.update(makeFrame([makeDetected(BASE), makeDetected(OTHER)], 10 * DT));
-    expect(tr.tracks(10 * DT + 1).map((t) => t.id)).toEqual([1]);
-    tr.update(makeFrame([makeDetected(BASE), makeDetected(OTHER)], 11 * DT));
-    expect(tr.tracks(11 * DT + 1).map((t) => t.id)).toEqual([1, 3]);
+    tr.update(makeFrame([makeDetected(BASE), makeDetected(OTHER)], i * DT));
+    expect(tr.tracks(i * DT + 1).map((t) => t.id)).toEqual([1]);
+    tr.update(makeFrame([makeDetected(BASE), makeDetected(OTHER)], ++i * DT));
+    expect(tr.tracks(i * DT + 1).map((t) => t.id)).toEqual([1, 3]);
   });
 
   it('re-acquires a briefly missed newcomer within the coast window', () => {

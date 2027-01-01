@@ -8,7 +8,31 @@ export const SIGNATURE_STORAGE_KEY = 'neontag.signature';
 export interface SavedSignature {
   signature: number[];
   swatch: string;
+  /** Date.now() of the scan, or of the last "Still wearing this? Yes". 0 = not known (saved by an old version). */
+  savedAt: number;
 }
+
+/** After this long the clothes are probably others: ask "Still wearing this?" before the scan is used again. */
+export const SCAN_MAX_AGE_MS = 12 * 60 * 60 * 1000;
+
+/** True when the player has to be asked first. A time in the future (the phone's clock was changed) says nothing, so it counts as old. */
+export function isOldScan(scan: Pick<SavedSignature, 'savedAt'>, now = Date.now()): boolean {
+  const age = now - scan.savedAt;
+  return !(age >= 0 && age < SCAN_MAX_AGE_MS);
+}
+
+/**
+ * After joining or a reconnect: the saved scan when the server should get it, else null. That is when the server has none or another
+ * one (a scan made without a connection), and it is not too old. `serverSignature` = `signature` of my PlayerState.
+ */
+export function scanToSend(saved: SavedSignature | null, serverSignature: readonly number[] | null, now = Date.now()): SavedSignature | null {
+  if (!saved || isOldScan(saved, now)) return null;
+  const same = serverSignature?.length === saved.signature.length && saved.signature.every((v, i) => Math.abs(v - serverSignature[i]) < SERVER_ROUNDING);
+  return same ? null : saved;
+}
+
+/** The server rounds the numbers of a scan to fewer digits. */
+const SERVER_ROUNDING = 1e-3;
 
 /** The subset of the Storage API used here (injectable for tests). */
 export type SignatureStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
@@ -37,13 +61,13 @@ export function isValidSwatch(swatch: unknown): swatch is string {
   return typeof swatch === 'string' && SWATCH_RE.test(swatch);
 }
 
-/** Stores a calibration result. Returns false when it is invalid or storage is unavailable / full. */
+/** Stores a calibration result with the time of now; also for "Still wearing this? Yes" with the saved scan. Returns false when it is invalid or storage is unavailable / full. */
 export function saveSignature(
   result: { signature: number[]; swatch: string },
   storage: SignatureStorage | null = defaultStorage(),
 ): boolean {
   if (!storage || !isValidSignature(result.signature) || !isValidSwatch(result.swatch)) return false;
-  const value: SavedSignature & { savedAt: number } = {
+  const value: SavedSignature = {
     signature: result.signature.slice(),
     swatch: result.swatch,
     savedAt: Date.now(),
@@ -69,9 +93,9 @@ export function loadSavedSignature(storage: SignatureStorage | null = defaultSto
   try {
     const parsed: unknown = JSON.parse(raw);
     if (typeof parsed !== 'object' || parsed === null) return null;
-    const { signature, swatch } = parsed as { signature?: unknown; swatch?: unknown };
+    const { signature, swatch, savedAt } = parsed as { signature?: unknown; swatch?: unknown; savedAt?: unknown };
     if (!isValidSignature(signature) || !isValidSwatch(swatch)) return null;
-    return { signature: signature.slice(), swatch };
+    return { signature: signature.slice(), swatch, savedAt: typeof savedAt === 'number' && Number.isFinite(savedAt) ? savedAt : 0 };
   } catch {
     return null;
   }

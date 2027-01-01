@@ -1,35 +1,8 @@
 // The squad stage of the lobby (ADR-0056) with a full room: one real browser, the other players are plain sockets. Characters, thumbs up,
 // scan, offline, teams, one player's sheet, removing somebody, the character picker, the invite sheet and the motion question.
 import { expect, test } from '@playwright/test';
-import { WebSocket } from 'ws';
-import { DESCRIPTOR_LENGTH, PROTOCOL_VERSION } from '../shared/constants';
-import type { ClientMessage, ServerMessage } from '../shared/protocol';
-import { BASE_URL, LANDSCAPE, SMALL_LANDSCAPE, checkLobby, closePlayers, closeSheet, createRoom, expectNoErrors, launchPlayer, screenshot, waitRoute, type Player } from './helpers';
-
-interface Bot {
-  id: string;
-  send(m: ClientMessage): void;
-  /** Hears `left`. */
-  gone: Promise<string>;
-  drop(): void;
-}
-
-function bot(name: string, code: string): Promise<Bot> {
-  return new Promise((resolve, reject) => {
-    const ws = new WebSocket(`${BASE_URL.replace('http', 'ws')}/ws`);
-    let left: (reason: string) => void = () => undefined;
-    const gone = new Promise<string>((r) => (left = r));
-    const send = (m: ClientMessage): void => ws.send(JSON.stringify(m));
-    ws.on('error', reject);
-    ws.on('open', () => send({ t: 'join', v: PROTOCOL_VERSION, code, name }));
-    ws.on('message', (data) => {
-      const m = JSON.parse(String(data)) as ServerMessage;
-      if (m.t === 'welcome') resolve({ id: m.playerId, send, gone, drop: () => ws.terminate() });
-      if (m.t === 'left') left(m.reason);
-      if (m.t === 'error') reject(new Error(m.message));
-    });
-  });
-}
+import { DESCRIPTOR_LENGTH } from '../shared/constants';
+import { LANDSCAPE, SMALL_LANDSCAPE, bot, checkLobby, closePlayers, closeSheet, createRoom, expectNoErrors, launchPlayer, screenshot, setPlace, waitRoute, type Bot, type Player } from './helpers';
 
 const signature = Array.from({ length: DESCRIPTOR_LENGTH }, (_, i) => (i % 7) / 7);
 const OTHERS = [
@@ -80,6 +53,8 @@ test('lobby stage: a full room, characters, teams, one player, invite; the motio
       }
     }
     bots[3].drop();
+    // Movement matters only there.
+    await setPlace(h, 'public');
     const player = (i: number) => h.getByTestId('lobby-player').nth(i);
     await expect(h.getByTestId('lobby-player')).toHaveCount(8);
     await expect(h.getByTestId('lobby-qr')).toBeHidden(); // now in the invite sheet

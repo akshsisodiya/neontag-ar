@@ -17,6 +17,7 @@ export const DEFAULT_LOCAL_SETTINGS: Readonly<LocalSettings> = Object.freeze({
   leftHanded: false,
   motionRefused: false,
   look: null,
+  testerReport: false,
 });
 
 function defaultLocalStorage(): KeyValueStorage | null {
@@ -50,6 +51,7 @@ export function sanitizeSettingsPatch(patch: unknown): Partial<LocalSettings> {
   if (typeof p.showSkeleton === 'boolean') out.showSkeleton = p.showSkeleton;
   if (typeof p.leftHanded === 'boolean') out.leftHanded = p.leftHanded;
   if (typeof p.motionRefused === 'boolean') out.motionRefused = p.motionRefused;
+  if (typeof p.testerReport === 'boolean') out.testerReport = p.testerReport;
   if (p.look === null || isValidLook(p.look)) out.look = p.look;
   return out;
 }

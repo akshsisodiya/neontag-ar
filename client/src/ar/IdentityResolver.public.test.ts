@@ -1,10 +1,11 @@
-// Public place: colours only suggest, movement or a tap confirms. The rules of a private place: IdentityResolver.test.ts.
+// Public place: colours only suggest, movement or the user confirms. The rules of a private place: BestFit.test.ts.
 import { describe, expect, it } from 'vitest';
 import type { IdentityCandidate, Track } from '../types';
 import { blendDescriptors } from './descriptor';
 import { DEFAULT_IDENTITY_OPTIONS, IdentityResolver } from './IdentityResolver';
 import type { Evidence, MovementSource } from './movement';
 import { syntheticDescriptor, uprightPose } from './test-helpers';
+import { DEFAULT_TRACKER_OPTIONS } from './Tracker';
 
 const RED = syntheticDescriptor(0, 26);
 const BLUE = syntheticDescriptor(16, 26);
@@ -62,7 +63,7 @@ class Room {
       for (const [name, t] of this.tracks) {
         if (people[name]) continue;
         t.stale = true;
-        if (this.now - t.lastSeen > 450) this.tracks.delete(name);
+        if (this.now - t.lastSeen > DEFAULT_TRACKER_OPTIONS.coastMs) this.tracks.delete(name);
       }
       for (const [name, b] of Object.entries(people)) {
         let t = this.tracks.get(name);
@@ -264,6 +265,39 @@ describe('IdentityResolver in a public place: tap', () => {
   });
 });
 
+describe('IdentityResolver in a public place: who a shot counts for, and picking a name', () => {
+  const counts = (r: Room, name: string): string | null => r.resolver.countsFor(r.id(name));
+
+  it('a shot counts without a name when the outfit fits, never for a face or somebody else', () => {
+    const r = new Room(two()).see({ a, z, f: { x: 0.5, outfit: null } }, 5);
+    expect([r.who('a'), counts(r, 'a'), counts(r, 'z'), counts(r, 'f')]).toEqual([null, 'anna', null, null]);
+    r.resolver.dismiss(r.id('a'), 'anna');
+    expect(counts(r, 'a')).toBeNull();
+    const face = new Room(one()).see({ f: { x: 0.5, outfit: null } }, 20);
+    expect([face.maybe('f'), counts(face, 'f')]).toEqual(['anna', null]);
+  });
+
+  it('pick() names anybody, also after a dismiss, and moves the name', () => {
+    const r = new Room(two()).see({ a, z }, 5);
+    expect(r.resolver.pick(r.id('z'), 'nobody')).toBe(false);
+    expect(r.resolver.pick(99, 'anna')).toBe(false);
+    r.resolver.dismiss(r.id('z'), 'anna');
+    expect(r.resolver.pick(r.id('z'), 'anna')).toBe(true);
+    expect([r.who('a'), r.who('z')]).toEqual([null, 'anna']);
+    // The outfit seen now is a second reference: it does not speak against the name.
+    expect(r.see({ a, z }, 30).who('z')).toBe('anna');
+    expect(r.resolver.fit(r.id('z'))).toMatchObject({ playerId: 'anna', sure: true, reason: 'picked' });
+  });
+
+  it('says why somebody has no name', () => {
+    const r = new Room(one()).see({ a, z }, 5);
+    expect(r.resolver.describe(r.id('a'))).toMatchObject({ playerId: null, reason: 'not_confirmed' });
+    expect(r.resolver.describe(r.id('z'))).toMatchObject({ playerId: null, reason: 'too_far', limit: 0.5 });
+    r.resolver.dismiss(r.id('a'), 'anna');
+    expect(r.resolver.fit(r.id('a'))?.reason).toBe('dismissed');
+  });
+});
+
 describe('IdentityResolver in a public place: players without a scan', () => {
   const s = { x: 0.2, outfit: RED };
   const real = { x: 0.8, outfit: GREEN };
@@ -310,7 +344,7 @@ describe('IdentityResolver in a public place: players without a scan', () => {
   it('is suggested again soon after the wrong person is gone', () => {
     const r = noScan().see({ s }, 5);
     r.tap('s');
-    r.see({ s }, 80).see({ real }, 30);
+    r.see({ s }, 80).see({ real }, 35);
     expect(r.maybe('real')).toBe('anna');
   });
 
@@ -354,19 +388,33 @@ describe('IdentityResolver in a public place: out of view and crossings', () => 
     }
   });
 
-  it('later or elsewhere everything starts anew', () => {
-    const late = new Room(one()).see({ a }, 5);
-    late.tap('a');
-    expect(late.see({}, 17).see(back, 5).who('b')).toBeNull();
-    expect(late.maybe('b')).toBe('anna');
-    const far = new Room(one()).see({ a }, 5);
-    far.tap('a');
-    expect(far.see({}, 8).see({ b: { x: 0.7, outfit: REDDISH } }, 5).who('b')).toBeNull();
+  it('later or elsewhere, a name that movement gave starts anew', () => {
+    const elsewhere = { b: { x: 0.7, outfit: REDDISH } };
+    for (const [gap, where] of [[17, back], [8, elsewhere]] as const) {
+      const r = new Room(one()).see({ a }, 5).fits('a', ENOUGH).see({ a });
+      expect(r.see({}, gap).see(where, 5).who('b')).toBeNull();
+      expect(r.maybe('b')).toBe('anna');
+    }
   });
 
-  it('two people who might be the ones coming back: nobody inherits', () => {
-    const r = new Room(one()).see({ a }, 5);
-    r.tap('a');
+  it('a picked person is known again by the outfit, later and elsewhere, until the match ends; another outfit is not', () => {
+    const elsewhere = { b: { x: 0.7, outfit: REDDISH } };
+    for (const [gap, where] of [[17, back], [60, elsewhere]] as const) {
+      const r = new Room(one()).see({ a }, 5);
+      r.tap('a');
+      expect(r.see({}, gap).see(where, 3).who('b')).toBe('anna');
+    }
+    const other = new Room(one()).see({ a }, 5);
+    other.tap('a');
+    expect(other.see({}, 17).see({ b: { x: 0.24, outfit: GREEN } }, 20).who('b')).toBeNull();
+    const ended = new Room(one()).see({ a }, 5);
+    ended.tap('a');
+    ended.resolver.reset();
+    expect(ended.see({}, 17).see(back, 20).who('b')).toBeNull();
+  });
+
+  it('two people who might be the ones coming back: nobody inherits what movement gave', () => {
+    const r = new Room(one()).see({ a }, 5).fits('a', ENOUGH).see({ a });
     r.see({}, 8).see({ ...back, c: { x: 0.12, outfit: GREEN } }, 5);
     expect([r.who('b'), r.who('c')]).toEqual([null, null]);
   });

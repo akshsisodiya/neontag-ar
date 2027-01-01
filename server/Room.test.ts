@@ -325,7 +325,7 @@ describe('Room: settings and teams', () => {
     expect(h.room.settings.durationSec).toBe(300);
     h.sink.clear();
     expect(h.cmd(host, { t: 'settings', settings: { durationSec: 600, killLimit: 20, respawnSec: 3 } })).toBeNull();
-    expect(h.room.settings).toEqual({ mode: 'ffa', durationSec: 600, killLimit: 20, maxHealth: 100, respawnSec: 3, bonuses: true, place: 'public' });
+    expect(h.room.settings).toEqual({ mode: 'ffa', durationSec: 600, killLimit: 20, maxHealth: 100, respawnSec: 3, bonuses: true, place: 'private' });
     expect(h.sink.lastRoom().settings.durationSec).toBe(600);
     startMatch(h);
     expect(h.cmd(host, { t: 'settings', settings: { killLimit: 5 } })?.code).toBe('INVALID_STATE');

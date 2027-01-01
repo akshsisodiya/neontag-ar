@@ -48,7 +48,7 @@ export const DEFAULT_TRACKER_OPTIONS: Readonly<TrackerOptions> = Object.freeze({
   otherOutfitDistance: 0.7,
   otherOutfitMinMove: 0.5,
   minSize: 0.04,
-  coastMs: 450,
+  coastMs: 1000,
   fadeMs: 300,
   confirmMs: 150,
   stallMs: 1000,

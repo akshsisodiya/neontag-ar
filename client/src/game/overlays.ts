@@ -220,8 +220,10 @@ export class ConfirmDialog {
     return !this.el.hidden;
   }
 
-  ask(title: string, text: string, okLabel: string, cancelLabel = 'Cancel'): Promise<boolean> {
+  ask(title: string, text: string, okLabel: string, cancelLabel = 'Cancel', danger = true): Promise<boolean> {
     this.finish(false);
+    this.ok.classList.toggle('nt-btn--danger', danger);
+    this.ok.classList.toggle('nt-btn--primary', !danger);
     setText(this.title, title);
     setText(this.text, text);
     setText(this.ok, okLabel);

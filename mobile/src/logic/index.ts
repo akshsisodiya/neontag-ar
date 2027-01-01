@@ -39,7 +39,6 @@ export * from '../../../client/src/ar/phoneMotion';
 export * from '../../../client/src/ar/movement';
 export * from '../../../client/src/ar/clockSync';
 export * from '../../../client/src/game/movementLink';
-export * from '../../../client/src/game/confirmPrompt';
 export * from '../../../client/src/ui/motionConsent';
 
 // Game.
@@ -62,7 +61,15 @@ export {
   type AimResult,
   type DummyInfo,
 } from '../../../client/src/game/targeting';
-export { clearSavedSignature, loadSavedSignature, saveSignature, type SavedSignature } from '../../../client/src/game/signatureStore';
+export {
+  clearSavedSignature,
+  isOldScan,
+  loadSavedSignature,
+  saveSignature,
+  scanToSend,
+  SCAN_MAX_AGE_MS,
+  type SavedSignature,
+} from '../../../client/src/game/signatureStore';
 export * from '../../../client/src/game/PracticeAuthority';
 export * from '../../../client/src/game/bonusClaim';
 export * from '../../../client/src/game/bonusTarget';
@@ -75,6 +82,8 @@ export * from '../../../client/src/game/hudRows';
 export * from '../../../client/src/game/arView';
 export * from '../../../client/src/game/droneStage';
 export * from '../../../client/src/game/bonusStage';
+export * from '../../../client/src/game/whoButton';
+export * from '../../../client/src/game/recognitionReport';
 export * from '../../../client/src/game/matchPorts';
 export * from '../../../client/src/game/MatchEngine';
 

@@ -212,6 +212,5 @@ An app can only update itself to a release with its own `package`. Among those, 
 | `publish.mjs`, `notes.mjs`, `github.mjs` | Draft, upload, publish; the release text; GitHub's REST API |
 
 They use no npm packages. Tests: `npm test` (`scripts/**/*.test.mjs`); `main.test.mjs` starts them as the workflow does, against
-`fake-github.mjs`. When native players can shoot (#79), delete the first entry of `LIMITS` in
-`notes.mjs`. Try the text of the next release without publishing: `DRY_RUN=true COMMIT=$(git rev-parse HEAD)
+`fake-github.mjs`. What testers have to know is in `LIMITS` in `notes.mjs`: keep it true. Try the text of the next release without publishing: `DRY_RUN=true COMMIT=$(git rev-parse HEAD)
 GITHUB_REPOSITORY=akshsisodiya/neontag-ar node scripts/release/publish.mjs <folder with a verified APK>`.

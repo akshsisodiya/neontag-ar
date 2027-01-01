@@ -9,7 +9,7 @@
 //   mode=practice|online       (default practice)    players=1|2 other players (default 2)
 //   phase=playing|countdown|lobby (online start phase, default playing)   teams=1   host=0
 //   place=public|private (default private)
-//   latency=<ms> (default 60)  skeleton=1  left=1  muted=1  model=lite|full  delegate=auto|gpu|cpu
+//   latency=<ms> (default 60)  skeleton=1  report=1  left=1  muted=1  model=lite|full  delegate=auto|gpu|cpu
 //   thread=auto|worker|main    bobsig=1 (BOB gets the outfit signature saved by the scan screen)
 
 // The app shell's styles.css (which declares the fonts) is not loaded here: bring the bundled faces in directly.
@@ -444,6 +444,7 @@ const settings: LocalSettings = {
   leftHanded: flag('left'),
   motionRefused: false,
   look: null,
+  testerReport: flag('report'),
 };
 
 const delegateParam = param('delegate', 'auto').toUpperCase();

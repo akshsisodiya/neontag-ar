@@ -4,12 +4,13 @@
 
 import { LOOK_COUNT, MAX_PLAYERS, SETTINGS_OPTIONS, TEAM_COLORS, TEAM_NAMES, type GameSettings, type TeamId } from '../../../../shared/constants';
 import type { PlayerState, RoomSnapshot } from '../../../../shared/protocol';
+import { clearSavedSignature, isOldScan, loadSavedSignature, saveSignature, scanToSend, type SavedSignature } from '../../game/signatureStore';
 import type { Screen } from '../../types';
 import { Disposer, copyText, h, icon, setClass, setText } from '../dom';
 import { fontsReady } from '../fonts';
 import { durationLabel, inviteUrl, matchRule, placeLabel, placeRule, withPendingSettings, type PendingSettings } from '../format';
 import { figureView } from '../lobby/figure';
-import { KICK_SURE_MS, mainButton, motionButton, motionQuestion, playerCount, playerFacts, scanButton, settingsFacts, settingsLine, stagePlayers, type MotionStatus } from '../lobby/lobbyView';
+import { KICK_SURE_MS, mainButton, motionButton, motionQuestion, oldScanQuestion, playerCount, playerFacts, scanButton, settingsFacts, settingsLine, stagePlayers, type MotionStatus } from '../lobby/lobbyView';
 import { LOOKS, figureFor } from '../lobby/looks';
 import { lobbyPicture } from '../lobby/pictures';
 import { isSmallStage, type StagePlayer } from '../lobby/squad';
@@ -23,6 +24,8 @@ import { button, confirmSheet, openSheet, segmented, setButtonLabel, type Segmen
 const START_LOCK_MS = 2000;
 /** The motion question comes once per start of the app, also where the phone answers neither yes nor no (desktop Chromium). */
 let motionAnswered = false;
+/** The old scan (its time) about which "Still wearing this?" opened by itself: once per start of the app. */
+let askedAboutScan: number | null = null;
 /** A tap on a setting or a character is shown this long while its snapshot is on the way (then the room's value wins again). */
 const PENDING_MS = 2500;
 /** How often the lobby looks whether the motion sensors deliver: until the first answer, and afterwards (a phone at rest sends nothing). */
@@ -38,7 +41,7 @@ const NOT_CONNECTED = 'Not connected — try again in a moment';
 const MOTION_WHY_TARGETS = 'With it, bonus targets stay where they are in the room when you turn your phone. The readings do not leave your phone.';
 
 type SettingKey = keyof GameSettings;
-type SheetKind = 'settings' | 'invite' | 'player' | 'look' | 'motion' | 'question' | 'leave';
+type SheetKind = 'settings' | 'invite' | 'player' | 'look' | 'motion' | 'question' | 'scan' | 'leave';
 
 /** A button of the bottom bar: picture, label, second line. */
 function barButton(cls: string, testid: string, pictures: Node[], after: Node | null = null): { el: HTMLButtonElement; set(label: string, sub: string): void } {
@@ -111,7 +114,11 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
       // --- bottom bar ---------------------------------------------------------------------------------------
       const swatch = h('i', { class: 'lob-swatch', attrs: { 'aria-hidden': 'true' } });
       const scanBtn = barButton('lob-scan', 'lobby-scan', [swatch, icon('shirt')], icon('chevron', 'lob-chevron'));
-      scanBtn.el.addEventListener('click', () => ctx.navigate({ name: 'calibrate', returnTo: 'lobby' }));
+      scanBtn.el.addEventListener('click', () => {
+        const old = store.me()?.signature ? null : oldScan();
+        if (old) openOldScan(old);
+        else ctx.navigate({ name: 'calibrate', returnTo: 'lobby' });
+      });
       const motionBtn = barButton('lob-motion', 'lobby-motion', [icon('phone')]);
       motionBtn.el.addEventListener('click', () => openMotion());
       const teamBtns = ([0, 1] as const).map((team: TeamId) => {
@@ -339,6 +346,44 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
         };
         update();
         show('look', (onClose) => openSheet({ title: 'Your character', cls: 'lob-sheet lob-sheet--look', testid: 'lobby-look-sheet', done: 'Done', body: [h('div', { class: 'lob-look__stage' }, big.el), h('div', { class: 'lob-look__pick' }, note, group)], onClose }), update);
+      }
+
+      // --- old outfit scan ----------------------------------------------------------------------------------
+      let saved = loadSavedSignature();
+
+      /** A saved scan from so long ago that the clothes are probably others: not used before the player says so. */
+      function oldScan(): SavedSignature | null {
+        return saved && isOldScan(saved) ? saved : null;
+      }
+
+      function openOldScan(scan: SavedSignature): void {
+        askedAboutScan = scan.savedAt;
+        const q = oldScanQuestion(scan.savedAt, Date.now());
+        const yes = button(q.yes, {
+          variant: 'accent',
+          testid: 'lobby-old-scan-yes',
+          onClick: () => {
+            // Without storage the answer holds for this lobby. Without a connection main.ts sends the scan after the reconnect.
+            saveSignature(scan);
+            saved = { ...scan, savedAt: Date.now() };
+            const send = scanToSend(saved, store.me()?.signature ?? null);
+            if (send) conn.send({ t: 'signature', signature: send.signature, swatch: send.swatch });
+            sheet?.handle.close();
+            render();
+          },
+        });
+        const no = button(q.no, {
+          testid: 'lobby-old-scan-no',
+          onClick: () => {
+            clearSavedSignature();
+            ctx.navigate({ name: 'calibrate', returnTo: 'lobby' });
+          },
+        });
+        const colour = h('i', { class: 'lob-swatch lob-oldscan__colour', attrs: { 'aria-hidden': 'true' } });
+        colour.style.background = scan.swatch;
+        show('scan', (onClose) =>
+          openSheet({ title: q.title, cls: 'lob-sheet lob-sheet--ask', testid: 'lobby-old-scan', body: [h('div', { class: 'lob-oldscan' }, colour, h('p', { class: 'ui-note', text: q.text })), h('div', { class: 'lob-actions' }, no, yes)], onClose }),
+        );
       }
 
       // --- movement of this phone ---------------------------------------------------------------------------
@@ -602,9 +647,10 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
 
         // Bottom bar
         const scanned = !!me?.signature;
-        const scan = scanButton(scanned, small);
+        const old = !scanned && oldScan() !== null;
+        const scan = scanButton(scanned, small, old);
         scanBtn.set(scan.label, scan.sub);
-        scanBtn.el.setAttribute('aria-label', scanned ? 'Rescan my outfit' : 'Scan my outfit');
+        scanBtn.el.setAttribute('aria-label', old ? 'Outfit scan: still wearing this?' : scanned ? 'Rescan my outfit' : 'Scan my outfit');
         setClass(scanBtn.el, 'is-next', !scanned);
         swatch.style.background = me?.swatch ?? 'none';
         motionBtn.el.hidden = room.settings.place !== 'public';
@@ -668,6 +714,8 @@ export function createLobbyScreen(ctx: ShellContext): Screen {
       d.add(() => {
         if (motionWorks !== null || probing) ctx.motion.stop();
       });
+      const old = oldScan();
+      if (old && askedAboutScan !== old.savedAt) openOldScan(old);
     },
 
     unmount() {

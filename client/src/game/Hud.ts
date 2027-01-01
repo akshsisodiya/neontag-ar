@@ -25,6 +25,7 @@ import {
   formatBonusPoints,
   formatPing,
   healthLevel,
+  hintText,
   isLowAmmo,
   pingLevel,
   scopeLabel,
@@ -34,10 +35,11 @@ import {
   weaponCaption,
   weaponShortName,
   weaponTitle,
+  whoLabel,
 } from './hudFormat';
 import { HudRows, type NoticeRow } from './hudRows';
 import type { PanelRect } from '../types';
-import type { HudView, KillFeedEntry, MotionHudView } from './hudView';
+import type { HudView, KillFeedEntry, MotionHudView, WhoChoice, WhoView } from './hudView';
 import { HUD_ICONS as ICONS } from '../ui/icons';
 import { WEAPON_PICTURES, weaponPictureUrl } from './weaponPictures';
 
@@ -53,8 +55,12 @@ export interface HudCallbacks {
   motion?(): void;
   /** Practice: the recenter button was tapped (bring the drones back in front of the camera). */
   recenter?(): void;
-  /** "That is not Anna". */
-  dismiss?(): void;
+  /** The button WHO? / NOT ANNA was pressed (also closes an open list). */
+  who?(): void;
+  /** A player was picked from the list behind it. */
+  pickWho?(playerId: string): void;
+  /** MISSED in the tester report: a player is in front of me and has no name. */
+  missed?(): void;
   /** The panels at the top have another size, in px of the page: the names over people's heads stay clear of them. */
   panels?(rects: PanelRect[]): void;
 }
@@ -65,6 +71,9 @@ interface NoticeEl {
   amountEl: HTMLElement;
   row: NoticeRow;
 }
+
+/** A list of players takes no tap this soon after it opened. */
+const DOUBLE_TAP_MS = 350;
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -162,10 +171,14 @@ export class Hud {
   private readonly countdownNum: HTMLElement;
   private readonly countdownSub: HTMLElement;
   private readonly centerMsg: HTMLElement;
-  private readonly ask: HTMLElement;
-  private readonly askName: HTMLElement;
-  private readonly askMark: HTMLElement;
-  private readonly askNo: HTMLButtonElement;
+  private readonly who: HTMLElement;
+  private readonly whoBtn: HTMLButtonElement;
+  private readonly whoList: HTMLElement;
+  private shownChoices: readonly WhoChoice[] | null = null;
+  private listShownAt = 0;
+  private readonly hint: HTMLElement;
+  private readonly report: HTMLElement;
+  private readonly reportLines: HTMLElement;
   private readonly death: HTMLElement;
   private readonly deathKiller: HTMLElement;
   private readonly deathBy: HTMLElement;
@@ -316,17 +329,29 @@ export class Hud {
     this.countdownSub = h('div', { class: 'nt-countdown__sub', text: 'GET READY' });
     this.countdown = h('div', { class: 'nt-countdown', hidden: true, attrs: { 'data-testid': 'hud-countdown' } }, this.countdownNum, this.countdownSub);
     this.centerMsg = h('div', { class: 'nt-center-msg', hidden: true, attrs: { 'data-testid': 'hud-center-msg' } });
-    // "Anna?" under the crosshair, or "Anna" when only ✕ is offered (public place, ADR-0044). Not read out: it comes and goes with the aim.
-    this.askName = h('span', { class: 'nt-ask__name', attrs: { 'data-testid': 'hud-ask-name' } });
-    this.askMark = h('span', { text: '?' });
-    this.askNo = this.iconButton('nt-ask__no', ICONS.close, 'Not this player', 'hud-ask-no');
-    // On pointerdown like the other controls; it must work while another finger is on the screen.
-    d.on(this.askNo, 'pointerdown', (e) => {
+    // Beside the crosshair, above the thumb on FIRE. Not read out: it comes and goes with the aim.
+    this.whoBtn = this.tapButton({ class: 'nt-who__btn', attrs: { 'data-testid': 'hud-who' } }, () => cb.who?.());
+    this.whoList = h('div', { class: 'nt-who__list', hidden: true, attrs: { role: 'group', 'aria-label': 'Who is this?', 'data-testid': 'hud-who-list' } });
+    // One listener for the buttons of every list. The second tap of a double tap on WHO? must name nobody.
+    d.on(this.whoList, 'pointerdown', (e) => {
       if (e.pointerType === 'mouse' && e.button !== 0) return;
+      const b = e.target instanceof Element ? e.target.closest('button') : null;
+      if (!b) return;
       e.preventDefault();
-      cb.dismiss?.();
+      if (performance.now() - this.listShownAt < DOUBLE_TAP_MS) return;
+      if (b.dataset.player) cb.pickWho?.(b.dataset.player);
+      else cb.who?.();
     });
-    this.ask = h('div', { class: 'nt-ask', hidden: true, attrs: { 'data-testid': 'hud-ask' } }, h('span', { class: 'nt-ask__text' }, this.askName, this.askMark), this.askNo);
+    this.who = h('div', { class: 'nt-who', hidden: true }, this.whoBtn, this.whoList);
+    this.hint = h('div', { class: 'nt-hint', hidden: true, attrs: { role: 'status', 'data-testid': 'hud-hint' } });
+    this.reportLines = h('div', { class: 'nt-report__lines', attrs: { 'data-testid': 'hud-report-lines' } });
+    const missed = this.tapButton({ class: 'nt-report__missed', text: 'MISSED', attrs: { 'aria-label': 'Missed: a player is in front of me and has no name', 'data-testid': 'hud-missed' } }, () => {
+      cb.missed?.();
+      missed.classList.remove('is-marked');
+      void missed.offsetWidth;
+      missed.classList.add('is-marked');
+    });
+    this.report = h('div', { class: 'nt-report', hidden: true, attrs: { 'data-testid': 'hud-report' } }, missed, this.reportLines);
     this.deathKiller = h('span', { class: 'nt-death__killer' });
     this.deathBy = h('div', { class: 'nt-death__by' }, 'BY ', this.deathKiller);
     this.deathTimer = h('div', { class: 'nt-death__timer', text: '' });
@@ -347,9 +372,11 @@ export class Hud {
       this.feed,
       this.countdown,
       this.centerMsg,
-      this.ask,
+      this.report,
+      this.hint,
       this.death,
       bottom,
+      this.who,
     );
   }
 
@@ -493,29 +520,56 @@ export class Hud {
       this.scopeBtn.setAttribute('aria-pressed', String(scoped));
     }
 
-    // "Anna?": FIRE says YES once a press confirms instead of shooting.
-    const yes = v.confirmReady === true;
-    const ask = v.confirmName ?? '';
-    const asked = ask || (v.undoName ?? '');
-    if (this.changed('ask', `${ask !== ''}/${asked}`)) {
-      setHidden(this.ask, asked === '');
-      setText(this.askMark, ask === '' ? '' : '?');
-      toggleClass(this.ask, 'is-named', ask === '');
-      if (asked !== '') {
-        setText(this.askName, asked);
-        this.askNo.setAttribute('aria-label', `Not ${asked}`);
-      }
+    this.updateWho(v.who ?? null);
+    const hint = v.hint ?? null;
+    if (this.changed('hint', hint ?? '')) {
+      setHidden(this.hint, hint === null);
+      if (hint) setText(this.hint, hintText(hint));
+      toggleClass(this.el, 'has-hint', hint !== null); // shares its place with the connection banner
     }
 
     // FIRE button.
-    if (this.changed('fire', `${v.fireState}/${yes}`)) {
-      toggleClass(this.fireBtn, 'is-ask', yes);
+    if (this.changed('fire', v.fireState)) {
       this.fireBtn.dataset.state = v.fireState;
-      setText(this.fireLabel, fireLabel(v.fireState, yes));
+      setText(this.fireLabel, fireLabel(v.fireState));
       toggleClass(this.reloadBtn, 'is-disabled', v.fireState === 'dead');
       toggleClass(this.switchBtn, 'is-disabled', v.fireState === 'dead');
       toggleClass(this.scopeBtn, 'is-disabled', v.fireState === 'dead');
     }
+  }
+
+  private updateWho(who: WhoView | null): void {
+    const choices = who?.choices ?? null;
+    if (this.changed('who', who ? `${who.kind}/${who.name ?? ''}` : '')) {
+      setHidden(this.who, who === null);
+      if (who) {
+        setText(this.whoBtn, whoLabel(who));
+        toggleClass(this.whoBtn, 'is-not', who.kind === 'not');
+        this.whoBtn.setAttribute('aria-label', who.kind === 'not' ? `This is not ${who.name ?? 'this player'}` : 'Who is this?');
+      }
+    }
+    if (choices === this.shownChoices) return;
+    this.shownChoices = choices;
+    setHidden(this.whoBtn, choices !== null);
+    setHidden(this.whoList, choices === null);
+    if (!choices) return;
+    this.listShownAt = performance.now();
+    toggleClass(this.whoList, 'is-wide', choices.length > 2);
+    this.whoList.replaceChildren(
+      ...choices.map((c) => {
+        const chip = h('i', { class: 'nt-who__chip', attrs: { 'aria-hidden': 'true' } });
+        chip.style.background = c.color;
+        return h('button', { class: 'nt-who__name', attrs: { type: 'button', 'data-testid': 'hud-who-choice', 'data-player': c.playerId } }, chip, h('span', { text: c.name }));
+      }),
+      h('button', { class: 'nt-who__close', text: 'Close', attrs: { type: 'button', 'data-testid': 'hud-who-close' } }),
+    );
+  }
+
+  /** The tester report: one line per person in view, or null = switched off. */
+  setReport(lines: readonly string[] | null): void {
+    if (!this.changed('report', lines === null ? '' : `on\n${lines.join('\n')}`)) return;
+    setHidden(this.report, lines === null);
+    if (lines) this.reportLines.replaceChildren(...(lines.length > 0 ? lines : ['nobody found']).map((l) => h('p', { text: l })));
   }
 
   /** Side view of the held weapon; hidden while a weapon has none or the file fails to load. */
@@ -744,8 +798,15 @@ export class Hud {
 
   /** In-game action buttons react on pointerdown (no click delay); keyboard users have shortcuts. */
   private actionButton(cls: string, paths: string[], label: string | null, testId: string, fn: () => void): HTMLButtonElement {
-    const b = h('button', { class: cls, attrs: { type: 'button', 'data-testid': testId } }, icon(paths));
+    const b = this.tapButton({ class: cls, attrs: { 'data-testid': testId } }, fn);
+    b.append(icon(paths));
     if (label) b.append(h('span', { class: 'nt-act__label', text: label }));
+    return b;
+  }
+
+  /** Works while another finger is on the screen. */
+  private tapButton(props: { class: string; text?: string; attrs: Record<string, string> }, fn: () => void): HTMLButtonElement {
+    const b = h('button', { ...props, attrs: { type: 'button', ...props.attrs } });
     this.d.on(b, 'pointerdown', (e) => {
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       e.preventDefault();

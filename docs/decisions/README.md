@@ -64,6 +64,7 @@ product owner's decision (see the open-decisions table in `docs/STATUS.md` and t
 | [0056](0056-squad-stage-lobby-and-characters.md) | The lobby is a stage; every player has a character | Accepted |
 | [0057](0057-native-lobby-stage-on-skia.md) | The native lobby draws the stage on Skia, with views over it | Accepted; not yet on a phone |
 | [0058](0058-the-match-waits-for-its-pictures.md) | The match waits for its pictures, names stay clear of the HUD, the lobby is painted ahead | Accepted; not yet on a phone |
+| [0060](0060-best-fit-names.md) | Best fit: a player in view has a name and can be hit; FIRE always shoots, WHO? and NOT | Accepted; not yet on a phone |
 
 ## Template
 ```markdown

@@ -5,8 +5,9 @@ const SITE = 'https://neontag-ar.onrender.com';
 /** What testers have to know. */
 const LIMITS = [
   'This is a beta: matches in the app are new and have not been tried on many phones. Tell us what you see.',
-  'In a public place the app asks before it shares how your phone moves. Without it the others confirm you with a tap.',
-  'The graphics are simpler than in the web app.',
+  'Names come from clothes: scan your outfit in the lobby. Sometimes a stranger gets a name, or a player has none. Tap WHO? or NOT beside the crosshair to put it right.',
+  'In a public place the app asks before it shares how your phone moves. You can say no and still play.',
+  'Guns, shots and effects are the same as in the web app. On a slow phone the app draws them more simply.',
 ];
 
 /** One line of plain text for Markdown: no formatting, HTML, links or mentions. */

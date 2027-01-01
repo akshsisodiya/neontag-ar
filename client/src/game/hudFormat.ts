@@ -5,7 +5,7 @@ import type { AnyWeaponId } from '../../../shared/constants';
 import type { Reward } from '../../../shared/protocol';
 import { isBonusWeaponId, weaponDef } from '../../../shared/rules';
 import type { CalibrationStatus, CameraErrorCode } from '../types';
-import type { FireState } from './hudView';
+import type { FireState, MatchHint, WhoView } from './hudView';
 
 /** Match clock "m:ss" (seconds rounded up so 0:00 means time is up). */
 export function formatClock(ms: number): string {
@@ -93,9 +93,22 @@ export function isLowAmmo(ammo: number, magazine: number): boolean {
   return ammo <= Math.max(1, Math.floor(magazine * 0.25));
 }
 
-/** Text on the FIRE button. `confirm`: a press answers "Anna?" instead of shooting. */
-export function fireLabel(state: FireState, confirm: boolean): string {
-  if (confirm) return 'YES';
+/** The button beside the crosshair: "WHO?" or "NOT ANNA". */
+export function whoLabel(who: Pick<WhoView, 'kind' | 'name'>): string {
+  return who.kind === 'not' ? `NOT ${(who.name ?? '').toUpperCase()}`.trim() : 'WHO?';
+}
+
+const HINTS: Record<MatchHint, string> = {
+  looks_different: 'Looks different from the scan. Tap WHO?',
+  nobody_found: 'Step closer or find more light',
+};
+
+export function hintText(hint: MatchHint): string {
+  return HINTS[hint];
+}
+
+/** Text on the FIRE button. */
+export function fireLabel(state: FireState): string {
   switch (state) {
     case 'reloading':
       return 'RELOAD';

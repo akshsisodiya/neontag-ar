@@ -26,13 +26,14 @@ export const SPREAD_KICK: Record<AnyWeaponId, number> = { blaster: 9, rifle: 5.5
 export function crosshairCaption(state: CrosshairState, label: TargetLabel | null): string {
   switch (state) {
     case 'enemy':
-      return label ? `LOCKED · ${label.name.toUpperCase()}` : 'LOCKED';
+      if (!label) return 'LOCKED';
+      return label.sure === false ? `${label.name.toUpperCase()}?` : `LOCKED · ${label.name.toUpperCase()}`;
     case 'ally':
       return label ? `ALLY · ${label.name.toUpperCase()}` : 'ALLY';
     case 'unknown':
       return 'UNIDENTIFIED';
     case 'unnamed':
-      // Nothing is said about strangers; "Anna?" is a button of the HUD.
+      // Nothing is said about strangers; WHO? is a button of the HUD.
       return '';
     case 'bonus':
       // BonusRenderer draws the tag beside its ring, clear of the crystal.

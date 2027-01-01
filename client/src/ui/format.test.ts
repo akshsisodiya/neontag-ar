@@ -12,6 +12,7 @@ import {
   confirmedByTapOnly,
   killLimitLabel,
   outfitScanMatters,
+  placeLabel,
   matchRule,
   settingsSummary,
   startBlockReason,
@@ -80,9 +81,9 @@ describe('labels', () => {
     expect(durationLabel(90)).toBe('1:30');
     expect(killLimitLabel(0)).toBe('No limit');
     expect(killLimitLabel(10)).toBe('10 kills');
-    expect(settingsSummary(DEFAULT_SETTINGS)).toEqual(['Public place', 'Free for all', '1000 points', '100 HP', '5s respawn', 'Bonus targets']);
-    expect(settingsSummary({ ...DEFAULT_SETTINGS, bonuses: false })).toEqual(['Public place', 'Free for all', '10 kills', '100 HP', '5s respawn', 'No bonuses']);
-    expect(settingsSummary({ ...DEFAULT_SETTINGS, killLimit: 0, place: 'private' }).slice(0, 3)).toEqual(['Only players here', 'Free for all', 'No limit']);
+    expect(settingsSummary(DEFAULT_SETTINGS)).toEqual([placeLabel('private'), 'Free for all', '1000 points', '100 HP', '5s respawn', 'Bonus targets']);
+    expect(settingsSummary({ ...DEFAULT_SETTINGS, bonuses: false })).toEqual([placeLabel('private'), 'Free for all', '10 kills', '100 HP', '5s respawn', 'No bonuses']);
+    expect(settingsSummary({ ...DEFAULT_SETTINGS, killLimit: 0, place: 'public' }).slice(0, 3)).toEqual(['Public place', 'Free for all', 'No limit']);
   });
 
   it('says who is confirmed by tap only: never before it is known, never in a private place (ADR-0044)', () => {
@@ -169,7 +170,7 @@ describe('lobby rules', () => {
     const sig = new Array<number>(56).fill(0);
     expect(unscannedWarning([player('a', { signature: sig }), player('b', { signature: sig }), player('c', { signature: sig })])).toBeNull();
     expect(unscannedWarning([player('a'), player('b', { signature: sig }), player('c')])).toMatch(/^2 of 3 players/);
-    expect(unscannedWarning([player('a'), player('b')], 'public')).toContain('guess and ask');
+    expect(unscannedWarning([player('a'), player('b')], 'public')).toContain('tap WHO?');
   });
 
   it('outfit scans matter from 2 players on', () => {

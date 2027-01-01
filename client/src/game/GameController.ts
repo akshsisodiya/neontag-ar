@@ -11,7 +11,9 @@ import { FOV_DEFAULT_DEG, FOV_IPHONE_DEG } from '../ar/devicePose';
 import { FxEngine } from '../fx/FxEngine';
 import { browserCanvas, gfx } from '../fx/gfxFiles';
 import { fontsReady } from '../ui/fonts';
+import { oldScanQuestion } from '../ui/lobby/lobbyView';
 import { askMotion, motionRefused, willAskMotion } from '../ui/motionConsent';
+import { askPhoneModel, setTesterReport, shareTesterReport, testerReport } from '../ui/testerReport';
 import type { AppContext, CameraErrorCode, VisionInitResult, VisionPipelineApi } from '../types';
 import { FULL_FRAME } from '../types';
 import { Disposer, h } from './dom';
@@ -20,6 +22,8 @@ import { cameraHelp, detectPlatform } from './hudFormat';
 import { MatchEngine, type MatchDebugState, type PlayMode } from './MatchEngine';
 import { ConfirmDialog, ErrorOverlay, LoadingOverlay, MenuSheet, type MenuItem } from './overlays';
 import type { PracticeBonusOptions } from './PracticeAuthority';
+import { REPORT_EVERY_MS } from './recognitionReport';
+import { isOldScan, loadSavedSignature, saveSignature } from './signatureStore';
 
 /** Debug / test snapshot exposed as `window.__neontag.debug()` while the game screen is mounted (SPEC §3). */
 export interface GameDebugState extends MatchDebugState {
@@ -51,6 +55,9 @@ type VisionState = 'idle' | 'loading' | 'ok' | 'error';
 /** After a reload an iPhone needs one tap to deliver motion again: try this often at most. */
 const MOTION_TAP_TRIES = 3;
 const CAMERA_CODES: readonly CameraErrorCode[] = ['denied', 'not_found', 'insecure_context', 'in_use', 'unsupported', 'unknown'];
+
+/** The old scan (its time) that the player refused during a match: not asked again in the next one. */
+let refusedScan: number | null = null;
 
 /** One overlay canvas + FxEngine shared by every game-screen mount (sprites are expensive to rebuild). */
 let sharedFx: { canvas: HTMLCanvasElement; fx: FxEngine } | null = null;
@@ -106,6 +113,7 @@ export class GameController {
   private visionStage = 'Loading AI';
   private visionFraction: number | null = null;
   private cameraCheckAt = 0;
+  private reportAt = 0;
   private appliedTransform = '';
   /** Taps that may still ask for motion access again (public place). */
   private motionTapsLeft = MOTION_TAP_TRIES;
@@ -161,7 +169,13 @@ export class GameController {
       exit: () => this.exitPractice(),
       motion: () => this.engine.motionTapped(),
       recenter: () => this.engine.recenter(),
-      dismiss: () => this.engine.dismiss(),
+      who: () => this.engine.pressWho(),
+      pickWho: (playerId) => this.engine.pickWho(playerId),
+      missed: () => {
+        // What is seen now, not up to half a second ago.
+        this.updateReport();
+        testerReport.missed();
+      },
       panels: (rects) => this.fx.setPanels(rects),
     });
     this.engine = this.createEngine();
@@ -194,6 +208,7 @@ export class GameController {
     this.bindInput();
     this.engine.start();
     if (this.mode === 'online') this.bindMotionTap();
+    if (ctx.settings.testerReport) askPhoneModel();
     this.installDebug();
 
     this.d.on(document, 'visibilitychange', () => {
@@ -204,6 +219,7 @@ export class GameController {
     this.raf = requestAnimationFrame(this.loop);
     void this.startCamera();
     void this.startVision();
+    if (this.mode === 'online') void this.askAboutOldScan();
   }
 
   unmount(): void {
@@ -546,7 +562,7 @@ export class GameController {
     );
   }
 
-  /** Desktop shortcuts: Space/Enter fire, R reload, Q switch, E/Z scope, X "not Anna", Esc menu. */
+  /** Desktop shortcuts: Space/Enter fire, R reload, Q switch, E/Z scope, X WHO? / "not Anna", Esc menu. */
   private onKey(e: KeyboardEvent, down: boolean): void {
     const t = e.target as HTMLElement | null;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
@@ -577,7 +593,7 @@ export class GameController {
     if (e.code === 'KeyR') this.engine.reload();
     else if (e.code === 'KeyQ') this.engine.switchWeapon();
     else if (e.code === 'KeyE' || e.code === 'KeyZ') this.engine.scope();
-    else if (e.code === 'KeyX') this.engine.dismiss();
+    else if (e.code === 'KeyX') this.engine.pressWho();
   }
 
   private applyHand(): void {
@@ -645,6 +661,20 @@ export class GameController {
         },
       },
     ];
+    if (this.mode === 'online') {
+      items.push({
+        id: 'report',
+        label: 'Report for testers',
+        toggle: ctx.settings.testerReport,
+        onSelect: () => {
+          setTesterReport(ctx, !ctx.settings.testerReport);
+          if (ctx.settings.testerReport) this.updateReport();
+          else this.hud.setReport(null);
+          reopen();
+        },
+      });
+      if (ctx.settings.testerReport) items.push({ id: 'report-share', label: 'Share the report', onSelect: () => void shareTesterReport(ctx) });
+    }
     if (this.mode === 'practice') {
       if (this.engine.canRecenter) {
         items.push({
@@ -686,6 +716,27 @@ export class GameController {
   private exitRequested(): void {
     if (this.mode === 'practice') this.exitPractice();
     else void this.leaveMatch();
+  }
+
+  /**
+   * Who joins a running match, or did not answer in the lobby, has no scan in the room yet when theirs is old. With several opponents the
+   * others could then neither name nor hit them, so the question comes here too (as in the native app).
+   */
+  private async askAboutOldScan(): Promise<void> {
+    const { store, conn } = this.ctx;
+    const me = store.me();
+    const scan = me && !me.signature ? loadSavedSignature() : null;
+    if (!scan || !isOldScan(scan) || scan.savedAt === refusedScan) return;
+    const q = oldScanQuestion(scan.savedAt, Date.now());
+    const yes = await this.confirm.ask(q.title, q.text, q.yes, 'No', false);
+    if (this.disposed) return;
+    if (!yes) {
+      refusedScan = scan.savedAt;
+      return;
+    }
+    // As good as new from now on. Without a connection main.ts sends it after the reconnect.
+    saveSignature(scan);
+    conn.send({ t: 'signature', signature: scan.signature, swatch: scan.swatch });
   }
 
   private async endMatch(): Promise<void> {
@@ -738,6 +789,20 @@ export class GameController {
       void this.startCamera();
     }
     this.engine.frame(now);
+    if (now >= this.reportAt && this.mode === 'online' && this.ctx.settings.testerReport) {
+      this.reportAt = now + REPORT_EVERY_MS;
+      this.updateReport();
+    }
+  }
+
+  /** Report for testers (Settings): looks at the people in view twice a second. */
+  private updateReport(): void {
+    const phase = this.ctx.store.room?.phase;
+    if (this.pipelineRunning && (phase === 'countdown' || phase === 'playing')) {
+      const stats = this.pipeline?.stats;
+      testerReport.add({ people: this.engine.peopleInView(), fps: stats?.fps, inferenceMs: stats?.inferenceMs });
+    }
+    this.hud.setReport(testerReport.lines());
   }
 
   // =========================================================================================================

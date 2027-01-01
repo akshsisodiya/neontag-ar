@@ -262,20 +262,34 @@ describe('MatchEngine: when a port fails to clean up', () => {
 describe('MatchEngine: public place', () => {
   const room = { settings: settings({ place: 'public' }) };
 
-  it('YES does not shoot and gives the name; ✕ takes it back', () => {
+  it('FIRE shoots and gives no name; the shot counts for the player whom the outfit points to', () => {
     const m = match(room);
     m.see(person(0.5, OUTFIT.anna));
     m.run(1500);
-    expect(m.state.hud).toMatchObject({ confirmName: 'Anna', confirmReady: true });
-    expect(m.state).toMatchObject({ drawn: [], crosshair: 'unnamed' });
+    expect(m.state).toMatchObject({ drawn: [], crosshair: 'enemy' });
+    expect(m.state.hud?.who).toEqual({ kind: 'who', name: 'Anna', choices: null });
     m.fire();
     m.run(200);
-    expect(m.shots()).toEqual([]);
+    expect(m.shots()).toMatchObject([{ hit: { targetId: 'p2', zone: 'torso' } }]);
+    m.answer({});
+    m.run(50);
+    expect(m.engine.debug()).toMatchObject({ hitsConfirmed: 1, drawn: 0 });
+  });
+
+  it('WHO? gives the name, NOT ANNA takes it away', () => {
+    const m = match(room);
+    m.see(person(0.5, OUTFIT.anna));
+    m.run(1500);
+    m.engine.pressWho();
+    expect(m.engine.pickWho('p2')).toBe(true);
+    m.run(100);
     expect(m.state).toMatchObject({ drawn: ['Anna'], crosshair: 'enemy' });
-    expect(m.state.hud).toMatchObject({ confirmName: null, undoName: 'Anna', ammo: 12 });
+    expect(m.state.hud?.who).toEqual({ kind: 'not', name: 'Anna', choices: null });
     m.engine.dismiss();
-    m.run(200);
-    expect(m.state.drawn).toEqual([]);
+    m.run(100);
+    expect(m.state).toMatchObject({ drawn: [], crosshair: 'unnamed' });
+    m.fire();
+    expect(m.shots()).toMatchObject([{ hit: null }]);
   });
 
   it('never hands a stranger to the drawing, and a shot at one is a miss', () => {

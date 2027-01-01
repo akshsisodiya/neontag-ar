@@ -1,6 +1,6 @@
 # Project status
 
-_Last updated: 2026-12-30. Update this file at every milestone (see `CLAUDE.md` → Rules)._
+_Last updated: 2027-01-01. Update this file at every milestone (see `CLAUDE.md` → Rules)._
 
 ## Where we are
 The game is called **Light Ops** since 2026-12-29 (before: NeonTag AR; #100, ADR-0045).
@@ -51,6 +51,13 @@ The tasks themselves are GitHub issues #2–#44 (ADR-0016); this is only the out
 The owner handed the project to another developer. Everything is on `main` up to pull request #60, plus this
 handoff's docs.
 - **Live:** Render free plan, Singapore (ADR-0026), auto-deploys from `main`.
+- **#110 players are found and named: step 1 built (2027-01-01, ADR-0060), branch `claude/issue-110-recognition`, web and native.** A new room's *Place* is **Normal** (private): the best fitting person gets the name without a question,
+  "Anna?" is a guess that can be hit, FIRE always shoots, WHO? and NOT beside the crosshair correct names, a lost person stays for 1 s, a scan older than 12 hours is asked about.
+  - Simulated only: the opponent is named 62 % (good light) and 37 % (harsh light) of the time in view with four strangers, before 19 and 5 %; with the detection rates of crowds 50 and 35 %. The price: some stranger has the name
+    during a third to a half of the match. **The goal of 90 % is not reached**: in a quarter of the time the detector does not find the person.
+  - **Owner:** play part 3 of `docs/phone-test.md` with the report for testers on, and write into #110. Answer the decisions in `docs/design/recognition.md` (1, 2 and 5 are built as recommended).
+  - **Next:** step 2 (person detector, only after the time per picture is known on an iPhone 13 and a mid-range Android phone; check the terms of the model file) and step 3 (better outfit description, scan from four sides). Not built.
+  - **Not proven:** nothing of this has been on a phone.
 - **#57 UI refresh: merged (2026-12-23).** The owner picked direction **A · Graphite** and approved
   building it. The whole app now uses it (ADR-0035): Home, Lobby, Results, sheets, banners, rotate prompt, in-match
   HUD, outfit scan, every canvas effect, the app icons and theme colour; Inter / Inter Tight are bundled and
@@ -83,10 +90,10 @@ handoff's docs.
   `docs/testflight.md`; ADR-0047. Pages `/privacy/` and `/support/`. The app can play full matches (#79). Try one on an iPhone (#80) before inviting external testers.
   **Not proven:** signing and upload have never run. The Release archive for iPhones is built for the first time by the pull request.
   Still open in #89: Play internal testing, screenshots, app size, update notice in store builds.
-- **#91 who is a player: built for a beta (2026-12-24), ADR-0044.** The owner decided not to wait for Test A. New room setting *Place*: in a public place (default) a name needs the
-  movement of that player's phone or a tap on "Anna?"; "Only players here" is the old behaviour. Web app, native app and server.
+- **#91 who is a player: built for a beta (2026-12-24), ADR-0044.** The owner decided not to wait for Test A. Room setting *Place*: in a public place a name needs the
+  movement of that player's phone or WHO?. Since #110 (ADR-0060) it is no longer the default. Web app, native app and server.
   **Nothing is proven on real phones**: the limits come from simulations, a two-phone try of the test page looked good by eye only. What beta players should know and report:
-  README → "Beta: playing in a public place". To switch the default back: ADR-0044 → "Switching back".
+  README → "Beta: playing in a public place". To make it the default again: `DEFAULT_SETTINGS.place`.
   **Owner:** collect the reports. Open: may a name confirmed by tap survive a close crossing when the two wear clearly different outfits?
   The test page (#94, `docs/motion-test.md`, ADR-0043) stays during the beta for tuning.
 - **#75 APK in GitHub releases: merged (2026-12-23, pull request #92); v1.0.1 was published on 2026-12-24 (#93).** Every feature on `main` publishes a signed
@@ -119,7 +126,7 @@ handoff's docs.
   - TestFlight (#89): key at Apple, four secrets on GitHub, start the workflow (`docs/testflight.md`, about 20 minutes once);
   - MediaPipe sends usage statistics to Google on every platform (ADR-0047). The privacy page says so. Google asks app makers to get consent where the law
     needs it: decide whether to ask players, best with legal advice, before external testers or a store release;
-  - browsers without a permission question for the motion sensors send movement in a public place without asking (ADR-0047; the privacy page says so): decide
+  - browsers without a permission question for the motion sensors send movement in a public place (no longer the default) without asking (ADR-0047; the privacy page says so): decide
     whether the web app should ask itself or get a switch;
   - a contact that is not a public GitHub issue, for privacy questions and as the feedback address in App Store Connect;
   - approval of the new name's change (#100), and whether to have the name checked (D9);
@@ -134,6 +141,8 @@ handoff's docs.
   final check. The reusable review script is `docs/process/briefs/review.workflow.js`.
 
 ## Known issues and limitations
+- Names (#110, ADR-0060), from simulated matches: strangers often carry a name while the player is out of the picture, and a shot at them hits that player; with 4 players another player's name is shown 8 to 27 % of the time; players
+  dressed alike cannot be told apart; in a public place a passer-by dressed like a player can be shot as that player, without a name being shown.
 - Movement test page (#94, ADR-0043), never used on a real phone:
   - only phones can show whether hands follow phones, how good compasses are, the direction iPhones report in landscape, detections per second on a
     cheap phone, delays of sensors and cameras, and whether saving, sharing and keeping the screen on work on an iPhone;

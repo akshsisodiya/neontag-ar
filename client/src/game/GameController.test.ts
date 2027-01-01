@@ -159,6 +159,7 @@ vi.mock('./overlays', () => {
   return { ConfirmDialog: Overlay, ErrorOverlay: Overlay, LoadingOverlay: Overlay, MenuSheet: Overlay };
 });
 
+import type { MatchEngine } from './MatchEngine';
 import { GameController } from './GameController';
 
 const FRAME_MS = 16;
@@ -272,7 +273,7 @@ function setup(mode: 'online' | 'practice', room: RoomSnapshot | null = null) {
     onError: () => () => undefined,
   };
   const orientation = { blocked: false, cbs: new Set<(b: boolean) => void>() };
-  const settings = { name: 'Me', model: 'lite', muted: false, haptics: true, showSkeleton: false, leftHanded: false, motionRefused: false };
+  const settings = { name: 'Me', model: 'lite', muted: false, haptics: true, showSkeleton: false, leftHanded: false, motionRefused: false, testerReport: false };
   const ctx = {
     conn,
     store,
@@ -369,6 +370,7 @@ function setup(mode: 'online' | 'practice', room: RoomSnapshot | null = null) {
 type Game = ReturnType<typeof setup>;
 
 const at = (g: Game): number => g.conn.serverNow();
+const pickWho = (g: Game, id: string): boolean => (g.game as unknown as { engine: MatchEngine }).engine.pickWho(id);
 /** The server's answer to my last shot. */
 function answer(g: Game, targetId: string, zone: 'head' | 'torso' | 'limb', damage: number, extra: object = {}): void {
   const claim = [...g.conn.sent].reverse().find((m) => m.t === 'shot') as { hit: { anchor?: unknown } | null } | undefined;
@@ -386,18 +388,20 @@ function shotBy(g: Game, shooterId: string, targetId: string | null, damage: num
 const settings = (p: Partial<GameSettings>): GameSettings => ({ ...testRoom().settings, ...p });
 
 describe('GameController recordings', () => {
-  it('public place: question, hits, death, bonus targets, pause, end and a new match', async () => {
+  it('public place: WHO?, hits, death, bonus targets, pause, end and a new match', async () => {
     const start = performance.now() + SERVER_OFFSET;
     const g = setup('online', testRoom({ phase: 'countdown', phaseEndsAt: start + 3000, settings: settings({ place: 'public', bonuses: true }) }));
     g.see(() => [person(0.5, OUTFIT.anna), person(0.8, OUTFIT.bo)]);
     await g.start();
     await g.run(2400, (i) => (g.sensor.turn = Math.sin(i / 9) * 6));
-    g.mark('Anna? is asked');
-    expect(g.debug().prompt).toMatchObject({ playerId: 'p2' });
-    await g.fire();
-    expect(g.conn.sent.some((m) => m.t === 'shot')).toBe(false);
+    g.mark('WHO? is offered');
+    expect(g.debug().who).toMatchObject({ kind: 'who', name: 'Anna', choices: null });
+    g.key('keydown', 'KeyX');
+    await g.run(200);
+    expect((g.debug().who as { choices: { name: string }[] }).choices.map((c) => c.name)).toEqual(['Anna', 'Bo']);
+    pickWho(g, 'p2');
     await g.run(700);
-    g.mark('confirmed');
+    g.mark('picked');
     g.room({ phase: 'playing', phaseEndsAt: at(g) + 120_000 });
     await g.run(1200);
 
@@ -425,7 +429,7 @@ describe('GameController recordings', () => {
     g.conn.receive({ t: 'respawn', playerId: 'p2', health: 100, protectedUntil: at(g) + 2000, at: at(g) } as ServerMessage);
     g.see(() => [person(0.5, OUTFIT.anna), person(0.8, OUTFIT.bo)]);
     await g.run(3400);
-    g.mark('the name can be taken back');
+    g.mark('the name can be taken away');
 
     // Weapons and scope.
     g.press('switchWeapon');
@@ -439,12 +443,14 @@ describe('GameController recordings', () => {
     g.press('scope');
     await g.run(100);
 
-    // Bo is asked for too: from now on both have a name.
+    // Bo is picked too: from now on both have a name.
     let pan = 0;
     g.see(() => [person(0.5 - pan, OUTFIT.anna), person(0.8 - pan, OUTFIT.bo)]);
     await g.run(1600, () => (pan = Math.min(0.3, pan + 0.004)));
-    expect(g.debug().prompt).toMatchObject({ playerId: 'p3' });
-    await g.fire();
+    expect(g.debug().who).toMatchObject({ kind: 'who', name: 'Bo' });
+    g.key('keydown', 'KeyX');
+    await g.run(500);
+    pickWho(g, 'p3');
     await g.run(1600, () => (pan = Math.max(0, pan - 0.004)));
     g.mark('both have a name');
 

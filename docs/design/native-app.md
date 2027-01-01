@@ -99,7 +99,7 @@ Tests: `matchFx.test.ts` (what is drawn in which state, plates within their laye
 | `ar/descriptor.ts` | distance, average, blend, swatch reused; the per-pose computation runs in C++ | pixels stay native |
 | `ar/Tracker`, `IdentityResolver`, `Calibration`, `BodyModel`, `Viewport`, `frameMath`, `devicePose`, `OneEuro`, `poseGeometry` | reused | none (`Viewport` works in dp instead of CSS px) |
 | `game/MatchEngine`, `matchPorts` (the match itself, ADR-0049) | reused by practice and the online match (`src/app/matchSession.ts`) | effects, HUD, sound, haptics, camera, detector, clock → `MatchPorts`; the app passes in its own |
-| `ar/movement`, `phoneMotion`, `clockSync`, `game/movementLink`, `confirmPrompt`, `ui/motionConsent` | reused | compass → `MatchPorts.compass`: `services.motion` |
+| `ar/movement`, `phoneMotion`, `clockSync`, `game/movementLink`, `whoButton`, `recognitionReport`, `ui/motionConsent` | reused | compass → `MatchPorts.compass`: `services.motion` |
 | `game/WeaponState`, `targeting`, `PracticeAuthority`, `bonus*`, `drone*`, `arView`, `pointers`, `hudFormat`, `hudView`, `hudRows` | reused | none (`cameraHelp` has browser texts: write native ones) |
 | `ui/errors`, `format`, `routing` | reused | none |
 | `ar/VisionPipeline`, `poseEngine`, `vision.worker` | rewritten: `src/vision/NativeVisionPipeline.ts` + native | WebAssembly, WebGL, workers |

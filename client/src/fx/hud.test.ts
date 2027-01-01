@@ -23,6 +23,10 @@ describe('crosshair captions', () => {
     expect(crosshairCaption('enemy', null)).toBe('LOCKED');
   });
 
+  it('a guess is a question, not a lock', () => {
+    expect(crosshairCaption('enemy', label({ sure: false }))).toBe('BOB?');
+  });
+
   it('labels allies, unknown people and blocked targets', () => {
     expect(crosshairCaption('ally', label({ name: 'Ann', relation: 'ally' }))).toBe('ALLY · ANN');
     expect(crosshairCaption('unknown', null)).toBe('UNIDENTIFIED');
