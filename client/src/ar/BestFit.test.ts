@@ -362,6 +362,30 @@ describe('BestFit: players at whom a shot does not count', () => {
     expect(r.see({ f: { x: 0.52, outfit: null } }, 10).names()).toEqual({ f: 'alice' });
   });
 
+  it('an enemy close up, where a teammate was lost, does not stay the teammate', () => {
+    const r = new Room([ally(RED), cand('bob', BLUE)]).see({ a: { x: 0.5, outfit: RED } }, 5).see({}, 13);
+    expect(r.see({ b: { x: 0.5, outfit: null } }, 2).names()).toEqual({ b: 'alice' });
+    const worn = blendDescriptors(BLUE, GREEN, 0.3) as number[];
+    expect(descriptorDistance(BLUE, worn)).toBeGreaterThan(0.2);
+    expect(r.see({ b: { x: 0.5, outfit: worn, partial: true } }, 2).names()).toEqual({ b: 'bob' });
+  });
+
+  it('a teammate who fits moderately is nobody, not an enemy who fits worse', () => {
+    const worn = redAt(0.6);
+    let share = 0;
+    while ((descriptorDistance(blendDescriptors(worn, GREEN, share), worn) ?? 0) < 0.78) share += 0.01;
+    const bobs = blendDescriptors(worn, GREEN, share) as number[];
+    const see = { a: { x: 0.5, outfit: worn } };
+    const r = new Room([ally(RED), cand('bob', bobs)]).see(see, 20);
+    expect(r.names()).toEqual({});
+    // The user knows better.
+    r.resolver.dismiss(r.id('a'), 'alice');
+    expect(r.see(see, 2).names()).toEqual({ a: 'bob' });
+    // The teammate is somebody else in view, so this one can be the enemy.
+    const both = new Room([ally(RED), cand('bob', bobs)]).see({ x: { x: 0.2, outfit: RED }, a: { x: 0.8, outfit: worn } }, 5);
+    expect(both.names()).toEqual({ x: 'alice', a: 'bob' });
+  });
+
   it('an opponent without a connection: the other one counts as the only one, and comes first', () => {
     const r = new Room([cand('alice', null), away('bob', BLUE)]).see({ a: { x: 0.5, outfit: RED } }, 2);
     expect(r.names()).toEqual({ a: 'alice' });

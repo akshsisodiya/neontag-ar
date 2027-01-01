@@ -287,6 +287,22 @@ export class BestFit {
     return p.track.descriptorPartial ? Math.max(f, p.blind) : f;
   }
 
+  /** Whether nothing seen speaks against the name. */
+  private keeps(p: Person, pl: Player): boolean {
+    const f = this.outfitFit(p, pl);
+    return f === null || p.track.descriptorPartial || f >= this.floorOf(pl) - this.opts.releaseMargin;
+  }
+
+  /** Clearly more like a free teammate than an enemy with this fit, though not enough for the teammate's name: nobody's until the user says who. */
+  private ratherAlly(p: Person, fit: number): boolean {
+    for (const pl of this.players) {
+      if (!pl.ally || p.dismissed.has(pl) || (pl.holder && pl.holder !== p)) continue;
+      const f = this.outfitFit(p, pl) ?? NEVER;
+      if (f >= this.opts.floor && f >= fit + this.opts.switchLead) return true;
+    }
+    return false;
+  }
+
   private measure(p: Person): void {
     p.distances.clear();
     const { descriptor } = p.track;
@@ -332,7 +348,7 @@ export class BestFit {
     for (const p of this.people) {
       if (!p.newFrame) continue;
       if (!people.has(p)) p.winning = null;
-      if (!p.lock || p.pick || this.held(p, p.lock) >= this.floorOf(p.lock) - opts.releaseMargin) p.bad = 0;
+      if (!p.lock || p.pick || this.keeps(p, p.lock)) p.bad = 0;
       else if (++p.bad >= opts.releaseAfter) this.release(p);
     }
     for (const { p, pl, here } of winners) this.lock(p, pl, here || pl !== this.only ? 0 : opts.unread);
@@ -351,7 +367,7 @@ export class BestFit {
           const held = this.held(p, pl);
           if (p.pick && !track.stale) out.push({ p, pl, rank: PICKED, here: false });
           // A name without evidence has no lead over somebody who fits.
-          else if (p.pick || held >= this.floorOf(pl) - opts.releaseMargin) out.push({ p, pl, rank: held + (p.distances.has(pl) ? opts.switchLead : 0), here: false });
+          else if (p.pick || this.keeps(p, pl)) out.push({ p, pl, rank: held + (p.distances.has(pl) ? opts.switchLead : 0), here: false });
           continue;
         }
         if (track.stale) continue;
@@ -362,7 +378,7 @@ export class BestFit {
         const evidence = this.evidence(p, pl);
         if (evidence === null && !here) continue;
         const fit = (evidence ?? 0) + (here ? opts.here : 0);
-        if (fit < this.floorOf(pl)) continue;
+        if (fit < this.floorOf(pl) || (!pl.ally && p.pick !== pl && this.ratherAlly(p, fit))) continue;
         out.push({ p, pl, rank: fit + (back ? opts.back : 0) + (pl.away ? AWAY : 0), here });
       }
     }
@@ -404,7 +420,7 @@ export class BestFit {
     if (pl.holder && pl.holder !== p) this.unlock(pl.holder);
     if (p.lock && p.lock !== pl) this.unlock(p);
     p.lock = pl;
-    p.blind = Math.max(blind, this.floorOf(pl));
+    p.blind = blind;
     p.bad = 0;
     p.winning = null;
     p.wins = 0;

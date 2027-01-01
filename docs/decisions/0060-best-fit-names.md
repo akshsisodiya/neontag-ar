@@ -20,7 +20,8 @@ a player in view without a name who cannot be hit is **not acceptable**; a stran
 - **In a public place a shot at a person without a name counts when the outfit clearly points to one player.** Nothing is drawn on that person and no name is given. Otherwise somebody who keeps shooting and never looks at the
   button would hit nobody.
 - **Whoever has no name has WHO?**: the button waits at most 0.4 s for the name of somebody who has just appeared, whatever the reason.
-- **A teammate's name needs a clear fit**, because it swallows shots: otherwise an enemy without a scan was shown as the nearest teammate. **A player without a connection** comes last for new names and does not count when the game asks
+- **A teammate's name needs a clear fit**, because it swallows shots: otherwise an enemy without a scan was shown as the nearest teammate. Somebody who
+  looks clearly more like a free teammate than like any enemy, but not enough for the teammate's name, gets no name: WHO? decides. **A player without a connection** comes last for new names and does not count when the game asks
   whether there is only one opponent.
 - **An outfit scan is used for 12 hours**; then the player is asked whether they still wear it, in the lobby or in a running match.
 - **A report for testers** (off by default) keeps 5 minutes of numbers in memory: who was found, outfit distances, the reason. Players are P1, P2, …; no pictures, names or outfit numbers. Only the tester can share it.

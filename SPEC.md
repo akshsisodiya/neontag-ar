@@ -466,7 +466,7 @@ Given tracks and candidates (= the *other* players in the room, see §7.3). No c
   outfit, or an opponent without scan, fits −0.9. Nobody below −1 (d 0.86) gets a name. +1.5 for a track that begins within 1.5 body widths (size ratio ≤ 1.7) of where the name was lost ≤ 2.5 s ago.
 - **Assign**: all pairs, best first. A named person leads by 0.5 when their outfit was compared. Two pictures in a row give or move a name, one where it was lost. Undetected people keep a name but get none; a track
   born after the holder was last seen, where the holder was, takes over. Second poses on a named person get none (`same_place`), unless both full views differ by more than 0.5: two players in line.
-- **Candidates**: `ally` (teams) needs a fit of 0.8 (or the place where the name was lost), because shots at a teammate do not count. `away` (no connection) comes after everybody else for new names and does not count for "one opponent";
+- **Candidates**: `ally` (teams) needs a fit of 0.8 (or the place where the name was lost), because shots at a teammate do not count. An enemy is not named on a person whom a free teammate fits better by 0.5 (and at least −1): no name, WHO?. `away` (no connection) comes after everybody else for new names and does not count for "one opponent";
   a name already given stays.
 - **Release**: fit 0.5 below the limit (−1.5; teammates 0.3) in 4 pictures in a row, full views only.
 - **Sure** (`identity.sure`): full view, fit ≥ 0.8 and 0.5 better than for any other player (0.4 slack once sure), or picked. Confidence: picked 1, sure 0.8, guess 0.4.
