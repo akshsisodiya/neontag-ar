@@ -160,7 +160,7 @@ describe('game server: WebSocket protocol', () => {
       hostId,
       phase: 'lobby',
       phaseEndsAt: null,
-      settings: { mode: 'ffa', durationSec: 300, killLimit: 10, maxHealth: 100, respawnSec: 5, bonuses: true, place: 'public' },
+      settings: { mode: 'ffa', durationSec: 300, killLimit: 10, maxHealth: 100, respawnSec: 5, bonuses: true, place: 'private' },
       teamScores: null,
       teamPoints: null,
       results: null,

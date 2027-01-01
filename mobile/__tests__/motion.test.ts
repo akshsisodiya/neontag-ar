@@ -275,6 +275,7 @@ describe('movement leaves the phone only after a yes', () => {
     expect(last).toMatchObject({ compass: 'absolute', screen: 90 });
     const some = batches('granted', (s) => void (s.state.answer = 'denied'));
     expect(some.length).toBe(6);
-    expect(DEFAULT_SETTINGS.place).toBe('public');
+    // Movement is only for the place that the host has to choose.
+    expect(DEFAULT_SETTINGS.place).toBe('private');
   });
 });

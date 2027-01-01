@@ -29,31 +29,38 @@ export interface AimResult {
  * ties (e.g. the crosshair inside two overlapping shapes) go to the higher `layers[i]` (what is drawn on top:
  * practice drones over the camera image of people), then to the larger body, i.e. the one in front.
  * Entries may be null (people without a usable body this frame, a drone still warping in).
+ * `shootable[i]`: a shot there can count. Within the tolerance they come before everybody else, also when somebody without a name is
+ * nearer to the point: a stranger beside Anna must not swallow the shot.
  */
 export function pickAimedTarget(
   bodies: ReadonlyArray<BodyShapes | null | undefined>,
   point: Vec2,
   tolerancePx: number,
   layers?: ArrayLike<number>,
+  shootable?: ArrayLike<boolean>,
 ): AimResult | null {
   let best: AimResult | null = null;
   let bestScale = 0;
   let bestLayer = 0;
+  let bestCounts = false;
   for (let i = 0; i < bodies.length; i++) {
     const body = bodies[i];
     if (!body) continue;
     const hit = hitTestBody(body, point, tolerancePx);
     if (!hit) continue;
     const layer = layers && i < layers.length ? layers[i] : 0;
+    const counts = shootable?.[i] === true;
     const tie = best !== null && Math.abs(hit.distance - best.hit.distance) <= TIE_EPS;
     const better =
       best === null ||
-      hit.distance < best.hit.distance - TIE_EPS ||
-      (tie && (layer > bestLayer || (layer === bestLayer && body.scale > bestScale)));
+      (counts && !bestCounts) ||
+      (counts === bestCounts &&
+        (hit.distance < best.hit.distance - TIE_EPS || (tie && (layer > bestLayer || (layer === bestLayer && body.scale > bestScale)))));
     if (better) {
       best = { index: i, hit };
       bestScale = body.scale;
       bestLayer = layer;
+      bestCounts = counts;
     }
   }
   return best;
@@ -94,6 +101,7 @@ function emptyLabel(): TargetLabel {
     respawnInMs: null,
     relation: 'enemy',
     confidence: 0,
+    sure: true,
     shield: null,
     special: null,
   };
@@ -130,7 +138,7 @@ export function isLegacyClient(p: Pick<PlayerState, 'protocol'>): boolean {
 
 /**
  * Nameplate data of another player. `serverNow` = estimated server time (respawn countdown, spawn
- * protection). Writes into `out` when given (no allocation per frame).
+ * protection). Writes into `out` when given (no allocation per frame). `sure` false: the name is a guess ("Anna?").
  */
 export function playerLabel(
   other: PlayerState,
@@ -139,6 +147,7 @@ export function playerLabel(
   confidence: number,
   serverNow: number,
   out: TargetLabel = emptyLabel(),
+  sure = true,
 ): TargetLabel {
   const mode = room.settings.mode;
   out.playerId = other.id;
@@ -151,6 +160,7 @@ export function playerLabel(
   out.respawnInMs = !other.alive && other.respawnAt !== null ? Math.max(0, other.respawnAt - serverNow) : null;
   out.relation = relationTo(me, other, mode);
   out.confidence = clamp(confidence, 0, 1);
+  out.sure = sure;
   // Reuse the shield object of this label (no allocation per frame).
   out.shield = shieldLabel(other, serverNow, out.shield ?? undefined);
   out.special = specialLabel(other, serverNow);
@@ -179,12 +189,13 @@ export function dummyLabel(d: DummyInfo, now: number, out: TargetLabel = emptyLa
   out.respawnInMs = !d.alive && d.respawnAt !== null ? Math.max(0, d.respawnAt - now) : null;
   out.relation = 'dummy';
   out.confidence = 1;
+  out.sure = true;
   out.shield = null;
   out.special = null;
   return out;
 }
 
-/** True when a shot at this person may claim a hit: an identified enemy (or dummy) that is alive. */
+/** True when a shot at this person may claim a hit: a named enemy (sure or not) or a dummy that is alive. */
 export function isShootable(label: TargetLabel | null): label is TargetLabel {
   return !!label && (label.relation === 'enemy' || label.relation === 'dummy') && label.alive && label.confidence > 0;
 }

@@ -1,25 +1,26 @@
-// Decides which player each visible person (track) is, from outfit colour descriptors (SPEC §5.5, ADR-0036).
+// Decides which player each visible person (track) is (SPEC §5.5).
 //
-// - A name is a LOCK between one player and one track: a player labels at most one person and vice versa.
-// - A lock needs evidence: several consecutive outfit readings that match the player clearly better than any other
-//   player, on a person who matches clearly better than anybody else in view. When in doubt, nobody is named.
+// PRIVATE place, the default: best fit, see BestFit.ts. Everything below is for a PUBLIC place (ADR-0044), where strangers are around:
+//
+// - A LOCK between one player and one track makes a CANDIDATE: several consecutive outfit readings that match the player clearly
+//   better than any other player, on a person who matches clearly better than anybody else in view.
+// - The name is published after a confirmation: the person moves like that player's phone (MovementSource), or the user picked it.
+//   A shot at a candidate whose outfit matched counts without a name (countsFor).
 // - Seeing no outfit (the camera shows the face) is not evidence against a lock. A full view of a different outfit is.
-// - A person lost for a moment hands the lock to a new track at the same place (carried).
-// - Without anything to compare, only a person who is alone in view is assumed to be the opponent (assumed).
+// - A person lost for a moment hands the lock to a new track at the same place (carried). The outfit of a picked person is kept, so
+//   that they get the name back wherever they show up again.
+// - Nobody is assumed to be the opponent for being alone in view: that person can only be suggested, or confirmed by clearer
+//   movement. Without movement data everything else keeps working.
 //
 // State advances once per NEW detection of a track, so the behaviour does not depend on the render rate.
-//
-// That is all in a PRIVATE place. In a PUBLIC place (docs/design/player-identity.md) strangers are around, and a lock only makes
-// a CANDIDATE. The name is published after a confirmation: the person moves like that player's phone (MovementSource), or the
-// user tapped. Nobody is assumed to be the opponent for being alone in view: that person can only be suggested for a tap, or be
-// confirmed by clearer movement. Without movement data everything else keeps working.
 
 import type { Place as RoomPlace } from '../../../shared/constants';
-import type { IdentityCandidate, IdentityResolverApi, Landmark, Track } from '../types';
-import { LM } from '../types';
+import type { IdentityCandidate, IdentityResolverApi, NameReason, PersonIdentity, Track, TrackFit } from '../types';
+import { BestFit, DEFAULT_BEST_FIT } from './BestFit';
 import { descriptorDistance, isDescriptor } from './descriptor';
 import type { MovementSource } from './movement';
 import { measurePose } from './poseGeometry';
+import { MIN_BODY_WIDTH, Y_TO_X, measurePlace, nearPlace, sameOutfit, samePlace, type Place } from './trackPlace';
 
 export interface IdentityOptions {
   /** Largest outfit distance that can name a person; and with one opponent and no bystanders around. */
@@ -36,7 +37,7 @@ export interface IdentityOptions {
   /** Consecutive winning readings to name a person / to take a name from a person identified by outfit. */
   acquireAfter: number;
   takeOverAfter: number;
-  /** Consecutive contradicting full views that drop a name: identified by outfit / carried or assumed. */
+  /** Consecutive contradicting full views that drop a lock: identified by outfit or confirmed / carried or assumed. */
   releaseAfter: number;
   releaseWeakAfter: number;
   /** Carry-over: max time without the person (ms), distance in body widths and size ratio. */
@@ -45,18 +46,19 @@ export interface IdentityOptions {
   carrySizeRatio: number;
   /** "Bystanders around" lasts this long after more people than opponents were in view (ms). */
   crowdedMs: number;
-  /** Several opponents: the only unscanned one can be assumed only for a person farther than this from all others. */
+  /** Somebody without a scan is suggested only for a person farther than this from all others. */
   mismatchDistance: number;
-  /** Full outfit views under a lock before the outfit of an unscanned player is learned; forgotten after (ms) unseen. */
+  /**
+   * The outfit of an unscanned player is learned from a name that lasted this long (ms) and after this many full views, and forgotten
+   * this long after the name is gone: it may be wrong.
+   */
   learnAfter: number;
+  learnMs: number;
   forgetMs: number;
-  /** Public place: the name may be wrong, so learn only from one that lasted this long (ms), and forget soon after it is gone. */
-  learnPublicMs: number;
-  forgetPublicMs: number;
   carriedConfidence: number;
   assumedConfidence: number;
   minConfidence: number;
-  /** Public place, movement evidence (log likelihood ratio): enough to confirm a candidate; and one without outfit evidence. */
+  /** Movement evidence (log likelihood ratio): enough to confirm a candidate; and one without outfit evidence. */
   confirmAt: number;
   confirmLooseAt: number;
   /** The first limit holds for this outfit distance and rises / falls by this much per unit of distance, down to the best one. */
@@ -101,9 +103,8 @@ export const DEFAULT_IDENTITY_OPTIONS: Readonly<IdentityOptions> = Object.freeze
   crowdedMs: 10_000,
   mismatchDistance: 0.65,
   learnAfter: 10,
-  forgetMs: 10_000,
-  learnPublicMs: 5000,
-  forgetPublicMs: 2000,
+  learnMs: 5000,
+  forgetMs: 2000,
   carriedConfidence: 0.5,
   assumedConfidence: 0.4,
   minConfidence: 0.3,
@@ -122,37 +123,26 @@ export const DEFAULT_IDENTITY_OPTIONS: Readonly<IdentityOptions> = Object.freeze
   overlapDistance: 0.35,
 });
 
-/** The app is landscape-only (ADR-0033): normalized y × this is in the same unit as normalized x. */
-const Y_TO_X = 9 / 16;
-const MIN_BODY_WIDTH = 0.03;
-/** Two tracks closer than this (in body widths) are duplicate poses of one person. */
-const DUPLICATE_DISTANCE = 0.5;
-
-/** How a lock came about: matched by outfit, handed over from a lost track, or assumed without any comparison. */
+/** How a lock came about: matched by outfit, handed over from a lost track, or given by the user or the movement without any comparison. */
 type LockKind = 'outfit' | 'carried' | 'assumed';
-/** Public place: what turned a candidate into a name. */
+/** What turned a candidate into a name. */
 export type Confirmation = 'movement' | 'tap';
-
-interface Place {
-  x: number;
-  y: number;
-  /** Body (shoulder) width. */
-  w: number;
-}
 
 interface Player {
   id: string;
   /** The outfit scan, or null. */
   scan: number[] | null;
-  /** Outfit of an unscanned player, learned from the person assumed to be them (never leaves this phone). */
+  /** Outfit of an unscanned player, learned from the person with their name (never leaves this phone). */
   learned: number[] | null;
+  /** Their outfit as this camera saw it in this light when the user picked them (never leaves this phone). */
+  look: number[] | null;
   holder: Person | null;
   /** Last time (ms) somebody held the name. */
   heldAt: number;
   /** Where the last holder was when their track disappeared; valid while lostAt is finite. */
   lost: Place;
   lostAt: number;
-  /** Public place: the confirmation of the lost holder, for the track on which they come back. */
+  /** The confirmation of the lost holder, for the track on which they come back. */
   lostConfirmed: Confirmation | null;
   lostTrack: number;
 }
@@ -177,12 +167,10 @@ interface Person extends Place {
   /** The player this person is winning, and for how many consecutive readings. */
   winning: Player | null;
   wins: number;
-  /** Consecutive detections in which this person could be assumed to be the opponent. */
-  alone: number;
   /** Full outfit views since the lock was made. */
   lockedViews: number;
   present: boolean;
-  /** Public place only, all of these. A lock without a confirmation is a candidate. */
+  /** A lock without a confirmation is a candidate. */
   confirmed: Confirmation | null;
   confirmedAt: number;
   /** Pictures in a row without this person, while others were seen. */
@@ -206,6 +194,8 @@ interface Person extends Place {
 
 export class IdentityResolver implements IdentityResolverApi {
   private readonly opts: IdentityOptions;
+  /** The rules of a private place. */
+  private readonly bestFit = new BestFit();
   private players: Player[] = [];
   /** People in view, in track order. */
   private people: Person[] = [];
@@ -222,6 +212,10 @@ export class IdentityResolver implements IdentityResolverApi {
 
   /** Assigns `track.identity` for every track (mutates the tracks). `now` is on the clock of track.lastSeen. */
   update(tracks: Track[], candidates: IdentityCandidate[], now: number): void {
+    if (!this.isPublic) {
+      this.bestFit.update(tracks, candidates, now);
+      return;
+    }
     this.now = now;
     this.syncPlayers(candidates, now);
     this.syncPeople(tracks);
@@ -234,28 +228,34 @@ export class IdentityResolver implements IdentityResolverApi {
     this.forgetLearned(now);
     for (const p of people) if (p.newOutfit) this.measure(p);
     for (const p of people) if (p.newOutfit) this.checkLock(p, accept);
-    if (this.isPublic) this.checkMovement(now);
-    if (crowded) this.dropAssumptions();
+    this.checkMovement(now);
     for (const p of people) if (p.newOutfit) this.compete(p, accept);
     for (const pl of players) this.carryOver(pl, now);
-    if (this.isPublic) {
-      for (const p of people) if (p.newOutfit) this.checkRival(p);
-      this.confirmByMovement();
-    }
-    else this.assume(crowded);
+    for (const p of people) if (p.newOutfit) this.checkRival(p);
+    this.confirmByMovement();
     for (const p of people) if (p.newOutfit) this.learn(p);
     for (const p of people) this.publish(p);
   }
 
   reset(): void {
-    if (this.movement) for (const p of this.people) this.movement.known(p.track.id, null);
+    this.forgetPeople();
+    this.bestFit.reset();
     this.players = [];
+  }
+
+  forgetPeople(): void {
+    this.bestFit.forgetPeople();
+    for (const p of this.people) this.unlock(p);
     this.people = [];
     this.byTrack.clear();
+    for (const pl of this.players) {
+      pl.learned = null;
+      pl.lostAt = Number.NEGATIVE_INFINITY;
+    }
     this.crowdedUntil = Number.NEGATIVE_INFINITY;
   }
 
-  // ---- Public place: candidate -> name ------------------------------------------------------------------------
+  // ---- Candidate -> name ------------------------------------------------------------------------------------
 
   setPlace(place: RoomPlace): void {
     if (this.isPublic === (place === 'public')) return;
@@ -275,23 +275,76 @@ export class IdentityResolver implements IdentityResolverApi {
     return this.candidateOf(p)?.id ?? null;
   }
 
-  /** The user says that this is `playerId`. False when that is not the candidate (any more). */
   confirmByTap(trackId: number, playerId: string): boolean {
-    if (this.candidate(trackId) !== playerId) return false;
-    const p = this.byTrack.get(trackId) as Person;
-    const pl = this.candidateOf(p);
-    if (!pl) return false;
+    return this.candidate(trackId) === playerId && this.pick(trackId, playerId);
+  }
+
+  pick(trackId: number, playerId: string): boolean {
+    if (!this.isPublic) return this.bestFit.pick(trackId, playerId);
+    const p = this.byTrack.get(trackId);
+    const pl = this.players.find((x) => x.id === playerId);
+    if (!p || !pl) return false;
     const before = pl.holder;
-    if (before && before !== p && before.confirmed) {
+    if (before !== p) {
       // The name moves: the clothes learned from the other person were the wrong ones.
-      this.unlearn(pl);
-      if (before.lock) this.unlock(before);
-      this.publish(before);
+      if (before?.confirmed) this.unlearn(pl);
+      this.lock(p, pl, 'assumed');
+      if (before) this.publish(before);
     }
-    if (!p.lock) this.lock(p, pl, 'assumed');
+    p.dismissed.delete(pl);
+    p.rejected.delete(pl);
+    const { descriptor, descriptorPartial } = p.track;
+    pl.look = descriptor && !descriptorPartial ? descriptor.slice() : null;
+    for (const q of this.people) this.measure(q);
     this.confirm(p, 'tap');
     this.publish(p);
     return true;
+  }
+
+  countsFor(trackId: number): string | null {
+    if (!this.isPublic) return this.bestFit.describe(trackId)?.playerId ?? null;
+    const p = this.byTrack.get(trackId);
+    if (!p?.lock || (!p.confirmed && (p.kind === 'assumed' || p.contradicted.has(p.lock)))) return null;
+    return p.lock.id;
+  }
+
+  fit(trackId: number): TrackFit | null {
+    if (!this.isPublic) return this.bestFit.fit(trackId);
+    const p = this.byTrack.get(trackId);
+    if (!p) return null;
+    let pl = this.candidateOf(p);
+    let reason: NameReason = p.confirmed === 'tap' ? 'picked' : p.confirmed ? 'named' : 'not_confirmed';
+    if (!pl) {
+      for (const other of this.players) if (!pl || this.distance(p, other) < this.distance(p, pl)) pl = other;
+      if (!pl) return null;
+      reason = this.whyNot(p, pl);
+    }
+    return { playerId: pl.id, fit: DEFAULT_BEST_FIT.slope * (DEFAULT_BEST_FIT.neutral - this.distance(p, pl)), sure: p.confirmed !== null, reason };
+  }
+
+  private whyNot(p: Person, best: Player): NameReason {
+    if (p.dismissed.has(best)) return 'dismissed';
+    if (p.winning) return 'second_reading';
+    if (!p.track.descriptor) return 'not_read';
+    if (!p.distances.size) return 'no_scan';
+    return this.distance(p, best) > this.accept ? 'too_far' : 'better_elsewhere';
+  }
+
+  private distance(p: Person, pl: Player): number {
+    return p.distances.get(pl) ?? 1;
+  }
+
+  describe(trackId: number): PersonIdentity | null {
+    if (!this.isPublic) return this.bestFit.describe(trackId);
+    const p = this.byTrack.get(trackId);
+    if (!p) return null;
+    return {
+      playerId: p.confirmed ? (p.lock?.id ?? null) : null,
+      sure: p.confirmed !== null,
+      reason: this.fit(trackId)?.reason ?? 'no_players',
+      limit: this.accept,
+      distances: this.players.map((pl) => ({ playerId: pl.id, distance: p.distances.get(pl) ?? null })),
+    };
   }
 
   private candidateOf(p: Person): Player | null {
@@ -303,13 +356,21 @@ export class IdentityResolver implements IdentityResolverApi {
    * meets somebody.
    */
   dismiss(trackId: number, playerId: string): void {
-    const p = this.isPublic ? this.byTrack.get(trackId) : undefined;
+    if (!this.isPublic) {
+      this.bestFit.dismiss(trackId, playerId);
+      return;
+    }
+    const p = this.byTrack.get(trackId);
     const pl = this.players.find((x) => x.id === playerId);
     if (!p || !pl) return;
     p.dismissed.add(pl);
     if (p.lock === pl) {
       this.unlock(p);
       this.unlearn(pl);
+      if (pl.look) {
+        pl.look = null;
+        for (const q of this.people) this.measure(q);
+      }
     }
     this.publish(p);
   }
@@ -526,9 +587,7 @@ export class IdentityResolver implements IdentityResolverApi {
   private sameSpot(p: Person, from: Place, at: number): boolean {
     const { carryMs, carryDistance, carrySizeRatio } = this.opts;
     const { firstSeen } = p.track;
-    if (!(firstSeen > at && firstSeen - at <= carryMs)) return false;
-    const big = Math.max(p.w, from.w);
-    return big <= carrySizeRatio * Math.min(p.w, from.w) && Math.hypot(p.x - from.x, p.y - from.y) <= carryDistance * big;
+    return firstSeen > at && firstSeen - at <= carryMs && nearPlace(p, from, carryDistance, carrySizeRatio);
   }
 
   // ---- Bookkeeping ------------------------------------------------------------------------------------------
@@ -546,10 +605,11 @@ export class IdentityResolver implements IdentityResolverApi {
       const scan = isDescriptor(c.signature) ? c.signature : null;
       let pl = this.players.find((p) => p.id === c.playerId);
       if (!pl) {
-        pl = { id: c.playerId, scan, learned: null, holder: null, heldAt: now, lost: { x: 0, y: 0, w: 0 }, lostAt: Number.NEGATIVE_INFINITY, lostConfirmed: null, lostTrack: 0 };
+        pl = { id: c.playerId, scan, learned: null, look: null, holder: null, heldAt: now, lost: { x: 0, y: 0, w: 0 }, lostAt: Number.NEGATIVE_INFINITY, lostConfirmed: null, lostTrack: 0 };
       } else if (!sameOutfit(pl.scan, scan)) {
         this.forgetPlayer(pl);
         pl.learned = null;
+        pl.look = null;
       }
       // Every room snapshot brings a new, equal array: keep the latest so the check above stays cheap.
       pl.scan = scan;
@@ -606,7 +666,7 @@ export class IdentityResolver implements IdentityResolverApi {
         picture = true;
         p.missed = 0;
         measurePlace(t.landmarks, p);
-        const m = this.isPublic ? measurePose(t.landmarks, 1, Y_TO_X, 1) : null;
+        const m = measurePose(t.landmarks, 1, Y_TO_X, 1);
         if (m) {
           p.midX = m.cx;
           p.size = Math.max(MIN_BODY_WIDTH, m.size);
@@ -656,8 +716,8 @@ export class IdentityResolver implements IdentityResolverApi {
 
   private forgetLearned(now: number): void {
     for (const pl of this.players) {
-      if (this.isPublic ? pl.holder?.confirmed : pl.holder) pl.heldAt = now;
-      else if (pl.learned && now - pl.heldAt > (this.isPublic ? this.opts.forgetPublicMs : this.opts.forgetMs)) {
+      if (pl.holder?.confirmed) pl.heldAt = now;
+      else if (pl.learned && now - pl.heldAt > this.opts.forgetMs) {
         this.forgetOutfit(pl);
         pl.learned = null;
       }
@@ -669,9 +729,14 @@ export class IdentityResolver implements IdentityResolverApi {
   private measure(p: Person): void {
     for (const pl of this.players) {
       const d = descriptorDistance(pl.scan ?? pl.learned, p.track.descriptor);
-      if (d === null) p.distances.delete(pl);
-      else p.distances.set(pl, d);
+      const look = this.lookDistance(p, pl);
+      if (d === null && look === null) p.distances.delete(pl);
+      else p.distances.set(pl, Math.min(d ?? 1, look ?? 1));
     }
+  }
+
+  private lookDistance(p: Person, pl: Player): number | null {
+    return descriptorDistance(pl.look, p.track.descriptor);
   }
 
   /** Only a full view of a clearly different outfit speaks against a name; one that fits confirms it. */
@@ -691,11 +756,6 @@ export class IdentityResolver implements IdentityResolverApi {
     }
   }
 
-  /** With bystanders around, a face without an outfit is no longer good enough for a scanned opponent. */
-  private dropAssumptions(): void {
-    for (const p of this.people) if (p.lock?.scan && p.kind === 'assumed' && !p.confirmed) this.unlock(p);
-  }
-
   private compete(p: Person, accept: number): void {
     const winner = p.track.stale ? null : this.clearWinner(p, accept);
     if (!winner) {
@@ -708,7 +768,7 @@ export class IdentityResolver implements IdentityResolverApi {
       p.winning = winner;
       p.wins = 1;
     }
-    const contested = p.lock !== null || winner.holder?.kind === 'outfit';
+    const contested = p.lock !== null || (winner.holder?.kind === 'outfit' && !this.isBack(p, winner));
     if (p.wins >= (contested ? this.opts.takeOverAfter : this.opts.acquireAfter)) this.lock(p, winner, 'outfit');
   }
 
@@ -731,9 +791,10 @@ export class IdentityResolver implements IdentityResolverApi {
     }
     if (!best || best === p.lock) return null;
     // A holder who is briefly out of view keeps the name (they may be back in the next frame).
-    if (heldByOther(best, p) && best.holder?.track.stale) return null;
+    const back = this.isBack(p, best);
+    if (heldByOther(best, p) && best.holder?.track.stale && !back) return null;
     // Colours alone never take a confirmed name away from somebody.
-    if (best.holder?.confirmed) return null;
+    if (best.holder?.confirmed && !back) return null;
     for (const pl of this.players) {
       if (pl === best || heldByOther(pl, p)) continue;
       if ((p.distances.get(pl) ?? 1) < bestD + lead) return null;
@@ -744,6 +805,13 @@ export class IdentityResolver implements IdentityResolverApi {
       if ((q.distances.get(best) ?? 1) < bestD + lead) return null;
     }
     return best;
+  }
+
+  /** The holder is not detected right now, and this new person is at that place or wears what the user saw on them. */
+  private isBack(p: Person, pl: Player): boolean {
+    const { holder } = pl;
+    if (!holder?.track.stale || p.track.firstSeen <= holder.track.lastSeen) return false;
+    return this.sameSpot(p, holder, holder.track.lastSeen) || (this.lookDistance(p, pl) ?? 1) <= this.accept;
   }
 
   /**
@@ -789,41 +857,6 @@ export class IdentityResolver implements IdentityResolverApi {
     return d <= carryDistance ? d : none;
   }
 
-  /** Nothing to compare with: only a person alone in view can be the opponent. */
-  private assume(crowded: boolean): void {
-    const single = this.players.length === 1;
-    let target: Player | null = null;
-    let unknown = 0;
-    for (const pl of this.players) {
-      if (pl.scan || pl.learned) continue;
-      target = pl;
-      unknown++;
-    }
-    if (single) target = this.players[0];
-    else if (unknown !== 1) target = null;
-
-    let free: Person | null = null;
-    let freeCount = 0;
-    for (const p of this.people) {
-      if (p.lock) continue;
-      free = p;
-      freeCount++;
-    }
-    let eligible: Person | null = null;
-    if (target && !target.holder && free && freeCount === 1 && !free.track.stale && !free.rejected.has(target)) {
-      const { descriptor, descriptorPartial } = free.track;
-      let ok: boolean;
-      // One opponent, outfit known: only while no outfit has been seen (it would decide), and nobody else is around.
-      if (single && (target.scan || target.learned)) ok = !crowded && !descriptor;
-      else if (single) ok = true;
-      // Several opponents, one of them not scanned: this person must clearly be none of the others.
-      else ok = !crowded && !!descriptor && !descriptorPartial && this.matchesNobody(free, target);
-      if (ok) eligible = free;
-    }
-    for (const p of this.people) if (p !== eligible) p.alone = 0;
-    if (target && eligible?.newFrame && ++eligible.alone >= this.opts.acquireAfter) this.lock(eligible, target, 'assumed');
-  }
-
   private matchesNobody(p: Person, except: Player | null): boolean {
     for (const pl of this.players) {
       if (pl !== except && (pl.scan || pl.learned) && (p.distances.get(pl) ?? 0) <= this.opts.mismatchDistance) return false;
@@ -834,7 +867,7 @@ export class IdentityResolver implements IdentityResolverApi {
   /** Remembers the outfit of an unscanned player, so that they are recognised again among other people. */
   private learn(p: Person): void {
     const pl = p.lock;
-    if (!pl || (this.isPublic && !this.isProven(p, pl)) || pl.scan || pl.learned || !p.track.descriptor || p.track.descriptorPartial) return;
+    if (!pl || !this.isProven(p, pl) || pl.scan || pl.learned || !p.track.descriptor || p.track.descriptorPartial) return;
     if (++p.lockedViews < this.opts.learnAfter) return;
     pl.learned = p.track.descriptor.slice();
     p.kind = 'outfit';
@@ -842,15 +875,15 @@ export class IdentityResolver implements IdentityResolverApi {
     for (const q of this.people) if (q !== p) q.seenOutfits = -1;
   }
 
-  /** Public place: the name has lasted, and where movement gave it, the movement still says so. */
+  /** The name has lasted, and where movement gave it, the movement still says so. */
   private isProven(p: Person, pl: Player): boolean {
-    if (!p.confirmed || this.now - p.confirmedAt < this.opts.learnPublicMs) return false;
+    if (!p.confirmed || this.now - p.confirmedAt < this.opts.learnMs) return false;
     return p.confirmed === 'tap' || (this.movement?.evidence(p.track.id, pl.id)?.score ?? 0) >= this.opts.confirmAt;
   }
 
   private publish(p: Person): void {
     const { track } = p;
-    const pl = this.isPublic && !p.confirmed ? null : p.lock;
+    const pl = p.confirmed ? p.lock : null;
     let confidence = 0;
     if (pl) {
       const d = p.distances.get(pl);
@@ -864,7 +897,7 @@ export class IdentityResolver implements IdentityResolverApi {
 
   private lock(p: Person, pl: Player, kind: LockKind): void {
     const { holder } = pl;
-    const back = this.isPublic ? this.confirmationOnReturn(p, pl) : null;
+    const back = this.confirmationOnReturn(p, pl);
     if (holder) this.unlock(holder);
     this.unlock(p);
     p.lock = pl;
@@ -872,6 +905,8 @@ export class IdentityResolver implements IdentityResolverApi {
     pl.holder = p;
     pl.lostAt = Number.NEGATIVE_INFINITY;
     if (back) this.confirm(p, back);
+    // The user said who wears this outfit: no second question after the person was out of view.
+    else if (kind === 'outfit' && (this.lookDistance(p, pl) ?? 1) <= this.accept) this.confirm(p, 'tap');
   }
 
   private unlock(p: Person): void {
@@ -882,7 +917,6 @@ export class IdentityResolver implements IdentityResolverApi {
     p.contradictions = 0;
     p.winning = null;
     p.wins = 0;
-    p.alone = 0;
     p.lockedViews = 0;
   }
 }
@@ -910,7 +944,6 @@ function newPerson(track: Track): Person {
     contradictions: 0,
     winning: null,
     wins: 0,
-    alone: 0,
     lockedViews: 0,
     present: true,
     confirmed: null,
@@ -936,24 +969,4 @@ function clearlyNearer(d: number, other: number): boolean {
 /** Identified by outfit on somebody else. */
 function heldByOther(pl: Player, p: Person): boolean {
   return pl.holder !== null && pl.holder !== p && pl.holder.kind === 'outfit';
-}
-
-function samePlace(a: Place, b: Place): boolean {
-  return Math.hypot(a.x - b.x, a.y - b.y) <= DUPLICATE_DISTANCE * Math.max(a.w, b.w);
-}
-
-function measurePlace(lms: readonly Landmark[], out: Place): void {
-  const ls = lms[LM.LEFT_SHOULDER];
-  const rs = lms[LM.RIGHT_SHOULDER];
-  if (!ls || !rs) return;
-  out.x = (ls.x + rs.x) / 2;
-  out.y = ((ls.y + rs.y) / 2) * Y_TO_X;
-  out.w = Math.max(MIN_BODY_WIDTH, Math.hypot(ls.x - rs.x, (ls.y - rs.y) * Y_TO_X));
-}
-
-function sameOutfit(a: readonly number[] | null, b: readonly number[] | null): boolean {
-  if (a === b) return true;
-  if (!a || !b || a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
-  return true;
 }

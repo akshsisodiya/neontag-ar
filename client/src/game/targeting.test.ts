@@ -128,6 +128,16 @@ describe('pickAimedTarget', () => {
     expect(pickAimedTarget([b, other], off, 1000, [1, 0])?.index).toBe(1);
   });
 
+  it('somebody at whom a shot counts comes before a nearer one at whom it does not, within the tolerance', () => {
+    const near = body(0.5);
+    const named = body(0.85, 0.1);
+    const p = near.torso[0];
+    expect(pickAimedTarget([near, named], p, 1000, [0, 0], [false, true])?.index).toBe(1);
+    expect(pickAimedTarget([named, near], p, 1000, [0, 0], [true, false])?.index).toBe(0);
+    expect(pickAimedTarget([near, named], p, 1000, [0, 0], [true, true])?.index).toBe(0);
+    expect(pickAimedTarget([near, named], p, 1, [0, 0], [false, true])?.index).toBe(0);
+  });
+
   it('computes the aim-assist tolerance from the weapon and the short screen side', () => {
     expect(aimTolerancePx('blaster', 390, 844)).toBeCloseTo(WEAPONS.blaster.aimAssist * 390);
     expect(aimTolerancePx('rail', 844, 390)).toBeCloseTo(WEAPONS.rail.aimAssist * 390);
@@ -172,9 +182,11 @@ describe('labels and relations', () => {
       respawnInMs: null,
       relation: 'enemy',
       confidence: 0.8,
+      sure: true,
       shield: null,
       special: null,
     });
+    expect(isShootable(playerLabel(bob, r, me, 0.4, 4000, undefined, false))).toBe(true);
     expect(playerLabel(bob, r, me, 0.8, 6000).protected).toBe(false);
     const dead = player('bob', { health: 0, alive: false, respawnAt: 9000, protectedUntil: 5000 });
     const ld = playerLabel(dead, r, me, 1, 6500);

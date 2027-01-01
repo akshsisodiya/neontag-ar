@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS } from '../../../../shared/constants';
 import type { PlayerState, RoomSnapshot } from '../../../../shared/protocol';
+import { placeLabel } from '../format';
 import { describePlayer, mainButton, motionButton, playerFacts, readyLine, scanButton, scanLine, settingsFacts, settingsLine, stagePlayers } from './lobbyView';
 
 const player = (id: string, over: Partial<PlayerState> = {}): PlayerState => ({
@@ -10,6 +11,7 @@ const player = (id: string, over: Partial<PlayerState> = {}): PlayerState => ({
 const room = (players: PlayerState[], over: Partial<RoomSnapshot> = {}): RoomSnapshot => ({
   code: 'Y5WK', hostId: players[0].id, phase: 'lobby', phaseEndsAt: null, settings: { ...DEFAULT_SETTINGS }, players, teamScores: null, teamPoints: null, results: null, serverNow: 0, ...over,
 });
+const PUBLIC = { settings: { ...DEFAULT_SETTINGS, place: 'public' as const } };
 const o = { online: true, locked: false, small: false };
 
 describe('stagePlayers', () => {
@@ -22,7 +24,7 @@ describe('stagePlayers', () => {
   });
 
   it('in words for a screen reader: nothing is only in the picture', () => {
-    const r = room([player('Alice'), player('Bob', { ready: true, signature: null, motion: 'none' }), player('Eli', { connected: false })]);
+    const r = room([player('Alice'), player('Bob', { ready: true, signature: null, motion: 'none' }), player('Eli', { connected: false })], PUBLIC);
     const words = stagePlayers(r, 'Alice').map(describePlayer);
     expect(words).toEqual(['Alice, you, host', 'Bob, ready, scan needed, confirm by tap', 'Eli, offline']);
   });
@@ -53,8 +55,8 @@ it('counts and lines', () => {
   expect(readyLine(r)).toBe('1 of 2 ready');
   expect(scanLine(r.players)).toBe('2 need a scan');
   expect(scanLine([player('A')])).toBeNull();
-  expect(settingsLine(DEFAULT_SETTINGS, true)).toEqual(['5 min', 'Free for all', 'Public place']);
-  expect(settingsLine(DEFAULT_SETTINGS, false)).toEqual(['Free for all', 'Public place']);
+  expect(settingsLine(DEFAULT_SETTINGS, true)).toEqual(['5 min', 'Free for all', placeLabel('private')]);
+  expect(settingsLine(DEFAULT_SETTINGS, false)).toEqual(['Free for all', placeLabel('private')]);
   expect(settingsFacts(DEFAULT_SETTINGS).map((f) => f.label)).toEqual(['Match length', 'Mode', 'Place', 'Kill limit', 'Health', 'Respawn', 'Bonus targets']);
   expect(scanButton(true, false).label).toBe('Rescan outfit');
   expect(scanButton(false, true)).toEqual({ label: 'Scan outfit', sub: 'Not scanned' });
@@ -62,7 +64,7 @@ it('counts and lines', () => {
 });
 
 it('the sheet of a player explains every word of the label', () => {
-  const r = room([player('A'), player('B', { signature: null, connected: false, motion: 'none', protocol: 1 })]);
+  const r = room([player('A'), player('B', { signature: null, connected: false, motion: 'none', protocol: 1 })], PUBLIC);
   expect(playerFacts(stagePlayers(r, 'A')[1]).map((f) => f.title)).toEqual(['Offline.', 'Scan needed.', 'Confirm by tap.', 'Update app.']);
   expect(playerFacts(stagePlayers(r, 'A')[0]).map((f) => f.title)).toEqual(['All set.']);
 });

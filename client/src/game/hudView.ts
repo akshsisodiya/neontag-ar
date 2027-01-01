@@ -41,13 +41,39 @@ export interface HudView {
   bonusTimer?: number | null;
   /** Team points (score limit with bonuses on) shown instead of team kills. */
   teamPoints?: [number, number] | null;
-  /** Public place: the person under the crosshair might be this player ("Anna?"), else null. */
+  /** The button beside the crosshair that corrects a name, and its list. Null / absent = not shown. */
+  who?: WhoView | null;
+  /** A short hint for the player, else null. */
+  hint?: MatchHint | null;
+  /** @deprecated FIRE answers no question any more: these three are never set. They go with the boxes that show them. */
   confirmName?: string | null;
-  /** A press would confirm now (not while shooting): FIRE says YES. */
+  /** @deprecated */
   confirmReady?: boolean;
-  /** Public place: the aimed person has this name, and ✕ would take it back. */
+  /** @deprecated */
   undoName?: string | null;
 }
+
+/** Which button the person under the crosshair gets (MatchEngine.pressWho, pickWho, closeWho). */
+export interface WhoView {
+  /** 'who' = WHO?, 'not' = NOT <name>. */
+  kind: 'who' | 'not';
+  /** 'not': the name to take away. 'who': the guess ("Anna?"), or null when nobody comes into question. */
+  name: string | null;
+  /** The list is open: every player to choose from, the likeliest first. Null = closed. */
+  choices: WhoChoice[] | null;
+}
+
+export interface WhoChoice {
+  playerId: string;
+  name: string;
+  color: string;
+}
+
+/**
+ * 'looks_different': the person under the crosshair looks different from every scan, WHO? names them (once per match).
+ * 'nobody_found': several shots in a row at nobody: step closer, or find more light.
+ */
+export type MatchHint = 'looks_different' | 'nobody_found';
 
 /** Practice motion-sensor chip and recenter button (ADR-0031). chip = null hides the chip. */
 export interface MotionHudView {

@@ -152,6 +152,8 @@ it('the room learns who shares movement: the yes, the no and the change of mind'
   bo.app.join();
   await until('joined', () => bo.app.route.name === 'lobby');
   const boId = bo.services.store.myId ?? '';
+  asha.app.send({ t: 'settings', settings: { place: 'public' } });
+  await until('a public place', () => bo.services.store.room?.settings.place === 'public');
   const seen = (): unknown[] => [asha.services.store.player(boId)?.ready, asha.services.store.player(boId)?.motion];
   const batches: unknown[] = [];
   asha.services.conn.onMessage((m) => void (m.t === 'motions' && batches.push(m)));

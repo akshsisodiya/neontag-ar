@@ -161,7 +161,7 @@ export class GameController {
       exit: () => this.exitPractice(),
       motion: () => this.engine.motionTapped(),
       recenter: () => this.engine.recenter(),
-      dismiss: () => this.engine.dismiss(),
+      dismiss: () => this.engine.pressWho(),
       panels: (rects) => this.fx.setPanels(rects),
     });
     this.engine = this.createEngine();
@@ -577,7 +577,7 @@ export class GameController {
     if (e.code === 'KeyR') this.engine.reload();
     else if (e.code === 'KeyQ') this.engine.switchWeapon();
     else if (e.code === 'KeyE' || e.code === 'KeyZ') this.engine.scope();
-    else if (e.code === 'KeyX') this.engine.dismiss();
+    else if (e.code === 'KeyX') this.engine.pressWho();
   }
 
   private applyHand(): void {

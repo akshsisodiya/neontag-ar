@@ -301,7 +301,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   maxHealth: 100,
   respawnSec: 5,
   bonuses: true,
-  place: 'public',
+  place: 'private',
 };
 
 /** The only values the server accepts for each setting. */

@@ -13,9 +13,13 @@
 // it (a person always wins the aim) is a claim: `sendShot(seq, weapon, null, id)`. Rewards come back as bonus_claimed: the bonus
 // weapon is granted to WeaponState, the shield and points are shown in the HUD panels.
 //
-// Public place (ADR-0044): colours only suggest a name. It appears when the person moves like that player's phone (MovementLink feeds
-// IdentityResolver) or when the user confirms "Anna?" with a press on FIRE, which then does not shoot (ConfirmPrompt). A person without
-// a name is aimed at, but never handed to the effects: nothing is drawn on strangers.
+// Names (docs/design/recognition.md): in a private place, the default, the best fitting person has the name, and shots at them count, sure or
+// not. Public place (ADR-0044): a name appears when the person moves like that player's phone (MovementLink feeds IdentityResolver) or when the
+// user picks it. A person without a name is aimed at, but never handed to the effects: nothing is drawn on strangers.
+//
+// FIRE always shoots, in both places, and never answers a question. WHO? / NOT ANNA (WhoButton) corrects names. So that somebody who just
+// keeps shooting in a public place hits something: a shot at a person without a name counts for the player whom the outfit clearly points
+// to (IdentityResolver.countsFor). It gives no name, and a person whose outfit was not read or does not fit is still a miss.
 
 import { BONUS_WEAPONS, SHIELD_MS } from '../../../shared/constants';
 import type { AnyWeaponId, HitZone, Place } from '../../../shared/constants';
@@ -35,6 +39,7 @@ import type {
   HudRenderState,
   IdentityCandidate,
   LocalHitInfo,
+  PersonIdentity,
   RenderTarget,
   ScreenPointer,
   SfxName,
@@ -46,11 +51,10 @@ import { ArView, type Scene } from './arView';
 import { specialToResume } from './bonusClaim';
 import { BonusStage } from './bonusStage';
 import { Cleanup, safeRun } from './cleanup';
-import { ConfirmPrompt, type PromptTarget } from './confirmPrompt';
 import { createPose, DRONE_COLOR, DRONE_COUNT } from './drones';
 import { DroneStage } from './droneStage';
 import { countdownText, lowHealthIntensity, practiceShieldNote, rewardText, secondsLeft } from './hudFormat';
-import type { FireState, HudView, MotionHudView } from './hudView';
+import type { FireState, HudView, MatchHint, MotionHudView, WhoChoice, WhoView } from './hudView';
 import type { MatchHud, MatchPorts } from './matchPorts';
 import { MovementLink } from './movementLink';
 import { PracticeAuthority, type PracticeBonusOptions } from './PracticeAuthority';
@@ -60,6 +64,7 @@ import {
   crosshairState,
   dummyLabel,
   identityCandidates,
+  isShootable,
   pickAimedTarget,
   playerColor,
   playerForIdentity,
@@ -67,6 +72,7 @@ import {
   type AimResult,
 } from './targeting';
 import { WeaponState, type WeaponEvent } from './WeaponState';
+import { WhoButton } from './whoButton';
 
 export type PlayMode = 'online' | 'practice';
 
@@ -88,6 +94,21 @@ export interface MatchOptions {
    * answers 'denied' (no sensors): there a denial is not news to the player, so no "motion blocked" hint.
    */
   touchDevice?: boolean;
+}
+
+/** One person in view, for the report of testers. Numbers only; the player ids are this room's and must not leave the phone. */
+export interface PersonInView extends PersonIdentity {
+  trackId: number;
+  /** Not detected in the newest picture: still shown where they were. */
+  lost: boolean;
+  /** How the person was found. */
+  foundBy: 'skeleton';
+  /** Height of the body points in the picture, 0..1. */
+  height: number;
+  outfit: 'full' | 'partial' | 'none';
+  /** A shot counts for this player. */
+  countsFor: string | null;
+  aimed: boolean;
 }
 
 /** Snapshot of the match for tests and tuning (SPEC §3). */
@@ -127,6 +148,7 @@ export interface MatchDebugState {
     alive: boolean;
     protected: boolean;
     confidence: number;
+    sure: boolean;
     aimed: boolean;
     headTop: { x: number; y: number };
     origin: { x: number; y: number };
@@ -142,12 +164,11 @@ export interface MatchDebugState {
   rewards: { shield: ShieldState | null; special: SpecialWeaponState | null; bonusPoints: number; bonusClaims: number; weaponSpecial: string | null };
   /** Bonus targets are on for this match / practice session. */
   bonuses: boolean;
-  /** Room setting (null in practice), what the crosshair shows and the person FIRE would confirm (ADR-0044). */
+  /** Room setting (null in practice), what the crosshair shows, the button beside it and the person it is about. */
   place: Place | null;
   crosshair: string;
-  prompt: { trackId: number; playerId: string } | null;
-  /** The named person whose name ✕ would take back. */
-  undo: { trackId: number; playerId: string } | null;
+  who: ({ trackId: number } & WhoView) | null;
+  hint: MatchHint | null;
   /** Targets the FxEngine draws something on. */
   drawn: number;
   /** Movement batches sent and received in this match. */
@@ -202,9 +223,10 @@ interface TrackSlot {
 const PRACTICE_COLOR = '#8FD3CA';
 const UNKNOWN_COLOR = '#E5867A';
 const HUD_INTERVAL_MS = 100;
-/** Public place: a name can be taken back (✕) this long after a YES, and whenever its person is aimed at without shooting for a while. */
-const UNDO_MS = 5000;
-const UNDO_REST_MS = 3000;
+/** This many shots in a row at nobody: the detector does not find the person. */
+const SHOTS_AT_NOBODY = 5;
+const HINT_MS = 4000;
+const DOUBLE_TAP_MS = 400;
 const GO_SHOW_MS = 900;
 const MAX_PENDING = 64;
 const PENDING_TTL_MS = 10_000;
@@ -248,16 +270,24 @@ export class MatchEngine {
   /** What the effects get: in a public place without the people who have no name. */
   private readonly drawn: RenderTarget[] = [];
   private lastTracks: Track[] = [];
-  // Public place (ADR-0044).
+  /** Per target: what a shot at it claims, and whether that can count. */
+  private readonly claims: Array<TargetLabel | null> = [];
+  private readonly shootable: boolean[] = [];
   private readonly movement: MovementLink | null;
-  private readonly prompt = new ConfirmPrompt();
-  private promptReady = false;
   private _place: Place | null = null;
-  /** The last YES. */
-  private confirmed: { trackId: number; at: number } | null = null;
-  /** The aimed person with a name that ✕ would take back. */
-  private undo: PromptTarget | null = null;
+  private roomCode: string | null = null;
+  // Correcting names.
+  private readonly whoButton = new WhoButton();
+  private whoShown: WhoView | null = null;
+  private whoPressedAt = Number.NEGATIVE_INFINITY;
+  private hint: MatchHint | null = null;
+  private hintUntil = 0;
+  private saidDifferent = false;
+  private shotsAtNobody = 0;
   private aim: AimResult | null = null;
+  /** The crosshair and how far beside somebody it still counts (px), this frame. */
+  private readonly centre = { x: 0, y: 0 };
+  private tolerance = 0;
   private zoom = 1;
   private seq = 0;
   private readonly pending = new Map<number, PendingShot>();
@@ -441,10 +471,18 @@ export class MatchEngine {
   /** Nobody in view is known any more (new camera stream, the page was hidden). */
   forgetPeople(): void {
     this.tracker.reset();
-    this.identity.reset();
+    this.identity.forgetPeople();
     this.movement?.reset();
-    this.prompt.clear();
-    this.confirmed = null;
+    this.whoButton.clear();
+  }
+
+  /** The end of a match, another room: also what the user said about people is over. */
+  private forgetNames(): void {
+    this.identity.reset();
+    this.whoButton.clear();
+    this.hint = null;
+    this.saidDifferent = false;
+    this.shotsAtNobody = 0;
   }
 
   // =========================================================================================================
@@ -479,66 +517,177 @@ export class MatchEngine {
 
   /** Follows the room setting; the host can change it between matches. */
   private syncPlace(): void {
-    const place = this.room()?.settings.place;
+    const room = this.room();
+    if (room && room.code !== this.roomCode) {
+      if (this.roomCode !== null) this.forgetNames();
+      this.roomCode = room.code;
+    }
+    const place = room?.settings.place;
     if (!place || place === this.place) return;
     this._place = place;
     this.identity.setPlace(place);
     this.identity.setMovement(place === 'public' ? (this.movement?.evidence ?? null) : null);
     this.movement?.reset();
-    this.prompt.clear();
+    this.whoButton.clear();
     if (place === 'public') this.startMotion();
   }
 
-  /** Whether FIRE would confirm somebody ("Anna?"), after the aim of this frame is known. */
-  private updatePrompt(now: number, room: RoomSnapshot | null): void {
-    const { prompt } = this;
-    const before = prompt.current;
-    const beforeUndo = this.undo;
-    this.undo = null;
+  // =========================================================================================================
+  // WHO? / NOT ANNA
+  // =========================================================================================================
+
+  /** Which person the button is about, after the targets of this frame are known. */
+  private updateWho(now: number, room: RoomSnapshot | null): void {
+    const before = this.whoShown;
+    const { whoButton } = this;
     const running = room?.phase === 'countdown' || room?.phase === 'playing';
-    if (this.place !== 'public' || !running || this.dead || this.p.inputBlocked() || this.bonus.aimed) prompt.clear();
-    else if (!this.aim) prompt.away(now);
+    if (!running || this.dead || this.candidates.length === 0) whoButton.clear();
     else {
-      const t = this.scene.targets[this.aim.index];
-      const id = t.label ? null : this.identity.candidate(t.trackId);
-      if (t.label && this.canUndo(t.trackId, now)) this.undo = { trackId: t.trackId, playerId: t.label.playerId };
-      if (id !== null && this.p.store.player(id)) prompt.aim(t.trackId, id, now);
-      else prompt.clear();
+      // The person who is really nearest, not the one who gets the shot: a stranger with the name beside the player without one.
+      const near = this.bonus.aimed ? null : pickAimedTarget(this.scene.bodies, this.centre, this.tolerance, this.scene.layers);
+      whoButton.aim(near ? this.scene.targets[near.index].trackId : null, now);
+      if (whoButton.aimed !== null && !this.inView(whoButton.aimed)) whoButton.lost();
     }
-    const ready = prompt.ready(now);
-    if (prompt.current !== before || this.undo?.playerId !== beforeUndo?.playerId || ready !== this.promptReady) this.hudDirty = true;
-    this.promptReady = ready;
-  }
+    const id = whoButton.trackId;
+    // Right after somebody appears the next picture gives the name: no button that flashes up.
+    const waiting = id !== null && !whoButton.open && this.identity.fit(id)?.reason === 'second_reading';
+    this.whoShown = id === null || waiting ? null : this.whoView(id, before);
+    if (this.whoShown?.kind !== before?.kind || this.whoShown?.name !== before?.name || this.whoShown?.choices !== before?.choices) this.hudDirty = true;
 
-  private canUndo(trackId: number, now: number): boolean {
-    if (this.confirmed?.trackId === trackId && now - this.confirmed.at < UNDO_MS) return true;
-    return this.prompt.restedFor(now) >= UNDO_REST_MS;
-  }
-
-  /** The press that answers "Anna?": no shot, no ammo. When the person changed meanwhile, nothing happens at all. */
-  private confirmPerson(p: PromptTarget): void {
-    if (this.identity.confirmByTap(p.trackId, p.playerId)) {
-      this.confirmed = { trackId: p.trackId, at: this.p.now() };
-      this.play('ui_tap');
-      this.p.haptics.pulse('tap');
+    if (id !== null && !this.saidDifferent && this.identity.fit(id)?.reason === 'too_far') {
+      this.saidDifferent = true;
+      this.showHint('looks_different', now);
     }
-    this.hudDirty = true;
+    if (this.hint && now >= this.hintUntil) {
+      this.hint = null;
+      this.hudDirty = true;
+    }
   }
 
-  /** ✕: not this player. Answers the question, or takes back the name of the aimed person. */
+  private inView(trackId: number): boolean {
+    return this.scene.targets.some((t) => t.trackId === trackId);
+  }
+
+  private whoView(trackId: number, before: WhoView | null): WhoView {
+    // While the list is open, button and list stay as they were when it opened.
+    if (this.whoButton.open && before?.choices) return before;
+    const named = this.lastTracks.find((t) => t.id === trackId)?.identity;
+    const guess = named?.playerId ?? this.identity.countsFor(trackId) ?? this.identity.candidate(trackId);
+    const name = guess === null ? null : (this.p.store.player(guess)?.name ?? null);
+    // A guess among several players: the list can confirm it as well as correct it.
+    const kind = named?.playerId && name !== null && (named.sure !== false || this.candidates.length === 1) ? 'not' : 'who';
+    return { kind, name, choices: null };
+  }
+
+  /**
+   * The button was pressed. WHO?: names the person when there is only one other player, else opens the list. NOT ANNA: takes the name away at
+   * once; with more players the list opens to say who it is instead. Again while the list is open: closes it.
+   */
+  pressWho(): void {
+    const { whoShown: who, whoButton } = this;
+    const id = whoButton.trackId;
+    const now = this.p.now();
+    // A double tap: NOT ANNA must not become WHO? and bring her back.
+    if (!who || id === null || this.stopped || now - this.whoPressedAt < DOUBLE_TAP_MS) return;
+    this.whoPressedAt = now;
+    if (whoButton.open) {
+      this.closeWho();
+      return;
+    }
+    let not: string | null = null;
+    if (who.kind === 'not') {
+      not = this.lastTracks.find((t) => t.id === id)?.identity.playerId ?? null;
+      if (not !== null) this.identity.dismiss(id, not);
+      if (this.candidates.length === 1) whoButton.lost();
+    } else if (this.candidates.length === 1) this.identity.pick(id, this.candidates[0].playerId);
+    if (this.candidates.length > 1) {
+      whoButton.openList(now);
+      this.whoShown = { ...who, choices: this.choices(id, not) };
+    }
+    this.tapped();
+  }
+
+  /** NOT ANNA without opening the list. Nothing happens when the button says WHO?. */
   dismiss(): void {
-    const p = this.prompt.current ?? this.undo;
-    if (!p) return;
-    this.undo = null;
-    this.identity.dismiss(p.trackId, p.playerId);
-    this.prompt.clear();
+    const id = this.whoButton.trackId;
+    const playerId = this.lastTracks.find((t) => t.id === id)?.identity.playerId;
+    if (this.whoShown?.kind !== 'not' || this.whoButton.open || id === null || !playerId) return;
+    this.identity.dismiss(id, playerId);
+    this.whoButton.lost();
+    this.tapped();
+  }
+
+  /**
+   * A player from the open list. False when nobody can get the name right now: the person is out of view and nobody is under the
+   * crosshair. The list stays open then, for another try.
+   */
+  pickWho(playerId: string): boolean {
+    const { whoButton } = this;
+    if (!whoButton.open || this.stopped) return false;
+    const id = whoButton.trackId;
+    const other = whoButton.aimed;
+    const done = (id !== null && this.identity.pick(id, playerId)) || (other !== null && this.identity.pick(other, playerId));
+    if (done) whoButton.close();
+    this.tapped();
+    return done;
+  }
+
+  closeWho(): void {
+    if (!this.whoButton.open) return;
+    this.whoButton.close();
+    this.tapped();
+  }
+
+  private tapped(): void {
     this.play('ui_tap', 0.6);
     this.p.haptics.pulse('tap');
     this.hudDirty = true;
   }
 
-  private playerName(p: PromptTarget | null): string | null {
-    return p ? (this.p.store.player(p.playerId)?.name ?? null) : null;
+  /** The players of the list, the likeliest first; `not` was just ruled out. */
+  private choices(trackId: number, not: string | null): WhoChoice[] {
+    const room = this.room();
+    const distances = new Map(this.identity.describe(trackId)?.distances.map((d) => [d.playerId, d.distance ?? 1]));
+    const out: WhoChoice[] = [];
+    for (const { playerId } of this.candidates) {
+      const p = playerId === not ? null : this.p.store.player(playerId);
+      if (p && room) out.push({ playerId, name: p.name, color: playerColor(p, room.settings.mode) });
+    }
+    return out.sort((a, b) => (distances.get(a.playerId) ?? 1) - (distances.get(b.playerId) ?? 1));
+  }
+
+  private showHint(hint: MatchHint, now: number): void {
+    this.hint = hint;
+    this.hintUntil = now + HINT_MS;
+    this.hudDirty = true;
+  }
+
+  /** Everybody in view with what the naming knows about them. Only for the report of testers: nothing is worked out until it is called. */
+  peopleInView(): PersonInView[] {
+    const out: PersonInView[] = [];
+    if (this.practice) return out;
+    for (const t of this.lastTracks) {
+      const known = this.identity.describe(t.id);
+      if (!known) continue;
+      let top = Infinity;
+      let bottom = -Infinity;
+      for (const l of t.landmarks) {
+        if (l.v < 0.3) continue;
+        top = Math.min(top, l.y);
+        bottom = Math.max(bottom, l.y);
+      }
+      out.push({
+        ...known,
+        trackId: t.id,
+        lost: t.stale,
+        foundBy: 'skeleton',
+        height: Math.min(1, Math.max(0, bottom - top)),
+        outfit: !t.descriptor ? 'none' : t.descriptorPartial ? 'partial' : 'full',
+        countsFor: this.identity.countsFor(t.id),
+        aimed: this.aim !== null && this.scene.targets[this.aim.index]?.trackId === t.id,
+      });
+    }
+    return out;
   }
 
   // =========================================================================================================
@@ -864,6 +1013,7 @@ export class MatchEngine {
     if (next === 'countdown') {
       // A new match: fresh weapons, no stale shots or effects.
       this.pending.clear();
+      this.forgetNames();
       this.fx.clear();
       this.bonus.clear();
       this.weapon.refill();
@@ -880,6 +1030,7 @@ export class MatchEngine {
       }
       this.hud.setCenterMessage(null);
     } else if (next === 'ended') {
+      this.forgetNames();
       this.releaseTriggers();
       this.setZoom(1);
       this.bonus.clear();
@@ -902,22 +1053,15 @@ export class MatchEngine {
     return !!room && room.phase === 'playing' && this.p.conn.status === 'open' && !!me && me.alive;
   }
 
-  /** FIRE was pressed. */
+  /** FIRE was pressed. It always shoots: who somebody is, is the business of the WHO? button. */
   fireDown(): void {
     if (this.stopped || this.p.inputBlocked()) return;
     const now = this.p.now();
-    // The one place every way to fire goes through (button, mouse, keyboard). The trigger stays up: holding does not shoot.
-    const person = this.prompt.press(now);
-    if (person) {
-      this.confirmPerson(person);
-      return;
-    }
     this.weapon.setEnabled(this.firingAllowed());
     this.handleWeaponEvents(this.weapon.pressTrigger(now), now);
   }
 
   fireUp(): void {
-    this.prompt.release(this.p.now());
     this.weapon.releaseTrigger();
   }
 
@@ -1003,7 +1147,12 @@ export class MatchEngine {
     }
     const aim = this.aim;
     const target = aim ? this.scene.targets[aim.index] : undefined;
-    const label = target?.label ?? null;
+    const label = aim ? this.claims[aim.index] : null;
+    if (aim || this.practice) this.shotsAtNobody = 0;
+    else if (++this.shotsAtNobody >= SHOTS_AT_NOBODY) {
+      this.shotsAtNobody = 0;
+      this.showHint('nobody_found', now);
+    }
     const claim = buildShotClaim(aim, label);
     const seq = ++this.seq;
     const localHit: LocalHitInfo | null =
@@ -1087,10 +1236,14 @@ export class MatchEngine {
 
     // Aim (a person or drone always wins over the bonus target, A7).
     const tol = aimTolerancePx(this.weapon.weapon, W, H);
-    this.aim = pickAimedTarget(this.scene.bodies, { x: W / 2, y: H / 2 }, tol, this.scene.layers);
+    this.centre.x = W / 2;
+    this.centre.y = H / 2;
+    this.tolerance = tol;
+    this.updateClaims(room, me, myId, serverNow);
+    this.aim = pickAimedTarget(this.scene.bodies, this.centre, tol, this.scene.layers, this.shootable);
     this.bonus.aim(W, H, serverNow, tol, this.aimedDistance(), this.dead);
     if (this.aim && !this.bonus.aimed) this.scene.targets[this.aim.index].aimed = true;
-    this.updatePrompt(now, room);
+    this.updateWho(now, room);
 
     // Authority + self state.
     if (this.practice) this.practice.update();
@@ -1113,7 +1266,7 @@ export class MatchEngine {
 
     // Effects.
     const hs = this.hudState;
-    const aimedLabel = this.aim ? this.scene.targets[this.aim.index].label : null;
+    const aimedLabel = this.aim ? this.claims[this.aim.index] : null;
     hs.crosshair = this.dead ? 'idle' : this.bonus.aimed ? 'bonus' : crosshairState(!!this.aim, aimedLabel, this.place ?? undefined);
     hs.weapon = this.weapon.weapon;
     hs.zoom = this.zoom;
@@ -1158,9 +1311,27 @@ export class MatchEngine {
 
   /** Distance (px) of the person or drone that keeps the crosshair from the bonus target, or null. */
   private aimedDistance(): number | null {
-    // Public place: somebody without a name and without a question is no target, so they do not stand in the way.
-    const t = this.aim ? this.scene.targets[this.aim.index] : null;
-    return this.aim && t && (this.place !== 'public' || t.label || this.identity.candidate(t.trackId) !== null) ? this.aim.hit.distance : null;
+    // Public place: somebody at whom no shot can count is no target, so they do not stand in the way.
+    return this.aim && (this.place !== 'public' || this.claims[this.aim.index]) ? this.aim.hit.distance : null;
+  }
+
+  /** What a shot at each target claims: its label; in a public place also the player whom an unnamed person's outfit points to. */
+  private updateClaims(room: RoomSnapshot | null, me: PlayerState | null, myId: string | null, serverNow: number): void {
+    const { targets } = this.scene;
+    this.claims.length = targets.length;
+    this.shootable.length = targets.length;
+    for (let i = 0; i < targets.length; i++) {
+      const t = targets[i];
+      let label = t.label;
+      if (!label && this.place === 'public' && room) {
+        const player = playerForIdentity(this.identity.countsFor(t.trackId), myId, room);
+        const slot = this.slots.get(t.trackId);
+        // The label object of the slot is free: nothing is drawn on this person.
+        if (player && slot) label = playerLabel(player, room, me, 0.5, serverNow, slot.label, false);
+      }
+      this.claims[i] = label;
+      this.shootable[i] = isShootable(label);
+    }
   }
 
   /** A stranger must not see a frame, a name or an effect on somebody else's screen: people without a name are left out. */
@@ -1200,7 +1371,7 @@ export class MatchEngine {
         slot.confidence = dmy ? 1 : 0;
       } else {
         const player = playerForIdentity(t.identity.playerId, myId, room);
-        if (player && room) label = playerLabel(player, room, me, t.identity.confidence, serverNow, slot.label);
+        if (player && room) label = playerLabel(player, room, me, t.identity.confidence, serverNow, slot.label, t.identity.sure !== false);
         slot.playerId = player ? player.id : null;
         slot.confidence = player ? t.identity.confidence : 0;
       }
@@ -1381,9 +1552,8 @@ export class MatchEngine {
       bonusPoints: bonuses ? rewards.bonusPoints : null,
       bonusTimer,
       teamPoints: room && room.settings.mode === 'teams' && room.teamPoints ? room.teamPoints : null,
-      confirmName: this.playerName(this.prompt.current),
-      confirmReady: this.promptReady,
-      undoName: this.playerName(this.undo),
+      who: this.whoShown,
+      hint: this.hint,
     };
   }
 
@@ -1480,6 +1650,7 @@ export class MatchEngine {
         alive: t.label ? t.label.alive : false,
         protected: t.label ? t.label.protected : false,
         confidence: t.label ? round2(t.label.confidence) : 0,
+        sure: t.label ? t.label.sure !== false : false,
         aimed: t.aimed,
         headTop: { x: round1(t.body.headTop.x), y: round1(t.body.headTop.y) },
         origin: { x: round1(t.body.origin.x), y: round1(t.body.origin.y) },
@@ -1507,8 +1678,8 @@ export class MatchEngine {
       bonuses: this.bonusesOn(),
       place: this.place,
       crosshair: this.hudState.crosshair,
-      prompt: this.prompt.current,
-      undo: this.undo,
+      who: this.whoShown && this.whoButton.trackId !== null ? { trackId: this.whoButton.trackId, ...this.whoShown } : null,
+      hint: this.hint,
       drawn: this.visibleTargets().length,
       movement: this.movement ? { sent: this.movement.sent, received: this.movement.received } : null,
       practiceMotion: this.practiceMotion(),

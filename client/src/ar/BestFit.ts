@@ -1,0 +1,498 @@
+// The naming rules of a PRIVATE place, the default (SPEC §5.5, docs/design/recognition.md): every opponent goes to the best fitting
+// person in view. A player without a name cannot be hit, which is worse than a stranger who is named now and then. So nobody waits
+// for a question or for movement, and the limits are low.
+//
+// - Fit = how much more likely this outfit distance is for the same person than for somebody else (log likelihood ratio).
+// - The best pairs first: one name per person, one person per name. Two pictures in a row give or move a name.
+// - What the user says counts more than any fit: pick() holds on this person, dismiss() keeps the name away from them.
+//
+// State advances once per new picture, so the behaviour does not depend on the render rate.
+
+import type { IdentityCandidate, NameReason, PersonIdentity, Track, TrackFit } from '../types';
+import { descriptorDistance, isDescriptor } from './descriptor';
+import { MIN_BODY_WIDTH, measurePlace, nearPlace, sameOutfit, samePlace, type Place } from './trackPlace';
+
+export interface BestFitOptions {
+  /** fit = slope * (neutral - outfit distance), within minFit .. maxFit. */
+  neutral: number;
+  slope: number;
+  minFit: number;
+  maxFit: number;
+  /** Nobody gets a name below this fit. */
+  floor: number;
+  /** One opponent: the fit of a person who cannot be compared (no outfit seen yet, or no scan). */
+  unread: number;
+  /** Pictures in a row that give or move a name, and how much better somebody else has to fit to take it. */
+  acquireAfter: number;
+  switchLead: number;
+  /** A name goes after this many pictures with a fit more than releaseMargin below the floor. */
+  releaseAfter: number;
+  releaseMargin: number;
+  /** A new track where the name was lost (up to hereMs ago; distance in body widths, ratio of the sizes) fits better by `here`. */
+  here: number;
+  hereMs: number;
+  hereDistance: number;
+  hereSizeRatio: number;
+  /** For this long after a player went out of sight, somebody else has to fit about as well as they did. */
+  warmMs: number;
+  warmMargin: number;
+  /** A name is sure with a full view of an outfit that fits at least this well, and better than any other player by sureLead. */
+  sureAt: number;
+  sureLead: number;
+  /** Once sure, the fit may fall by this much, so that the nameplate does not flicker. */
+  sureSlack: number;
+}
+
+/** For the two colour histograms of descriptor.ts, chosen on real pictures and in simulated matches (docs/design/recognition.md). */
+export const DEFAULT_BEST_FIT: Readonly<BestFitOptions> = Object.freeze({
+  neutral: 0.66,
+  slope: 5,
+  minFit: -6,
+  maxFit: 9,
+  floor: -1,
+  unread: -0.9,
+  acquireAfter: 2,
+  switchLead: 0.5,
+  releaseAfter: 4,
+  // Not the 1 of the design: these distances end at 1 = a fit of -1.7, so a name would never go.
+  releaseMargin: 0.5,
+  here: 1.5,
+  hereMs: 2500,
+  hereDistance: 1.5,
+  hereSizeRatio: 1.7,
+  warmMs: 60_000,
+  warmMargin: 2,
+  sureAt: 0.8,
+  sureLead: 0.5,
+  sureSlack: 0.4,
+});
+
+/** Ranks above every fit. */
+const PICKED = 100;
+const NEVER = Number.NEGATIVE_INFINITY;
+const CONFIDENCE = { picked: 1, sure: 0.8, unsure: 0.4 };
+
+interface Player {
+  id: string;
+  scan: number[] | null;
+  /** Their outfit as this camera saw it in this light when the user picked them. Never leaves this phone. */
+  look: number[] | null;
+  holder: Person | null;
+  /** Where and when the last holder went out of sight, and how well they usually fitted. */
+  lost: Place;
+  lostAt: number;
+  usual: number;
+}
+
+interface Person extends Place {
+  track: Track;
+  seenFrames: number;
+  seenOutfits: number;
+  newFrame: boolean;
+  present: boolean;
+  /** Outfit distance to each player who can be compared. */
+  distances: Map<Player, number>;
+  lock: Player | null;
+  /** The fit of a name that was given without an outfit to compare. */
+  blind: number;
+  sure: boolean;
+  /** Pictures in a row in which the lock fitted too badly. */
+  bad: number;
+  /** The player this person is getting, and for how many pictures in a row. */
+  winning: Player | null;
+  wins: number;
+  /** What the user said. */
+  pick: Player | null;
+  dismissed: Set<Player>;
+}
+
+interface Claim {
+  p: Person;
+  pl: Player;
+  rank: number;
+  here: boolean;
+}
+
+export class BestFit {
+  private readonly opts: BestFitOptions;
+  private players: Player[] = [];
+  private people: Person[] = [];
+  private readonly byTrack = new Map<number, Person>();
+  private now = 0;
+
+  constructor(opts: Partial<BestFitOptions> = {}) {
+    this.opts = { ...DEFAULT_BEST_FIT, ...opts };
+  }
+
+  update(tracks: readonly Track[], candidates: readonly IdentityCandidate[], now: number): void {
+    this.now = now;
+    this.syncPlayers(candidates);
+    if (this.syncPeople(tracks)) this.assign();
+    for (const p of this.people) this.publish(p);
+  }
+
+  reset(): void {
+    this.forgetPeople();
+    this.players = [];
+  }
+
+  /** The people in view are new ones. What the user taught about the players stays. */
+  forgetPeople(): void {
+    this.people = [];
+    this.byTrack.clear();
+    for (const pl of this.players) {
+      pl.holder = null;
+      pl.lostAt = NEVER;
+    }
+  }
+
+  // ---- What the user says -----------------------------------------------------------------------------------
+
+  /** This person is `playerId`, whoever had the name before. Holds until the person is lost; their outfit is kept as a second reference. */
+  pick(trackId: number, playerId: string): boolean {
+    const p = this.byTrack.get(trackId);
+    const pl = this.players.find((x) => x.id === playerId);
+    if (!p || !pl) return false;
+    const before = pl.holder;
+    p.dismissed.delete(pl);
+    if (p.lock && p.lock !== pl) p.lock.lostAt = NEVER;
+    this.lock(p, pl, 0);
+    p.pick = pl;
+    p.sure = true;
+    pl.look = null;
+    this.keepLook(p);
+    if (before && before !== p) this.publish(before);
+    this.publish(p);
+    return true;
+  }
+
+  /** This person is not `playerId`: the name does not come back to them until they are lost, or picked. */
+  dismiss(trackId: number, playerId: string): void {
+    const p = this.byTrack.get(trackId);
+    const pl = this.players.find((x) => x.id === playerId);
+    if (!p || !pl) return;
+    p.dismissed.add(pl);
+    if (p.lock !== pl) return;
+    this.release(p);
+    if (pl.look) {
+      // It came from this person, or made them look like the player.
+      pl.look = null;
+      this.measureAll();
+    }
+    this.publish(p);
+  }
+
+  private keepLook(p: Person): void {
+    const { descriptor, descriptorPartial } = p.track;
+    if (!p.pick || p.pick.look || !descriptor || descriptorPartial) return;
+    p.pick.look = descriptor.slice();
+    this.measureAll();
+  }
+
+  // ---- What the screens and the report ask --------------------------------------------------------------------
+
+  /** The player this person has the name of, or else fits best. Null without players. */
+  fit(trackId: number): TrackFit | null {
+    const p = this.byTrack.get(trackId);
+    if (!p) return null;
+    const { lock } = p;
+    if (lock) return { playerId: lock.id, fit: this.held(p, lock), sure: p.sure, reason: p.pick ? 'picked' : 'named' };
+    let best: Player | null = null;
+    let bestFit = NEVER;
+    for (const pl of this.players) {
+      const f = this.evidence(p, pl) ?? this.opts.minFit;
+      // Somebody the user ruled out only when nobody else comes into question.
+      const score = p.dismissed.has(pl) ? f - PICKED : f;
+      if (best && score <= bestFit) continue;
+      best = pl;
+      bestFit = score;
+    }
+    if (!best) return null;
+    return { playerId: best.id, fit: this.evidence(p, best) ?? this.opts.minFit, sure: false, reason: this.whyNot(p, best) };
+  }
+
+  private whyNot(p: Person, best: Player): NameReason {
+    if (p.winning) return 'second_reading';
+    if (p.dismissed.has(best)) return 'dismissed';
+    const f = this.evidence(p, best);
+    if (f === null) return p.track.descriptor ? 'no_scan' : 'not_read';
+    if (f < this.opts.floor) {
+      // The one who would fit was ruled out.
+      for (const pl of p.dismissed) if ((this.evidence(p, pl) ?? NEVER) >= this.opts.floor) return 'dismissed';
+      return 'too_far';
+    }
+    return best.holder || this.now - best.lostAt < this.opts.warmMs ? 'better_elsewhere' : 'second_reading';
+  }
+
+  describe(trackId: number): PersonIdentity | null {
+    const p = this.byTrack.get(trackId);
+    if (!p) return null;
+    const { neutral, slope, floor } = this.opts;
+    return {
+      playerId: p.lock?.id ?? null,
+      sure: p.sure,
+      reason: this.fit(trackId)?.reason ?? 'no_players',
+      limit: neutral - floor / slope,
+      distances: this.players.map((pl) => ({ playerId: pl.id, distance: p.distances.get(pl) ?? null })),
+    };
+  }
+
+  // ---- Fit --------------------------------------------------------------------------------------------------
+
+  /** By outfit alone; null = nothing to compare. */
+  private outfitFit(p: Person, pl: Player): number | null {
+    const d = p.distances.get(pl);
+    if (d === undefined) return null;
+    const { neutral, slope, minFit, maxFit } = this.opts;
+    const f = Math.min(maxFit, Math.max(minFit, slope * (neutral - d)));
+    // A part of the shirt says less.
+    return p.track.descriptorPartial && f > 0 ? f / 2 : f;
+  }
+
+  /** The fit of a person without a name. A single opponent can be anybody who was not shown to be somebody else. */
+  private evidence(p: Person, pl: Player): number | null {
+    const f = this.outfitFit(p, pl);
+    if (this.players.length > 1) return f;
+    return f === null ? this.opts.unread : p.track.descriptorPartial ? Math.max(f, this.opts.unread) : f;
+  }
+
+  /** The fit of a person who has the name. Only a full view of another outfit speaks against it. */
+  private held(p: Person, pl: Player): number {
+    const f = this.outfitFit(p, pl);
+    if (f === null) return p.blind;
+    return p.track.descriptorPartial ? Math.max(f, p.blind) : f;
+  }
+
+  private measure(p: Person): void {
+    p.distances.clear();
+    const { descriptor } = p.track;
+    if (!descriptor) return;
+    for (const pl of this.players) {
+      const scan = descriptorDistance(pl.scan, descriptor);
+      const look = descriptorDistance(pl.look, descriptor);
+      if (scan !== null || look !== null) p.distances.set(pl, Math.min(scan ?? 1, look ?? 1));
+    }
+  }
+
+  private measureAll(): void {
+    for (const p of this.people) this.measure(p);
+  }
+
+  // ---- Who is who -------------------------------------------------------------------------------------------
+
+  private assign(): void {
+    const { opts } = this;
+    const claims = this.claims();
+    const people = new Set<Person>();
+    const taken = new Set<Player>();
+    const winners: Claim[] = [];
+    for (const c of claims) {
+      const { p, pl } = c;
+      if (people.has(p) || taken.has(pl)) continue;
+      if (p.lock !== pl && !c.here && isDuplicate(p, people)) continue;
+      people.add(p);
+      taken.add(pl);
+      if (p.lock === pl) {
+        p.winning = null;
+        const f = p.newFrame && !p.track.descriptorPartial ? this.outfitFit(p, pl) : null;
+        if (f !== null) pl.usual = pl.usual === NEVER ? f : 0.9 * pl.usual + 0.1 * f;
+        continue;
+      }
+      if (!p.newFrame) continue;
+      p.wins = p.winning === pl ? p.wins + 1 : 1;
+      p.winning = pl;
+      if (p.wins >= (c.here ? 1 : opts.acquireAfter)) winners.push(c);
+    }
+    for (const p of this.people) {
+      if (!p.newFrame) continue;
+      if (!people.has(p)) p.winning = null;
+      if (!p.lock || p.pick || this.held(p, p.lock) >= opts.floor - opts.releaseMargin) p.bad = 0;
+      else if (++p.bad >= opts.releaseAfter) this.release(p);
+    }
+    for (const { p, pl, here } of winners) this.lock(p, pl, here || this.players.length > 1 ? 0 : opts.unread);
+    for (const p of this.people) p.sure = this.isSure(p);
+  }
+
+  /** Every pair that comes into question, best first. */
+  private claims(): Claim[] {
+    const { opts, now } = this;
+    const out: Claim[] = [];
+    for (const p of this.people) {
+      const { track } = p;
+      for (const pl of this.players) {
+        if (p.dismissed.has(pl) || (p.pick && p.pick !== pl)) continue;
+        if (p.lock === pl) {
+          const held = this.held(p, pl);
+          if (p.pick && !track.stale) out.push({ p, pl, rank: PICKED, here: false });
+          // A name without evidence has no lead over somebody who fits.
+          else if (p.pick || held >= opts.floor - opts.releaseMargin) out.push({ p, pl, rank: held + (p.distances.has(pl) ? opts.switchLead : 0), here: false });
+          continue;
+        }
+        if (track.stale) continue;
+        const { holder } = pl;
+        // The person who had the name is not detected right now and this one is new: probably the same person.
+        const back = !!holder?.track.stale && track.firstSeen > holder.track.lastSeen;
+        const here = back ? this.near(p, holder) : !holder && track.firstSeen > pl.lostAt && now - pl.lostAt <= opts.hereMs && this.near(p, pl.lost);
+        const evidence = this.evidence(p, pl);
+        if (evidence === null && !here) continue;
+        const fit = (evidence ?? 0) + (here ? opts.here : 0);
+        if (fit < opts.floor) continue;
+        const read = p.distances.has(pl) && !track.descriptorPartial;
+        if (!holder && !here && read && now - pl.lostAt < opts.warmMs && fit < pl.usual - opts.warmMargin) continue;
+        out.push({ p, pl, rank: fit + (back ? opts.warmMargin : 0), here });
+      }
+    }
+    return out.sort((a, b) => b.rank - a.rank || Number(b.p.lock === b.pl) - Number(a.p.lock === a.pl));
+  }
+
+  private near(p: Person, from: Place): boolean {
+    return nearPlace(p, from, this.opts.hereDistance, this.opts.hereSizeRatio);
+  }
+
+  private isSure(p: Person): boolean {
+    const { lock } = p;
+    if (!lock) return false;
+    if (p.pick) return true;
+    const f = this.outfitFit(p, lock);
+    // The outfit of a track is remembered, so this only happens before the first full view.
+    if (f === null || p.track.descriptorPartial) return false;
+    const slack = p.sure ? this.opts.sureSlack : 0;
+    if (f < this.opts.sureAt - slack) return false;
+    for (const pl of this.players) if (pl !== lock && (this.outfitFit(p, pl) ?? NEVER) > f - this.opts.sureLead + slack) return false;
+    return true;
+  }
+
+  private lock(p: Person, pl: Player, blind: number): void {
+    if (pl.holder && pl.holder !== p) this.unlock(pl.holder);
+    if (p.lock && p.lock !== pl) this.unlock(p);
+    p.lock = pl;
+    p.blind = blind;
+    p.bad = 0;
+    p.winning = null;
+    p.wins = 0;
+    pl.holder = p;
+    pl.usual = p.track.descriptorPartial ? NEVER : (this.outfitFit(p, pl) ?? NEVER);
+  }
+
+  private unlock(p: Person): void {
+    if (p.lock) p.lock.holder = null;
+    p.lock = null;
+    p.pick = null;
+    p.sure = false;
+    p.bad = 0;
+  }
+
+  /** The name was wrong here: nobody else has to fit like this person did. */
+  private release(p: Person): void {
+    if (p.lock) p.lock.lostAt = NEVER;
+    this.unlock(p);
+  }
+
+  private publish(p: Person): void {
+    const { track } = p;
+    const playerId = p.lock?.id ?? null;
+    const confidence = !p.lock ? 0 : p.pick ? CONFIDENCE.picked : p.sure ? CONFIDENCE.sure : CONFIDENCE.unsure;
+    if (track.identity.playerId !== playerId || track.identity.confidence !== confidence) track.identity = { playerId, confidence, sure: !p.lock || p.sure || p.pick !== null };
+  }
+
+  // ---- Bookkeeping ------------------------------------------------------------------------------------------
+
+  /** Players join, leave, or scan again (which voids everything known about them). */
+  private syncPlayers(candidates: readonly IdentityCandidate[]): void {
+    let same = candidates.length === this.players.length;
+    for (let i = 0; same && i < candidates.length; i++) {
+      same = candidates[i].playerId === this.players[i].id && candidates[i].signature === this.players[i].scan;
+    }
+    if (same) return;
+    const next: Player[] = [];
+    for (const c of candidates) {
+      if (!c || typeof c.playerId !== 'string' || next.some((pl) => pl.id === c.playerId)) continue;
+      const scan = isDescriptor(c.signature) ? c.signature : null;
+      let pl = this.players.find((x) => x.id === c.playerId);
+      if (!pl) pl = { id: c.playerId, scan, look: null, holder: null, lost: { x: 0, y: 0, w: 0 }, lostAt: NEVER, usual: NEVER };
+      else if (!sameOutfit(pl.scan, scan)) {
+        this.forgetPlayer(pl);
+        pl.look = null;
+      }
+      // Every room snapshot brings a new, equal array: keep the latest so the check above stays cheap.
+      pl.scan = scan;
+      next.push(pl);
+    }
+    for (const pl of this.players) if (!next.includes(pl)) this.forgetPlayer(pl);
+    this.players = next;
+    this.measureAll();
+  }
+
+  private forgetPlayer(pl: Player): void {
+    if (pl.holder) this.release(pl.holder);
+    pl.lostAt = NEVER;
+    for (const p of this.people) {
+      p.dismissed.delete(pl);
+      if (p.winning === pl) p.winning = null;
+    }
+  }
+
+  /** True when there is a new picture with somebody in it. */
+  private syncPeople(tracks: readonly Track[]): boolean {
+    for (const p of this.people) p.present = false;
+    let picture = false;
+    for (const t of tracks) {
+      let p = this.byTrack.get(t.id);
+      if (!p) this.byTrack.set(t.id, (p = newPerson(t)));
+      p.track = t;
+      p.present = true;
+      p.newFrame = p.seenFrames !== t.matchedFrames;
+      p.seenFrames = t.matchedFrames;
+      if (p.newFrame) {
+        picture = true;
+        measurePlace(t.landmarks, p);
+      }
+      if (p.seenOutfits === t.descriptorSeq) continue;
+      p.seenOutfits = t.descriptorSeq;
+      this.measure(p);
+      this.keepLook(p);
+    }
+    if (this.byTrack.size > tracks.length) {
+      for (const [id, p] of this.byTrack) {
+        if (p.present) continue;
+        this.byTrack.delete(id);
+        const pl = p.lock;
+        if (!pl) continue;
+        this.unlock(p);
+        pl.lost = { x: p.x, y: p.y, w: p.w };
+        pl.lostAt = p.track.lastSeen;
+      }
+    }
+    this.people.length = 0;
+    for (const t of tracks) this.people.push(this.byTrack.get(t.id) as Person);
+    return picture;
+  }
+}
+
+/** A second pose found on somebody who has a name already. */
+function isDuplicate(p: Person, named: ReadonlySet<Person>): boolean {
+  for (const q of named) if (!q.track.stale && samePlace(p, q)) return true;
+  return false;
+}
+
+function newPerson(track: Track): Person {
+  return {
+    track,
+    x: 0,
+    y: 0,
+    w: MIN_BODY_WIDTH,
+    seenFrames: -1,
+    seenOutfits: 0,
+    newFrame: false,
+    present: true,
+    distances: new Map(),
+    lock: null,
+    blind: 0,
+    sure: false,
+    bad: 0,
+    winning: null,
+    wins: 0,
+    pick: null,
+    dismissed: new Set(),
+  };
+}

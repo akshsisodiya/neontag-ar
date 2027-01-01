@@ -81,7 +81,7 @@ function setup(opts: { place?: Place; versions?: number[]; start?: boolean } = {
   const code = host.all('welcome')[0]!.room.code;
   const join = (v: number = PROTOCOL_VERSION): Phone => connect().enter({ t: 'join', v, code, name: 'P' });
   for (const v of versions.slice(1)) phones.push(join(v));
-  if (opts.place) host.send({ t: 'settings', settings: { place: opts.place } });
+  host.send({ t: 'settings', settings: { place: opts.place ?? 'public' } });
   const run = (ms: number, each: () => void = () => undefined): void => {
     for (let t = 0; t < ms; t += SERVER_TICK_MS) {
       clock.advance(SERVER_TICK_MS);
@@ -350,6 +350,7 @@ describe('over real sockets', () => {
     const b = await connect();
     b.send({ t: 'join', v: PROTOCOL_VERSION, code: room.code, name: 'B' });
     await b.next('welcome');
+    a.send({ t: 'settings', settings: { place: 'public' } });
     a.send({ t: 'start' });
     await b.next('room', (m) => m.room.phase === 'countdown');
 

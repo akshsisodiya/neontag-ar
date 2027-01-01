@@ -57,7 +57,7 @@ export function player(id: string, patch: Partial<PlayerState> = {}): PlayerStat
 
 export function room(patch: Partial<RoomSnapshot> = {}): RoomSnapshot {
   return {
-    code: 'K7QX', hostId: 'me', phase: 'lobby', phaseEndsAt: null, settings: DEFAULT_SETTINGS, players: [player('me')], teamScores: null,
+    code: 'K7QX', hostId: 'me', phase: 'lobby', phaseEndsAt: null, settings: { ...DEFAULT_SETTINGS, place: 'public' }, players: [player('me')], teamScores: null,
     teamPoints: null, results: null, serverNow: Date.now(), ...patch,
   };
 }

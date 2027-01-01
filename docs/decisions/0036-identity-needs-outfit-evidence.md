@@ -1,5 +1,5 @@
 # ADR-0036: A name is a lock between one player and one person, made on outfit evidence and kept on the face
-- Status: Accepted
+- Status: Accepted; in a private place replaced by ADR-0059
 - Date: 2026-12-22
 - Decided by: engineering, after an owner report from play (#61). Refines ADR-0004.
 

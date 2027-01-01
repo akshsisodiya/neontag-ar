@@ -215,6 +215,8 @@ export interface TrackIdentity {
   playerId: string | null;
   /** 0..1 */
   confidence: number;
+  /** False: this name is a guess (light nameplate); shots count all the same. Absent = true. */
+  sure?: boolean;
 }
 
 /** A person followed across frames. */
@@ -252,18 +254,71 @@ export interface IdentityCandidate {
   signature: number[] | null;
 }
 
+/** Why a person has a name, or has none. */
+export type NameReason =
+  /** Has the name: by outfit, place or movement / because the user picked it. */
+  | 'named'
+  | 'picked'
+  /** No outfit seen yet. */
+  | 'not_read'
+  /** The outfit is too far from every scan. */
+  | 'too_far'
+  /** Somebody fits better, or the player fitted much better until a moment ago. */
+  | 'better_elsewhere'
+  /** Waiting for the next picture to say the same. */
+  | 'second_reading'
+  /** The user said that this is not them. */
+  | 'dismissed'
+  /** Nobody in the room has a scan to compare with. */
+  | 'no_scan'
+  /** Public place: fits, but nothing has confirmed it yet. */
+  | 'not_confirmed'
+  | 'no_players';
+
+/** The player a person is named as, or else fits best. */
+export interface TrackFit {
+  playerId: string;
+  /** Log likelihood ratio: above 0 = rather this player than somebody else. */
+  fit: number;
+  sure: boolean;
+  reason: NameReason;
+}
+
+/** What the naming knows about one person, for the report of testers. */
+export interface PersonIdentity {
+  playerId: string | null;
+  sure: boolean;
+  reason: NameReason;
+  /** Largest outfit distance that gives a name. */
+  limit: number;
+  /** Every other player in the room; null = cannot be compared. */
+  distances: Array<{ playerId: string; distance: number | null }>;
+}
+
 export interface IdentityResolverApi {
   /** Assigns track.identity for each track (mutates). Call once per detection frame or render frame. */
   update(tracks: Track[], candidates: IdentityCandidate[], now: number): void;
+  /** Forgets everything, also what the user said (end of a match, another room). */
   reset(): void;
-  /** Default 'private'. 'public': a name needs a confirmation by movement or tap. A change forgets everybody. */
+  /** The people in view are new ones; the outfits that the user taught with pick() stay. */
+  forgetPeople(): void;
+  /** Default 'private': best fit. 'public': a name needs a confirmation by movement or tap. A change forgets everybody. */
   setPlace(place: Place): void;
-  /** Public: the player this unnamed person might be ("Anna?"), or null. */
-  candidate(trackId: number): string | null;
-  /** Public: the user confirms the candidate. False (and nothing changes) when it is no longer that player. */
-  confirmByTap(trackId: number, playerId: string): boolean;
-  /** Public: the user says that this person is not `playerId`. */
+  /**
+   * The user says who this person is. Takes the name from whoever had it, clears a dismiss() for that player and keeps the outfit as
+   * seen now as a second reference. Shown at once. False when the person or the player is gone.
+   */
+  pick(trackId: number, playerId: string): boolean;
+  /** The user says that this person is not `playerId`. Holds until the person is lost or picked. */
   dismiss(trackId: number, playerId: string): void;
+  fit(trackId: number): TrackFit | null;
+  /** The player a shot at this person counts for: the name; in a public place also the one the outfit clearly points to. */
+  countsFor(trackId: number): string | null;
+  describe(trackId: number): PersonIdentity | null;
+  /** Public: the player this unnamed person might be ("Anna?"), or null. Goes with the public rules (step 3e). */
+  candidate(trackId: number): string | null;
+  /** Public: like pick(), but only for the candidate. */
+  confirmByTap(trackId: number, playerId: string): boolean;
 }
 
 /** Outfit scan result (calibration). */
@@ -397,8 +452,10 @@ export interface TargetLabel {
   /** ms until respawn when dead, else null. */
   respawnInMs: number | null;
   relation: Relation;
-  /** Identity confidence 0..1 (low confidence may be drawn dimmer / with '?'). */
+  /** Identity confidence 0..1. */
   confidence: number;
+  /** False: the name is a guess, drawn as "Anna?" in a lighter style. Can be hit like any other. Absent = true. */
+  sure?: boolean;
   /**
    * Bonus shield (ADR-0034): `frac` = shield HP / its max, `timeFrac` = time left / its duration (pearl arc above
    * the health bar and a hex shell on the body). Absent / null = none.
@@ -451,7 +508,7 @@ export interface ScreenPointer {
   alpha: number;
 }
 
-/** 'unknown': a person without a name in a private place; 'unnamed': in a public place (hollow ring, shots do not count, ADR-0044). */
+/** 'unknown': a person without a name in a private place; 'unnamed': in a public place, where nothing points to a player (hollow ring, shots do not count). */
 export type CrosshairState = 'idle' | 'enemy' | 'ally' | 'unknown' | 'unnamed' | 'blocked' | 'bonus';
 
 /**

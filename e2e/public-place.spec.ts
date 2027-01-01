@@ -1,6 +1,6 @@
-// Matches in a public place (ADR-0044), the default: colours only suggest a name. The host's camera shows one person; nothing is
-// drawn on them until the host answers "Bob?" with a press on FIRE, which does not shoot. The fake phones cannot make the person
-// in the video move with a phone, so names by movement are covered by unit tests; here the data has to arrive.
+// Matches in a public place (ADR-0044), which the host has to choose: colours only suggest a name. The host's camera shows one person;
+// nothing is drawn on them until the host presses WHO? (here with the X key). FIRE always shoots and answers nothing. The fake phones
+// cannot make the person in the video move with a phone, so names by movement are covered by unit tests; here the data has to arrive.
 import { expect, test, type Page } from '@playwright/test';
 import {
   LANDSCAPE,
@@ -59,7 +59,7 @@ function expectStranger(s: GameDebugState): void {
   expect(s.drawn).toBe(0);
 }
 
-test('public place: "Bob?" is confirmed with FIRE without a shot, then shots hit; movement is shared during the match', async () => {
+test('public place: FIRE names nobody, WHO? names Bob, then shots hit; movement is shared during the match', async () => {
   let host: Player | undefined;
   let guest: Player | undefined;
   try {
@@ -73,7 +73,8 @@ test('public place: "Bob?" is confirmed with FIRE without a shot, then shots hit
     expect(await asked(g)).toBe(1); // inside the tap on Join
     const guestId = await myPlayerId(g);
 
-    // ---- Lobby: public by default, everybody sees it and what it means ------------------------------------------
+    // ---- Lobby: everybody sees that the host chose a public place, and what it means ----------------------------
+    await setPlace(h, 'public');
     for (const p of [h, g]) {
       await expect(p.getByTestId('lobby-settings-summary')).toContainText('Public place');
       await p.getByTestId('lobby-settings-edit').click();
@@ -105,37 +106,32 @@ test('public place: "Bob?" is confirmed with FIRE without a shot, then shots hit
     await waitForDebug(g, (s) => s.overlay === null, 'the camera runs on the guest', 60_000);
     if ((await debug(g))!.phase === 'countdown') await screenshot(g, 'public-countdown-568x320.png');
 
-    // ---- A person, but no name: only the question ------------------------------------------------------------------
+    // ---- A person, but no name: only the button ------------------------------------------------------------------
     await waitForDebug(h, (s) => s.phase === 'playing', 'the match runs', 20_000);
-    const ask = await waitForDebug(h, (s) => s.firingAllowed && s.prompt?.playerId === guestId, 'the host is asked "Bob?"', 90_000);
+    const ask = await waitForDebug(h, (s) => s.firingAllowed && s.who?.kind === 'who' && s.who.name === GUEST, 'WHO? is offered', 90_000);
     expectStranger(ask);
     expect(ask).toMatchObject({ place: 'public', crosshair: 'unnamed', shotsFired: 0 });
-    await expect(h.getByTestId('hud-ask')).toContainText(`${GUEST}?`);
-    await expect(h.getByTestId('hud-fire')).toContainText('YES');
     await expect(h.getByTestId('hud-countdown')).toBeHidden();
     await h.waitForTimeout(300);
     await screenshot(h, 'public-ask.png');
     await h.setViewportSize(SMALL_LANDSCAPE);
-    await waitForDebug(h, (s) => s.screen.w === SMALL_LANDSCAPE.width && s.prompt?.playerId === guestId, 'asked on the small phone too');
+    await waitForDebug(h, (s) => s.screen.w === SMALL_LANDSCAPE.width && s.who?.kind === 'who', 'offered on the small phone too');
     await h.waitForTimeout(300);
     await screenshot(h, 'public-ask-568x320.png');
     await h.setViewportSize(LANDSCAPE);
-    await waitForDebug(h, (s) => s.screen.w === LANDSCAPE.width && s.prompt?.playerId === guestId, 'still asked');
+    await waitForDebug(h, (s) => s.screen.w === LANDSCAPE.width && s.who?.kind === 'who', 'still offered');
 
-    // ---- FIRE, held for a second: confirms, does not shoot ------------------------------------------------------------
-    await h.waitForTimeout(500);
-    await pressFire(h, 1000);
+    // ---- FIRE shoots. The guest did not scan, so nothing points to them and the shot is a miss --------------------------
+    await pressFire(h);
+    expectStranger(await waitForDebug(h, (s) => s.shotsFired === 1, 'FIRE shoots', 5_000));
+
+    // ---- WHO? with one other player: one press ---------------------------------------------------------------------------
+    await h.keyboard.press('KeyX');
     const named = await waitForDebug(h, (s) => s.tracks.some((t) => t.playerId === guestId && t.aimed), 'Bob has his name', 5_000);
-    expect(named.shotsFired).toBe(0);
-    expect(named.ammo).toBe(ask.ammo);
-    expect(named.prompt).toBeNull();
+    expect(named.shotsFired).toBe(1);
     expect(named.drawn).toBe(1);
     expect(named.crosshair).toBe('enemy');
-    await expect(h.getByTestId('hud-fire')).toContainText('FIRE');
-
-    // ---- A yes by mistake can be taken back for a few seconds; here it was right ------------------------------------------
-    expect(named.undo?.playerId).toBe(guestId);
-    await expect(h.getByTestId('hud-ask')).toHaveText(GUEST);
+    await waitForDebug(h, (s) => s.who?.kind === 'not' && s.who.name === GUEST, 'NOT BOB is offered');
     await h.waitForTimeout(300);
     await screenshot(h, 'public-named.png');
 
@@ -172,7 +168,7 @@ test('public place: "Bob?" is confirmed with FIRE without a shot, then shots hit
   }
 });
 
-test('public place, motion refused: not asked again, marked in the lobby, playable by tap; "not Bob" and shots at strangers miss', async () => {
+test('public place, motion refused: not asked again, marked in the lobby, playable with WHO?; "not Bob" and shots at strangers miss', async () => {
   let host: Player | undefined;
   let guest: Player | undefined;
   try {
@@ -185,6 +181,7 @@ test('public place, motion refused: not asked again, marked in the lobby, playab
     await joinRoom(guest, GUEST, code);
     expect(await asked(g)).toBe(1);
     const guestId = await myPlayerId(g);
+    await setPlace(h, 'public');
     await expect(g.getByTestId('lobby-motion')).toContainText('Motion off');
     await g.getByTestId('lobby-motion').click();
     await expect(g.getByTestId('lobby-motion-text')).toContainText('the others confirm you with a tap');
@@ -209,17 +206,13 @@ test('public place, motion refused: not asked again, marked in the lobby, playab
     await startMatch(h);
     await Promise.all([waitRoute(h, 'game'), waitRoute(g, 'game')]);
     await expect(g.getByTestId('hud-countdown')).toContainText('GET READY');
-    await waitForDebug(h, (s) => s.firingAllowed && s.prompt?.playerId === guestId, 'the host is asked "Bob?"', 90_000);
-    // A yes by mistake, taken back with ✕.
+    await waitForDebug(h, (s) => s.firingAllowed && s.who?.kind === 'who', 'WHO? is offered', 90_000);
+    // The wrong person, taken back with NOT BOB.
+    await h.keyboard.press('KeyX');
+    await waitForDebug(h, (s) => s.who?.kind === 'not' && s.drawn === 1 && s.shotsFired === 0, 'Bob has his name, by mistake', 5_000);
     await h.waitForTimeout(500);
-    await h.keyboard.press('Space');
-    await waitForDebug(h, (s) => s.undo?.playerId === guestId && s.drawn === 1 && s.shotsFired === 0, 'Bob has his name, by mistake', 5_000);
-    // "Not Bob": the question goes away for this person; a shot is a miss and shows nothing on them.
-    await h.getByTestId('hud-ask-no').click();
-    await expect(h.getByTestId('hud-ask')).toBeHidden();
-    await h.waitForTimeout(500);
+    await h.keyboard.press('KeyX');
     const no = await waitForDebug(h, (s) => s.crosshair === 'unnamed', 'the ring on somebody without a name');
-    expect(no.prompt).toBeNull();
     expectStranger(no);
     await expect(h.getByTestId('hud-countdown')).toBeHidden();
     await screenshot(h, 'public-stranger.png');

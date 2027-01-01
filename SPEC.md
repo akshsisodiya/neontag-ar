@@ -18,8 +18,8 @@ This document is the contract between modules. Type-level contracts live in
    pre-fill the join code.
 2. **Lobby** (ADR-0056, §7.6.1) — all players stand together on one stage, you in front; labels say name, ready, offline, "Confirm by tap", "Scan needed". Room code (tap to copy), QR code of
    the join link, share, copy, invite sheet; **Scan outfit** (calibration), **Ready** toggle; the **match length** up front (issue #53: the host picks 2 / 3 / 5 / 10 min —
-   `SETTINGS_OPTIONS.durationSec`, default 5 — in one tap; on small phones in the settings sheet); all host-only match settings in a sheet (length, place: Public place / Only players
-   here (ADR-0044), mode FFA/Teams, kill limit, max health, respawn time, bonus targets), which guests read as rules; host-only **Start** (needs ≥ 2 connected players); a tap on a player
+   `SETTINGS_OPTIONS.durationSec`, default 5 — in one tap; on small phones in the settings sheet); all host-only match settings in a sheet (length, place: only players here / public place,
+   ADR-0044, ADR-0059, mode FFA/Teams, kill limit, max health, respawn time, bonus targets), which guests read as rules; host-only **Start** (needs ≥ 2 connected players); a tap on a player
    shows what the words mean, and lets the host remove them; a tap on yourself changes your character. The in-game HUD clock starts at the chosen length.
 3. **Outfit scan (calibration)** — selfie camera by default (toggle: back camera, "let a friend scan you").
    Live mirrored preview with a skeleton guide; status prompts (step back / come closer / hold still /
@@ -29,8 +29,9 @@ This document is the contract between modules. Type-level contracts live in
      head (player/team colour; grey "?" when unidentified in a private place, nothing at all in a public one), shield bubble while spawn-protected,
      "ELIMINATED · 3s" when dead.
    - Centre crosshair; turns red with the target's name when on an enemy ("LOCKED · BOB"), green on allies.
-   - Public place (default, ADR-0044): a person gets a name when they move like that player's phone or when the user answers "Anna?"
-     with a press on FIRE (which then does not shoot). A hollow ring instead of the cross = no name, shots do not count.
+   - Only players here (private place, the default, ADR-0059): everybody who fits an opponent at all has a name and can be hit; a name that is only a guess says "Anna?".
+   - Public place (ADR-0044): a person gets a name when they move like that player's phone or when the user picks it. A hollow ring instead of the cross = shots do not count.
+   - **WHO?** / **NOT ANNA** beside the crosshair corrects names in both. FIRE always shoots and never answers a question.
    - Big **FIRE** button (hold for automatic weapons), **Reload**, **Weapon switch** (3 weapons), **Scope**
      (zoom; also improves long-range detection because only the zoomed region is analysed).
    - HUD: own health bar, ammo / magazine, weapon name, kills & deaths, match timer, team scores, kill feed,
@@ -354,7 +355,7 @@ elsewhere, 4102 refused: the page does not reconnect. Nothing is stored or logge
 comparison and the evaluation use `shared/motionMatch.ts`.
 
 ### 4.7 Phone movement in a public place (ADR-0044)
-- `GameSettings.place`: `'public'` (default) | `'private'`, a host setting like the others.
+- `GameSettings.place`: `'public'` | `'private'` (default since ADR-0059), a host setting like the others.
 - Client → server `motion {t0, s, compass, clockErr, screen}` (`MotionBatch`, `shared/motionWire.ts`): readings every `MOTION_SAMPLE_MS` = 60 ms, a batch every
   `MOTION_BATCH_MS` = 250 ms, times on the server clock. Accepted only in a public place during `countdown` / `playing`; too many (`MOTION_MSG_RATE`), too old or
   from the future: dropped without an error.
@@ -450,7 +451,7 @@ backgrounding) — `active` becomes false.
   distance > 0.7 never match when the person would have moved > 0.5 body sizes. Unmatched detections → new tracks (ids increasing from 1).
 - Smoothing: One Euro filter per landmark coordinate (implement in `OneEuro.ts`; tuned so a still person's
   jitter is strongly reduced while a walking person lags < ~1 frame). Visibility smoothed with a simple EMA.
-- Coasting: an unmatched track stays for 450 ms with `stale = true`; `alpha` fades from 1 to 0 over the last
+- Coasting: an unmatched track stays for 1 s with `stale = true`; `alpha` fades from 1 to 0 over the last
   300 ms; then removed. A track is only *returned* by `tracks()` after it has been matched in ≥ 2 frames OR
   exists for ≥ 150 ms (suppresses one-frame false positives), except that the very first detection frame
   ever shows immediately.
@@ -458,10 +459,22 @@ backgrounding) — `active` becomes false.
   replaces partial ones; a partial view never alters a full one. `descriptorPartial`, `descriptorSeq` (+1 per view used).
 
 ### 5.5 IdentityResolver
-Given tracks and candidates (= the *other* players in the room, see §7.3):
-- No candidates → all identities null.
-A name is a **lock** between one player and one track (ADR-0036); a player labels at most one person. State advances
-once per new detection; a *reading* is a new outfit view (`descriptorSeq` changed), `d` its outfit distance to a player.
+Given tracks and candidates (= the *other* players in the room, see §7.3). No candidates → all identities null. State advances once per new detection. A player labels at most one person.
+
+**Private place** (the default, `BestFit.ts`, ADR-0059, `docs/design/recognition.md`): the best fitting person in view gets the name.
+- **Fit** = 5 · (0.66 − d), −6..9, `d` = outfit distance to the scan (or to the outfit seen at a `pick`, whichever is nearer); half of a positive fit for a partial view. With one opponent a person without
+  outfit, or an opponent without scan, fits −0.9. Nobody below −1 (d 0.86) gets a name. +1.5 for a track that begins within 1.5 body widths (size ratio ≤ 1.7) of where the name was lost ≤ 2.5 s ago.
+- **Assign**: all pairs, best first. A named person leads by 0.5 when their outfit was compared. Two pictures in a row give or move a name, one where it was lost. Undetected people keep a name but get none; a track
+  born after the holder was last seen, where the holder was, takes over. Second poses on a named person get none.
+- **Warm**: for 60 s after a player went out of sight, a person with a full view must fit at most 2 worse than they usually did.
+- **Release**: fit below −1.5 in 4 pictures in a row, full views only.
+- **Sure** (`identity.sure`): full view, fit ≥ 0.8 and 0.5 better than for any other player (0.4 slack once sure), or picked. Confidence: picked 1, sure 0.8, guess 0.4.
+- `pick(trackId, playerId)`: the user says who it is. Moves the name at once, holds until the person is lost, keeps the outfit as second reference until a new scan, `dismiss` or `reset()`. `dismiss(trackId, playerId)`: the
+  name does not come back to this person until they are lost or picked. `forgetPeople()` keeps the picked outfits, `reset()` nothing.
+- `fit(trackId)` = `{playerId, fit, sure, reason}`, `describe(trackId)` = `PersonIdentity` (reason, limit, distances), `countsFor(trackId)` = the player whom a shot hits. Reasons: `NameReason` in `types.ts`.
+
+**Public place** (ADR-0036, ADR-0044, ADR-0059). A **lock** binds one player and one track.
+A *reading* is a new outfit view (`descriptorSeq` changed), `d` its outfit distance to a player.
 - **Bystanders around**: more people than opponents were in view at once (duplicate poses count once) in the last 10 s.
 - **Limit**: 0.5; 0.6 with one opponent and no bystanders around.
 - **Acquire**: 3 consecutive readings (partial views count) of a non-stale track with d ≤ limit, 0.05 better than to any
@@ -474,20 +487,16 @@ once per new detection; a *reading* is a new outfit view (`descriptorSeq` change
 - **Carry-over**: a track without name and without full view takes the name of a stale or lost track (not an assumed one)
   if it first appeared ≤ 1.5 s after that one was last seen, within 1.5 body widths, size ratio ≤ 1.6, if it is by far (half the
   distance) the nearest such track for that player and that player by far the nearest lost one for the track.
-- **Assume** (3 detections): exactly one person without a name is in view and nobody holds the player. One scanned
-  opponent: only without any outfit view and without bystanders around (dropped when some appear). One unscanned opponent:
-  always. Several opponents, exactly one unscanned: no bystanders around, full view, d > 0.65 to all others.
 - **Learned outfit**: after 10 full views under a lock, an unscanned player's outfit is kept locally and used like a scan;
   forgotten after 10 s without that person, on a scan, or on `reset()`.
 - **Confidence**: outfit 1 − d (min 0.3), carried 0.5, assumed 0.4. A re-scan or leaving clears the player's lock.
 
-All of this holds in a **private** place (`setPlace('private')`, the resolver's default). In a **public** place (ADR-0044) a lock is only a **candidate**; `update` publishes
-a name after a confirmation:
+A lock is only a **candidate**; `update` publishes a name after a confirmation. A shot at a candidate by outfit (or carried from one) counts without a name: `countsFor`.
 - **Movement** (`setMovement(MovementEvidence)`, `movement.ts`): evidence = log likelihood ratio that this person holds that player's phone, over the last 8 s plus a
   part of what came before. Confirmed at 5, adjusted by the outfit distance (6.5 without outfit evidence), with a lead of 1 over other people and other players.
-- **Tap**: `candidate(trackId)` = whom a tap would confirm; `confirmByTap(trackId, playerId)` (false when that is no longer the candidate); `dismiss(trackId, playerId)`
-  = neither name nor suggestion until this person is lost or meets somebody; also takes a name back.
-- **Assume** gives no name. The only opponent can be suggested for a tap while no outfit is seen, or be confirmed by clearer movement. Opponents without a scan are suggested for people
+- **Pick**: `pick(trackId, playerId)` gives any player's name to any person, and keeps the outfit as second reference: whoever fits it later gets the name back as picked. `candidate(trackId)` = the
+  suggested player; `confirmByTap` = `pick` for the candidate only; `dismiss(trackId, playerId)` = neither name nor suggestion until this person is lost or meets somebody; also takes a name back.
+- Nobody is **assumed**. The only opponent can be suggested while no outfit is seen, or be confirmed by clearer movement. Opponents without a scan are suggested for people
   who are clearly none of the others: by movement (lead 2), else in their order; a dismissed one makes room for the next.
 - **Moving a tap**: while a player is named by tap, somebody else is suggested as them after 3 readings that fit the scan at least as well, or with movement ≥ 5 and 2 better.
 - **Learn** only from a name that lasted 5 s (by movement: with evidence still ≥ 5). Forgotten when the name is dismissed or contradicted, and 2 s after it is gone.
@@ -790,16 +799,21 @@ query); the subtitle says "Score limit reached" for `kill_limit`. Bonuses off: u
   Kill feed (last 4, 5 s). Respawn of me → `fx.respawn()`.
 - Scope: toggles zoom 1 ↔ `WEAPONS[w].zoom` (also resets on weapon switch / death), sets CSS transform,
   viewport zoom and `pipeline.setCrop(viewport.visibleCrop())` (full frame when zoom = 1).
+- **Names and FIRE** (ADR-0059, both places): FIRE always shoots. `pickAimedTarget(bodies, point, tol, layers, shootable)` prefers, within the tolerance, people at whom a shot can count. `WhoButton` (`game/whoButton.ts`): the
+  button is about the person really nearest the crosshair (not with a bonus target aimed, when dead or outside countdown / playing), stays 1.5 s after the aim slipped onto nobody, changes to somebody else after 0.3 s.
+  - `HudView.who` = `{kind, name, choices}` or null. `kind 'not'`: "NOT ANNA"; `'who'`: "WHO?", for people without a name and for guesses among several opponents. `choices` ≠ null: the list is open, likeliest first.
+  - `MatchEngine.pressWho()` (also the key X): one opponent → names or un-names at once; several → opens the list ("not" takes the name away first); closes an open list. A second press within 0.4 s is ignored.
+    `pickWho(playerId)`: for the person for whom the list was opened, else whoever the button would be about now; false = nobody, the list stays. `closeWho()`. The list closes itself after 10 s. `dismiss()`: NOT without a list.
+  - `HudView.hint` for 4 s: `looks_different` (first person too far from every scan, once per match), `nobody_found` (5 shots in a row at nobody).
+  - Forgotten: everything at the end of a match, at the countdown and in another room; people only (picked outfits stay) with a new camera picture or a hidden page.
+  - `peopleInView()`: what the naming knows about each person, worked out only on demand, for the report of testers. Player ids must not leave the phone.
+- Outfit scan (`signatureStore.ts`): `savedAt`; `isOldScan` after 12 h or without an age: ask "Still wearing this?" before using it, `saveSignature` renews it; `scanToSend(saved, serverSignature)` = the scan the server lacks.
 - Public place (ADR-0044; `place` follows the room, practice has none):
   - `MovementLink` (`game/movementLink.ts`): reads the phone every 60 ms, sends batches every 250 ms only during countdown / playing with an open connection, takes in
     `motions`, gives each detection picture's people to `MovementEvidence`, does part of the comparison per drawn picture. Starts anew with the tracker (new camera
     stream, page hidden). The first taps ask for motion access again where a reload lost it and it was not refused.
-  - `ConfirmPrompt` (`game/confirmPrompt.ts`): the aimed person has no name but a candidate → `hud-ask` shows "Anna?" with ✕. As soon as a press would confirm (`ready`), FIRE says YES. That press (button, mouse,
-    Space / Enter) confirms: no shot, no ammo, and the trigger counts as up. Presses in the first 400 ms, or within 500 ms of the last press or release of FIRE, are shots. The question stays 300 ms when the aim slips onto nobody;
-    it goes at once on another person, on the bonus target, when dead, with a menu open or the phone upright. Works during the countdown too. X = ✕.
-    The same box without "?" offers ✕ on an aimed person with a name: 5 s after a YES, and when FIRE has rested for 3 s.
-  - Only targets with a name go to `fx.render`: nothing is drawn on strangers. Aiming still sees everybody: crosshair `unnamed` (hollow ring), the shot is a miss.
-    Somebody without name and candidate does not keep the crosshair from the bonus target.
+  - Only targets with a name go to `fx.render`: nothing is drawn on strangers. Aiming still sees everybody. Whoever `countsFor` a player has the crosshair `enemy` and
+    can be hit without a name; the others have `unnamed` (hollow ring), the shot is a miss, and they do not keep the crosshair from the bonus target.
   - Countdown: "Hold your phone up and tilt it for 2 seconds" on phones whose sensors deliver and whose player shares movement.
 - Practice mode (`PracticeAuthority`): local simulation with the same damage rules and the same shot rate
   token bucket (`takeShotToken`, ADR-0019; `reset()` refills it); each visible track is a
@@ -1051,8 +1065,8 @@ title sized by min(10 % of the width, 12 % of the height)). Portrait rules remai
   `empty_room`).
 - Lobby stage (`lobby.spec.ts`, ADR-0056): a room of eight (one browser, seven sockets) at 844×390 and 568×320: right pictures and words, everything on the screen, 44 px targets, no button over
   another, characters, teams, a player's sheet and kick, invite sheet, the motion question before Start.
-- Public place (`public-place.spec.ts`, ADR-0044): nothing on an unnamed person, "Bob?" confirmed by a held FIRE without a shot, then a hit; movement sent and received; a change to private
-  between matches; motion refused: remembered, marked in the lobby, still playable; ✕ and a shot at a stranger. Specs that need names at once choose "Only players here" (`setPlace`).
+- Public place (`public-place.spec.ts`, ADR-0044): nothing on an unnamed person, FIRE shoots and names nobody, WHO? names Bob, then a hit; movement sent and received; a change to private
+  between matches; motion refused: remembered, marked in the lobby, still playable; NOT and a shot at a stranger. Specs that need names at once choose "Only players here" (`setPlace`).
   No E2E test gets a name by movement: the filmed people do not move with the simulated phones (unit tests: `IdentityResolver.public.test.ts`, `movement.test.ts`).
 - Movement test page (`motion-test.spec.ts`, §4.6): a filming page and two player pages with synthetic sensor events, table, marks, saved file through
   the evaluation script; more than 4 people in one picture with the limit at 8 (`crowd_landscape`); a lost camera comes back; not in the game's downloads or caches, not answered by the game.
