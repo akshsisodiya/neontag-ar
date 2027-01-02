@@ -47,6 +47,18 @@ describe('Tracker', () => {
     expect(ids.size).toBe(1);
   });
 
+  it('says how somebody was found, and prefers a skeleton to a body made from a box', () => {
+    const tr = new Tracker();
+    const guessed = { ...makeDetected(at(BASE, 0.005)), guessed: true };
+    tr.update(makeFrame([guessed], 0));
+    expect(tr.tracks(0)[0].foundBy).toBe('box');
+    tr.update(makeFrame([{ ...makeDetected(BASE), cropped: true }], DT));
+    expect(tr.tracks(DT)[0].foundBy).toBe('crop');
+    for (let i = 2; i < 6; i++) tr.update(makeFrame([guessed, makeDetected(BASE)], i * DT));
+    const ts = tr.tracks(5 * DT);
+    expect(ts.map((t) => [t.id, t.foundBy])).toEqual([[1, 'skeleton']]);
+  });
+
   it('assigns increasing ids starting at 1', () => {
     const tr = new Tracker();
     tr.update(makeFrame([makeDetected(BASE)], 0));

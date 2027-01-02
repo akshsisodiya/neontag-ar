@@ -106,6 +106,7 @@ describe('static files: types and bodies', () => {
   it('unit helpers: content types', () => {
     expect(contentTypeFor('a/b/C.WASM')).toBe('application/wasm');
     expect(contentTypeFor('x.mjs')).toBe('text/javascript; charset=utf-8');
+    expect(contentTypeFor('models/detector_v1.tflite')).toBe('application/octet-stream');
     expect(contentTypeFor('noext')).toBe('application/octet-stream');
   });
 });
@@ -187,6 +188,7 @@ describe('static files: caching', () => {
 
   it('unit helper', () => {
     expect(cacheControlFor('/assets/x.js', '/r/assets/x.js')).toContain('immutable');
+    expect(cacheControlFor('/models/detector_v1.tflite', '/r/models/detector_v1.tflite')).toBe('public, max-age=86400');
     expect(cacheControlFor('/foo', '/r/index.html')).toBe('no-cache');
   });
 

@@ -89,6 +89,28 @@ export interface DetectedPose {
   outfit?: Uint8Array | null;
   /** How much light there is at this person, 0..1 (outfit.ts pictureLight), or null. */
   light?: number | null;
+  /** The person in the picture (personFinder.ts), 0..1 of the full frame. Absent when the person detector does not run. */
+  box?: CropRect;
+  /** Found by the pose model only in a closer look at this person. */
+  cropped?: boolean;
+  /**
+   * Only a box was found: shoulders and hips are guessed (visibility 0.6), the other landmarks have visibility 0. Can be tracked, named and
+   * hit; not for the movement comparison nor the outfit scan.
+   */
+  guessed?: boolean;
+}
+
+/** How a person was found: by the pose model in the whole picture / in a closer look / only as a box by the person detector. */
+export type FoundBy = 'skeleton' | 'crop' | 'box';
+
+/** Work of the person detector, smoothed. */
+export interface FinderStats {
+  /** It runs in every picture (1), every second or third one, or not at all (0: too slow here). */
+  every: number;
+  /** Milliseconds per picture of the pose model; of one run of the detector; of one closer look. */
+  poseMs: number;
+  detectorMs: number;
+  cropMs: number;
 }
 
 export interface DetectionFrame {
@@ -100,6 +122,7 @@ export interface DetectionFrame {
   videoHeight: number;
   /** Region of the camera frame that was analysed (FULL_FRAME unless zoomed). */
   crop: CropRect;
+  /** Everything together: pose model, person detector and closer look. */
   inferenceMs: number;
 }
 
@@ -136,6 +159,8 @@ export interface VisionOptions {
   maxPoses: number;
   /** Longest side (px) of the frame handed to the detector (default 640). */
   detectMaxSize: number;
+  /** Also look for people with the person detector (default true). Never needed: without its file everything else works. */
+  finder?: boolean;
 }
 
 export interface VisionInitResult {
@@ -150,6 +175,8 @@ export interface VisionStats {
   inferenceMs: number;
   /** Time from frame capture to result delivery (rolling). */
   latencyMs: number;
+  /** Null or absent while the person detector is not loaded. */
+  finder?: FinderStats | null;
 }
 
 /**
@@ -245,6 +272,8 @@ export interface Track {
   stale: boolean;
   /** Render opacity 0..1 (1 when fresh, fades to 0 while coasting before removal). */
   alpha: number;
+  /** In the last picture in which this person was found. 'box': the landmarks are guessed. Absent = 'skeleton'. */
+  foundBy?: FoundBy;
   identity: TrackIdentity;
 }
 

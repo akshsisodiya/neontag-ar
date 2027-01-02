@@ -66,6 +66,7 @@ product owner's decision (see the open-decisions table in `docs/STATUS.md` and t
 | [0058](0058-the-match-waits-for-its-pictures.md) | The match waits for its pictures, names stay clear of the HUD, the lobby is painted ahead | Accepted; not yet on a phone |
 | [0060](0060-best-fit-names.md) | Best fit: a player in view has a name and can be hit; FIRE always shoots, WHO? and NOT | Accepted; not yet on a phone |
 | [0061](0061-outfit-by-body-area.md) | Outfits are described by body area with up to three colours, beside the old numbers | Accepted; not yet on a phone |
+| [0062](0062-person-detector.md) | A person detector finds people whom the pose model misses | Accepted; built for the web, not yet on a phone |
 
 ## Template
 ```markdown

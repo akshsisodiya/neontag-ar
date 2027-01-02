@@ -27,6 +27,8 @@ export interface ServiceWorkerStamp {
 
 /** Precompressed copies and source maps are never requested by the app itself. */
 const SKIP = /\.(map|br|gz)$/;
+/** Files with their version in the name never change, so a new one does not make phones load everything else (21 MB) again. */
+const VERSIONED = /_v\d+\.tflite$/;
 /** Pictures of client/src/assets/lobby/: cached when they are first shown. */
 const LOBBY = /(^|\/)lobby-[^/]+\.webp$/;
 
@@ -44,12 +46,12 @@ export function precacheUrls(fileNames: readonly string[]): string[] {
 
 /**
  * Hash of the shipped vision runtime + models: the tasks-vision package version, then every file's path, size and
- * bytes in path order (precompressed copies excluded). 12 hex characters.
+ * bytes in path order (precompressed copies and the person detector excluded). 12 hex characters.
  */
 export function modelVersion(files: readonly ShippedFile[], runtimeVersion: string): string {
   const hash = createHash('sha256');
   hash.update(`tasks-vision@${runtimeVersion}\n`);
-  for (const f of [...files].filter((f) => !SKIP.test(f.path)).sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))) {
+  for (const f of [...files].filter((f) => !SKIP.test(f.path) && !VERSIONED.test(f.path)).sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))) {
     hash.update(`${f.path}\n${f.data.byteLength}\n`);
     hash.update(f.data);
   }

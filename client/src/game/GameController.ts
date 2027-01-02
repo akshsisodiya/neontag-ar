@@ -14,7 +14,7 @@ import { fontsReady } from '../ui/fonts';
 import { oldScanQuestion } from '../ui/lobby/lobbyView';
 import { askMotion, motionRefused, willAskMotion } from '../ui/motionConsent';
 import { askPhoneModel, setTesterReport, shareTesterReport, testerReport } from '../ui/testerReport';
-import type { AppContext, CameraErrorCode, VisionInitResult, VisionPipelineApi } from '../types';
+import type { AppContext, CameraErrorCode, FinderStats, VisionInitResult, VisionPipelineApi, VisionStats } from '../types';
 import { FULL_FRAME } from '../types';
 import { Disposer, h } from './dom';
 import { Hud } from './Hud';
@@ -30,6 +30,8 @@ import { ScreenLock } from './wakeLock';
 export interface GameDebugState extends MatchDebugState {
   visionFps: number;
   inferenceMs: number;
+  /** The person detector; null while it is not loaded. */
+  finder: FinderStats | null;
   delegate: 'GPU' | 'CPU' | null;
   inWorker: boolean | null;
   overlay: 'loading' | 'error' | 'menu' | 'confirm' | null;
@@ -777,7 +779,7 @@ export class GameController {
     const phase = this.ctx.store.room?.phase;
     if (this.pipelineRunning && (phase === 'countdown' || phase === 'playing')) {
       const stats = this.pipeline?.stats;
-      testerReport.add({ people: this.engine.peopleInView(), fps: stats?.fps, inferenceMs: stats?.inferenceMs });
+      testerReport.add({ people: this.engine.peopleInView(), fps: stats?.fps, inferenceMs: stats?.inferenceMs, finder: stats?.finder });
     }
     this.hud.setReport(testerReport.lines());
   }
@@ -818,7 +820,7 @@ export class GameController {
   }
 
   private debugState(): GameDebugState {
-    const stats = this.pipeline ? this.pipeline.stats : { fps: 0, inferenceMs: 0, latencyMs: 0 };
+    const stats: VisionStats = this.pipeline ? this.pipeline.stats : { fps: 0, inferenceMs: 0, latencyMs: 0 };
     const overlay = this.confirm.isOpen
       ? 'confirm'
       : this.menu.isOpen
@@ -832,6 +834,7 @@ export class GameController {
       ...this.engine.debug(),
       visionFps: round1(stats.fps),
       inferenceMs: round1(stats.inferenceMs),
+      finder: stats.finder ?? null,
       delegate: this.visionInfo ? this.visionInfo.delegate : null,
       inWorker: this.visionInfo ? this.visionInfo.inWorker : null,
       overlay,

@@ -3,6 +3,15 @@
 Newest first. One entry per working session: what was done, why, and what is next. Keep it short and link
 to ADRs / designs for details.
 
+## 2027-01-02 (#114: the person detector, rules and web)
+- Why: in a quarter of the time the opponent could not be named or hit because the pose model did not find them.
+- EfficientDet-Lite0 beside the pose model, a closer look at whoever has no skeleton, and a body made from the box for the rest. Rules in `personFinder.ts` with JSON cases for a C++ twin. ADR-0062.
+- With the committed code on moving real photos: found 76 instead of 58 % of the time at 2-8 m, never found 6 instead of 30 %.
+- The game does not depend on it: loaded after the first pictures, runs less often or not at all when it costs too much, and everything is as before without the file (unit tests and an E2E test).
+- The tester report says what it costs and how people were found.
+- Price on a cloud computer: 11 instead of 15 pictures a second with one person, 8 with three to six. Memory of MediaPipe 211 instead of 82 MB. Not measured on any phone.
+- Next: C++ twin, Kotlin, Swift; a match on real phones with the report on.
+
 ## 2027-01-01 (#112: faults found in the review of step 3)
 - **Names:** two players alone in very different light lost names compared with step 1. The only opponent now has a lower limit while nobody else is around: 77 / 64 % named (59 % before, step 1 63 %). The price with strangers: none to one point.
 - **Speed:** a full room (4 in view, 7 opponents) took 7.7 ms for naming in one render step without JIT; now at most 3.8 ms, over three steps. A room snapshot without a new scan compares nothing.

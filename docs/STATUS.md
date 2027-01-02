@@ -1,6 +1,6 @@
 # Project status
 
-_Last updated: 2027-01-01. Update this file at every milestone (see `CLAUDE.md` → Rules)._
+_Last updated: 2027-01-02. Update this file at every milestone (see `CLAUDE.md` → Rules)._
 
 ## Where we are
 The game is called **Light Ops** since 2026-12-29 (before: NeonTag AR; #100, ADR-0045).
@@ -56,7 +56,9 @@ handoff's docs.
   - Simulated only: the opponent is named 62 % (good light) and 37 % (harsh light) of the time in view with four strangers, before 19 and 5 %; with the detection rates of crowds 50 and 35 %. The price: some stranger has the name
     during a third to a half of the match. **The goal of 90 % is not reached**: in a quarter of the time the detector does not find the person.
   - **Owner:** play part 3 of `docs/phone-test.md` with the report for testers on, and write into #110. Answer the decisions in `docs/design/recognition.md` (1, 2 and 5 are built as recommended).
-  - **Next:** step 2 (person detector, only after the time per picture is known on an iPhone 13 and a mid-range Android phone; check the terms of the model file) and the rest of step 3 ("Point at each other", "Crowded place"). Not built.
+  - **Step 2, the person detector (#114, ADR-0062), branch `claude/issue-110-detector`: rules and web built.** Found 76 instead of 58 % of the time at 2-8 m, never found 6 instead of 30 % (committed code, moving real photos). Open: native apps (C++ twin
+    checked with `personFinder.cases.json`, Kotlin, Swift), milliseconds, heat and memory (211 instead of 82 MB for MediaPipe) on real phones, terms of the model file.
+  - **Next:** the native part of step 2 and the rest of step 3 ("Point at each other", "Crowded place"). Not built.
   - **Step 3a-3c, the part under the screens (#112, ADR-0061), branch `claude/issue-110-outfit`:** new outfit description, optional field in the protocol, tracker and naming rules on one scale for old and new, `ScanGuide`, `LookAlikeFinder`.
     Web screens built: guided scan (front, side, back, side; finish early after the front), colours and age of the scan, "Scan again", look-alike note. Open: time per comparison on a phone; Swift and Kotlin parts were not compiled.
     Measured with the committed code (ADR-0061): people from behind are recognised in 87 % of real photos (before 63 %). Simulated: with four strangers named 69 / 47 % of the time in view in good / bad light (step 1: 62 / 37 %), a stranger has the name

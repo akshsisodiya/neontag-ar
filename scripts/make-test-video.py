@@ -11,6 +11,7 @@ Outputs (in e2e/fixtures/):
   solo_red_landscape.y4m 2 s @ 15 fps of solo_red_landscape with a slight sway
   duo_landscape.y4m      2 s @ 15 fps of duo_landscape with a slight sway
   crowd_landscape.y4m    2 s @ 15 fps of five people side by side (movement test page, ADR-0043: more than 4 people at once)
+  far_landscape.y4m      2 s @ 15 fps of a small person far away in the middle: the pose model alone never finds them (person detector, ADR-0062)
   empty_room.png         1280x720 landscape frame of an empty room (wall, floor, door, picture; nobody in it)
   empty_room.y4m         2 s @ 15 fps of empty_room with light sensor noise (practice drones, ADR-0031)
 
@@ -25,6 +26,7 @@ Requires: python3 + Pillow, ffmpeg.
 
 `python3 scripts/make-test-video.py empty_room` (or any other fixture names) only (re)generates those.
 """
+import math
 import os
 import random
 import subprocess
@@ -96,6 +98,14 @@ def duo_frame(person, dx=0):
     return frame
 
 
+def far_frame(person, dx=0):
+    W, H = 1280, 720
+    frame = Image.new('RGB', (W, H), WALL)
+    p = scaled(person, 170)
+    frame.paste(p, ((W - p.width) // 2 + dx, 290))
+    return frame
+
+
 def crowd_frame(person, dx=0):
     """Five people next to each other, every second one in red. The detector finds all five in
     every picture; with six, or with taller ones, it found only 3 or 4 at once."""
@@ -156,12 +166,16 @@ def main():
     if only and not (only - {'empty_room'}):
         return 0
     person = load_person()
+    if not only or 'far_landscape' in only:
+        write_y4m([far_frame(person, int(8 * math.sin(i / n * 6.283))) for i in range(n)], os.path.join(OUT, 'far_landscape.y4m'))
+    if only and not (only - {'empty_room', 'far_landscape'}):
+        return 0
     solo_frame(person).save(os.path.join(OUT, 'solo_landscape.png'))
     solo_frame(person, red=True).save(os.path.join(OUT, 'solo_red_landscape.png'))
     solo_portrait_frame(person).save(os.path.join(OUT, 'solo_portrait.png'))
     duo_frame(person).save(os.path.join(OUT, 'duo_landscape.png'))
     n = FPS * SECONDS
-    sway = [int(8 * __import__('math').sin(i / n * 6.283)) for i in range(n)]
+    sway = [int(8 * math.sin(i / n * 6.283)) for i in range(n)]
     write_y4m([solo_frame(person, d) for d in sway], os.path.join(OUT, 'solo_landscape.y4m'))
     write_y4m([solo_frame(person, d, red=True) for d in sway], os.path.join(OUT, 'solo_red_landscape.y4m'))
     write_y4m([solo_portrait_frame(person, d) for d in sway], os.path.join(OUT, 'solo_portrait.y4m'))

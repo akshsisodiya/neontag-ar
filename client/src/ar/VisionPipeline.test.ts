@@ -2,18 +2,21 @@
 // (VIS-2), recovery budget + onError (VIS-3) and the tracking-reset flag (VIS-4). Browser globals are stubbed.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { CropRect, DetectionFrame } from '../types';
+import type { CropRect, DetectionFrame, FinderStats } from '../types';
 import { VisionPipeline } from './VisionPipeline';
-import type { BackendResult, Delegate, DetectorBackend, GrabbedFrame } from './visionProtocol';
+import type { BackendResult, Delegate, DetectorBackend, EngineConfig, GrabbedFrame } from './visionProtocol';
 
 class FakeBackend implements DetectorBackend {
   readonly inWorker = true;
   alive = true;
+  finder: FinderStats | null = null;
   disposed = false;
   /** 'ok': answer every frame; 'hang': never settle; 'crash': die on the next frame. */
   mode: 'ok' | 'hang' | 'crash' = 'ok';
   readonly frames: GrabbedFrame[] = [];
-  load(): Promise<Delegate> {
+  config: EngineConfig | null = null;
+  load(config: EngineConfig): Promise<Delegate> {
+    this.config = config;
     return Promise.resolve('CPU');
   }
   detect(frame: GrabbedFrame, _ts: number, _crop: CropRect): Promise<BackendResult> {
@@ -23,7 +26,7 @@ class FakeBackend implements DetectorBackend {
       this.alive = false;
       return Promise.reject(new Error('worker crashed'));
     }
-    return Promise.resolve({ poses: [], inferenceMs: 20, delegate: 'CPU' });
+    return Promise.resolve({ poses: [], inferenceMs: 20, delegate: 'CPU', finder: this.finder });
   }
   dispose(): void {
     this.disposed = true;
@@ -104,6 +107,25 @@ describe('VisionPipeline', () => {
     await run(100);
     expect(sent[before2].resetTracking).toBe(true);
     pipeline.dispose();
+  });
+
+  it('says where the person detector is, and hands on what it costs; it can be left out', async () => {
+    const { pipeline, backends } = setup();
+    await pipeline.init();
+    expect(backends[0].config?.finderUrl).toBe('http://localhost/models/efficientdet_lite0_int8_v1.tflite');
+    pipeline.start(fakeVideo());
+    await run(200);
+    expect(pipeline.stats.finder).toBeNull();
+    backends[0].finder = { every: 2, poseMs: 30, detectorMs: 20, cropMs: 10 };
+    await run(200);
+    expect(pipeline.stats.finder).toEqual(backends[0].finder);
+    pipeline.dispose();
+
+    const backend = new FakeBackend();
+    const without = new VisionPipeline({ thread: 'worker', finder: false }, { createBackend: () => backend });
+    await without.init();
+    expect(backend.config?.finderUrl).toBeNull();
+    without.dispose();
   });
 
   it('replaces a backend whose frame never settles instead of waiting forever', async () => {

@@ -1,6 +1,6 @@
 # Finding and naming players reliably (issue #110)
 
-Status: **proposal, 2027-01-01, checked and corrected by a second run the same day** (see "Second check"). **Step 1 is built** (2027-01-01, ADR-0060, without the waiting shots of 1c; it has not been on a phone). Step 2 is not built. Of step 3, 3a to 3c are built (ADR-0061): description, guided scan, look-alike note; 3d and 3e are not.
+Status: **proposal, 2027-01-01, checked and corrected by a second run the same day** (see "Second check"). **Step 1 is built** (2027-01-01, ADR-0060, without the waiting shots of 1c; it has not been on a phone). **Step 2 is built for the web** (2027-01-02, ADR-0062, with numbers of the committed code); its native part is not, and nothing of it has been on a phone. Of step 3, 3a to 3c are built (ADR-0061): description, guided scan, look-alike note; 3d and 3e are not.
 With the committed code the pictures give what the table in 3a says (87, 87, 83, 47 and 91 %), and the simulated owner's case is named 69 / 47 % of the time in good / bad light, 57 / 39 % with crowd rates (prototype: 68 / 47 and 55 / 39 %). Four players: 64 / 34 %, where the
 prototype had 67 / 38 %: it moved a lost person along with the turn of the phone, which was not built. So for four players the sentence "worked equally well" under "Files and contracts" is not true. Two players alone: 77 / 64 %, with a lower limit for the only opponent while nobody else is in view (without it 59 % in bad light).
 The built rules give what the prototype gave: numbers in ADR-0060. Different from the text below: a name goes at a fit of -1.5, not -2, which these outfit distances never reach. The margin of 2 for 60 s is gone: it left a player who came back without a name for a minute.
@@ -277,8 +277,8 @@ track is lost. Everything is forgotten at the end of the match, on a new scan an
 
 | What | Where |
 |---|---|
-| `DetectedPose` gets `box?: { x, y, w, h }` (0..1 of the picture) and `guessed?: boolean`. Guessed bodies have visibility .6 at shoulders and hips, 0 elsewhere. They are not used for the movement comparison or the outfit scan | `client/src/types.ts` |
-| Pure logic: tiles, joining boxes and skeletons, choice of crop, body from a box, keeping people | new `client/src/ar/personFinder.ts` and twin `cpp/neontag_finder.cpp`, checked with the same JSON cases as the descriptor |
+| `DetectedPose` gets `box?: { x, y, w, h }` (0..1 of the camera picture), `cropped?: boolean` (skeleton from the crop) and `guessed?: boolean`. Guessed bodies have visibility .6 at shoulders and hips, 0 elsewhere. They are not used for the movement comparison or the outfit scan | `client/src/types.ts` |
+| Pure logic: tiles, joining boxes and skeletons, choice of crop, body from a box, keeping people | `client/src/ar/personFinder.ts` (built) and twin `cpp/neontag_finder.cpp`, both checked with `personFinder.cases.json` (played by `finder-cases.ts`) |
 | `ObjectDetector` beside `PoseLandmarker`, switch-off when a picture takes too long, CPU fallback | `poseEngine.ts`, `PoseEngine.kt`, `PoseDetector.swift` |
 | Model file with checksum and licence note; download size in texts | `scripts/fetch-assets.mjs`, `visionAssets.ts`, service worker, native asset steps, `mobile/modules/neontag-native/notices` |
 

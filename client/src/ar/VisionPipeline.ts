@@ -13,6 +13,7 @@
 import type {
   CropRect,
   DetectionFrame,
+  FinderStats,
   ModelVariant,
   VisionInitResult,
   VisionOptions,
@@ -20,7 +21,7 @@ import type {
   VisionStats,
 } from '../types';
 import { RollingStats, cropGeometry, normalizeCrop } from './frameMath';
-import { visionAssetUrls } from './visionAssets';
+import { finderModelUrl, visionAssetUrls } from './visionAssets';
 import {
   AssetError,
   STAGE_MODEL,
@@ -56,6 +57,7 @@ export const DEFAULT_VISION_OPTIONS: Readonly<VisionPipelineOptions> = Object.fr
   delegate: 'auto',
   thread: 'auto',
   initTimeoutMs: 45_000,
+  finder: true,
 });
 
 /** Without requestVideoFrameCallback, assume a new camera frame at least this often (ms). */
@@ -170,7 +172,7 @@ class WorkerBackend implements DetectorBackend {
     if (msg.type === 'error') p.reject(msg.asset ? new AssetError(msg.message) : new Error(msg.message));
     else if (msg.type === 'ready' && p.kind === 'init') p.resolve(msg.delegate);
     else if (msg.type === 'result' && p.kind === 'frame') {
-      p.resolve({ poses: msg.poses, inferenceMs: msg.inferenceMs, delegate: msg.delegate });
+      p.resolve({ poses: msg.poses, inferenceMs: msg.inferenceMs, delegate: msg.delegate, finder: msg.finder });
     } else p.reject(new Error(`unexpected "${msg.type}" reply from the vision worker`));
   }
 
@@ -217,6 +219,7 @@ export class VisionPipeline implements VisionPipelineApi {
   private crop: Readonly<CropRect> = normalizeCrop(null);
   private readonly listeners = new Set<(frame: DetectionFrame) => void>();
   private readonly rolling = new RollingStats();
+  private finder: FinderStats | null = null;
   /** Last frame-analysis error (for debug UIs); null after a successful frame. */
   lastError: string | null = null;
 
@@ -258,6 +261,7 @@ export class VisionPipeline implements VisionPipelineApi {
       detectMaxSize: clampInt(opts.detectMaxSize, 128, 1920, d.detectMaxSize),
       delegate: opts.delegate === 'GPU' || opts.delegate === 'CPU' ? opts.delegate : 'auto',
       thread: opts.thread === 'worker' || opts.thread === 'main' ? opts.thread : 'auto',
+      finder: opts.finder !== false,
       initTimeoutMs:
         typeof opts.initTimeoutMs === 'number' && opts.initTimeoutMs > 0 ? opts.initTimeoutMs : d.initTimeoutMs,
     };
@@ -273,7 +277,7 @@ export class VisionPipeline implements VisionPipelineApi {
   }
 
   get stats(): VisionStats {
-    return this.rolling.snapshot(performance.now());
+    return { ...this.rolling.snapshot(performance.now()), finder: this.finder };
   }
 
   init(onProgress?: (stage: string, fraction: number) => void): Promise<VisionInitResult> {
@@ -467,6 +471,7 @@ export class VisionPipeline implements VisionPipelineApi {
       maxPoses: this.opts.maxPoses,
       delegate: this.opts.delegate,
       useModuleLoader: inWorker,
+      finderUrl: this.opts.finder ? finderModelUrl(base.href) : null,
     };
   }
 
@@ -688,6 +693,7 @@ export class VisionPipeline implements VisionPipelineApi {
   private deliver(res: BackendResult, captureTime: number, vw: number, vh: number, crop: Readonly<CropRect>): void {
     const now = performance.now();
     this.rolling.record(now, res.inferenceMs, now - captureTime);
+    this.finder = res.finder ?? null;
     if (this.result && this.result.delegate !== res.delegate) this.result = { ...this.result, delegate: res.delegate };
     const frame: DetectionFrame = {
       poses: res.poses,

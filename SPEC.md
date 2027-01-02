@@ -408,7 +408,12 @@ backgrounding) — `active` becomes false.
   `OffscreenCanvas` 2D and `getImageData` it; ADR-0023); map landmarks from crop coords to full-frame
   normalized coords (`x = crop.x + x' * crop.w`, `y = crop.y + y' * crop.h`); `v = min(visibility, presence)`
   (missing → 1); close the bitmap; post results.
-- `stats`: rolling fps, inferenceMs, latencyMs (now − captureTime at delivery).
+- `stats`: rolling fps, inferenceMs (pose model, detector and closer look together), latencyMs (now − captureTime at delivery), `finder`.
+- **Person detector** (ADR-0062; `finderEngine.ts`, rules in `personFinder.ts`, pure). After 5 analysed pictures the engine loads `/models/efficientdet_lite0_int8_v1.tflite` outside its queue and creates an `ObjectDetector` (CPU, IMAGE,
+  score ≥ 0.3, only `person`) and a second `PoseLandmarker` (IMAGE, 2 poses, confidences 0.2) between two pictures. Any failure: `console.info` / `warn`, and the pose model goes on alone. `VisionOptions.finder: false` leaves it out (movement test page).
+  Per picture: pose model → `FinderPace.next()` → tiles (320 × 320) → `look(boxes, skeletons)` → `nextCrop()` (256 × 256, black outside the picture) → `takeCrop()` → `finish()` → outfits of readable people → `FinderPace.add()`. A zoom change moves the known people, a new scene forgets them.
+  `DetectedPose.box` (0..1 of the camera picture); `cropped`: skeleton from the closer look; `guessed`: body made from the box, visibility 0.6 at shoulders and hips, 0 elsewhere. `Track.foundBy` = skeleton / crop / box. At most 8 people.
+  `cropped` and `guessed` are not used by the outfit scan, `guessed` not by the movement comparison. `stats.finder` = `{ every: 0..3 (0 = off), poseMs, detectorMs (per tile), cropMs }`, null while not loaded.
 - `stop()` stops the loop but keeps the model; `dispose()` terminates the worker.
 - Tracking reset (ADR-0023): MediaPipe's tracking state is dropped (one blank frame) when the crop, the detector
   input size (rotation) or the scene changes; the pipeline flags the first frame after `start()` and any frame
@@ -827,7 +832,7 @@ query); the subtitle says "Score limit reached" for `kill_limit`. Bonuses off: u
   - `HudView.hint` for 4 s: `looks_different` (first person too far from every scan, once per match), `nobody_found` (5 shots in a row with nobody found within a quarter of the screen width; at most every 30 s).
   - Forgotten: everything at the end of a match, at the countdown and in another room; people only (picked outfits stay) with a new camera picture or a hidden page.
   - `peopleInView()`: what the naming knows about each person, worked out only on demand, for the report of testers. Player ids must not leave the phone.
-- **Report for testers** (`LocalSettings.testerReport`, off by default; `game/recognitionReport.ts`, pure, shared by both apps): `createRecognitionReport({ now })` → `add({people, fps, inferenceMs})` about every `REPORT_EVERY_MS`
+- **Report for testers** (`LocalSettings.testerReport`, off by default; `game/recognitionReport.ts`, pure, shared by both apps): `createRecognitionReport({ now })` → `add({people, fps, inferenceMs, finder})` about every `REPORT_EVERY_MS`
   = 500 ms, `missed()` (button MISSED: keeps what the newest look saw), `lines()` for the panel, `text({app, phone, place})` for Share, `clear()`. In memory only: the last 5 minutes before the newest look (so it can be shared long after the match), at most 750 looks of 8 people and 100 MISSED.
   Players are turned into P1, P2, … when they go in; no ids, names, pictures or outfit numbers are kept. Nothing is sent: the tester shares the text through the phone's share sheet or as a file.
 - Outfit scan (`signatureStore.ts`): `savedAt`; `isOldScan` after 12 h or without an age: ask "Still wearing this?" before using it, `saveSignature` renews it; `scanToSend(saved, me)` = the scan the server lacks, also when only the newer description is missing there; `signatureMessage(scan)`; `wantsBetterScan(me)` = scanned with an older app, suggest a new scan. Asked in the lobby, and in a running match
@@ -945,7 +950,7 @@ navigations to app routes — extension-less paths and `/index.html`, but not `/
 `/`, see Updates below; versioned cache name — the production build stamps a hash of the build output and of `sw.js` itself into
 `VERSION`, so each release installs a new worker and drops the previous shell cache; skip `/ws`). The model cache
 is `neontag-models-${MODEL_VERSION}`, where the build stamps `MODEL_VERSION` = hash of the tasks-vision version and
-the shipped `/mediapipe/` + `/models/` bytes: it survives ordinary releases and is replaced when the runtime or a
+the shipped `/mediapipe/` + `/models/` bytes, without files that have their version in the name (`*_v1.tflite`): it survives ordinary releases and is replaced when the runtime or a
 model changes. Install also precaches `PRECACHE` = every built JS/CSS file and the bundled `.woff2` fonts and `.webp` game sprites (ADR-0037), including the
 lazily loaded vision chunks (ADR-0022; helpers in `client/src/ui/swBuild.ts`); install fails (and the half-filled shell cache is
 deleted) when `/`, a file it references or a `PRECACHE` file cannot be stored, so the browser retries at its next
@@ -962,7 +967,7 @@ file AR loads — `vision_wasm_module_internal.{js,wasm}` and the pose model of 
 — through the worker, whose cache-first route stores them in `neontag-models-${MODEL_VERSION}`. The page reads the
 bodies for byte progress (Content-Length when not compressed, else the expected sizes) and then checks with
 `caches.match` that each file was stored. Files already cached are skipped, so a run after an eviction, a model
-switch or an update that changed `MODEL_VERSION` fetches only what is missing. Failures (server asleep, offline,
+switch or an update that changed `MODEL_VERSION` fetches only what is missing. After `ready` the page fetches the person detector once, quietly: no progress, no error, nothing waits for it (ADR-0062). Failures (server asleep, offline,
 HTTP error, HTML fallback, a request with no data for 30 s) retry after 3 s, 10 s and 30 s, then wait in `error`
 for **Retry**, the `online` event, the app returning to the foreground or a slow retry every 90 s while visible.
 A file the worker could not store ends in `error` with `errorKind: 'storage'` ("Not enough space") without

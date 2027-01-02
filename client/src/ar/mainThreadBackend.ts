@@ -16,8 +16,8 @@ function yieldToEventLoop(): Promise<void> {
 
 export class MainThreadBackend implements DetectorBackend {
   readonly inWorker = false;
-  private readonly engine = new PoseEngine();
   private queue: Promise<unknown> = Promise.resolve();
+  private readonly engine = new PoseEngine((task) => this.enqueue(task));
   private disposed = false;
 
   get alive(): boolean {

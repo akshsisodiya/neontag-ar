@@ -73,7 +73,8 @@ export class MovementLink {
   /** The people of a detection picture, after the tracker took it in. */
   addFrame(frame: DetectionFrame, tracks: readonly Track[]): void {
     if (!this.clock.ready) return;
-    const seen = tracks.filter((t) => !t.stale);
+    // A guessed body does not move like the person.
+    const seen = tracks.filter((t) => !t.stale && t.foundBy !== 'box');
     if (seen.length) this.evidence.addFrame(this.clock.toServer(frame.captureTime), frame.videoWidth, frame.videoHeight, seen);
   }
 

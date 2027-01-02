@@ -9,7 +9,7 @@ import { AssetPrefetcher } from './ar/assetPrefetch';
 import { Camera } from './ar/Camera';
 import { ClockSync } from './ar/clockSync';
 import { createBrowserMotionSensor } from './ar/MotionSensor';
-import { VISION_RUNTIME_KEY, chooseVisionRuntime, prefetchAssets, type VisionRuntime } from './ar/visionAssets';
+import { VISION_RUNTIME_KEY, chooseVisionRuntime, finderModelUrl, prefetchAssets, type VisionRuntime } from './ar/visionAssets';
 import { STAGE_RUNTIME } from './ar/visionProtocol';
 import { VisionPipeline } from './ar/VisionPipeline';
 import { Haptics } from './audio/Haptics';
@@ -109,6 +109,20 @@ function boot(): void {
   );
   const wantedAssets = (): ReturnType<typeof prefetchAssets> => prefetchAssets(assetBase, [settings.model], runtime);
   assets.setAssets(wantedAssets());
+  // The person detector comes last and quietly: the game does not need it, so it is no part of the progress, and a failure is not shown.
+  let extraAsked = false;
+  const fetchExtra = async (): Promise<void> => {
+    if (extraAsked) return;
+    extraAsked = true;
+    const url = finderModelUrl(assetBase);
+    if (typeof caches !== 'undefined' && (await caches.match(url))) return;
+    // The service worker stores it once the body was read.
+    const res = await fetch(url, { credentials: 'same-origin', priority: 'low' });
+    await res.arrayBuffer();
+  };
+  assets.onChange((s) => {
+    if (s.state === 'ready') fetchExtra().catch(() => (extraAsked = false));
+  });
 
   // --- vision: one shared pipeline, created lazily with the user's model setting ---------------------------------
   let pipeline: VisionPipeline | null = null;
