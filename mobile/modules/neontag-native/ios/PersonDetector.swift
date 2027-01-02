@@ -15,8 +15,9 @@ final class MediaPipeFinder: FinderModels {
   /// `useGpu`: what works for the pose model itself; there may be no room on the GPU for a second one, then it is made on the CPU. Runs both
   /// models once: that shows a broken one, and the first run is a slow one.
   init(detectorPath: String, posePath: String, useGpu: Bool, inBackground: () -> Bool) throws {
-    tile = try PixelBuffers.grey(width: Int(NT_TILE_SIZE), height: Int(NT_TILE_SIZE))
-    crop = try PixelBuffers.grey(width: Int(NT_CROP_SIZE), height: Int(NT_CROP_SIZE))
+    // Constants of their own, not the properties: a closure may not use `self` before every property has its value.
+    let tile = try PixelBuffers.grey(width: Int(NT_TILE_SIZE), height: Int(NT_TILE_SIZE))
+    let crop = try PixelBuffers.grey(width: Int(NT_CROP_SIZE), height: Int(NT_CROP_SIZE))
 
     let people = ObjectDetectorOptions()
     people.baseOptions.modelAssetPath = detectorPath
@@ -26,12 +27,14 @@ final class MediaPipeFinder: FinderModels {
     people.scoreThreshold = Float(NT_FINDER_MIN_SCORE)
     people.maxResults = Int(NT_FINDER_MAX_BOXES)
     people.categoryAllowlist = ["person"]
-    detector = try ObjectDetector(options: people)
+    let detector = try ObjectDetector(options: people)
 
     // MediaPipe returns autoreleased objects.
     try autoreleasepool { _ = try detector.detect(image: try MPImage(pixelBuffer: tile)) }
-    let empty = crop
-    (closeLook, onGpu) = try onGpuOrCpu(useGpu, inBackground: inBackground) { (try MediaPipeFinder.makeCloseLook(posePath, onGpu: $0, empty: empty), $0) }
+    (closeLook, onGpu) = try onGpuOrCpu(useGpu, inBackground: inBackground) { (try MediaPipeFinder.makeCloseLook(posePath, onGpu: $0, empty: crop), $0) }
+    self.tile = tile
+    self.crop = crop
+    self.detector = detector
   }
 
   private static func makeCloseLook(_ posePath: String, onGpu: Bool, empty: CVPixelBuffer) throws -> PoseLandmarker {
