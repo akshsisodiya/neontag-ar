@@ -70,7 +70,8 @@ async function main() {
       console.log('FAILED');
       console.warn(`[assets] Could not download ${m.file}: ${err.message}\n` +
         `[assets] Download it manually from ${m.url}\n[assets] and save it as ${dest}`);
-      if (m.file.includes('lite')) process.exitCode = 1;
+      // Only the lite pose model is a must.
+      if (m.file === 'pose_landmarker_lite.task') process.exitCode = 1;
     }
   }
   if (!existsSync(wasmSrc)) {
