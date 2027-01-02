@@ -412,6 +412,7 @@ backgrounding) — `active` becomes false.
 - **Person detector** (ADR-0062; `finderEngine.ts`, rules in `personFinder.ts`, pure). After 5 analysed pictures the engine loads `/models/efficientdet_lite0_int8_v1.tflite` outside its queue and creates an `ObjectDetector` (CPU, IMAGE,
   score ≥ 0.3, only `person`) and a second `PoseLandmarker` (IMAGE, 2 poses, confidences 0.2) between two pictures. Any failure: `console.info` / `warn`, and the pose model goes on alone. `VisionOptions.finder: false` leaves it out (movement test page).
   Per picture: pose model → `FinderPace.next()` → tiles (320 × 320) → `look(boxes, skeletons)` → `nextCrop()` (256 × 256, black outside the picture) → `takeCrop()` → `finish()` → outfits of readable people → `FinderPace.add()`. A zoom change moves the known people, a new scene forgets them.
+  Only people found in this picture are handed on (the tracker holds the others). Parts of somebody cut off at the seam of the two tiles are joined. A box that was only a part is not used for reading clothes unless the whole box could follow it.
   `DetectedPose.box` (0..1 of the camera picture); `cropped`: skeleton from the closer look; `guessed`: body made from the box, visibility 0.6 at shoulders and hips, 0 elsewhere. `Track.foundBy` = skeleton / crop / box. At most 8 people.
   `cropped` and `guessed` are not used by the outfit scan, `guessed` not by the movement comparison. `stats.finder` = `{ every: 0..3 (0 = off), poseMs, detectorMs (per tile), cropMs }`, null while not loaded.
 - `stop()` stops the loop but keeps the model; `dispose()` terminates the worker.
@@ -421,6 +422,7 @@ backgrounding) — `active` becomes false.
 - Failures (ADR-0023): a frame not answered within `max(10 s, 20 × smoothed inference time)` marks the backend
   dead; dead backends (crashed / hung worker) are replaced at most 3 times per 60 s. Beyond that, or when a
   restart fails, `onError(cb)` listeners fire; screens show their "AR could not start" overlay (Retry → `init()`).
+  A backend that dies after the person detector was due to load is replaced by one without it, also for later pipelines of the same page (ADR-0062).
 
 ### 5.3 Outfit descriptor (`descriptor.ts`, pure, runs in worker and in unit tests)
 - Sampling regions (landmarks in normalized coords of the image passed in; pixel = x*width, y*height):

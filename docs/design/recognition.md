@@ -7,8 +7,9 @@ The built rules give what the prototype gave: numbers in ADR-0060. Different fro
 Teammates need a fit of .8. Players without a connection come last.
 
 **Step 2, second check with the committed web code (2027-01-02; all numbers and causes in ADR-0062):** found in the shaky video 80 % of the time (plan 81), photos not used for training 84 % (87), more than 4 people 55 % (60), from behind at 5 m 99 % (99).
-Simulated with the code of steps 1, 2 and 3a-3c: owner's case with crowd rates named 82 / 51 % in good / bad light (plan 79 / 50), two players alone 94 / 75 % (92 / 83), **four players 67 / 37 % (80 / 52), with three strangers 57 / 31 % (74 / 45)**.
-Main cause for four players in good light: people who were not found in this picture are handed on at their old place while the phone turns. Without that, tried in a copy, it is 78 / 44 %. Not built yet. **The target of 90 % is reached only by two players alone in good light.**
+After the review two faults were fixed (ADR-0062, "Third check"): a near person in an upright picture became two, and people stayed behind at their old place while the phone turned. What the player sees of the pictures is as good as before the fix.
+Simulated with the code of steps 1, 2 and 3a-3c: owner's case with crowd rates named 84 / 54 % in good / bad light (plan 79 / 50), two players alone 98 / 80 % (92 / 83), four players 78 / 43 % (80 / 52), with three strangers 64 / 34 % (74 / 45).
+**The target of 90 % is reached only by two players alone in good light.**
 
 ## Goal
 

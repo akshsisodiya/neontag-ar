@@ -69,7 +69,8 @@ Write into #110, for each match: indoors or outdoors, light, how many people, ho
 
     **Good:** 8 pictures a second or more, also when warm, and "1 of 2" or "1 of 1". **Report it:** under 8 pictures a second, "1 of 3", "off: too slow", or "not loaded" after the first half minute. The game goes on without the detector, but finds fewer people.
 12. **Missed players, counted.** One player stands still, the other aims at them for 20 seconds each: at 3, 5 and 8 metres, from the front and from behind, once alone and once with three or more people beside them. Tap MISSED whenever there is no name.
-    Write down the number for each place. Then **turn with the phone** from one person to the next and back, ten times: does a name stay behind in the empty place, or does it take long to come back? In simulated matches this is the weak point with four players.
+    Write down the number for each place. Then **turn with the phone** from one person to the next and back, ten times: does a name stay behind in the empty place, or does it take long to come back? In the first version names stayed behind; only simulated matches say that this is over.
+    Then hold the phone **upright** and go up to a player until they fill most of the picture: is there ever a second body or a second name on their belly or legs?
 
 ## 4. At the end
 - Is the phone hot? How much battery did 15 minutes take?

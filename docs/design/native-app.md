@@ -178,10 +178,10 @@ camera picture, width 0 = none) and these 72 bytes. The header has the numbers o
 
 **Person detector** (ADR-0062). What to search, how often, whom to look at closer and what becomes of the boxes is `cpp/neontag_finder.cpp`, the twin of `client/src/ar/personFinder.ts` for both platforms; `__tests__/nativeFinder.test.ts` runs
 `personFinder.cases.json` and random films through both. Change both files together. Kotlin (`PersonSearch`, `PersonDetector`) and Swift (files of the same names) only run the models and measure time:
-- An `ObjectDetector` (always CPU) and a second `PoseLandmarker` for the closer look (the delegate that works for the pose model), both in IMAGE mode, on the detector thread between pose model and `nt_write_frame()`. So a picture is in use by one
+- An `ObjectDetector` (always CPU) and a second `PoseLandmarker` for the closer look (the delegate that works for the pose model; the CPU when that fails on the GPU), both in IMAGE mode, on the detector thread between pose model and `nt_write_frame()`. So a picture is in use by one
   thread only, and its clothes are read from the same pixels. `nt_cut()` copies the part of the upright, unmirrored picture, black outside it; the order of the colours stays what it is (Android RGBA, iOS BGRA).
 - Loading starts after 5 analysed pictures on a thread of its own, with one trial run, and is handed over between two pictures. The pose model never waits for it.
-- File missing, loading or a run fails: no detector any more, and everything is as without it. On iOS a failure in the background is tried again, 3 times at most. Too slow (`FinderPace`): less often, or off.
+- File missing, loading or a run fails: no detector any more, and everything is as without it. A finder that breaks while its closer look uses the GPU is loaded once more, for the CPU. On iOS a failure in the background is tried again, 3 times at most. Too slow (`FinderPace`): less often, or off.
 - A call that hangs stops the pictures; the watchdog in JS restarts the pose model after 10 s, and the new one does not load the person detector while the old call has not come back (`HangWatch`). A crash inside MediaPipe cannot be caught.
 
 **Preview.** `NeonTagCameraPreview` shows the running camera like CSS `object-fit: cover`, scaled by `zoom` around its centre
@@ -253,7 +253,7 @@ Generated files (`build/`, `Pods/`, `ios/models/`, `.cxx/`) are git-ignored.
 ## State of the checks (2026-12-23)
 
 **Person detector (2027-01-02):** the C++ agrees with the web rules. Android: the Kotlin of the vision code except the two React Native faces was compiled against the real MediaPipe 1.4.0 and CameraX 1.7.0 classes with the cached compiler, and its unit
-tests and one check through the real C++ passed on the computer. iOS: the logic passes `swift test`; the MediaPipe part was type-checked against stand-ins written from the headers of MediaPipe 1.0.1. **Not done:** Gradle, Xcode, CocoaPods, a run of the
+tests passed on the computer, again after the changes of the review (38 tests; `swift test` 53). iOS: the logic passes `swift test`; the MediaPipe part was type-checked against stand-ins written from the headers of MediaPipe 1.0.1. **Not done:** Gradle, Xcode, CocoaPods, a run of the
 detector through either native library, any phone.
 
 Built and checked in a cloud session without a Mac, a phone or hardware emulation:

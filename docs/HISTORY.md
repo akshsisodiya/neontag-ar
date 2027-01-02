@@ -3,6 +3,14 @@
 Newest first. One entry per working session: what was done, why, and what is next. Keep it short and link
 to ADRs / designs for details.
 
+## 2027-01-02 (#114: faults found in the review of the person detector)
+- **Two bodies on one person:** with the phone held upright a near person was cut in two by the two halves that are searched, in 36 of 60 real photos. Now 5 of 60. The earlier pictures were all wide, so they could not show it; an upright set belongs to the test from now on.
+- **Names at empty places:** only people found in this picture are handed on. Simulated, four players are named 78 instead of 67 % of the time in good light, the owner's case 84 instead of 82 %.
+- **Never worse than before:** a detector that hangs or crashes the web worker was loaded again after every restart until recognition stopped for good. Now it stays away until the page is reloaded.
+- Native: the closer look goes to the CPU when the GPU has no room for a second pose model; before, the whole detector was lost. The C++ twin has the same rules, new cases and films with cut people.
+- Rules, numbers and what was left as it is: ADR-0062, "Third check". Not tested: any phone, Gradle, Xcode.
+- Next: CI, then the phones (`docs/phone-test.md`, part 3, points 11 and 12).
+
 ## 2027-01-02 (#114: the person detector checked on all pictures and in simulated matches)
 - The committed web engine ran on the real photo sets, and the real finder, tracker and naming rules in the match simulation, against the state before (581258f). All numbers: ADR-0062, "Second check".
 - Pictures: as in the plan for single people (80 against 81 % found), 3 points under it on photos not used for training and 5 with more than 4 people. Causes are written down.
