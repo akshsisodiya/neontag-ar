@@ -3,6 +3,14 @@
 Newest first. One entry per working session: what was done, why, and what is next. Keep it short and link
 to ADRs / designs for details.
 
+## 2027-01-02 (#114: the person detector checked on all pictures and in simulated matches)
+- The committed web engine ran on the real photo sets, and the real finder, tracker and naming rules in the match simulation, against the state before (581258f). All numbers: ADR-0062, "Second check".
+- Pictures: as in the plan for single people (80 against 81 % found), 3 points under it on photos not used for training and 5 with more than 4 people. Causes are written down.
+- Matches: the owner's case gains 16 points in good light (66 to 82 %) and 4 in bad light, which is within the error. Four players gain next to nothing (65 to 67 %).
+- Why four players: whoever is not found in a picture is handed on at the old place, while the phone turns. Handing on only who was found gives 78 %. Tried in a copy, no code changed.
+- Licence: notice for the model file in the web app too. Phone test: how to read time per picture, heat and missed players.
+- Next: that fix in `personFinder.ts` and the C++ twin, then the phones.
+
 ## 2027-01-02 (#114: the person detector in the native apps)
 - The rules as a C++ twin (`neontag_finder.cpp`) for both platforms; Kotlin and Swift only run the two models. Result layout 3 carries box and way of finding, and the tester report gets the times. Details and what happens on failures: `docs/design/native-app.md`.
 - The model file goes into both apps, with a notice; the release checks of Android and TestFlight refuse an app without it.

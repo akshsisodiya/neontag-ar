@@ -355,6 +355,8 @@ npm run e2e              # production build + Playwright
 | Desktop Chrome / Edge / Firefox / Safari | For development and testing (webcam + keyboard) |
 
 The pose models, the person detector (EfficientDet-Lite0 from Google's MediaPipe model store) and the WASM runtime are self-hosted; the game needs no third-party services at runtime.
+The person detector file carries no licence text of its own; MediaPipe collaborators state that MediaPipe's models are under Apache 2.0. Its notice ships with the apps and is at `/notices/person-detector.txt`
+(source: [`client/public/notices/`](client/public/notices/person-detector.txt)).
 Tested so far in headless Chromium with fake cameras only; real-device testing is pending (see
 [`docs/STATUS.md`](docs/STATUS.md)).
 

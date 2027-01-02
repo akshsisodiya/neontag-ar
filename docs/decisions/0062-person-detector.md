@@ -50,13 +50,61 @@ Time on a cloud computer with 4 cores and no graphics chip, the real build in pr
 Detector 65-70 ms, crop 50-78 ms, pose model 50 ms. On the emulated graphics of that computer the detector takes 385 ms, so GPU against CPU on a phone is not known. The first picture comes as early as before (0.7 s).
 Memory of the three MediaPipe instances: 82 MB before, 211 MB with the detector.
 
+## Second check, all picture sets (2027-01-02)
+The committed web engine in Chromium on a computer, the detector in every 2nd picture (in brackets: every 3rd). "Found" = shoulders and hips within .35 torso lengths of the label. The plan's numbers come from a prototype in Python.
+
+| Real photos | Without | With | Plan |
+|---|---|---|---|
+| Shaky video, free-standing person, 2-8 m (153 scenes) | 62 % | 80 % (80 %) | 63 → 81 % |
+| Same, photos not used for training the detector (44 scenes) | 70 % | 84 % (84 %) | 70 → 87 % |
+| Same, more than 4 people (27 scenes, 24 of them training photos) | 21 % | 55 % (43 %) | 22 → 60 % |
+| Never found in 15 pictures: 153 / 44 / 27 scenes | 26 / 14 / 74 % | 5 / 2 / 19 % | 26 → 5 %, others not given |
+| Still photo, at most 4 people (508 people), after 12 pictures | 41 % | 73 % | 43 → 78 % |
+| Same, photos not used for training (127 people) | 46 % | 73 % | 48 → 78 % |
+| From behind at 5 m (110 photos, distance simulated), first / fifth picture | 56 / 56 % | 73 / 99 % | 56 → 99 % |
+| Bodies on nobody per picture: 153 / 44 / 27 scenes | .04 / .06 / .00 | .11 / .13 / .33 | about 1 with more than 4 people |
+| Bodies per picture in 300 photos without people | .14 | .16 | - |
+
+Where it is more than 2 points under the plan, and why:
+- **Free-standing, untrained photos (84 instead of 87):** the prototype was run again and gave 87. Most of the difference is three scenes (two riders, one umbrella) where the pose model puts a skeleton at the wrong place on the person. The committed rules never
+  replace a skeleton of the pose model, so nobody looks closer. The person is there and can be hit: a body lies on them in 97 % of the pictures, in the prototype in 98 %.
+- **Still photos (73 instead of 78):** 39 people were found only by the study, 9 only by the committed rules. In 25 of the 39 a body lies on the person, but at the wrong place. The study also looked at every box closely; the game has one closer look per picture.
+- **More than 4 people (55 instead of 60):** mostly the rule "two boxes before a name" at the start of a scene. With one box it is 59 %, and 64 % with more than 8 people handed on. With more than 8 people, those seen in the newest half push out the others.
+- **More than 4 people, every 3rd picture (43 %):** a half is searched again only after 6 pictures, but a person is kept for 3. Kept for 6 pictures: 48 %.
+
+**Simulated matches** (real engine, tracker, naming rules, `PersonFinder` and `FinderPace`; what is found per picture is replayed from the scenes above, the crowd scenes with more than 3 people in view; made-up people and phone movement; 40 matches of a minute).
+"Before" is commit 581258f. Good / bad light:
+
+| | Named, time in view: before | With | Shots that count: before | With | A stranger holds the name: before | With |
+|---|---|---|---|---|---|---|
+| Owner's case (2 players, 4 strangers), 15 pictures/s | 66 / 47 % | **82 / 51 %** | 57 / 43 % | 73 / 48 % | 28 / 32 % | 22 / 32 % |
+| Same, 8 pictures/s | 56 / 40 % | 78 / 50 % | 49 / 37 % | 71 / 45 % | 28 / 28 % | 23 / 31 % |
+| Same, 6.5 pictures/s, every 3rd | 54 / 36 % | 76 / 51 % | 48 / 34 % | 71 / 50 % | 31 / 31 % | 24 / 30 % |
+| 2 players alone, 15 | 79 / 71 % | 94 / 75 % | 69 / 62 % | 88 / 71 % | - | - |
+| Same, 8 | 76 / 67 % | 93 / 74 % | 70 / 62 % | 88 / 70 % | - | - |
+| 4 players, 15 | 65 / 36 % | 67 / 37 % | 56 / 31 % | 57 / 35 % | - | - |
+| Same, 8 | 59 / 33 % | 62 / 37 % | 57 / 33 % | 59 / 36 % | - | - |
+| 4 players, 3 strangers, 15 | 49 / 27 % | 57 / 31 % | 45 / 27 % | 51 / 30 % | 46 / 45 % | 45 / 51 % |
+| Same, 8 | 42 / 23 % | 52 / 27 % | 43 / 25 % | 52 / 30 % | 43 / 44 % | 47 / 52 % |
+
+Two standard errors of "named": 1 to 4 points in good light, 3 to 10 in bad. A second set of random matches at 15 pictures a second gave the same picture (owner 61 / 39 → 81 / 48, 4 players 64 / 34 → 66 / 35).
+A phone that falls from 15 to 8 pictures a second because of the detector is still better off than before in every row, except that with four players it is 65 → 62 % in good light.
+
+The owner's case reaches the plan (79 / 50 %). **Four players do not (plan 80 / 52 %, with three strangers 74 / 45 %), and there is one cause in step 2:** `PersonFinder.finish()` also hands on people who were not found in this picture, at their old place. When the phone
+turns, that is where nobody stands any more, but the tracker takes it for a fresh find: the name sticks to an empty place and the person beside it counts as somebody new. In these matches a name stood on such a body 43 % of the time. The shaky video has no turns, so it does not show this.
+Tried in a copy, not built: remember those people but hand on only who was found in this picture (the tracker keeps a lost person for a second anyway). Then 4 players 78 / 44 %, with three strangers 64 / 34 %, owner's case 85 / 56 %, 2 alone 98 / 78 %; at 8 pictures a second
+4 players 73 / 40 %. The second set of matches agrees (4 players 78 / 41 %). The rest of the gap in bad light is not from step 2: with the prototype's detection rates the same code gives 41 % with four players and 75 % with two alone (plan 52 and 83 %); see ADR-0061, "Open".
+
 ## Consequences
 - Fewer pictures a second in exchange for more people. The tester report says what it costs: time of pose model, detector and crop, how often the detector runs, and how many people were found by skeleton, crop and box.
 - 4.6 MB more to download, in the background after "AR ready".
 - The outfit scan uses the same pipeline, so the detector also runs there without any use.
 
 ## Open
+- **People not found in this picture are handed on at their old place** (see "Second check"): change `personFinder.ts` and the C++ twin together, with new cases.
+- Three smaller ones from the same check: keep a person for 6 pictures when the detector runs in every 3rd; with more than 8 people prefer the larger ones over those seen last; a closer look when a skeleton does not fit its box.
 - Milliseconds, heat and memory on real phones, above all in Safari: an iPhone 13 and a mid-range Android phone.
-- The terms of the model **file** were not found in an official source (see "Licences" in the plan). The owner agreed to use it; the check is still worth doing before a store release.
+- Terms of the model file: it contains none, and no model card by Google was found. MediaPipe collaborators state in general that its models are under Apache 2.0 (issues 4906 and 6355). The notice with the licence text is in the native apps and at
+  `/notices/person-detector.txt` of the web app. The owner agreed to use it; whether that is enough for a store release is their decision.
 - Native apps: built on 2027-01-02 (see `docs/design/native-app.md`, "Person detector"), but neither with Gradle nor with Xcode, and never run on a phone. Times, heat and memory there are unknown.
 - A crash inside MediaPipe's native code cannot be caught: it would end the app. Nothing remembers it for the next start.

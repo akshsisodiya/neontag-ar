@@ -958,7 +958,7 @@ update check (icons and the manifest are optional). iOS meta tags (`apple-mobile
 status bar style). Viewport meta `width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no`.
 
 **Pages for the stores (ADR-0047).** `/privacy/` and `/support/` are static files in `client/public`: no script, own inline style, nothing loaded
-from elsewhere. The service worker neither answers nor precaches them, so they need the network and are always the current text. Linked in Home's
+from elsewhere. The service worker neither answers nor precaches them, so they need the network and are always the current text. `/notices/person-detector.txt` is the licence notice of the person detector file, linked from `/support/`. Linked in Home's
 footer and in the native app's settings (always the public server's pages). A worker from before this rule answers them with the game until it is updated.
 
 **First-load AR data (ADR-0027, `ar/assetPrefetch.ts`, `ar/visionAssets.ts`).** As soon as a service worker

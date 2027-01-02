@@ -6,6 +6,10 @@ prototype had 67 / 38 %: it moved a lost person along with the turn of the phone
 The built rules give what the prototype gave: numbers in ADR-0060. Different from the text below: a name goes at a fit of -1.5, not -2, which these outfit distances never reach. The margin of 2 for 60 s is gone: it left a player who came back without a name for a minute.
 Teammates need a fit of .8. Players without a connection come last.
 
+**Step 2, second check with the committed web code (2027-01-02; all numbers and causes in ADR-0062):** found in the shaky video 80 % of the time (plan 81), photos not used for training 84 % (87), more than 4 people 55 % (60), from behind at 5 m 99 % (99).
+Simulated with the code of steps 1, 2 and 3a-3c: owner's case with crowd rates named 82 / 51 % in good / bad light (plan 79 / 50), two players alone 94 / 75 % (92 / 83), **four players 67 / 37 % (80 / 52), with three strangers 57 / 31 % (74 / 45)**.
+Main cause for four players in good light: people who were not found in this picture are handed on at their old place while the phone turns. Without that, tried in a copy, it is 78 / 44 %. Not built yet. **The target of 90 % is reached only by two players alone in good light.**
+
 ## Goal
 
 The owner played version 1.0.3 with an iPhone 13 and an iPhone 18 Pro: 2 players, 4 or so strangers. One stranger held a phone, wore other clothes and
@@ -319,7 +323,7 @@ To measure before release: milliseconds per picture on an iPhone 13, a mid-range
 
 | Item | Source and terms | State |
 |---|---|---|
-| EfficientDet-Lite0 int8 | Google, MediaPipe model store (`storage.googleapis.com/mediapipe-models`). Code repository: Apache 2.0 | The terms of the **file itself** were not found; the official page could not be opened from here. Google's TF Hub text (`tensorflow/tfhub.dev`, `efficientdet/lite0/detection`) names `google/automl` (Apache 2.0) as its source and COCO 2017 as training data, without a licence line. A package on pub.dev calls the file Apache 2.0 and says Google has no model card for it: not an official source. Check before shipping. COCO photos have mixed Flickr terms; that is so for most public person detectors Checked 2027-01-02: Apache 2.0 according to MediaPipe collaborators (issues 4906 and 6355); the file has no licence text and no model card by Google was found. The notice is in the native apps. |
+| EfficientDet-Lite0 int8 | Google, MediaPipe model store (`storage.googleapis.com/mediapipe-models`). Code repository: Apache 2.0 | The terms of the **file itself** were not found; the official page could not be opened from here. Google's TF Hub text (`tensorflow/tfhub.dev`, `efficientdet/lite0/detection`) names `google/automl` (Apache 2.0) as its source and COCO 2017 as training data, without a licence line. A package on pub.dev calls the file Apache 2.0 and says Google has no model card for it: not an official source. Check before shipping. COCO photos have mixed Flickr terms; that is so for most public person detectors. Checked 2027-01-02: Apache 2.0 according to MediaPipe collaborators, who speak of MediaPipe's models in general (issues 4906 and 6355). The file has no licence text and no model card by Google was found. The notice ships with the native apps and with the web app (`/notices/person-detector.txt`) |
 | Pose model (lite) | as today | unchanged |
 | New outfit description | own code, no training | free |
 | Test pictures | COCO photos with open licences; MEVA / MEVID actors, CC BY 4.0 (Kitware / IARPA); Rocketbox avatars, MIT | for measuring only, not in the repository |
