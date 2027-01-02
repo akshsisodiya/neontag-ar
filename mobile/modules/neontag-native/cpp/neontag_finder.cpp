@@ -13,7 +13,7 @@ namespace {
 // The same names and values as in personFinder.ts, where they are explained.
 constexpr double kMinScore = 0.3;
 constexpr double kCutScore = 0.8;
-constexpr double kCutMargin = 3;
+constexpr double kCutMargin = 0.035;
 constexpr double kSameBox = 0.5;
 constexpr double kCutInside = 0.7;
 constexpr double kSamePerson = 0.3;
@@ -21,6 +21,7 @@ constexpr double kNear = 0.8;
 constexpr double kNearRatio = 1.6;
 constexpr double kDouble = 0.6;
 constexpr int kKeepPictures = 3;
+constexpr int kKeepLong = 6;
 constexpr int kBodyPictures = 5;
 constexpr int kBoxesNeeded = 2;
 constexpr double kCropGrow = 1.3;
@@ -83,13 +84,18 @@ double overlap(const Box &a, const Box &b) {
   return i > 0 ? i / (area(a) + area(b) - i) : 0;
 }
 
+/** The part of a box that lies in a tile. */
+Box within(const Box &b, const Box &tile) {
+  return {std::max(b.x0, tile.x0), std::max(b.y0, tile.y0), std::min(b.x1, tile.x1), std::min(b.y1, tile.y1)};
+}
+
 void setBox(Box &to, const Box &from) { to = from; }
 
 }  // namespace
 
 // ---- How people are found ---------------------------------------------------------------------------------------
 
-PersonFinder::PersonFinder() {
+PersonFinder::PersonFinder() : keep_(kKeepPictures) {
   people_.reserve(32);
   kept_.reserve(32);
   list_.reserve(2 * NT_FINDER_MAX_BOXES);
@@ -123,6 +129,8 @@ void PersonFinder::begin(double W, double H) {
 }
 
 int PersonFinder::nextTiles() {
+  keep_ = k_ - searched_ > 2 ? kKeepLong : kKeepPictures;
+  searched_ = k_;
   if (tiles_ == 1) {
     lastTile_ = 0;
     return 1;
@@ -181,8 +189,9 @@ void PersonFinder::takeBoxes(const std::vector<ScoredBox> &found) {
   for (const ScoredBox &b : found) {
     if (!(b.score >= kMinScore) || !(b.width() > 2) || !(b.height() > 4)) continue;
     const Box t = tile(b.tile);
-    const bool cut = (b.x0 < t.x0 + kCutMargin && t.x0 > 0) || (b.x1 > t.x1 - kCutMargin && t.x1 < W_) ||
-                     (b.y0 < t.y0 + kCutMargin && t.y0 > 0) || (b.y1 > t.y1 - kCutMargin && t.y1 < H_);
+    const double near = kCutMargin * std::max(t.width(), t.height());
+    const bool cut = (b.x0 < t.x0 + near && t.x0 > 0) || (b.x1 > t.x1 - near && t.x1 < W_) || (b.y0 < t.y0 + near && t.y0 > 0) ||
+                     (b.y1 > t.y1 - near && t.y1 < H_);
     Candidate c;
     setBox(c, b);
     c.score = cut ? b.score * kCutScore : b.score;
@@ -195,6 +204,11 @@ void PersonFinder::takeBoxes(const std::vector<ScoredBox> &found) {
   std::stable_sort(list_.begin(), list_.end(), [](const Candidate &a, const Candidate &b) { return a.score > b.score; });
   chosen_.clear();
   for (const Candidate &b : list_) {
+    const auto rest = std::find_if(chosen_.begin(), chosen_.end(), [&](const Candidate &c) { return isRest(b, c); });
+    if (rest != chosen_.end()) {
+      join(*rest, b);
+      continue;
+    }
     const bool known = std::any_of(chosen_.begin(), chosen_.end(), [&b](const Candidate &c) {
       return overlap(b, c) >= kSameBox || ((b.cut || c.cut) && common(b, c) >= kCutInside * (b.cut ? area(b) : area(c)));
     });
@@ -206,8 +220,8 @@ void PersonFinder::takeBoxes(const std::vector<ScoredBox> &found) {
     for (Person &p : people_) {
       if (p.boxed == k_) continue;
       // A part of somebody whom the other tile showed whole.
-      const double same = std::max(overlap(p, b), b.cut ? common(p, b) / area(b) - 0.3 : 0);
-      if (same >= kSamePerson && same > most) {
+      const double same = b.cut ? std::max({overlap(p, b), common(p, b) / area(b) - 0.3, overlap(within(p, tile(b.tile)), b)}) : overlap(p, b);
+      if ((same >= kSamePerson || isRest(p, b)) && same > most) {
         best = &p;
         most = same;
       }
@@ -223,16 +237,46 @@ void PersonFinder::takeBoxes(const std::vector<ScoredBox> &found) {
   }
 }
 
+/** a becomes the whole of two parts. */
+void PersonFinder::join(TileBox &a, const Box &b) {
+  setBox(a, {std::min(a.x0, b.x0), std::min(a.y0, b.y0), std::max(a.x1, b.x1), std::max(a.y1, b.y1)});
+  a.cut = false;
+}
+
+/** Two boxes cut off by the edges of their tiles are one person when they agree in the strip that both tiles show. */
+bool PersonFinder::isRest(const TileBox &a, const TileBox &b) const {
+  return a.cut && b.cut && a.tile != b.tile && overlap(within(a, tile(b.tile)), within(b, tile(a.tile))) >= kSameBox;
+}
+
 void PersonFinder::takeBox(Person &p, const Candidate &b) {
   // The whole box of before is better than a part.
-  const bool keep = b.cut && !p.cut && p.seen > 0;
-  if (!keep) {
+  p.old = false;
+  if (p.seen > 0 && isRest(p, b)) {
+    join(p, b);
+  } else if (!b.cut || p.cut || p.seen == 0) {
     setBox(p, b);
     p.cut = b.cut;
+  } else if (overlap(within(p, tile(b.tile)), b) >= kSameBox) {
+    follow(p, b);
+  } else {
+    p.old = true;
   }
+  p.tile = b.tile;
   p.boxed = k_;
   p.seen = k_;
   p.boxes++;
+}
+
+/** Moves the whole box of before along with the part that one tile shows: by the side that is not cut off, and by the middle across. */
+void PersonFinder::follow(Person &p, const TileBox &b) const {
+  const bool wide = W_ >= H_;
+  const bool first = b.tile == 0;
+  const double dx = wide ? (first ? b.x0 - p.x0 : b.x1 - p.x1) : (b.x0 + b.x1 - p.x0 - p.x1) / 2;
+  const double dy = wide ? (b.y0 + b.y1 - p.y0 - p.y1) / 2 : first ? b.y0 - p.y0 : b.y1 - p.y1;
+  p.x0 += dx;
+  p.x1 += dx;
+  p.y0 += dy;
+  p.y1 += dy;
 }
 
 PersonFinder::Person *PersonFinder::ownerOf(const Skeleton &s, int round) {
@@ -284,7 +328,8 @@ PersonFinder::Person &PersonFinder::add(const Box &b) {
 
 void PersonFinder::takeSkeleton(Person &p, const Skeleton *skeleton, FoundBy by) {
   const Skeleton &s = *skeleton;
-  if (p.boxed != k_) {
+  // A whole skeleton knows more than a part of the box.
+  if (p.boxed != k_ || p.cut || p.old) {
     const Box b = boxOf(s);
     if (by == FoundBy::kSkeleton || overlap(b, p) > kSamePerson) {
       setBox(p, b);
@@ -363,9 +408,10 @@ bool PersonFinder::takeCrop(Skeleton *skeletons, int count) {
 }
 
 const std::vector<FoundPerson> &PersonFinder::finish() {
-  people_.erase(std::remove_if(people_.begin(), people_.end(), [this](const Person &p) { return k_ - p.seen > kKeepPictures; }), people_.end());
+  people_.erase(std::remove_if(people_.begin(), people_.end(), [this](const Person &p) { return k_ - p.seen > keep_; }), people_.end());
   std::stable_sort(people_.begin(), people_.end(), [](const Person &a, const Person &b) {
     if (a.posed != b.posed) return a.posed > b.posed;
+    if (byPose(a) != byPose(b)) return byPose(a);
     if (a.seen != b.seen) return a.seen > b.seen;
     return a.height() > b.height();
   });
@@ -374,13 +420,14 @@ const std::vector<FoundPerson> &PersonFinder::finish() {
     const bool twice = !p.fresh && std::any_of(kept_.begin(), kept_.end(), [&](const Person &q) {
       return overlap(p, q) > kDouble || (p.seen < k_ && q.fresh && covers(*q.fresh, p));
     });
-    if (!twice) kept_.push_back(p);
+    const bool part = !byPose(p) && std::any_of(kept_.begin(), kept_.end(), [&](const Person &q) { return isPart(p, q); });
+    if (!twice && !part) kept_.push_back(p);
   }
   people_.swap(kept_);
   out_.clear();
   for (const Person &p : people_) {
     if (out_.size() >= NT_MAX_POSES) break;
-    if (!p.fresh && p.posed == 0 && p.boxes < kBoxesNeeded) continue;
+    if (!p.fresh && (p.seen < k_ || (p.posed == 0 && p.boxes < kBoxesNeeded))) continue;
     out_.emplace_back();
     FoundPerson &f = out_.back();
     f.box = p;
@@ -391,11 +438,14 @@ const std::vector<FoundPerson> &PersonFinder::finish() {
     } else {
       guess(p, f.landmarks);
       f.by = FoundBy::kBox;
-      f.readable = p.boxed == k_ && !p.cut && !isHidden(p);
+      f.readable = !p.cut && !p.old && !isHidden(p);
     }
   }
   return out_;
 }
+
+/** p is what one tile showed of q. */
+bool PersonFinder::isPart(const Person &p, const Person &q) const { return p.cut && overlap(within(q, tile(p.tile)), p) >= kSameBox; }
 
 void PersonFinder::guess(const Person &p, Skeleton &out) const {
   const double w = p.width();
@@ -697,7 +747,7 @@ int32_t samplesPerPixel(double length, int32_t out) {
 
 int32_t nt_cut(const uint8_t *data, int32_t width, int32_t height, int32_t stride, double x, double y, double w, double h, uint8_t *out,
                int32_t outWidth, int32_t outHeight, int32_t outStride) {
-  if (!data || !out || width <= 0 || height <= 0 || stride < width * 4 || !std::isfinite(x) || !std::isfinite(y) || !(w > 0) || !(h > 0) ||
+  if (!data || !out || width <= 0 || height <= 0 || stride < static_cast<int64_t>(width) * 4 || !std::isfinite(x) || !std::isfinite(y) || !(w > 0) || !(h > 0) ||
       !std::isfinite(w) || !std::isfinite(h) || outWidth <= 0 || outHeight <= 0 || outWidth > kMaxSamples || outHeight > kMaxSamples ||
       outStride < outWidth * 4) {
     return 0;

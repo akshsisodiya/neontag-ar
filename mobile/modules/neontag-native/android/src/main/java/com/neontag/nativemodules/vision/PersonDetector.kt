@@ -12,7 +12,8 @@ import com.google.mediapipe.tasks.vision.poselandmarker.PoseLandmarker
 import com.google.mediapipe.tasks.vision.poselandmarker.PoseLandmarkerResult
 
 /** MediaPipe's ObjectDetector and a second PoseLandmarker for the closer look, both for single pictures. */
-class MediaPipeFinder private constructor(private val detector: ObjectDetector, private val closeLook: PoseLandmarker) : FinderModels {
+class MediaPipeFinder private constructor(private val detector: ObjectDetector, private val closeLook: PoseLandmarker, val onGpu: Boolean) :
+    FinderModels {
   /** Inputs of the two models, reused: their synchronous calls are done with them when they return. */
   private val tile = PixelBuffer().apply { resize(TILE_SIZE, TILE_SIZE) }
   private val crop = PixelBuffer().apply { resize(CROP_SIZE, CROP_SIZE) }
@@ -34,24 +35,10 @@ class MediaPipeFinder private constructor(private val detector: ObjectDetector, 
     return packPoses(image(crop, CROP_SIZE).use { checkNotNull(closeLook.detect(it)) { "no result" } }, landmarks)
   }
 
-  /** Runs both models once: that shows a broken one, and the first run is a slow one. */
-  private fun warmUp() {
-    image(tile, TILE_SIZE).use { checkNotNull(detector.detect(it)) { "no result" } }
-    image(crop, CROP_SIZE).use { checkNotNull(closeLook.detect(it)) { "no result" } }
-  }
-
   override fun close() {
-    for (task in listOf(detector, closeLook)) {
-      try {
-        task.close()
-      } catch (e: Throwable) {
-        Log.w(TAG, "could not close the person detector", e)
-      }
-    }
+    closeQuietly(detector)
+    closeQuietly(closeLook)
   }
-
-  private fun image(buffer: PixelBuffer, size: Int): MPImage =
-      ByteBufferImageBuilder(buffer.pixels, size, size, MPImage.IMAGE_FORMAT_RGBA).build()
 
   companion object {
     private const val TAG = "NeonTagVision"
@@ -64,23 +51,58 @@ class MediaPipeFinder private constructor(private val detector: ObjectDetector, 
     private const val MIN_SCORE = 0.3f
     private const val CROP_CONFIDENCE = 0.2f
 
-    /** [posePath]: asset of the pose model. [useGpu]: what works for the pose model itself. Throws when anything is missing or broken. */
+    private fun image(buffer: PixelBuffer, size: Int): MPImage =
+        ByteBufferImageBuilder(buffer.pixels, size, size, MPImage.IMAGE_FORMAT_RGBA).build()
+
+    private fun closeQuietly(task: AutoCloseable) {
+      try {
+        task.close()
+      } catch (e: Throwable) {
+        Log.w(TAG, "could not close the person detector", e)
+      }
+    }
+
+    /** [task] after one run of it on an empty picture: that shows a broken one, and the first run is a slow one. */
+    private fun <T : AutoCloseable> tried(task: T, size: Int, detect: T.(MPImage) -> Any?): T {
+      try {
+        image(PixelBuffer().apply { resize(size, size) }, size).use { checkNotNull(task.detect(it)) { "no result" } }
+      } catch (e: Throwable) {
+        closeQuietly(task)
+        throw e
+      }
+      return task
+    }
+
+    /**
+     * [posePath]: asset of the pose model. [useGpu]: what works for the pose model itself; there may be no room on the GPU for a second one,
+     * then it is made on the CPU. Throws when anything is missing or broken.
+     */
     fun create(context: Context, posePath: String, useGpu: Boolean): MediaPipeFinder {
       // Says clearly that the file is missing.
       context.assets.open(DETECTOR).close()
       val detector =
-          ObjectDetector.createFromOptions(
-              context,
-              ObjectDetector.ObjectDetectorOptions.builder()
-                  // On the CPU always: the model is made of whole numbers, and the GPU is busy with the pose model and the game.
-                  .setBaseOptions(BaseOptions.builder().setModelAssetPath(DETECTOR).setDelegate(Delegate.CPU).build())
-                  .setRunningMode(RunningMode.IMAGE)
-                  .setScoreThreshold(MIN_SCORE)
-                  .setMaxResults(MAX_BOXES)
-                  .setCategoryAllowlist(listOf("person"))
-                  .build())
-      val closeLook =
-          try {
+          tried(
+              ObjectDetector.createFromOptions(
+                  context,
+                  ObjectDetector.ObjectDetectorOptions.builder()
+                      // On the CPU always: the model is made of whole numbers, and the GPU is busy with the pose model and the game.
+                      .setBaseOptions(BaseOptions.builder().setModelAssetPath(DETECTOR).setDelegate(Delegate.CPU).build())
+                      .setRunningMode(RunningMode.IMAGE)
+                      .setScoreThreshold(MIN_SCORE)
+                      .setMaxResults(MAX_BOXES)
+                      .setCategoryAllowlist(listOf("person"))
+                      .build()),
+              TILE_SIZE) { detect(it) }
+      return try {
+        onGpuOrCpu(useGpu) { MediaPipeFinder(detector, createCloseLook(context, posePath, it), it) }
+      } catch (e: Throwable) {
+        closeQuietly(detector)
+        throw e
+      }
+    }
+
+    private fun createCloseLook(context: Context, posePath: String, useGpu: Boolean): PoseLandmarker =
+        tried(
             PoseLandmarker.createFromOptions(
                 context,
                 PoseLandmarker.PoseLandmarkerOptions.builder()
@@ -91,20 +113,8 @@ class MediaPipeFinder private constructor(private val detector: ObjectDetector, 
                     .setMinPoseDetectionConfidence(CROP_CONFIDENCE)
                     .setMinPosePresenceConfidence(CROP_CONFIDENCE)
                     .setOutputSegmentationMasks(false)
-                    .build())
-          } catch (e: Throwable) {
-            detector.close()
-            throw e
-          }
-      val finder = MediaPipeFinder(detector, closeLook)
-      try {
-        finder.warmUp()
-      } catch (e: Throwable) {
-        finder.close()
-        throw e
-      }
-      return finder
-    }
+                    .build()),
+            CROP_SIZE) { detect(it) }
   }
 }
 

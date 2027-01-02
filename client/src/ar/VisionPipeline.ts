@@ -77,8 +77,14 @@ const RECOVERY_WINDOW_MS = 60_000;
 const FRAME_TIMEOUT_MIN_MS = 10_000;
 const FRAME_TIMEOUT_FACTOR = 20;
 
+/** A detector that hung or crashed after this many pictures may have died of the person detector, which the engine loads after the fifth one. */
+const FINDER_SUSPECT_AFTER = 4;
+/** For the life of the page, also for the pipelines of later matches: a person detector that broke the pose detector is not loaded again. */
+const pageMemory = { finderBroke: false };
+
 /** Injectable parts (tests). */
 export interface VisionPipelineDeps {
+  memory?: { finderBroke: boolean };
   createBackend?: (kind: 'worker' | 'main') => DetectorBackend | Promise<DetectorBackend>;
 }
 
@@ -220,6 +226,10 @@ export class VisionPipeline implements VisionPipelineApi {
   private readonly listeners = new Set<(frame: DetectionFrame) => void>();
   private readonly rolling = new RollingStats();
   private finder: FinderStats | null = null;
+  private readonly memory: { finderBroke: boolean };
+  /** Pictures analysed by this backend, and whether it was told to load the person detector. */
+  private analysed = 0;
+  private finderWanted = false;
   /** Last frame-analysis error (for debug UIs); null after a successful frame. */
   lastError: string | null = null;
 
@@ -254,6 +264,7 @@ export class VisionPipeline implements VisionPipelineApi {
 
   constructor(opts: Partial<VisionPipelineOptions> = {}, deps: VisionPipelineDeps = {}) {
     this.createBackend = deps.createBackend ?? ((kind) => (kind === 'worker' ? new WorkerBackend() : createMainThreadBackend()));
+    this.memory = deps.memory ?? pageMemory;
     const d = DEFAULT_VISION_OPTIONS;
     this.opts = {
       model: opts.model === 'full' ? 'full' : 'lite',
@@ -463,6 +474,8 @@ export class VisionPipeline implements VisionPipelineApi {
   private engineConfig(model: ModelVariant, inWorker: boolean): EngineConfig {
     // Absolute URLs (the worker and MediaPipe's loader resolve them from other base URLs).
     const base = new URL(import.meta.env.BASE_URL || '/', location.href);
+    this.analysed = 0;
+    this.finderWanted = this.opts.finder === true && !this.memory.finderBroke;
     const urls = visionAssetUrls(base.href, model, inWorker);
     return {
       wasmBaseUrl: urls.wasmBaseUrl,
@@ -471,7 +484,7 @@ export class VisionPipeline implements VisionPipelineApi {
       maxPoses: this.opts.maxPoses,
       delegate: this.opts.delegate,
       useModuleLoader: inWorker,
-      finderUrl: this.opts.finder ? finderModelUrl(base.href) : null,
+      finderUrl: this.finderWanted ? finderModelUrl(base.href) : null,
     };
   }
 
@@ -487,6 +500,11 @@ export class VisionPipeline implements VisionPipelineApi {
     this.backend = null;
     this.result = null;
     this.initPromise = null;
+    this.finder = null;
+    if (this.finderWanted && this.analysed >= FINDER_SUSPECT_AFTER) {
+      this.memory.finderBroke = true;
+      console.warn('[vision] going on without the person detector');
+    }
     const now = performance.now();
     // Sliding window: occasional crashes over a long session are always recovered; a crash loop is not.
     while (this.recoveryTimes.length > 0 && now - this.recoveryTimes[0] > RECOVERY_WINDOW_MS) this.recoveryTimes.shift();
@@ -694,6 +712,7 @@ export class VisionPipeline implements VisionPipelineApi {
     const now = performance.now();
     this.rolling.record(now, res.inferenceMs, now - captureTime);
     this.finder = res.finder ?? null;
+    this.analysed++;
     if (this.result && this.result.delegate !== res.delegate) this.result = { ...this.result, delegate: res.delegate };
     const frame: DetectionFrame = {
       poses: res.poses,

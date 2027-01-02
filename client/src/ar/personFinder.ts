@@ -17,7 +17,8 @@ export const MAX_PEOPLE = 8;
 export const MIN_SCORE = 0.3;
 /** A box cut off by the edge of its tile ranks lower. */
 const CUT_SCORE = 0.8;
-const CUT_MARGIN = 3;
+/** Cut off: it ends this near to the edge of its tile (parts of the tile). The detector's boxes of half a person often end a little before it. */
+const CUT_MARGIN = 0.035;
 /** Two boxes of one picture are one person from this overlap on; a cut one when this much of it lies in the other. */
 const SAME_BOX = 0.5;
 const CUT_INSIDE = 0.7;
@@ -27,8 +28,12 @@ const NEAR = 0.8;
 const NEAR_RATIO = 1.6;
 /** Two known people with this overlap are one. */
 const DOUBLE = 0.6;
-/** A person stays for this many pictures without a new find. */
-export const KEEP_PICTURES = 3;
+/**
+ * A person is remembered for this many pictures without a new find; for more when the detector runs in every third one only: a half is then
+ * searched again after 6. Handed on are only those found in this picture: the tracker holds a lost one for a moment.
+ */
+const KEEP_PICTURES = 3;
+const KEEP_LONG = 6;
 /** A body moves along with its box for this many pictures after the last skeleton. */
 const BODY_PICTURES = 5;
 /** Somebody never seen with a skeleton counts from this many boxes on: one box alone is too often a coat or a poster. */
@@ -100,14 +105,21 @@ export interface FoundPerson {
   readable: boolean;
 }
 
-interface Person extends Box {
+/** `cut`: cut off by the edge of its tile. */
+interface TileBox extends Box {
+  tile: number;
+  cut: boolean;
+}
+
+/** `tile`: of the last box. */
+interface Person extends TileBox {
   /** Picture of the last find, of the last box, and of the last skeleton (0 = never). */
   seen: number;
   boxed: number;
   posed: number;
   boxes: number;
-  /** The box was cut off by the edge of its tile. */
-  cut: boolean;
+  /** The last box was a part that does not say where the rest is: the box is an older, whole one. */
+  old: boolean;
   /** Skeleton of this picture. */
   fresh: Landmark[] | null;
   by: FoundBy;
@@ -135,6 +147,20 @@ export function overlap(a: Box, b: Box): number {
   return i > 0 ? i / (width(a) * height(a) + width(b) * height(b) - i) : 0;
 }
 
+/** 1 = the pose model found them in the whole picture of now: they are always handed on. */
+const byPose = (p: Person): number => (p.fresh && p.by === 'skeleton' ? 1 : 0);
+
+/** The part of a box that lies in a tile. */
+function within(b: Box, tile: Box): Box {
+  return { x0: Math.max(b.x0, tile.x0), y0: Math.max(b.y0, tile.y0), x1: Math.min(b.x1, tile.x1), y1: Math.min(b.y1, tile.y1) };
+}
+
+/** a becomes the whole of two parts. */
+function join(a: TileBox, b: Box): void {
+  setBox(a, { x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) });
+  a.cut = false;
+}
+
 function setBox(to: Box, from: Box): void {
   to.x0 = from.x0;
   to.y0 = from.y0;
@@ -152,6 +178,9 @@ export class PersonFinder {
   private tiles = 1;
   private lastTile = -1;
   private repeated = false;
+  /** Picture of the last search, and for how many pictures people are remembered now. */
+  private searched = 0;
+  private keep = KEEP_PICTURES;
   private crop: { person: Person; at: Square } | null = null;
 
   /** Another scene: nobody is known any more. */
@@ -187,6 +216,8 @@ export class PersonFinder {
    * is known by one box only is searched once more: the second box makes them count.
    */
   nextTiles(): number {
+    this.keep = this.k - this.searched > 2 ? KEEP_LONG : KEEP_PICTURES;
+    this.searched = this.k;
     if (this.tiles === 1) {
       this.lastTile = 0;
       return 1;
@@ -246,14 +277,19 @@ export class PersonFinder {
     for (const b of found) {
       if (!(b.score >= MIN_SCORE) || !(width(b) > 2) || !(height(b) > 4)) continue;
       const t = this.tile(b.tile);
-      const cut =
-        (b.x0 < t.x0 + CUT_MARGIN && t.x0 > 0) || (b.x1 > t.x1 - CUT_MARGIN && t.x1 < W) || (b.y0 < t.y0 + CUT_MARGIN && t.y0 > 0) || (b.y1 > t.y1 - CUT_MARGIN && t.y1 < H);
+      const near = CUT_MARGIN * Math.max(width(t), height(t));
+      const cut = (b.x0 < t.x0 + near && t.x0 > 0) || (b.x1 > t.x1 - near && t.x1 < W) || (b.y0 < t.y0 + near && t.y0 > 0) || (b.y1 > t.y1 - near && t.y1 < H);
       list.push({ x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1, tile: b.tile, score: cut ? b.score * CUT_SCORE : b.score, cut, used: false });
     }
     // Best first; equal ones stay in order.
     list.sort((a, b) => b.score - a.score);
     const boxes: typeof list = [];
     for (const b of list) {
+      const rest = boxes.find((c) => this.isRest(b, c));
+      if (rest) {
+        join(rest, b);
+        continue;
+      }
       const own = width(b) * height(b);
       if (!boxes.some((c) => overlap(b, c) >= SAME_BOX || ((b.cut || c.cut) && common(b, c) >= CUT_INSIDE * (b.cut ? own : width(c) * height(c))))) boxes.push(b);
     }
@@ -263,8 +299,8 @@ export class PersonFinder {
       for (const p of this.people) {
         if (p.boxed === this.k) continue;
         // A part of somebody whom the other tile showed whole.
-        const same = Math.max(overlap(p, b), b.cut ? common(p, b) / (width(b) * height(b)) - 0.3 : 0);
-        if (same >= SAME_PERSON && same > most) {
+        const same = b.cut ? Math.max(overlap(p, b), common(p, b) / (width(b) * height(b)) - 0.3, overlap(within(p, this.tile(b.tile)), b)) : overlap(p, b);
+        if ((same >= SAME_PERSON || this.isRest(p, b)) && same > most) {
           best = p;
           most = same;
         }
@@ -280,16 +316,40 @@ export class PersonFinder {
     }
   }
 
-  private takeBox(p: Person, b: Box & { cut: boolean }): void {
+  /** Two boxes cut off by the edges of their tiles are one person when they agree in the strip that both tiles show. */
+  private isRest(a: TileBox, b: TileBox): boolean {
+    return a.cut && b.cut && a.tile !== b.tile && overlap(within(a, this.tile(b.tile)), within(b, this.tile(a.tile))) >= SAME_BOX;
+  }
+
+  private takeBox(p: Person, b: TileBox): void {
     // The whole box of before is better than a part.
-    const keep = b.cut && !p.cut && p.seen > 0;
-    if (!keep) {
+    p.old = false;
+    if (p.seen > 0 && this.isRest(p, b)) {
+      join(p, b);
+    } else if (!b.cut || p.cut || p.seen === 0) {
       setBox(p, b);
       p.cut = b.cut;
+    } else if (overlap(within(p, this.tile(b.tile)), b) >= SAME_BOX) {
+      this.follow(p, b);
+    } else {
+      p.old = true;
     }
+    p.tile = b.tile;
     p.boxed = this.k;
     p.seen = this.k;
     p.boxes++;
+  }
+
+  /** Moves the whole box of before along with the part that one tile shows: by the side that is not cut off, and by the middle across. */
+  private follow(p: Person, b: TileBox): void {
+    const wide = this.W >= this.H;
+    const first = b.tile === 0;
+    const dx = wide ? (first ? b.x0 - p.x0 : b.x1 - p.x1) : (b.x0 + b.x1 - p.x0 - p.x1) / 2;
+    const dy = wide ? (b.y0 + b.y1 - p.y0 - p.y1) / 2 : first ? b.y0 - p.y0 : b.y1 - p.y1;
+    p.x0 += dx;
+    p.x1 += dx;
+    p.y0 += dy;
+    p.y1 += dy;
   }
 
   private ownerOf(s: readonly Landmark[], round: number): Person | null {
@@ -336,7 +396,7 @@ export class PersonFinder {
   private add(b: Box): Person {
     const p: Person = {
       x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1,
-      seen: 0, boxed: 0, posed: 0, boxes: 0, cut: false, fresh: null, by: 'box', body: new Float64Array(2 * JOINTS), side: 1, tried: 0, fails: 0,
+      seen: 0, boxed: 0, posed: 0, boxes: 0, cut: false, tile: 0, old: false, fresh: null, by: 'box', body: new Float64Array(2 * JOINTS), side: 1, tried: 0, fails: 0,
     };
     this.people.push(p);
     return p;
@@ -344,7 +404,8 @@ export class PersonFinder {
 
   private takeSkeleton(p: Person, s: Landmark[], by: FoundBy): void {
     const { W, H, k } = this;
-    if (p.boxed !== k) {
+    // A whole skeleton knows more than a part of the box.
+    if (p.boxed !== k || p.cut || p.old) {
       const b = this.boxOf(s);
       if (by === 'skeleton' || overlap(b, p) > SAME_PERSON) {
         setBox(p, b);
@@ -427,23 +488,29 @@ export class PersonFinder {
   /** Everybody in this picture, skeletons first. */
   finish(): FoundPerson[] {
     const { k } = this;
-    const sorted = this.people.filter((p) => k - p.seen <= KEEP_PICTURES);
-    sorted.sort((a, b) => b.posed - a.posed || b.seen - a.seen || height(b) - height(a));
+    const sorted = this.people.filter((p) => k - p.seen <= this.keep);
+    sorted.sort((a, b) => b.posed - a.posed || byPose(b) - byPose(a) || b.seen - a.seen || height(b) - height(a));
     const kept: Person[] = [];
     for (const p of sorted) {
       if (!p.fresh && kept.some((q) => overlap(p, q) > DOUBLE || (p.seen < k && q.fresh !== null && this.covers(q.fresh, p)))) continue;
+      if (!byPose(p) && kept.some((q) => this.isPart(p, q))) continue;
       kept.push(p);
     }
     this.people = kept;
     const out: FoundPerson[] = [];
     for (const p of kept) {
       if (out.length >= MAX_PEOPLE) break;
-      if (!p.fresh && p.posed === 0 && p.boxes < BOXES_NEEDED) continue;
+      if (!p.fresh && (p.seen < k || (p.posed === 0 && p.boxes < BOXES_NEEDED))) continue;
       const box = { x0: p.x0, y0: p.y0, x1: p.x1, y1: p.y1 };
       if (p.fresh) out.push({ landmarks: p.fresh, by: p.by, box, readable: true });
-      else out.push({ landmarks: this.guess(p), by: 'box', box, readable: p.boxed === k && !p.cut && !this.isHidden(p) });
+      else out.push({ landmarks: this.guess(p), by: 'box', box, readable: !p.cut && !p.old && !this.isHidden(p) });
     }
     return out;
+  }
+
+  /** p is what one tile showed of q. */
+  private isPart(p: Person, q: Person): boolean {
+    return p.cut && overlap(within(q, this.tile(p.tile)), p) >= SAME_BOX;
   }
 
   /** A body for somebody known by a box: the last skeleton moved along with the box, or else an upright figure. */

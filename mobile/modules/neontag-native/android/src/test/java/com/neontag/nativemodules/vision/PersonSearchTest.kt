@@ -118,6 +118,24 @@ class PersonSearchTest {
     assertEquals(listOf("close models", "close rules"), calls.takeLast(2))
   }
 
+  @Test
+  fun theCloserLookGoesToTheCpuWhenTheGpuFails() {
+    val tried = mutableListOf<Boolean>()
+    fun make(useGpu: Boolean, broken: Set<Boolean>): Boolean =
+        onGpuOrCpu(useGpu) {
+          tried += it
+          check(it !in broken) { "gpu $it" }
+          it
+        }
+    assertTrue(make(true, emptySet()))
+    assertFalse(make(false, emptySet()))
+    assertFalse(make(true, setOf(true)))
+    assertEquals(listOf(true, false, true, false), tried)
+    val error = assertThrows(IllegalStateException::class.java) { make(true, setOf(true, false)) }
+    assertEquals("gpu false", error.message)
+    assertEquals("gpu true", error.suppressed.single().message)
+  }
+
   private class Item : AutoCloseable {
     var closed = 0
 

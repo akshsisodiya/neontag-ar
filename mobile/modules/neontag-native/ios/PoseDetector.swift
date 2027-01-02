@@ -75,6 +75,8 @@ final class PoseDetector {
   /// Finds people whom the pose model misses. Extra: without it the game goes on with the pose model alone.
   private var finder: PersonSearch<MediaPipeFinder>?
   private var loading = FinderLoading()
+  /// The finder's closer look uses the GPU.
+  private var finderOnGpu = false
   /// Milliseconds that reading the clothes took in the last picture.
   private var readMs = 0.0
 
@@ -176,7 +178,7 @@ final class PoseDetector {
       return finder.lastMs
     } catch {
       self.finder = nil
-      finderFailed(error)
+      finderFailed(error, onGpu: finderOnGpu)
       return 0
     }
   }
@@ -188,13 +190,15 @@ final class PoseDetector {
       let posePath = Self.modelPath(options.model)
     else {
       NSLog("[vision] going on without the person detector: not in the app, or it hung before")
-      return loading.failed(inBackground: false)
+      return loading.failed(inBackground: false, onGpu: false)
     }
+    let useGpu = delegate == .gpu && !loading.cpuOnly
+    let inBackground = inBackground
     // Not a lower priority: the threads that MediaPipe starts here keep it for the detector's whole life.
     DispatchQueue(label: "neontag.finder", qos: .userInitiated, autoreleaseFrequency: .workItem).async { [weak self] in
       let owner = NSObject()
       let loaded = HangWatch.finder.during(owner, nowMs: hostTimeMs()) {
-        Result { try MediaPipeFinder(detectorPath: detectorPath, posePath: posePath, delegate: delegate) }
+        Result { try MediaPipeFinder(detectorPath: detectorPath, posePath: posePath, useGpu: useGpu, inBackground: inBackground) }
       }
       self?.adopt(loaded)
     }
@@ -207,15 +211,18 @@ final class PoseDetector {
       lock.unlock()
       guard wanted else { return }
       switch loaded {
-      case .success(let models): finder = PersonSearch(models: models, now: hostTimeMs)
-      case .failure(let error): finderFailed(error)
+      case .success(let models):
+        finder = PersonSearch(models: models, now: hostTimeMs)
+        finderOnGpu = models.onGpu
+      // The CPU was tried too.
+      case .failure(let error): finderFailed(error, onGpu: false)
       }
     }
   }
 
-  private func finderFailed(_ error: Error) {
+  private func finderFailed(_ error: Error, onGpu: Bool) {
     NSLog("[vision] going on without the person detector: %@", error.localizedDescription)
-    loading.failed(inBackground: inBackground())
+    loading.failed(inBackground: inBackground(), onGpu: onGpu)
   }
 
   /// The simulator's software Metal is no use to MediaPipe.

@@ -92,6 +92,8 @@ class PoseEngine(private val context: Context, private val options: DetectorOpti
   /** Finds people whom the pose model misses. Extra: without it the game goes on with the pose model alone. */
   private var finder: PersonSearch? = null
   private val loadedFinder = Handover<PersonSearch>()
+  /** The finder's closer look may run on the GPU: when it breaks there, it is loaded once more for the CPU. */
+  @Volatile private var finderOnGpu = false
   /** Pictures analysed so far, up to [FinderRules.LOAD_AFTER]. */
   private var pictures = 0
   /** Milliseconds that reading the clothes took in the last picture. */
@@ -218,7 +220,7 @@ class PoseEngine(private val context: Context, private val options: DetectorOpti
     val foundAt = nowMs()
     listener.onPoses(this, frame, result)
     readMs = nowMs() - foundAt
-    if (pictures < FinderRules.LOAD_AFTER && ++pictures == FinderRules.LOAD_AFTER) loadFinder()
+    if (pictures < FinderRules.LOAD_AFTER && ++pictures == FinderRules.LOAD_AFTER) loadFinder(gpu)
   }
 
   // ---- people whom the pose model misses ----
@@ -247,19 +249,20 @@ class PoseEngine(private val context: Context, private val options: DetectorOpti
     } catch (e: Throwable) {
       Log.w(TAG, "going on without the person detector", e)
       closeFinder()
+      if (finderOnGpu) loadFinder(useGpu = false)
     }
   }
 
   /**
-   * Once, after the first pictures, on a thread of its own: the pose model goes on meanwhile, even when loading hangs. Not with a lower
-   * priority: the threads that MediaPipe starts here would keep it for the detector's whole life.
+   * After the first pictures, and once more after a failure on the GPU. On a thread of its own: the pose model goes on meanwhile, even when
+   * loading hangs. Not with a lower priority: the threads that MediaPipe starts here would keep it for the detector's whole life.
    */
-  private fun loadFinder() {
+  private fun loadFinder(useGpu: Boolean) {
     if (HangWatch.finder.isStuck(nowMs())) {
       Log.w(TAG, "going on without the person detector: it hung before")
       return
     }
-    val useGpu = gpu
+    finderOnGpu = false
     thread(name = "NeonTagFinderLoader", isDaemon = true) {
       try {
         HangWatch.finder.during(nowMs()) {
@@ -272,6 +275,7 @@ class PoseEngine(private val context: Context, private val options: DetectorOpti
                   models.close()
                   throw e
                 }
+            finderOnGpu = models.onGpu
             loadedFinder.offer(PersonSearch(rules, models, ::nowMs))
           }
         }

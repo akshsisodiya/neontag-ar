@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Landmark } from '../types';
 import { FINDER_CASES, PACE_CASES, drawFigure, playFinder, playPace } from './finder-cases';
-import { FinderPace, KEEP_PICTURES, MAX_PEOPLE, PersonFinder, SLOWEST_MS, type ScoredBox } from './personFinder';
+import { FinderPace, MAX_PEOPLE, PersonFinder, SLOWEST_MS, type ScoredBox } from './personFinder';
 import { rng } from './test-helpers';
 
 // The same cases are for the C++ twin of the native apps. After a deliberate change: write the results of playFinder() / playPace() into the file.
@@ -32,7 +32,7 @@ describe('PersonFinder', () => {
     }
   });
 
-  it('works without any box like the pose model alone, except that people stay for a moment', () => {
+  it('without any box it finds the same as the pose model alone', () => {
     const finder = new PersonFinder();
     const counts: number[] = [];
     for (let k = 0; k < 6; k++) {
@@ -40,8 +40,37 @@ describe('PersonFinder', () => {
       finder.look([], k === 0 ? [drawFigure([200, 80, 200, 1, 0.9], 640, 360)] : []);
       counts.push(finder.finish().length);
     }
-    expect(counts).toEqual([1, 1, 1, 1, 0, 0]);
-    expect(KEEP_PICTURES).toBe(3);
+    expect(counts).toEqual([1, 0, 0, 0, 0, 0]);
+  });
+
+  it('a near person is one person at every height, upright and wide, with or without a skeleton', () => {
+    for (const [W, H] of [[360, 640], [640, 360]]) {
+      for (let h = 150; h <= 1000; h += 50) {
+        for (const posed of [true, false]) {
+          for (const gap of [0, 9]) {
+            const top = W < H ? 60 : 20;
+            const finder = new PersonFinder();
+            for (let k = 0; k < 20; k++) {
+              finder.begin(W, H);
+              const which = k % 2 === 0 ? finder.nextTiles() : 0;
+              const boxes: ScoredBox[] = [];
+              for (const tile of [0, 1]) {
+                if (!(which & (1 << tile))) continue;
+                // The detector's boxes of a part end up to `gap` px before the edge of the tile.
+                const t = finder.tile(tile);
+                const b = { x0: Math.max(t.x0 + gap, W / 2 - 0.18 * h), y0: Math.max(t.y0 + gap, top), x1: Math.min(t.x1 - gap, W / 2 + 0.18 * h), y1: Math.min(t.y1 - gap, top + h) };
+                if (b.x1 - b.x0 > 20 && b.y1 - b.y0 > 40) boxes.push({ ...b, tile, score: 0.8 });
+              }
+              finder.look(boxes, posed ? [drawFigure([W / 2, top, h, 1, 0.9], W, H)] : []);
+              if (finder.nextCrop()) finder.takeCrop([]);
+              const n = finder.finish().length;
+              if (posed) expect([W, h, gap, k, n]).toEqual([W, h, gap, k, 1]);
+              else expect([W, h, gap, k, n]).toEqual([W, h, gap, k, Math.min(1, n)]);
+            }
+          }
+        }
+      }
+    }
   });
 });
 

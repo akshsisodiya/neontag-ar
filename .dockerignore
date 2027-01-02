@@ -11,6 +11,7 @@ node_modules
 dist
 certs
 client/public/models/*.task
+client/public/models/*.tflite
 client/public/mediapipe
 # The native app (mobile/) is built on its own.
 mobile

@@ -22,6 +22,7 @@ import {
   type FinderResult,
   type PaceStep,
 } from '../../client/src/ar/finder-cases';
+import { PersonFinder } from '../../client/src/ar/personFinder';
 import { rng } from '../../client/src/ar/test-helpers';
 import type { Landmark } from '../src/logic';
 
@@ -60,6 +61,9 @@ function film(seed: number): Played {
   const people = Array.from({ length: 1 + Math.floor(pick(0, 9)) }, () => ({
     x: pick(0, W), y: pick(0, H * 0.5), h: pick(20, H * 0.9), dx: pick(-9, 9), side: r() < 0.5 ? 1 : -1,
   }));
+  const finder = new PersonFinder();
+  finder.begin(W, H);
+  const tiles = [finder.tile(0), finder.tile(1)];
   const pictures: FinderPicture[] = [];
   for (let k = 0; k < 25; k++) {
     const boxes: BoxRow[] = [];
@@ -78,7 +82,11 @@ function film(seed: number): Played {
       const f: Figure = [p.x + pick(-2, 2), p.y + pick(-2, 2), p.h * pick(0.95, 1.05), p.side, pick(0.2, 1)];
       const w = p.h * pick(0.25, 0.5);
       for (const tile of [0, 1]) {
-        if (r() < 0.6) boxes.push([tile, Math.max(0, p.x - w / 2 + pick(-3, 3)), Math.max(0, p.y), Math.min(W, p.x + w / 2), Math.min(H, p.y + p.h), pick(0.2, 1)]);
+        if (r() >= 0.6) continue;
+        // Nearly always only what the tile shows, like the detector; now and then more.
+        const t = r() < 0.9 ? tiles[tile] : { x0: 0, y0: 0, x1: W, y1: H };
+        const b = [Math.max(t.x0, p.x - w / 2 + pick(-3, 3)), Math.max(t.y0, p.y), Math.min(t.x1, p.x + w / 2), Math.min(t.y1, p.y + p.h)];
+        if (b[2] > b[0] && b[3] > b[1]) boxes.push([tile, b[0], b[1], b[2], b[3], pick(0.2, 1)]);
       }
       if (r() < 0.3 && skeletons.length < 4) skeletons.push(f);
       else if (r() < 0.3 && crop.length < 2) crop.push(f);

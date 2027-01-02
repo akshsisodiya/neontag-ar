@@ -84,13 +84,27 @@ final class PersonSearch<Models: FinderModels> {
   }
 }
 
-/// When the person finder is loaded: after the first pictures, so it never delays them, and once. Only a failure in the background, where iOS
-/// refuses GPU work, gets another try.
+/// What `make` gives on the GPU when `useGpu`, or else, when that fails, on the CPU. Not in the background, where iOS refuses GPU work: there
+/// the error is thrown, and the GPU gets another try later.
+func onGpuOrCpu<T>(_ useGpu: Bool, inBackground: () -> Bool, make: (_ onGpu: Bool) throws -> T) throws -> T {
+  guard useGpu else { return try make(false) }
+  do {
+    return try make(true)
+  } catch {
+    if inBackground() { throw error }
+    return try make(false)
+  }
+}
+
+/// When the person finder is loaded: after the first pictures, so it never delays them, and once. A failure in the background, where iOS
+/// refuses GPU work, gets another try, and a finder that broke while it used the GPU gets one on the CPU.
 struct FinderLoading {
   private static let maxTries = 3
   private var pictures = 0
   private var tries = 0
   private var busy = false
+  /// From now on the closer look does not use the GPU.
+  private(set) var cpuOnly = false
 
   /// After every analysed picture. True: load now, and report the end with loaded() or failed().
   mutating func isDue() -> Bool {
@@ -103,10 +117,12 @@ struct FinderLoading {
   }
 
   /// Loading failed, or the finder broke while it worked.
-  mutating func failed(inBackground: Bool) {
+  mutating func failed(inBackground: Bool, onGpu: Bool) {
     busy = false
     pictures = 0
-    if !inBackground { tries = Self.maxTries }
+    if inBackground { return }
+    tries = onGpu ? Self.maxTries - 1 : Self.maxTries
+    cpuOnly = cpuOnly || onGpu
   }
 }
 

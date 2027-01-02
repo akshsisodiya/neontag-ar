@@ -68,6 +68,21 @@ class PersonSearch(private val rules: FinderRules, private val models: FinderMod
   }
 }
 
+/** What [make] gives on the GPU when [useGpu], or else, when that fails too, on the CPU. */
+fun <T> onGpuOrCpu(useGpu: Boolean, make: (Boolean) -> T): T {
+  if (!useGpu) return make(false)
+  return try {
+    make(true)
+  } catch (onGpu: Throwable) {
+    try {
+      make(false)
+    } catch (e: Throwable) {
+      e.addSuppressed(onGpu)
+      throw e
+    }
+  }
+}
+
 /** Passes something made on one thread to another one, which may have ended meanwhile. What nobody takes is closed. */
 class Handover<T : AutoCloseable> : AutoCloseable {
   private var waiting: T? = null

@@ -6,12 +6,15 @@ import MediaPipeTasksVision
 final class MediaPipeFinder: FinderModels {
   private let detector: ObjectDetector
   private let closeLook: PoseLandmarker
+  /// The closer look uses the GPU.
+  let onGpu: Bool
   /// Inputs of the two models, reused: their synchronous calls are done with them when they return.
   private let tile: CVPixelBuffer
   private let crop: CVPixelBuffer
 
-  /// `delegate`: what works for the pose model itself. Runs both models once: that shows a broken one, and the first run is a slow one.
-  init(detectorPath: String, posePath: String, delegate: PoseDelegate) throws {
+  /// `useGpu`: what works for the pose model itself; there may be no room on the GPU for a second one, then it is made on the CPU. Runs both
+  /// models once: that shows a broken one, and the first run is a slow one.
+  init(detectorPath: String, posePath: String, useGpu: Bool, inBackground: () -> Bool) throws {
     tile = try PixelBuffers.grey(width: Int(NT_TILE_SIZE), height: Int(NT_TILE_SIZE))
     crop = try PixelBuffers.grey(width: Int(NT_CROP_SIZE), height: Int(NT_CROP_SIZE))
 
@@ -25,21 +28,24 @@ final class MediaPipeFinder: FinderModels {
     people.categoryAllowlist = ["person"]
     detector = try ObjectDetector(options: people)
 
+    // MediaPipe returns autoreleased objects.
+    try autoreleasepool { _ = try detector.detect(image: try MPImage(pixelBuffer: tile)) }
+    let empty = crop
+    (closeLook, onGpu) = try onGpuOrCpu(useGpu, inBackground: inBackground) { (try MediaPipeFinder.makeCloseLook(posePath, onGpu: $0, empty: empty), $0) }
+  }
+
+  private static func makeCloseLook(_ posePath: String, onGpu: Bool, empty: CVPixelBuffer) throws -> PoseLandmarker {
     let pose = PoseLandmarkerOptions()
     pose.baseOptions.modelAssetPath = posePath
-    pose.baseOptions.delegate = delegate == .gpu ? .GPU : .CPU
+    pose.baseOptions.delegate = onGpu ? .GPU : .CPU
     pose.runningMode = .image
     pose.numPoses = Int(NT_CROP_MAX_POSES)
     pose.minPoseDetectionConfidence = Float(NT_CROP_CONFIDENCE)
     pose.minPosePresenceConfidence = Float(NT_CROP_CONFIDENCE)
     pose.shouldOutputSegmentationMasks = false
-    closeLook = try PoseLandmarker(options: pose)
-
-    // MediaPipe returns autoreleased objects.
-    try autoreleasepool {
-      _ = try detector.detect(image: try MPImage(pixelBuffer: tile))
-      _ = try closeLook.detect(image: try MPImage(pixelBuffer: crop))
-    }
+    let made = try PoseLandmarker(options: pose)
+    try autoreleasepool { _ = try made.detect(image: try MPImage(pixelBuffer: empty)) }
+    return made
   }
 
   func findPeople(in picture: PixelView, part: PicturePart) throws -> [PersonBox] {

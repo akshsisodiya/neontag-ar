@@ -114,22 +114,24 @@ final class PersonSearchTests: XCTestCase {
     for (x, should) in zip(shoulders.sorted(), [0.12, 0.32, 0.52] as [Float]) { XCTAssertEqual(x, should, accuracy: 1e-6) }
   }
 
-  /// A person whom the last pictures showed stays at the same place of the camera picture when the zoom changes.
+  /// A person whom the last pictures showed is looked for at the same place of the camera picture when the zoom changes, but not handed on there.
   func testZoomMovesThePeopleAlong() throws {
     models.person = (300, 100, 340, 200)
-    for _ in 0..<3 { _ = try play() }
+    for _ in 0..<4 { _ = try play() }
     models.person = nil
-    let found = try play(crop: CropRegion(x: 0.25, y: 0.25, w: 0.5, h: 0.5))
-    XCTAssertEqual(found.count, 1)
-    XCTAssertEqual(box(found), [280, 20, 360, 220])
+    models.looked = []
+    XCTAssertEqual(try play(crop: CropRegion(x: 0.25, y: 0.25, w: 0.5, h: 0.5)).count, 0)
+    // Around 280, 20 to 360, 220.
+    XCTAssertEqual(models.looked, [PicturePart(x: 190, y: -10, width: 260, height: 260)])
   }
 
   func testAnotherSceneForgetsEverybody() throws {
     models.person = (300, 100, 340, 200)
-    for _ in 0..<3 { _ = try play() }
+    for _ in 0..<4 { _ = try play() }
     models.person = nil
-    XCTAssertEqual(try play().count, 1)
+    models.looked = []
     XCTAssertEqual(try play(scene: SceneId(detection: 2, stream: 1, orientation: 1)).count, 0)
+    XCTAssertTrue(models.looked.isEmpty)
   }
 
   func testTooSlowLeavesTheSkeletonsAlone() throws {
@@ -212,8 +214,38 @@ final class PersonSearchTests: XCTestCase {
   func testLoadedOnceAfterTheFirstPictures() {
     var loading = FinderLoading()
     XCTAssertEqual((0..<8).map { _ in loading.isDue() }, [false, false, false, false, true, false, false, false])
-    loading.failed(inBackground: false)
+    loading.failed(inBackground: false, onGpu: false)
     XCTAssertFalse((0..<50).contains { _ in loading.isDue() })
+    XCTAssertFalse(loading.cpuOnly)
+  }
+
+  func testAFinderThatBreaksOnTheGPUIsLoadedOnceMoreForTheCPU() {
+    var loading = FinderLoading()
+    var onGpu = true
+    var loads: [Bool] = []
+    for _ in 0..<100 where loading.isDue() {
+      onGpu = !loading.cpuOnly
+      loads.append(onGpu)
+      loading.failed(inBackground: false, onGpu: onGpu)
+    }
+    XCTAssertEqual(loads, [true, false])
+  }
+
+  func testTheCloserLookGoesToTheCPUWhenTheGPUFails() throws {
+    var tried: [Bool] = []
+    func make(_ useGpu: Bool, broken: Set<Bool>, inBackground: Bool = false) throws -> Bool {
+      try onGpuOrCpu(useGpu, inBackground: { inBackground }) { onGpu in
+        tried.append(onGpu)
+        if broken.contains(onGpu) { throw Broken() }
+        return onGpu
+      }
+    }
+    XCTAssertTrue(try make(true, broken: []))
+    XCTAssertFalse(try make(false, broken: []))
+    XCTAssertFalse(try make(true, broken: [true]))
+    XCTAssertThrowsError(try make(true, broken: [true], inBackground: true))
+    XCTAssertThrowsError(try make(true, broken: [true, false]))
+    XCTAssertEqual(tried, [true, false, true, false, true, true, false])
   }
 
   func testAFailureInTheBackgroundIsTriedAgainAFewTimes() {
@@ -221,7 +253,7 @@ final class PersonSearchTests: XCTestCase {
     var loads = 0
     for _ in 0..<100 where loading.isDue() {
       loads += 1
-      loading.failed(inBackground: true)
+      loading.failed(inBackground: true, onGpu: true)
     }
     XCTAssertEqual(loads, 3)
   }

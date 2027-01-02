@@ -43,6 +43,7 @@ function setup(modes: FakeBackend['mode'][] = []) {
   const pipeline = new VisionPipeline(
     { thread: 'worker' },
     {
+      memory: { finderBroke: false },
       createBackend: () => {
         const b = new FakeBackend();
         b.mode = modes[backends.length] ?? 'ok';
@@ -143,6 +144,53 @@ describe('VisionPipeline', () => {
     expect(errors).toEqual([]);
     // The replacement starts from a fresh MediaPipe tracking state.
     expect(backends[1].frames[0].resetTracking).toBe(true);
+    pipeline.dispose();
+  });
+
+  it('goes on without the person detector, also in later matches, after it hung or crashed the worker', async () => {
+    for (const mode of ['hang', 'crash'] as const) {
+      const memory = { finderBroke: false };
+      const backends: FakeBackend[] = [];
+      const errors: Error[] = [];
+      const make = (): VisionPipeline => {
+        const pipeline = new VisionPipeline({ thread: 'worker' }, {
+          memory,
+          createBackend: () => {
+            const b = new FakeBackend();
+            const detect = b.detect.bind(b);
+            b.detect = (frame, ts, crop) => {
+              if (b.config?.finderUrl && b.frames.length >= 5) b.mode = mode;
+              return detect(frame, ts, crop);
+            };
+            backends.push(b);
+            return b;
+          },
+        });
+        pipeline.onError((e) => errors.push(e));
+        return pipeline;
+      };
+      const pipeline = make();
+      await pipeline.init();
+      pipeline.start(fakeVideo());
+      await run(30_000);
+      expect(backends.map((b) => b.config?.finderUrl != null)).toEqual([true, false]);
+      expect(backends[1].frames.length).toBeGreaterThan(100);
+      expect(pipeline.stats.finder).toBeNull();
+      pipeline.dispose();
+      const next = make();
+      await next.init();
+      expect(backends[2].config?.finderUrl).toBeNull();
+      expect(errors).toEqual([]);
+      next.dispose();
+    }
+  });
+
+  it('does not blame the person detector for a fault before it was loaded', async () => {
+    const { pipeline, backends } = setup(['crash', 'ok']);
+    await pipeline.init();
+    pipeline.start(fakeVideo());
+    await run(500);
+    expect(backends.map((b) => b.config?.finderUrl != null)).toEqual([true, true]);
     pipeline.dispose();
   });
 

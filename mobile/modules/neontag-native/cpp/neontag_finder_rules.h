@@ -71,12 +71,19 @@ class PersonFinder {
   const std::vector<FoundPerson> &finish();
 
  private:
-  struct Person : Box {
+  /** cut: cut off by the edge of its tile. */
+  struct TileBox : Box {
+    int tile = 0;
+    bool cut = false;
+  };
+  /** tile: of the last box. */
+  struct Person : TileBox {
     int seen = 0;
     int boxed = 0;
     int posed = 0;
     int boxes = 0;
-    bool cut = false;
+    /** The last box was a part that does not say where the rest is: the box is an older, whole one. */
+    bool old = false;
     /** Skeleton of this picture, in fresh_. */
     const Skeleton *fresh = nullptr;
     FoundBy by = FoundBy::kBox;
@@ -85,14 +92,19 @@ class PersonFinder {
     int tried = 0;
     int fails = 0;
   };
-  struct Candidate : ScoredBox {
-    bool cut;
+  struct Candidate : TileBox {
+    double score;
     bool used;
   };
 
   bool inTile(const Box &b, int i) const;
   void takeBoxes(const std::vector<ScoredBox> &found);
+  static void join(TileBox &a, const Box &b);
+  bool isRest(const TileBox &a, const TileBox &b) const;
   void takeBox(Person &p, const Candidate &b);
+  void follow(Person &p, const TileBox &b) const;
+  static bool byPose(const Person &p) { return p.fresh && p.by == FoundBy::kSkeleton; }
+  bool isPart(const Person &p, const Person &q) const;
   Person *ownerOf(const Skeleton &s, int round);
   template <typename Free>
   Person *nearest(const Box &b, Free free);
@@ -120,6 +132,8 @@ class PersonFinder {
   int tiles_ = 1;
   int lastTile_ = -1;
   bool repeated_ = false;
+  int searched_ = 0;
+  int keep_;
   /** Index of the person of the crop, -1 = none. */
   int cropOf_ = -1;
   Square crop_{};
