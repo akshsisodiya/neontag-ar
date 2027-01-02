@@ -22,6 +22,8 @@ interface Case {
   image: SynthImage;
   poses: Landmark[][];
   layout: 'rgba' | 'bgra-padded';
+  /** With the numbers of the person finder that frame_cli.cpp makes up. */
+  finder?: boolean;
 }
 
 const f32 = (lms: Landmark[]): Landmark[] =>
@@ -73,7 +75,7 @@ function buildCases(): Case[] {
   return cases;
 }
 
-/** int32: width, height, rowStride, red, green, blue, poseCount; float32 landmarks; pixels. */
+/** int32: width, height, rowStride, red, green, blue, poseCount, finder; float32 landmarks; pixels. */
 function serialize(c: Case): Buffer {
   const { width: w, height: h, data } = c.image;
   const bgra = c.layout === 'bgra-padded';
@@ -88,7 +90,7 @@ function serialize(c: Case): Buffer {
       pixels[d + (bgra ? 0 : 2)] = data[s + 2];
     }
   }
-  const head = Buffer.from(Int32Array.from([w, h, stride, bgra ? 2 : 0, 1, bgra ? 0 : 2, c.poses.length]).buffer);
+  const head = Buffer.from(Int32Array.from([w, h, stride, bgra ? 2 : 0, 1, bgra ? 0 : 2, c.poses.length, c.finder ? 1 : 0]).buffer);
   const lms = Buffer.from(Float32Array.from(c.poses.flat().flatMap((l) => [l.x, l.y, l.z, l.v])).buffer);
   return Buffer.concat([head, lms, pixels]);
 }
@@ -175,9 +177,30 @@ suite('native frame writer', () => {
     }
   });
 
+  it('carries how people were found, their boxes, and the work of the person finder', () => {
+    const c = buildCases().find((x) => x.poses.length === 4 && x.poses.slice(0, 3).every((lms) => computeDescriptor(x.image, lms)));
+    if (!c) throw new Error('no picture with three readable people');
+    const out = write([c, { ...c, finder: true }]);
+    const fb = new FrameBuffer();
+    const frames = [0, out.readInt32LE(0) + 4].map((at) => {
+      const size = out.readInt32LE(at);
+      new Uint8Array(fb.buffer).set(out.subarray(at + 4, at + 4 + size));
+      return fb.read(size);
+    });
+    expect(frames[0]?.finder).toEqual({ every: 2, poseMs: 30.5, detectorMs: 20.25, cropMs: 10.125 });
+    for (const p of frames[0]?.poses ?? []) expect([p.box, p.cropped, p.guessed]).toEqual([undefined, undefined, undefined]);
+    // The picture shows x .25 to .75 and y .125 to .875 of the camera picture.
+    const box = { x: 0.5, y: 0.3125, w: 0.0625, h: 0.375 };
+    const [skeleton, crop, guessed] = frames[1]?.poses ?? [];
+    const plain = frames[0]?.poses ?? [];
+    expect(skeleton).toEqual({ ...plain[0], box });
+    expect(crop).toEqual({ ...plain[1], box, cropped: true });
+    expect(guessed).toEqual({ ...plain[2], box, guessed: true, descriptor: null, descriptorPartial: false, outfit: null, light: null });
+  });
+
   it('agrees on the layout constants', () => {
     const h = readFileSync(path.join(CPP, 'neontag_frame.h'), 'utf8');
     expect(h).toContain(`#define NT_MAX_POSES ${MAX_POSES}\n`);
-    expect(FRAME_CAPACITY).toBe(12 * 8 + 8 * ((33 * 4 + 1 + 56 + 1) * 4 + 72));
+    expect(FRAME_CAPACITY).toBe(16 * 8 + 8 * ((33 * 4 + 1 + 56 + 1 + 5) * 4 + 72));
   });
 });

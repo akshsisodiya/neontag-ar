@@ -1,6 +1,6 @@
 import { FilesetResolver } from '@mediapipe/tasks-vision';
 import { describe, expect, it } from 'vitest';
-import { EXPECTED_BYTES, chooseVisionRuntime, prefetchAssets, visionAssetUrls } from './visionAssets';
+import { EXPECTED_BYTES, chooseVisionRuntime, finderModelUrl, prefetchAssets, visionAssetUrls } from './visionAssets';
 
 const BASE = 'https://game.example/';
 
@@ -44,6 +44,16 @@ describe('prefetchAssets', () => {
       'vision_wasm_internal.wasm',
       'pose_landmarker_lite.task',
     ]);
+  });
+});
+
+describe('finderModelUrl', () => {
+  it('has a version in the name, and is not among the files the game waits for', () => {
+    const url = finderModelUrl('https://x.test/');
+    expect(url).toMatch(/^https:\/\/x\.test\/models\/[a-z0-9_]+_v\d+\.tflite$/);
+    for (const runtime of ['module', 'classic'] as const) {
+      expect(prefetchAssets('https://x.test/', ['lite', 'full'], runtime).map((a) => a.url)).not.toContain(url);
+    }
   });
 });
 

@@ -56,7 +56,7 @@ Until 2026-12-29 the game was called NeonTag AR. The repository, the server addr
 - **PWA**: installable (Android "Install app"; on iPhone an illustrated "Add to Home Screen" sheet opens by
   itself in Safari, and tells in-app browsers to open Safari), works full screen. The app shell is cached by a
   service worker; the AR data (pose model + WASM runtime, ~21 MB) downloads right after the first load, with
-  progress on the home screen, so the first game starts without waiting. On iPhone this happens in the installed
+  progress on the home screen, so the first game starts without waiting. A person detector (~5 MB) follows in the background; the game also runs without it. On iPhone this happens in the installed
   app, which has its own storage; in a Safari tab the data downloads at the first game or on tap. The model cache
   is replaced automatically when the MediaPipe runtime or a model changes. A new version shows **Update available** (never
   during a match); it applies when the player taps Update. The system back button / gesture asks before leaving a
@@ -354,7 +354,9 @@ npm run e2e              # production build + Playwright
 | iPhone / iPad: Safari ≥ 16.4 (and browsers on iOS, which use Safari's engine) | Supported; no vibration; detection falls back to the main thread where workers lack canvas support |
 | Desktop Chrome / Edge / Firefox / Safari | For development and testing (webcam + keyboard) |
 
-The pose models and the WASM runtime are self-hosted; the game needs no third-party services at runtime.
+The pose models, the person detector (EfficientDet-Lite0 from Google's MediaPipe model store) and the WASM runtime are self-hosted; the game needs no third-party services at runtime.
+The person detector file carries no licence text of its own; MediaPipe collaborators state that MediaPipe's models are under Apache 2.0. Its notice ships with the apps and is at `/notices/person-detector.txt`
+(source: [`client/public/notices/`](client/public/notices/person-detector.txt)).
 Tested so far in headless Chromium with fake cameras only; real-device testing is pending (see
 [`docs/STATUS.md`](docs/STATUS.md)).
 

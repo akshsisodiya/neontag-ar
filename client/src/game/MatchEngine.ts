@@ -29,12 +29,14 @@ import { isBonusWeaponId, weaponDef } from '../../../shared/rules';
 import { buildBody, wireAnchor } from '../ar/BodyModel';
 import { FOV_DEFAULT_DEG } from '../ar/devicePose';
 import { IdentityResolver } from '../ar/IdentityResolver';
+import { GUESSED_TORSO } from '../ar/personFinder';
 import { Tracker } from '../ar/Tracker';
 import { Viewport } from '../ar/Viewport';
 import type {
   BonusMessage,
   CropRect,
   DetectionFrame,
+  FoundBy,
   GameAuthority,
   HudRenderState,
   IdentityCandidate,
@@ -102,7 +104,7 @@ export interface PersonInView extends PersonIdentity {
   /** Not detected in the newest picture: still shown where they were. */
   lost: boolean;
   /** How the person was found. */
-  foundBy: 'skeleton';
+  foundBy: FoundBy;
   /** Height of the body points in the picture, 0..1. */
   height: number;
   outfit: 'full' | 'partial' | 'none';
@@ -118,7 +120,7 @@ export interface MatchDebugState {
   alive: boolean;
   weapon: AnyWeaponId;
   ammo: number;
-  tracks: Array<{ id: number; playerId: string | null; confidence: number; aimed: boolean; x: number; y: number }>;
+  tracks: Array<{ id: number; playerId: string | null; confidence: number; aimed: boolean; x: number; y: number; foundBy: FoundBy }>;
   lastShotSeq: number;
   hitsConfirmed: number;
   // Extras for tests.
@@ -693,8 +695,9 @@ export class MatchEngine {
         ...known,
         trackId: t.id,
         lost: t.stale,
-        foundBy: 'skeleton',
-        height: Math.min(1, Math.max(0, bottom - top)),
+        foundBy: t.foundBy ?? 'skeleton',
+        // Of a guessed body only shoulders and hips count as seen.
+        height: Math.min(1, Math.max(0, bottom - top) / (t.foundBy === 'box' ? GUESSED_TORSO : 1)),
         outfit: !t.descriptor ? 'none' : t.descriptorPartial ? 'partial' : 'full',
         countsFor: this.identity.countsFor(t.id),
         aimed: this.aim !== null && this.scene.targets[this.aim.index]?.trackId === t.id,
@@ -1633,6 +1636,7 @@ export class MatchEngine {
         aimed: !!target && target.aimed,
         x: round1(x),
         y: round1(y),
+        foundBy: t.foundBy ?? 'skeleton',
       };
     });
     return {

@@ -43,6 +43,24 @@ function setup() {
   return { guide, show };
 }
 
+describe('people of the person detector', () => {
+  it('are not scanned, and do not disturb the scan of somebody in front', () => {
+    for (const how of ['guessed', 'cropped'] as const) {
+      const alone = setup();
+      alone.show(3000, { ...shows('front'), [how]: true });
+      const nobody = setup();
+      nobody.show(3000);
+      expect(alone.guide.state).toEqual(nobody.guide.state);
+
+      const both = setup();
+      both.show(3000, shows('front'), { ...shows('front', { x: 0.8, size: 0.9, clothes: OTHER }), [how]: true });
+      const one = setup();
+      one.show(3000, shows('front'));
+      expect(both.guide.state).toEqual(one.guide.state);
+    }
+  });
+});
+
 describe('shownSide', () => {
   it('tells the sides apart, also for somebody who leans', () => {
     for (const side of ['front', 'left', 'back', 'right', 'between'] as const) {

@@ -22,8 +22,8 @@ The game is called Light Ops. The Render service, its address and the names in `
 - Needs: trusted HTTPS in front (camera, service worker, install), WebSocket support, health check
   `GET /healthz` (JSON, no-store). Its `commit` comes from `RENDER_GIT_COMMIT`, which Render sets itself (`null` elsewhere); the Android
   release waits for it (ADR-0042).
-- Load: phones do the AR work; the server relays small messages. First visit downloads ~10 MB per phone
-  (pose model + compressed WASM + app), then the service worker caches it — 100 testers ≈ 1 GB.
+- Load: phones do the AR work; the server relays small messages. First visit downloads ~15 MB per phone
+  (pose model + person detector + compressed WASM + app), then the service worker caches it — 100 testers ≈ 1.5 GB.
 
 ### Client addresses behind a proxy
 Limits per address (ADR-0046) need the player's address, not the proxy's. `render.yaml` and `deploy/oci/compose.yaml` set it:

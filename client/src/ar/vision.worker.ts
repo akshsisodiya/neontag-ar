@@ -15,8 +15,9 @@ interface WorkerScope {
 }
 
 const scope = self as unknown as WorkerScope;
-const engine = new PoseEngine();
 let queue: Promise<void> = Promise.resolve();
+// The person detector is set up between two pictures, in the same queue.
+const engine = new PoseEngine((task) => (queue = queue.then(task).catch((err: unknown) => console.error('[vision worker]', errorMessage(err)))));
 
 // Reusable 2D canvas for reading frame pixels (descriptor). willReadFrequently keeps it CPU-backed so
 // getImageData does not stall on a GPU readback.
@@ -68,7 +69,7 @@ async function handle(msg: MainToWorker): Promise<void> {
         resetTracking: msg.resetTracking === true,
         readPixels: (rect) => readPixels(bitmap, rect),
       });
-      scope.postMessage({ type: 'result', reqId, poses: out.poses, inferenceMs: out.inferenceMs, delegate: out.delegate });
+      scope.postMessage({ type: 'result', reqId, poses: out.poses, inferenceMs: out.inferenceMs, delegate: out.delegate, finder: out.finder });
     } catch (err) {
       scope.postMessage({ type: 'error', reqId, message: errorMessage(err) });
     } finally {

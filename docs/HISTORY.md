@@ -3,6 +3,37 @@
 Newest first. One entry per working session: what was done, why, and what is next. Keep it short and link
 to ADRs / designs for details.
 
+## 2027-01-02 (#114: faults found in the review of the person detector)
+- **Two bodies on one person:** with the phone held upright a near person was cut in two by the two halves that are searched, in 36 of 60 real photos. Now 5 of 60. The earlier pictures were all wide, so they could not show it; an upright set belongs to the test from now on.
+- **Names at empty places:** only people found in this picture are handed on. Simulated, four players are named 78 instead of 67 % of the time in good light, the owner's case 84 instead of 82 %.
+- **Never worse than before:** a detector that hangs or crashes the web worker was loaded again after every restart until recognition stopped for good. Now it stays away until the page is reloaded.
+- Native: the closer look goes to the CPU when the GPU has no room for a second pose model; before, the whole detector was lost. The C++ twin has the same rules, new cases and films with cut people.
+- Rules, numbers and what was left as it is: ADR-0062, "Third check". Not tested: any phone, Gradle, Xcode.
+- Next: CI, then the phones (`docs/phone-test.md`, part 3, points 11 and 12).
+
+## 2027-01-02 (#114: the person detector checked on all pictures and in simulated matches)
+- The committed web engine ran on the real photo sets, and the real finder, tracker and naming rules in the match simulation, against the state before (581258f). All numbers: ADR-0062, "Second check".
+- Pictures: as in the plan for single people (80 against 81 % found), 3 points under it on photos not used for training and 5 with more than 4 people. Causes are written down.
+- Matches: the owner's case gains 16 points in good light (66 to 82 %) and 4 in bad light, which is within the error. Four players gain next to nothing (65 to 67 %).
+- Why four players: whoever is not found in a picture is handed on at the old place, while the phone turns. Handing on only who was found gives 78 %. Tried in a copy, no code changed.
+- Licence: notice for the model file in the web app too. Phone test: how to read time per picture, heat and missed players.
+- Next: that fix in `personFinder.ts` and the C++ twin, then the phones.
+
+## 2027-01-02 (#114: the person detector in the native apps)
+- The rules as a C++ twin (`neontag_finder.cpp`) for both platforms; Kotlin and Swift only run the two models. Result layout 3 carries box and way of finding, and the tester report gets the times. Details and what happens on failures: `docs/design/native-app.md`.
+- The model file goes into both apps, with a notice; the release checks of Android and TestFlight refuse an app without it.
+- Checked: C++ against TypeScript (cases, 300 random films), Jest, `swift test`, Kotlin with the cached compiler against the real MediaPipe classes. Not checked: Gradle, Xcode, the detector itself through the native libraries, any phone.
+- Next: CI, then a match on real phones with the report on (`docs/phone-test.md`).
+
+## 2027-01-02 (#114: the person detector, rules and web)
+- Why: in a quarter of the time the opponent could not be named or hit because the pose model did not find them.
+- EfficientDet-Lite0 beside the pose model, a closer look at whoever has no skeleton, and a body made from the box for the rest. Rules in `personFinder.ts` with JSON cases for a C++ twin. ADR-0062.
+- With the committed code on moving real photos: found 76 instead of 58 % of the time at 2-8 m, never found 6 instead of 30 %.
+- The game does not depend on it: loaded after the first pictures, runs less often or not at all when it costs too much, and everything is as before without the file (unit tests and an E2E test).
+- The tester report says what it costs and how people were found.
+- Price on a cloud computer: 11 instead of 15 pictures a second with one person, 8 with three to six. Memory of MediaPipe 211 instead of 82 MB. Not measured on any phone.
+- Next: the native apps; a match on real phones with the report on.
+
 ## 2027-01-01 (#112: faults found in the review of step 3)
 - **Names:** two players alone in very different light lost names compared with step 1. The only opponent now has a lower limit while nobody else is around: 77 / 64 % named (59 % before, step 1 63 %). The price with strangers: none to one point.
 - **Speed:** a full room (4 in view, 7 opponents) took 7.7 ms for naming in one render step without JIT; now at most 3.8 ms, over three steps. A room snapshot without a new scan compares nothing.

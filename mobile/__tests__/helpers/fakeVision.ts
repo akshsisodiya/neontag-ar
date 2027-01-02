@@ -1,7 +1,7 @@
 // A NeonTagVision module in JS that keeps the native contract: newest result only, one signal until it is read.
 
 import type { CameraInfo, CameraStateEvent, DetectorInfo, DetectorOptions, NativeFailure } from '../../modules/neontag-native/src';
-import type { Landmark } from '../../src/logic';
+import type { CropRect, FinderStats, Landmark } from '../../src/logic';
 import { HEADER_VALUES, LANDMARK_FLOATS, LAYOUT_VERSION, POSE_FLOATS } from '../../src/vision/frameBuffer';
 import type { CameraPort } from '../../src/vision/NativeCamera';
 import type { DetectorPort } from '../../src/vision/NativeVisionPipeline';
@@ -26,6 +26,9 @@ export interface FakePose {
   descriptor: number[];
   outfit?: Uint8Array;
   light?: number;
+  /** Of the person finder: 0 = by the pose model, 1 = in a closer look, 2 = only a box. */
+  foundBy?: 0 | 1 | 2;
+  box?: CropRect;
 }
 
 export interface FakeFrame {
@@ -36,6 +39,8 @@ export interface FakeFrame {
   crop: { x: number; y: number; w: number; h: number };
   inferenceMs: number;
   gpu: boolean;
+  /** Absent = not loaded. */
+  finder?: FinderStats;
   poses: FakePose[];
 }
 
@@ -43,7 +48,7 @@ export function encodeFrame(f: FakeFrame): Uint8Array {
   const buf = new ArrayBuffer(HEADER_VALUES * 8 + f.poses.length * POSE_FLOATS * 4);
   new Float64Array(buf, 0, HEADER_VALUES).set([
     LAYOUT_VERSION, f.generation, f.captureMs, f.width, f.height, f.crop.x, f.crop.y, f.crop.w, f.crop.h, f.inferenceMs,
-    f.gpu ? 1 : 0, f.poses.length,
+    f.gpu ? 1 : 0, f.finder?.every ?? -1, f.finder?.poseMs ?? 0, f.finder?.detectorMs ?? 0, f.finder?.cropMs ?? 0, f.poses.length,
   ]);
   const floats = new Float32Array(buf, HEADER_VALUES * 8);
   f.poses.forEach((p, i) => {
@@ -53,7 +58,9 @@ export function encodeFrame(f: FakeFrame): Uint8Array {
     floats.set(p.descriptor, o + LANDMARK_FLOATS + 1);
     const light = o + LANDMARK_FLOATS + 1 + p.descriptor.length;
     floats[light] = p.light ?? -1;
-    if (p.outfit) new Uint8Array(buf).set(p.outfit, HEADER_VALUES * 8 + (light + 1) * 4);
+    floats[light + 1] = p.foundBy ?? 0;
+    if (p.box) floats.set([p.box.x, p.box.y, p.box.w, p.box.h], light + 2);
+    if (p.outfit) new Uint8Array(buf).set(p.outfit, HEADER_VALUES * 8 + (light + 6) * 4);
   });
   return new Uint8Array(buf);
 }

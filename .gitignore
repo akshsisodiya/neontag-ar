@@ -1,6 +1,7 @@
 node_modules/
 dist/
 client/public/models/*.task
+client/public/models/*.tflite
 client/public/mediapipe/
 e2e/fixtures/*.y4m
 e2e/fixtures/*.mjpeg

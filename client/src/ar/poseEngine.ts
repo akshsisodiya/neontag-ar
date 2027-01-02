@@ -3,6 +3,7 @@
 // - Downloads the WASM binary and the model itself (parallel, with byte progress) and hands them to
 //   MediaPipe as a blob URL / buffer, so progress is real and nothing is downloaded twice.
 // - Creates the landmarker GPU-first with CPU fallback (creation, warm-up or a later detection failure).
+// - After the first pictures: loads the person detector (finderEngine.ts), which then finds people whom the pose model misses.
 // - Per frame: detectForVideo, outfit descriptor from the same pixels (bitmap-relative landmarks), then
 //   landmarks mapped from the analysed crop to full-frame coordinates.
 
@@ -12,7 +13,9 @@ import type { CropRect, DetectedPose, Landmark } from '../types';
 import { LM, NUM_LANDMARKS } from '../types';
 import { describeOutfit, outfitSampleBounds, pictureLight } from './outfit';
 import { computeDescriptor, descriptorSampleBounds, isPartialView, unionRect, type ImageDataLike, type PixelRect } from './descriptor';
+import { FinderEngine, type CreateTask, type PictureSource, type WasmFiles } from './finderEngine';
 import { mapToFullFrame, toLandmark } from './frameMath';
+import type { FoundPerson } from './personFinder';
 import {
   AssetError,
   STAGE_MODEL,
@@ -38,11 +41,13 @@ const MAX_REBUILDS = 3;
 const BLANK_SIZE = 64;
 /** Shoulder visibility below which no descriptor can be computed (mirrors descriptor.ts). */
 const DESCRIPTOR_MIN_SHOULDER_V = 0.5;
+/** The person detector is loaded after this many analysed pictures, so it never delays the first ones. */
+const FINDER_AFTER = 5;
 
 /** One frame to analyse. */
 export interface EngineInput {
   /** ImageBitmap (worker) or canvas (main thread) holding the crop region. */
-  source: TexImageSource;
+  source: PictureSource;
   /** Size of `source` in px. */
   width: number;
   height: number;
@@ -252,6 +257,14 @@ export class PoseEngine {
   /** Crop and input size of the previous frame (tracking state refers to them). */
   private lastInput: TrackingContext | null = null;
   private blank: ImageData | null = null;
+  private finder: FinderEngine | null = null;
+  /** Milliseconds that reading the clothes took in the last picture. */
+  private readMs = 0;
+  /** Pictures analysed so far, up to FINDER_AFTER. */
+  private pictures = 0;
+
+  /** `enqueue` runs a task when no picture is being analysed; without it there is no person detector. */
+  constructor(private readonly enqueue: ((task: () => Promise<void>) => Promise<unknown>) | null = null) {}
 
   get delegate(): Delegate {
     return this.current;
@@ -339,6 +352,7 @@ export class PoseEngine {
     const t0 = performance.now();
     const ctx: TrackingContext = { crop: { ...input.crop }, width: input.width, height: input.height };
     if (trackingResetNeeded(this.lastInput, { ...ctx, resetTracking: input.resetTracking })) this.forgetTracking(input.timestamp);
+    if (input.resetTracking) this.finder?.forget();
     this.lastInput = ctx;
     let result: PoseLandmarkerResult;
     try {
@@ -346,42 +360,87 @@ export class PoseEngine {
     } catch (err) {
       result = await this.recover(err, input);
     }
-    const inferenceMs = performance.now() - t0;
+    const poseMs = performance.now() - t0;
     const poses: DetectedPose[] = [];
+    let t1 = t0 + poseMs;
     try {
       // Pass 1: landmarks (still relative to the analysed image) and the union of the regions the descriptors
       // will sample, so only that rectangle is read back (at most once per frame, only when needed).
       const all: Landmark[][] = [];
-      let rect: PixelRect | null = null;
       for (const raw of result.landmarks) {
         if (!raw || raw.length < NUM_LANDMARKS) continue;
         const lms: Landmark[] = new Array<Landmark>(NUM_LANDMARKS);
         for (let i = 0; i < NUM_LANDMARKS; i++) lms[i] = toLandmark(raw[i]);
         all.push(lms);
-        if (!descriptorPossible(lms)) continue;
+      }
+      const people = this.finder?.run(input.source, input.width, input.height, input.crop, all, poseMs + this.readMs) ?? null;
+      t1 = performance.now();
+      const list = people ?? all.map(bySkeleton);
+      let rect: PixelRect | null = null;
+      for (const { landmarks: lms, readable } of list) {
+        if (!readable || !descriptorPossible(lms)) continue;
         rect = unionRect(rect, descriptorSampleBounds(lms, input.width, input.height));
         rect = unionRect(rect, outfitSampleBounds(lms, input.width, input.height));
       }
       const pixels = rect ? safeRead(input, rect) : null;
       // Pass 2: descriptors from the same pixels, then landmarks mapped to full-frame coordinates.
-      for (const lms of all) {
-        const descriptor = pixels && descriptorPossible(lms) ? computeDescriptor(pixels, lms) : null;
+      for (const person of list) {
+        const { landmarks: lms, readable } = person;
+        const descriptor = pixels && readable && descriptorPossible(lms) ? computeDescriptor(pixels, lms) : null;
         const descriptorPartial = descriptor !== null && isPartialView(lms, input.width, input.height);
         // Both descriptions or only the old one: whether the view is partial holds for both.
         const outfit = pixels && descriptor ? describeOutfit(pixels, lms) : null;
-        const light = pixels ? pictureLight(pixels, lms) : null;
+        const light = pixels && readable ? pictureLight(pixels, lms) : null;
         mapToFullFrame(lms, input.crop);
-        poses.push({ landmarks: lms, descriptor, descriptorPartial, outfit, light });
+        const pose: DetectedPose = { landmarks: lms, descriptor, descriptorPartial, outfit, light };
+        if (person.box) pose.box = boxInFrame(person.box, input);
+        if (person.by === 'crop') pose.cropped = true;
+        if (person.by === 'box') pose.guessed = true;
+        poses.push(pose);
       }
     } finally {
       result.close();
     }
-    return { poses, inferenceMs, delegate: this.current };
+    this.readMs = performance.now() - t1;
+    this.loadFinder();
+    const finder = this.finder;
+    return { poses, inferenceMs: poseMs + (finder?.lastMs ?? 0), delegate: this.current, finder: finder?.stats ?? null };
+  }
+
+  /** Once, after the first pictures. The game goes on meanwhile, and stays as it is when this fails. */
+  private loadFinder(): void {
+    const { config, enqueue, modelBytes, wasm } = this;
+    if (this.pictures >= FINDER_AFTER || ++this.pictures < FINDER_AFTER) return;
+    if (!enqueue || !config?.finderUrl || !modelBytes || !wasm) return;
+    const finder = new FinderEngine();
+    const create: CreateTask = (make) => this.createTask(this.loaderUrl, config.useModuleLoader, make);
+    const gaveUp = (err: unknown): void => {
+      finder.close();
+      console.info(`[vision] going on without the person detector: ${errorMessage(err)}`);
+    };
+    downloadFinder(config.finderUrl).then(async (bytes) => {
+      let failed: unknown = null;
+      for (const step of [() => finder.createDetector(create, bytes), () => finder.createCloseLook(create, modelBytes, this.current)]) {
+        // One at a time between two pictures: each takes a moment.
+        await enqueue(async () => {
+          if (failed || !this.landmarker) return;
+          try {
+            await step();
+          } catch (err) {
+            failed = err;
+          }
+        });
+      }
+      if (failed || !this.landmarker || !finder.ready) gaveUp(failed ?? 'stopped');
+      else this.finder = finder;
+    }).catch(gaveUp);
   }
 
   close(): void {
     this.landmarker?.close();
     this.landmarker = null;
+    this.finder?.close();
+    this.finder = null;
     this.config = null;
     this.wasm = null;
     this.modelBytes = null;
@@ -405,23 +464,27 @@ export class PoseEngine {
     delegate: Delegate,
     maxPoses: number,
   ): Promise<PoseLandmarker> {
+    return this.createTask(loaderUrl, moduleLoader, (files) =>
+      PoseLandmarker.createFromOptions(files, {
+        baseOptions: { modelAssetBuffer: model, delegate },
+        runningMode: 'VIDEO',
+        numPoses: maxPoses,
+        minPoseDetectionConfidence: 0.5,
+        minPosePresenceConfidence: 0.5,
+        minTrackingConfidence: 0.5,
+        outputSegmentationMasks: false,
+      }),
+    );
+  }
+
+  /** Every MediaPipe task gets its own copy of the runtime, made from the bytes that are here already. */
+  private async createTask<T>(loaderUrl: string, moduleLoader: boolean, make: (files: WasmFiles) => Promise<T>): Promise<T> {
     if (!this.wasm) throw new Error('AI runtime not downloaded');
     if (moduleLoader) await restoreModuleFactory(loaderUrl);
     const binaryUrl = URL.createObjectURL(this.wasm);
     try {
       return await withInfoLogsDowngraded(() =>
-        PoseLandmarker.createFromOptions(
-          { wasmLoaderPath: loaderUrl, wasmBinaryPath: binaryUrl },
-          {
-            baseOptions: { modelAssetBuffer: model, delegate },
-            runningMode: 'VIDEO',
-            numPoses: maxPoses,
-            minPoseDetectionConfidence: 0.5,
-            minPosePresenceConfidence: 0.5,
-            minTrackingConfidence: 0.5,
-            outputSegmentationMasks: false,
-          },
-        ),
+        make({ wasmLoaderPath: loaderUrl, wasmBinaryPath: binaryUrl }),
       );
     } finally {
       URL.revokeObjectURL(binaryUrl);
@@ -474,6 +537,28 @@ export class PoseEngine {
     this.lastTs = ts;
     return ts;
   }
+}
+
+/** A skeleton of the pose model while the person detector does not run. */
+function bySkeleton(landmarks: Landmark[]): Pick<FoundPerson, 'landmarks' | 'by' | 'readable'> & { box?: FoundPerson['box'] } {
+  return { landmarks, by: 'skeleton', readable: true };
+}
+
+/** Pixels of the analysed picture -> parts of the full camera picture. */
+function boxInFrame(b: FoundPerson['box'], { crop, width, height }: EngineInput): CropRect {
+  return {
+    x: crop.x + (b.x0 / width) * crop.w,
+    y: crop.y + (b.y0 / height) * crop.h,
+    w: ((b.x1 - b.x0) / width) * crop.w,
+    h: ((b.y1 - b.y0) / height) * crop.h,
+  };
+}
+
+async function downloadFinder(url: string): Promise<Uint8Array> {
+  const state: DownloadState = { loaded: 0, total: EXPECTED_BYTES.finder, done: false };
+  const bytes = concat(await download(url, 'person detector', EXPECTED_BYTES.finder, state, () => undefined, undefined));
+  if (bytes.length < 1_000_000 || looksLikeMarkup(bytes)) throw new Error(`${url} is not the person detector`);
+  return bytes;
 }
 
 function sameCrop(a: CropRect, b: CropRect): boolean {

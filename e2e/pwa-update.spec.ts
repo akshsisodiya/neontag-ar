@@ -14,6 +14,8 @@ import { join } from 'node:path';
 import { BASE_URL, LANDSCAPE, ROOT, closePlayers, launchPlayer, waitForDebug, waitRoute, type Player } from './helpers';
 
 const AR_FILES = ['/mediapipe/wasm/vision_wasm_module_internal.js', '/mediapipe/wasm/vision_wasm_module_internal.wasm', '/models/pose_landmarker_lite.task'];
+/** Loaded after them and in the background: "AR ready" does not wait for the person detector (ADR-0062). */
+const ALL_FILES = [...AR_FILES, '/models/efficientdet_lite0_int8_v1.tflite'].sort();
 
 /** Paths stored in every `neontag-models-*` cache, by cache name. */
 function modelCaches(page: Page): Promise<Record<string, string[]>> {
@@ -47,9 +49,7 @@ test('PWA: AR data downloads on the first load; practice then starts offline', a
     await expect(assets).toHaveAttribute('data-state', /checking|downloading|ready/, { timeout: 30_000 });
     await waitAssetsReady(page);
     await expect(assets).toContainText('AR ready');
-    const stored = Object.values(await modelCaches(page));
-    expect(stored).toHaveLength(1);
-    expect(stored[0]).toEqual([...AR_FILES].sort());
+    await expect.poll(async () => Object.values(await modelCaches(page))).toEqual([ALL_FILES]);
 
     // Network off: practice must load the runtime and the model from the cache alone.
     await context.setOffline(true);
@@ -57,6 +57,7 @@ test('PWA: AR data downloads on the first load; practice then starts offline', a
     await waitRoute(page, 'game');
     const state = await waitForDebug(page, (s) => s.mode === 'practice' && s.inWorker !== null && s.visionFps > 0, 'pose detection runs offline', 120_000);
     expect(state.inWorker).toBe(true);
+    await waitForDebug(page, (s) => s.finder !== null, 'the person detector runs offline too');
     expect(pageErrors).toEqual([]);
   } finally {
     await closePlayers([player]);
@@ -147,7 +148,7 @@ test('PWA: update prompt after a deploy, not during a game; old build until Upda
 
     // The new MODEL_VERSION starts with an empty model cache: the AR data downloads again.
     await waitAssetsReady(a);
-    expect((await modelCaches(a))['neontag-models-e2e-next-model']).toEqual([...AR_FILES].sort());
+    await expect.poll(async () => (await modelCaches(a))['neontag-models-e2e-next-model']).toEqual(ALL_FILES);
   } finally {
     writeFileSync(swFile, original);
     writeFileSync(htmlFile, originalHtml);

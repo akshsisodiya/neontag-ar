@@ -1,6 +1,6 @@
 # Test on two real phones
 
-For the owner. About 45 minutes, two people, two phones, and for part 3 three or four more people. Best: one iPhone and one Android phone. One of them may use the web app instead.
+For the owner. About 75 minutes, two people, two phones, and for part 3 three or four more people. Best: one iPhone and one Android phone. One of them may use the web app instead.
 Go down the list and write **yes** or **no** for each point into issue [#80](https://github.com/akshsisodiya/neontag-ar/issues/80), with the phone model and
 its system version. No photos of people. Do not go on after a **STOP** point that says no: report it first.
 
@@ -37,7 +37,7 @@ its system version. No photos of people. Do not go on after a **STOP** point tha
 11. Play once more with *Place* on *Public place*. The app asks "Share your movement?". In the countdown hold the phone up and tilt it. Fewer names come by themselves: aim at the person and tap **WHO?**.
 12. The next day, or 12 hours later: join a room again. The lobby asks "Still wearing this?".
 
-## 3. Are players recognised? (15 minutes, issue [#110](https://github.com/akshsisodiya/neontag-ar/issues/110))
+## 3. Are players recognised? (45 minutes with points 11 and 12, issue [#110](https://github.com/akshsisodiya/neontag-ar/issues/110))
 This match replaces our guesses, so it matters most. Two players with phones, and **three or four people who do not play** and walk around in the picture. Ask them first.
 1. On both phones: *Settings → Advanced → Report for testers* on (it is also in the menu of a match). Both players scan their outfit now, **all four sides**. Good to wear: a shirt with several colours, or an open jacket.
 2. Make a room with *Place* on *Normal*. Play 5 minutes **indoors**. Small text in the picture says for each person why there is a name or none.
@@ -51,9 +51,26 @@ This match replaces our guesses, so it matters most. Two players with phones, an
 9. Two players alone: scan indoors, then play outdoors in the sun, or the other way round. Is the name there? This is where we expect trouble.
 
 Write into #110, for each match: indoors or outdoors, light, how many people, how often MISSED, how often NOT, and add the two reports.
-**Good:** at 2 to 8 metres the name is there within a second, and only a few MISSED. We do not expect it every time yet: in simulated matches the name is there about 70 % of the time with strangers around, and 75 % with two people alone; in very different light less, 45 to 60 %.
+**Good:** at 2 to 8 metres the name is there within a second, and only a few MISSED. We do not expect it every time yet: in simulated matches the name is there about 80 % of the time with four strangers around, 90 % with two people alone and 65 % with four players; in very different light less, 35 to 75 %.
 
 10. If you can: a room with more than two phones and four people in view at once. Does the picture stutter? In the largest room comparing outfits is the most work (ADR-0061); so far it was only measured on a computer.
+
+11. **What does finding people cost?** (ADR-0062) Best on an iPhone 13 and a mid-range Android phone, each once in the browser (Safari, Chrome) and once in the installed app. Phone charged over 50 %, not in power-saving mode, not on the charger, cool at the start.
+    1. Note the battery in per cent and the time. Play **10 minutes** without a break, with the report for testers on, two or more people in view most of the time.
+    2. Share the report **after 2 minutes** and again **at the end**. Mark them "cool" and "warm".
+    3. In each report copy these lines into #110:
+       - *Pictures per second* and *milliseconds per picture*, at the top.
+       - One line with "person detector in 1 of 2 pictures (pose … ms, detector … ms, crop … ms)". Does it say 1 of 1, 1 of 2 or 1 of 3, and does that change between cool and warm?
+       - *Found by skeleton … by a closer look … by a box only*. The last two are people whom the game did not find before.
+       - *MISSED pressed*.
+    4. Heat: is the back of the phone cool, warm, or too hot to hold? Did the screen get darker by itself? Did the pictures per second fall from the first report to the second? Battery in per cent at the end.
+    5. Memory: did the page reload by itself, or did the app close? That is a **finding to report at once**.
+    6. In the installed apps also switch the camera, and send the app to the background and back. Does the picture stutter?
+
+    **Good:** 8 pictures a second or more, also when warm, and "1 of 2" or "1 of 1". **Report it:** under 8 pictures a second, "1 of 3", "off: too slow", or "not loaded" after the first half minute. The game goes on without the detector, but finds fewer people.
+12. **Missed players, counted.** One player stands still, the other aims at them for 20 seconds each: at 3, 5 and 8 metres, from the front and from behind, once alone and once with three or more people beside them. Tap MISSED whenever there is no name.
+    Write down the number for each place. Then **turn with the phone** from one person to the next and back, ten times: does a name stay behind in the empty place, or does it take long to come back? In the first version names stayed behind; only simulated matches say that this is over.
+    Then hold the phone **upright** and go up to a player until they fill most of the picture: is there ever a second body or a second name on their belly or legs?
 
 ## 4. At the end
 - Is the phone hot? How much battery did 15 minutes take?

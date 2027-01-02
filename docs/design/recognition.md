@@ -1,10 +1,15 @@
 # Finding and naming players reliably (issue #110)
 
-Status: **proposal, 2027-01-01, checked and corrected by a second run the same day** (see "Second check"). **Step 1 is built** (2027-01-01, ADR-0060, without the waiting shots of 1c; it has not been on a phone). Step 2 is not built. Of step 3, 3a to 3c are built (ADR-0061): description, guided scan, look-alike note; 3d and 3e are not.
+Status: **proposal, 2027-01-01, checked and corrected by a second run the same day** (see "Second check"). **Step 1 is built** (2027-01-01, ADR-0060, without the waiting shots of 1c; it has not been on a phone). **Step 2 is built** (2027-01-02, ADR-0062, with numbers of the committed web code), web and native; nothing of it has been on a phone. Of step 3, 3a to 3c are built (ADR-0061): description, guided scan, look-alike note; 3d and 3e are not.
 With the committed code the pictures give what the table in 3a says (87, 87, 83, 47 and 91 %), and the simulated owner's case is named 69 / 47 % of the time in good / bad light, 57 / 39 % with crowd rates (prototype: 68 / 47 and 55 / 39 %). Four players: 64 / 34 %, where the
 prototype had 67 / 38 %: it moved a lost person along with the turn of the phone, which was not built. So for four players the sentence "worked equally well" under "Files and contracts" is not true. Two players alone: 77 / 64 %, with a lower limit for the only opponent while nobody else is in view (without it 59 % in bad light).
 The built rules give what the prototype gave: numbers in ADR-0060. Different from the text below: a name goes at a fit of -1.5, not -2, which these outfit distances never reach. The margin of 2 for 60 s is gone: it left a player who came back without a name for a minute.
 Teammates need a fit of .8. Players without a connection come last.
+
+**Step 2, second check with the committed web code (2027-01-02; all numbers and causes in ADR-0062):** found in the shaky video 80 % of the time (plan 81), photos not used for training 84 % (87), more than 4 people 55 % (60), from behind at 5 m 99 % (99).
+After the review two faults were fixed (ADR-0062, "Third check"): a near person in an upright picture became two, and people stayed behind at their old place while the phone turned. What the player sees of the pictures is as good as before the fix.
+Simulated with the code of steps 1, 2 and 3a-3c: owner's case with crowd rates named 84 / 54 % in good / bad light (plan 79 / 50), two players alone 98 / 80 % (92 / 83), four players 78 / 43 % (80 / 52), with three strangers 64 / 34 % (74 / 45).
+**The target of 90 % is reached only by two players alone in good light.**
 
 ## Goal
 
@@ -277,8 +282,8 @@ track is lost. Everything is forgotten at the end of the match, on a new scan an
 
 | What | Where |
 |---|---|
-| `DetectedPose` gets `box?: { x, y, w, h }` (0..1 of the picture) and `guessed?: boolean`. Guessed bodies have visibility .6 at shoulders and hips, 0 elsewhere. They are not used for the movement comparison or the outfit scan | `client/src/types.ts` |
-| Pure logic: tiles, joining boxes and skeletons, choice of crop, body from a box, keeping people | new `client/src/ar/personFinder.ts` and twin `cpp/neontag_finder.cpp`, checked with the same JSON cases as the descriptor |
+| `DetectedPose` gets `box?: { x, y, w, h }` (0..1 of the camera picture), `cropped?: boolean` (skeleton from the crop) and `guessed?: boolean`. Guessed bodies have visibility .6 at shoulders and hips, 0 elsewhere. They are not used for the movement comparison or the outfit scan | `client/src/types.ts` |
+| Pure logic: tiles, joining boxes and skeletons, choice of crop, body from a box, keeping people | `client/src/ar/personFinder.ts` (built) and twin `cpp/neontag_finder.cpp`, both checked with `personFinder.cases.json` (played by `finder-cases.ts`) |
 | `ObjectDetector` beside `PoseLandmarker`, switch-off when a picture takes too long, CPU fallback | `poseEngine.ts`, `PoseEngine.kt`, `PoseDetector.swift` |
 | Model file with checksum and licence note; download size in texts | `scripts/fetch-assets.mjs`, `visionAssets.ts`, service worker, native asset steps, `mobile/modules/neontag-native/notices` |
 
@@ -319,7 +324,7 @@ To measure before release: milliseconds per picture on an iPhone 13, a mid-range
 
 | Item | Source and terms | State |
 |---|---|---|
-| EfficientDet-Lite0 int8 | Google, MediaPipe model store (`storage.googleapis.com/mediapipe-models`). Code repository: Apache 2.0 | The terms of the **file itself** were not found; the official page could not be opened from here. Google's TF Hub text (`tensorflow/tfhub.dev`, `efficientdet/lite0/detection`) names `google/automl` (Apache 2.0) as its source and COCO 2017 as training data, without a licence line. A package on pub.dev calls the file Apache 2.0 and says Google has no model card for it: not an official source. Check before shipping. COCO photos have mixed Flickr terms; that is so for most public person detectors |
+| EfficientDet-Lite0 int8 | Google, MediaPipe model store (`storage.googleapis.com/mediapipe-models`). Code repository: Apache 2.0 | The terms of the **file itself** were not found; the official page could not be opened from here. Google's TF Hub text (`tensorflow/tfhub.dev`, `efficientdet/lite0/detection`) names `google/automl` (Apache 2.0) as its source and COCO 2017 as training data, without a licence line. A package on pub.dev calls the file Apache 2.0 and says Google has no model card for it: not an official source. Check before shipping. COCO photos have mixed Flickr terms; that is so for most public person detectors. Checked 2027-01-02: Apache 2.0 according to MediaPipe collaborators, who speak of MediaPipe's models in general (issues 4906 and 6355). The file has no licence text and no model card by Google was found. The notice ships with the native apps and with the web app (`/notices/person-detector.txt`) |
 | Pose model (lite) | as today | unchanged |
 | New outfit description | own code, no training | free |
 | Test pictures | COCO photos with open licences; MEVA / MEVID actors, CC BY 4.0 (Kitware / IARPA); Rocketbox avatars, MIT | for measuring only, not in the repository |

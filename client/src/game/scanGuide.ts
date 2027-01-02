@@ -427,6 +427,8 @@ function measureAll(frame: DetectionFrame, W: number, H: number): Somebody[] {
   const unit = Math.min(W, H);
   const out: Somebody[] = [];
   for (const pose of frame.poses) {
+    // Whoever is scanned stands near: people found only by a closer look or a box are far behind, or not really seen.
+    if (pose?.guessed || pose?.cropped) continue;
     const m = pose?.landmarks ? measurePose(pose.landmarks, W, H, unit) : null;
     if (!m) continue;
     const lh = pose.landmarks[LM.LEFT_HIP];

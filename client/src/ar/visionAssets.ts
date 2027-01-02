@@ -9,7 +9,7 @@
 import type { ModelVariant } from '../types';
 
 /** Approximate sizes in bytes (progress when the server sends no usable Content-Length, e.g. compressed). */
-export const EXPECTED_BYTES = { wasm: 14_800_000, loader: 337_000, lite: 5_800_000, full: 9_400_000 } as const;
+export const EXPECTED_BYTES = { wasm: 14_800_000, loader: 337_000, lite: 5_800_000, full: 9_400_000, finder: 4_602_795 } as const;
 
 export interface VisionAssetUrls {
   /** Directory handed to FilesetResolver.forVisionTasks (no trailing slash). */
@@ -32,6 +32,11 @@ export function visionAssetUrls(base: string, model: ModelVariant, moduleLoader:
     wasmUrl: `${stem}.wasm`,
     modelUrl: new URL(`models/pose_landmarker_${model}.task`, base).href,
   };
+}
+
+/** The person detector (personFinder.ts). Not in prefetchAssets(): nothing ever waits for it. */
+export function finderModelUrl(base: string): string {
+  return new URL('models/efficientdet_lite0_int8_v1.tflite', base).href;
 }
 
 export interface PrefetchAsset {

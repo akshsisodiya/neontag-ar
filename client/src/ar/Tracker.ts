@@ -4,7 +4,7 @@
 // Coordinates stay in full-frame normalized camera coords; distances are aspect-corrected (units of the
 // frame's longest side) so gating behaves the same in portrait and landscape.
 
-import type { DetectedPose, DetectionFrame, Track, TrackerApi } from '../types';
+import type { DetectedPose, DetectionFrame, FoundBy, Track, TrackerApi } from '../types';
 import { NUM_LANDMARKS } from '../types';
 import { Clothes, SeenClothes } from './clothes';
 import { blendDescriptors } from './descriptor';
@@ -89,6 +89,10 @@ interface TrackState {
   size: number;
   /** Shown by tracks(): matched ≥ 2 times, or created in the very first detection frame. */
   confirmed: boolean;
+}
+
+function foundBy(pose: DetectedPose): FoundBy {
+  return pose.guessed ? 'box' : pose.cropped ? 'crop' : 'skeleton';
 }
 
 export class Tracker implements TrackerApi {
@@ -210,7 +214,9 @@ export class Tracker implements TrackerApi {
       if (!m) continue;
       const clothes = (this.seen[n++] ??= new SeenClothes());
       clothes.set(pose.descriptor, pose.outfit);
-      all.push({ pose, clothes, cx: m.cx, cy: m.cy, size: Math.max(m.size, this.opts.minSize), quality: m.quality });
+      // Of two finds of one person a real skeleton is always the better one.
+      const quality = pose.guessed ? m.quality - 1 : m.quality;
+      all.push({ pose, clothes, cx: m.cx, cy: m.cy, size: Math.max(m.size, this.opts.minSize), quality });
     }
     return suppressNearDuplicates(all);
   }
@@ -241,6 +247,7 @@ export class Tracker implements TrackerApi {
       matchedFrames: 1,
       stale: false,
       alpha: 1,
+      foundBy: foundBy(d.pose),
       identity: { playerId: null, confidence: 0 },
     };
     const state: TrackState = {
@@ -290,6 +297,7 @@ export class Tracker implements TrackerApi {
     tr.matchedFrames++;
     tr.lastSeen = Math.max(tr.lastSeen, t);
     tr.stale = false;
+    tr.foundBy = foundBy(d.pose);
     if (tr.matchedFrames >= 2) s.confirmed = true;
   }
 

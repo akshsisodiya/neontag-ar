@@ -26,24 +26,43 @@ final class FrameWriterTests: XCTestCase {
     defer { target.deallocate() }
     let size = FrameWriter.write(info, landmarks: landmarks, pixels: pixels, to: target, capacity: capacity)
     guard size > 0 else { return (size, [], []) }
-    let header = (0..<12).map { target.load(fromByteOffset: $0 * 8, as: Double.self) }
+    let header = (0..<16).map { target.load(fromByteOffset: $0 * 8, as: Double.self) }
     // The last 72 bytes of a person are not floats, only carried as such.
-    let floats = stride(from: 96, to: size, by: 4).map { target.load(fromByteOffset: $0, as: Float.self) }
+    let floats = stride(from: 128, to: size, by: 4).map { target.load(fromByteOffset: $0, as: Float.self) }
     return (size, header, floats)
   }
 
   func testCapacityMatchesTheContract() {
-    XCTAssertEqual(FrameWriter.capacity, 12 * 8 + 8 * ((33 * 4 + 1 + 56 + 1) * 4 + 72))
+    XCTAssertEqual(FrameWriter.capacity, 16 * 8 + 8 * ((33 * 4 + 1 + 56 + 1 + 5) * 4 + 72))
   }
 
   func testHeaderOfAnEmptyFrame() {
     let (size, header, _) = write(PoseLandmarks(), nil)
-    XCTAssertEqual(size, 96)
-    XCTAssertEqual(header, [2, 7, 1234.5, 1280, 720, 0.25, 0.125, 0.5, 0.75, 12.25, 1, 0])
+    XCTAssertEqual(size, 128)
+    XCTAssertEqual(header, [3, 7, 1234.5, 1280, 720, 0.25, 0.125, 0.5, 0.75, 12.25, 1, -1, 0, 0, 0, 0])
+  }
+
+  func testThePersonFinderIsHandedOver() {
+    let landmarks = PoseLandmarks()
+    standingPerson(landmarks)
+    var with = info
+    with.finder = nt_finder_stats(every: 2, pose_ms: 30, detector_ms: 20, crop_ms: 10)
+    landmarks.replace { _, people in
+      people[0] = nt_person(found_by: Float(NT_FOUND_BOX), readable: 0, x: 0.5, y: 0.25, w: 0.125, h: 0.5)
+      return 1
+    }
+    let target = UnsafeMutableRawPointer.allocate(byteCount: FrameWriter.capacity, alignment: 8)
+    defer { target.deallocate() }
+    XCTAssertGreaterThan(FrameWriter.write(with, landmarks: landmarks, pixels: nil, to: target, capacity: FrameWriter.capacity), 0)
+    XCTAssertEqual((11..<16).map { target.load(fromByteOffset: $0 * 8, as: Double.self) }, [2, 30, 20, 10, 1])
+    // Found by, then the box in the camera picture, of which the analysed one shows x .25 to .75 and y .125 to .875.
+    XCTAssertEqual((190..<195).map { target.load(fromByteOffset: 128 + $0 * 4, as: Float.self) }, [2, 0.5, 0.3125, 0.0625, 0.375])
+    landmarks.removeAll()
+    XCTAssertNil(landmarks.people)
   }
 
   func testTooSmallBuffer() {
-    XCTAssertEqual(write(PoseLandmarks(), nil, capacity: 95).0, 0)
+    XCTAssertEqual(write(PoseLandmarks(), nil, capacity: 127).0, 0)
   }
 
   func testEightPeopleFillTheBufferExactly() {
@@ -84,12 +103,12 @@ final class FrameWriterTests: XCTestCase {
       return nt_descriptor(&image, landmarks.values, &expected)
     }
     XCTAssertEqual(kind, NT_DESCRIPTOR_FULL)
-    XCTAssertEqual(header[11], 1)
+    XCTAssertEqual(header[15], 1)
     XCTAssertEqual(floats[132], 1)
     XCTAssertEqual(Array(floats[133..<189]), expected)
     XCTAssertEqual(floats[189], light)
     XCTAssertGreaterThan(light, 0)
-    XCTAssertEqual(floats[190...].flatMap { withUnsafeBytes(of: $0.bitPattern) { Array($0) } }, outfit)
+    XCTAssertEqual(floats[195...].flatMap { withUnsafeBytes(of: $0.bitPattern) { Array($0) } }, outfit)
     XCTAssertGreaterThan(expected.reduce(0, +), 0)
   }
 

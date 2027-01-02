@@ -11,15 +11,33 @@ final class PoseLandmarks {
 
   let values: UnsafeMutablePointer<Float>
   private(set) var count = 0
+  /// What the person finder says about each of them; nil when it did not run.
+  var people: UnsafeMutablePointer<nt_person>? { found ? foundPeople : nil }
+  private let foundPeople: UnsafeMutablePointer<nt_person>
+  private var found = false
 
   init() {
+    foundPeople = .allocate(capacity: Self.maxPoses)
+    foundPeople.initialize(repeating: nt_person(), count: Self.maxPoses)
     values = .allocate(capacity: Self.maxPoses * Self.floatsPerPose)
     values.initialize(repeating: 0, count: Self.maxPoses * Self.floatsPerPose)
   }
 
-  deinit { values.deallocate() }
+  deinit {
+    values.deallocate()
+    foundPeople.deallocate()
+  }
 
-  func removeAll() { count = 0 }
+  func removeAll() {
+    count = 0
+    found = false
+  }
+
+  /// Everybody from the person finder: `fill` writes both arrays and returns the number of people.
+  func replace(_ fill: (UnsafeMutablePointer<Float>, UnsafeMutablePointer<nt_person>) -> Int) {
+    count = min(fill(values, foundPeople), Self.maxPoses)
+    found = true
+  }
 
   /// Room for one more person, to be filled with set(); nil when full.
   func addPose() -> Int? {

@@ -8,6 +8,7 @@ import {
   normalizeCrop,
   type CropRect,
   type DetectionFrame,
+  type FinderStats,
   type ModelVariant,
   type VisionInitResult,
   type VisionOptions,
@@ -70,6 +71,8 @@ export class NativeVisionPipeline implements VisionPipelineApi {
   private crop: Readonly<CropRect> = normalizeCrop(null);
   private watchdog: ReturnType<typeof setInterval> | null = null;
   private idleTicks = 0;
+  /** Work of the person detector, which the native side loads by itself after the first pictures. */
+  private finder: FinderStats | null = null;
   private readonly recoveryTimes: number[] = [];
   private disposed = false;
 
@@ -96,7 +99,7 @@ export class NativeVisionPipeline implements VisionPipelineApi {
   }
 
   get stats(): VisionStats {
-    return this.rolling.snapshot(this.now());
+    return { ...this.rolling.snapshot(this.now()), finder: this.finder };
   }
 
   init(onProgress?: Progress): Promise<VisionInitResult> {
@@ -236,6 +239,7 @@ export class NativeVisionPipeline implements VisionPipelineApi {
     this.idleTicks = 0;
     const captureTime = this.clock.toJs(f.captureMs);
     const now = this.now();
+    this.finder = f.finder;
     this.rolling.record(now, f.inferenceMs, now - captureTime);
     if (this.result.delegate !== f.delegate) this.result = { ...this.result, delegate: f.delegate };
     const frame: DetectionFrame = {
@@ -283,6 +287,7 @@ export class NativeVisionPipeline implements VisionPipelineApi {
     this.stopWatchdog();
     this.initPromise = null;
     this.result = null;
+    this.finder = null;
     this.native.releaseDetector();
   }
 

@@ -5,9 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Place } from '../../../shared/constants';
 import type { PlayerState, RoomSnapshot, ServerMessage } from '../../../shared/protocol';
 import { blendDescriptors, descriptorDistance } from '../ar/descriptor';
-import { syntheticDescriptor, wear, type Worn } from '../ar/test-helpers';
+import { makeDetected, syntheticDescriptor, wear, type Worn } from '../ar/test-helpers';
 import { RoomStore } from '../state/RoomStore';
 import type { DetectedPose } from '../types';
+import { PersonFinder } from '../ar/personFinder';
 import { MatchEngine } from './MatchEngine';
 import { FakeConn, OUTFIT, fakePorts, person, picture, testPlayer, testRoom } from './test-helpers';
 
@@ -587,5 +588,53 @@ describe('old and new apps in one room', () => {
       m.run(500);
       expect(m.names()).toEqual(['Anna']);
     }
+  });
+});
+
+describe('somebody whom only the person detector finds', () => {
+  /** What the detector side hands on for a box around x (0..1), as in poseEngine.ts. */
+  function boxed(x: number, outfit: number[] | null): DetectedPose {
+    const finder = new PersonFinder();
+    const box = { x0: 640 * x - 30, y0: 120, x1: 640 * x + 30, y1: 290 };
+    for (let i = 0; i < 2; i++) {
+      finder.begin(640, 360);
+      finder.look([{ ...box, tile: 0, score: 0.8 }], []);
+    }
+    const [found] = finder.finish();
+    return { ...makeDetected(found.landmarks, outfit), guessed: true };
+  }
+
+  it('has a name in a private place, and can be hit in both', () => {
+    for (const place of ['private', 'public'] as const) {
+      const m = match(place, [anna(), bo()]);
+      m.see(boxed(0.5, OUTFIT.anna));
+      m.run(1500);
+      // In a public place the name needs more than clothes (ADR-0044), as for everybody.
+      expect([place, m.names()]).toEqual([place, place === 'private' ? ['Anna'] : []]);
+      m.press();
+      expect(m.lastHit()).toBe('p2');
+      expect(m.engine.debug().tracks[0].foundBy).toBe('box');
+    }
+  });
+
+  it('whose clothes cannot be read has a name in a private place', () => {
+    const m = match('private');
+    m.see(boxed(0.5, null));
+    m.run(600);
+    expect(m.names()).toEqual(['Anna']);
+  });
+
+  it('keeps name and number when the skeleton comes and goes', () => {
+    const m = match('private', [anna(), bo()]);
+    const ids = new Set<number>();
+    for (let i = 0; i < 12; i++) {
+      const box = boxed(0.5, OUTFIT.anna);
+      m.see(i % 2 ? box : { ...makeDetected(box.landmarks.map((l) => ({ ...l, v: 0.9 })), OUTFIT.anna) });
+      m.run(200);
+      if (i < 3) continue;
+      expect(m.names()).toEqual(['Anna']);
+      for (const t of m.engine.debug().tracks) ids.add(t.id);
+    }
+    expect(ids.size).toBe(1);
   });
 });

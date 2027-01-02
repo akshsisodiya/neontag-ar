@@ -85,7 +85,8 @@ describe('MovementLink', () => {
     const seen: number[] = [];
     link.evidence.addFrame = (t, _w, _h, people) => void seen.push(t, ...people.map((p) => p.id));
     const frame = { captureTime: 500, videoWidth: 640, videoHeight: 360 } as DetectionFrame;
-    const tracks = [{ id: 1, stale: false }, { id: 2, stale: true }] as Track[];
+    // The body of 3 is only guessed from a box.
+    const tracks = [{ id: 1, stale: false }, { id: 2, stale: true }, { id: 3, stale: false, foundBy: 'box' }] as Track[];
     link.addFrame(frame, tracks);
     expect(seen).toEqual([OFFSET + 500, 1]);
     clock.ready = false;

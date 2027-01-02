@@ -25,6 +25,11 @@ describe('modelVersion', () => {
     expect(modelVersion(newModel, '1.4.0')).not.toBe(base);
     expect(modelVersion(runtime, '1.5.0')).not.toBe(base);
   });
+
+  it('stays for files with their version in the name, so phones keep the other 21 MB', () => {
+    const detector = { path: 'models/efficientdet_lite0_int8_v1.tflite', data: enc('detector') };
+    expect(modelVersion([...runtime, detector], '1.4.0')).toBe(modelVersion(runtime, '1.4.0'));
+  });
 });
 
 describe('precacheUrls', () => {

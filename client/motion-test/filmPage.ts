@@ -196,7 +196,7 @@ function run(root: HTMLElement, camera: Camera, feed: ReturnType<typeof createSe
   let drawAsked = false;
 
   function createPipeline(): VisionPipeline {
-    const p = new VisionPipeline({ maxPoses: maxPeople });
+    const p = new VisionPipeline({ maxPoses: maxPeople, finder: false });
     p.onFrame(onFrame);
     p.onError((err) => (visionText = `${err.message} Tap "Up to ${maxPeople} people" to start again.`));
     return p;

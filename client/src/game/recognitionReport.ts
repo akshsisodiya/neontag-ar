@@ -4,7 +4,7 @@
 // What goes in is changed at the door: players become P1, P2, ... and no id, name, picture or outfit description is kept.
 // Pure and platform-free: time comes in, text goes out.
 
-import type { NameReason } from '../types';
+import type { FinderStats, FoundBy, NameReason } from '../types';
 import type { PersonInView } from './MatchEngine';
 
 /** What the report remembers. */
@@ -28,6 +28,8 @@ export interface RecognitionSample {
   /** Analysed pictures per second, milliseconds per picture (PoseSourceStatus). */
   fps?: number | null;
   inferenceMs?: number | null;
+  /** Work of the person detector (VisionStats.finder); null or absent = not loaded. */
+  finder?: FinderStats | null;
 }
 
 /** Facts about this phone for the head of the text. Nothing about the person who plays. */
@@ -58,6 +60,8 @@ interface Row {
   ms: number | null;
   people: string[];
   reasons: NameReason[];
+  finder: string;
+  found: FoundBy[];
 }
 
 const REASONS: Record<NameReason, string> = {
@@ -116,13 +120,13 @@ export function createRecognitionReport({ now }: { now: () => number }): Recogni
   const fresh = (at: number): Row | null => (newest && at - newest.at <= FRESH_MS ? newest : null);
 
   return {
-    add({ people, fps, inferenceMs }) {
+    add({ people, fps, inferenceMs, finder }) {
       const at = now();
       prune(at);
       // Nothing left that uses the old numbers: count from P1 again, so a long evening never runs out of them.
       if (rows.length === 0 && marks.length === 0) numbers.clear();
       const seen = people.slice(0, MAX_PEOPLE);
-      newest = { at, fps: finite(fps), ms: finite(inferenceMs), people: seen.map(personLine), reasons: seen.map((p) => p.reason) };
+      newest = { at, fps: finite(fps), ms: finite(inferenceMs), people: seen.map(personLine), reasons: seen.map((p) => p.reason), finder: finderText(finder), found: seen.filter((p) => !p.lost).map((p) => p.foundBy) };
       const last = rows[rows.length - 1];
       if (!last || at - last.at >= MIN_GAP_MS) rows.push(newest);
       prune(at);
@@ -139,11 +143,12 @@ export function createRecognitionReport({ now }: { now: () => number }): Recogni
       const at = now();
       const ago = (r: Row): string => `-${(Math.max(0, at - r.at) / 1000).toFixed(1)} s`;
       const row = (r: Row): string[] => [
-        `${ago(r)} | ${r.fps === null ? '-' : r.fps.toFixed(1)} pictures/s, ${r.ms === null ? '-' : Math.round(r.ms)} ms`,
+        `${ago(r)} | ${r.fps === null ? '-' : r.fps.toFixed(1)} pictures/s, ${r.ms === null ? '-' : Math.round(r.ms)} ms, ${r.finder}`,
         ...(r.people.length > 0 ? r.people : ['nobody found']).map((l) => `  ${l}`),
       ];
       const count = new Map<NameReason, number>();
       for (const r of rows) for (const reason of r.reasons) count.set(reason, (count.get(reason) ?? 0) + 1);
+      const found = (by: FoundBy): number => rows.reduce((n, r) => n + r.found.filter((f) => f === by).length, 0);
       const sums = [...count].sort((a, b) => b[1] - a[1]).map(([reason, n]) => `  ${reasonText(reason)}: ${n}`);
       return [
         'Light Ops recognition report',
@@ -155,6 +160,7 @@ export function createRecognitionReport({ now }: { now: () => number }): Recogni
         'One line per person: number, height in the picture, outfit, outfit distance to each player (small = alike), limit, result.',
         '',
         `Looks: ${rows.length}, with nobody found: ${rows.filter((r) => r.people.length === 0).length}`,
+        `Found by skeleton: ${found('skeleton')}, by a closer look (crop): ${found('crop')}, by a box only: ${found('box')}`,
         'People by reason:',
         ...(sums.length > 0 ? sums : ['  none']),
         '',
@@ -176,7 +182,14 @@ export function createRecognitionReport({ now }: { now: () => number }): Recogni
 }
 
 const OUTFIT: Record<PersonInView['outfit'], string> = { full: 'outfit read', partial: 'outfit half read', none: 'outfit not read' };
-const NOTHING: Omit<Row, 'at'> = { fps: null, ms: null, people: [], reasons: [] };
+const NOTHING: Omit<Row, 'at'> = { fps: null, ms: null, people: [], reasons: [], finder: finderText(null), found: [] };
+
+/** How often the person detector runs, and the milliseconds of pose model, detector and closer look. */
+function finderText(f: FinderStats | null | undefined): string {
+  if (!f) return 'person detector not loaded';
+  const ms = `pose ${Math.round(f.poseMs)} ms, detector ${Math.round(f.detectorMs)} ms, crop ${Math.round(f.cropMs)} ms`;
+  return f.every === 0 ? `person detector off: too slow (${ms})` : `person detector in 1 of ${f.every} pictures (${ms})`;
+}
 
 function finite(n: number | null | undefined): number | null {
   return typeof n === 'number' && Number.isFinite(n) ? n : null;

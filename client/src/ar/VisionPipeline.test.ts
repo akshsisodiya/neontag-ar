@@ -2,18 +2,21 @@
 // (VIS-2), recovery budget + onError (VIS-3) and the tracking-reset flag (VIS-4). Browser globals are stubbed.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { CropRect, DetectionFrame } from '../types';
+import type { CropRect, DetectionFrame, FinderStats } from '../types';
 import { VisionPipeline } from './VisionPipeline';
-import type { BackendResult, Delegate, DetectorBackend, GrabbedFrame } from './visionProtocol';
+import type { BackendResult, Delegate, DetectorBackend, EngineConfig, GrabbedFrame } from './visionProtocol';
 
 class FakeBackend implements DetectorBackend {
   readonly inWorker = true;
   alive = true;
+  finder: FinderStats | null = null;
   disposed = false;
   /** 'ok': answer every frame; 'hang': never settle; 'crash': die on the next frame. */
   mode: 'ok' | 'hang' | 'crash' = 'ok';
   readonly frames: GrabbedFrame[] = [];
-  load(): Promise<Delegate> {
+  config: EngineConfig | null = null;
+  load(config: EngineConfig): Promise<Delegate> {
+    this.config = config;
     return Promise.resolve('CPU');
   }
   detect(frame: GrabbedFrame, _ts: number, _crop: CropRect): Promise<BackendResult> {
@@ -23,7 +26,7 @@ class FakeBackend implements DetectorBackend {
       this.alive = false;
       return Promise.reject(new Error('worker crashed'));
     }
-    return Promise.resolve({ poses: [], inferenceMs: 20, delegate: 'CPU' });
+    return Promise.resolve({ poses: [], inferenceMs: 20, delegate: 'CPU', finder: this.finder });
   }
   dispose(): void {
     this.disposed = true;
@@ -40,6 +43,7 @@ function setup(modes: FakeBackend['mode'][] = []) {
   const pipeline = new VisionPipeline(
     { thread: 'worker' },
     {
+      memory: { finderBroke: false },
       createBackend: () => {
         const b = new FakeBackend();
         b.mode = modes[backends.length] ?? 'ok';
@@ -106,6 +110,25 @@ describe('VisionPipeline', () => {
     pipeline.dispose();
   });
 
+  it('says where the person detector is, and hands on what it costs; it can be left out', async () => {
+    const { pipeline, backends } = setup();
+    await pipeline.init();
+    expect(backends[0].config?.finderUrl).toBe('http://localhost/models/efficientdet_lite0_int8_v1.tflite');
+    pipeline.start(fakeVideo());
+    await run(200);
+    expect(pipeline.stats.finder).toBeNull();
+    backends[0].finder = { every: 2, poseMs: 30, detectorMs: 20, cropMs: 10 };
+    await run(200);
+    expect(pipeline.stats.finder).toEqual(backends[0].finder);
+    pipeline.dispose();
+
+    const backend = new FakeBackend();
+    const without = new VisionPipeline({ thread: 'worker', finder: false }, { createBackend: () => backend });
+    await without.init();
+    expect(backend.config?.finderUrl).toBeNull();
+    without.dispose();
+  });
+
   it('replaces a backend whose frame never settles instead of waiting forever', async () => {
     const { pipeline, backends, frames, errors } = setup(['hang', 'ok']);
     await pipeline.init();
@@ -121,6 +144,53 @@ describe('VisionPipeline', () => {
     expect(errors).toEqual([]);
     // The replacement starts from a fresh MediaPipe tracking state.
     expect(backends[1].frames[0].resetTracking).toBe(true);
+    pipeline.dispose();
+  });
+
+  it('goes on without the person detector, also in later matches, after it hung or crashed the worker', async () => {
+    for (const mode of ['hang', 'crash'] as const) {
+      const memory = { finderBroke: false };
+      const backends: FakeBackend[] = [];
+      const errors: Error[] = [];
+      const make = (): VisionPipeline => {
+        const pipeline = new VisionPipeline({ thread: 'worker' }, {
+          memory,
+          createBackend: () => {
+            const b = new FakeBackend();
+            const detect = b.detect.bind(b);
+            b.detect = (frame, ts, crop) => {
+              if (b.config?.finderUrl && b.frames.length >= 5) b.mode = mode;
+              return detect(frame, ts, crop);
+            };
+            backends.push(b);
+            return b;
+          },
+        });
+        pipeline.onError((e) => errors.push(e));
+        return pipeline;
+      };
+      const pipeline = make();
+      await pipeline.init();
+      pipeline.start(fakeVideo());
+      await run(30_000);
+      expect(backends.map((b) => b.config?.finderUrl != null)).toEqual([true, false]);
+      expect(backends[1].frames.length).toBeGreaterThan(100);
+      expect(pipeline.stats.finder).toBeNull();
+      pipeline.dispose();
+      const next = make();
+      await next.init();
+      expect(backends[2].config?.finderUrl).toBeNull();
+      expect(errors).toEqual([]);
+      next.dispose();
+    }
+  });
+
+  it('does not blame the person detector for a fault before it was loaded', async () => {
+    const { pipeline, backends } = setup(['crash', 'ok']);
+    await pipeline.init();
+    pipeline.start(fakeVideo());
+    await run(500);
+    expect(backends.map((b) => b.config?.finderUrl != null)).toEqual([true, true]);
     pipeline.dispose();
   });
 

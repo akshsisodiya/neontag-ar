@@ -1,7 +1,7 @@
 // Types and constants shared by the vision pipeline (main thread), the vision worker and the main-thread
 // fallback backend. Deliberately free of runtime imports so the main bundle does not pull in MediaPipe.
 
-import type { CropRect, DetectedPose, ModelVariant } from '../types';
+import type { CropRect, DetectedPose, FinderStats, ModelVariant } from '../types';
 
 export type Delegate = 'GPU' | 'CPU';
 
@@ -25,6 +25,8 @@ export interface EngineConfig {
    * false: classic loader (the only one that works on the main thread: MediaPipe injects a classic <script>).
    */
   useModuleLoader: boolean;
+  /** The person detector, loaded after the first pictures; null = do without it. */
+  finderUrl?: string | null;
 }
 
 export type ProgressFn = (stage: string, fraction: number) => void;
@@ -51,6 +53,7 @@ export interface BackendResult {
   inferenceMs: number;
   /** Delegate actually used (may change from GPU to CPU after a runtime failure). */
   delegate: Delegate;
+  finder?: FinderStats | null;
 }
 
 /** A frame drawn by the pipeline into its reusable canvas (the crop region, scaled to ≤ detectMaxSize). */
@@ -86,7 +89,7 @@ export type MainToWorker =
 export type WorkerToMain =
   | { type: 'progress'; reqId: number; stage: string; fraction: number }
   | { type: 'ready'; reqId: number; delegate: Delegate }
-  | { type: 'result'; reqId: number; poses: DetectedPose[]; inferenceMs: number; delegate: Delegate }
+  | { type: 'result'; reqId: number; poses: DetectedPose[]; inferenceMs: number; delegate: Delegate; finder?: FinderStats | null }
   /** `asset`: the failure is an AssetError (see above). */
   | { type: 'error'; reqId: number; message: string; asset?: boolean };
 

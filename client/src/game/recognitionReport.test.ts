@@ -49,6 +49,19 @@ describe('recognition report', () => {
     expect(text).toContain('-0.0 s | 14.6 pictures/s, 42 ms');
   });
 
+  it('says how people were found, and what the person detector costs', () => {
+    const { report, clock } = setup();
+    const finder = { every: 2, poseMs: 41.4, detectorMs: 22.6, cropMs: 11.2 };
+    report.add({ people: [person(), person({ trackId: 8, foundBy: 'crop' }), person({ trackId: 9, foundBy: 'box' })], finder });
+    expect(report.lines()[2]).toContain('#9, box 42 %');
+    clock.t += REPORT_EVERY_MS;
+    report.add({ people: [person(), person({ foundBy: 'box', lost: true })], finder: { ...finder, every: 0 } });
+    const text = report.text(INFO);
+    expect(text).toContain('person detector in 1 of 2 pictures (pose 41 ms, detector 23 ms, crop 11 ms)');
+    expect(text).toContain('person detector off: too slow (pose 41 ms');
+    expect(text).toContain('Found by skeleton: 2, by a closer look (crop): 1, by a box only: 1');
+  });
+
   it('marks a guess, and a shot that counts without a name', () => {
     const { report } = setup();
     report.add({ people: [person({ sure: false }), person({ playerId: null, reason: 'not_confirmed' })] });
@@ -84,7 +97,7 @@ describe('recognition report', () => {
     const text = report.text(INFO);
     expect(text).toContain('Looks: 1, with nobody found: 1');
     const marks = text.slice(text.indexOf('MISSED pressed: 2'), text.indexOf('All looks'));
-    expect(marks).toContain('-2.1 s | - pictures/s, - ms\n  nobody found');
+    expect(marks).toContain('-2.1 s | - pictures/s, - ms, person detector not loaded\n  nobody found');
     expect(marks).toMatch(/-2\.0 s .*\n {2}#7.*no name: too far from every scan/);
   });
 
