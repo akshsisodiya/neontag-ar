@@ -5,16 +5,20 @@ apply plugin: "com.facebook.react"
 def rootExt = { name -> rootProject.ext.get(name) }
 def architectures = (project.findProperty("reactNativeArchitectures") ?: "armeabi-v7a,arm64-v8a,x86,x86_64").split(",")
 
-// The pose models are downloaded by the web app's `npm run assets` (scripts/fetch-assets.mjs) and are git-ignored.
+// The pose models and the person detector are downloaded by the web app's `npm run assets` (scripts/fetch-assets.mjs) and are git-ignored.
 def modelsDir = file("../../../../client/public/models")
 def modelAssets = layout.buildDirectory.dir("generated/poseModels")
 def copyPoseModels = tasks.register("copyPoseModels", Sync) {
     def required = new File(modelsDir, "pose_landmarker_lite.task")
-    from(modelsDir) { include "pose_landmarker_lite.task", "pose_landmarker_full.task" }
+    from(modelsDir) { include "pose_landmarker_lite.task", "pose_landmarker_full.task", "efficientdet_lite0_int8_v1.tflite" }
     into modelAssets.map { it.dir("models") }
     doFirst {
         if (!required.exists()) {
             throw new GradleException("Pose model missing: run `npm install` (or `npm run assets`) in the repository root first.")
+        }
+        // The app works without it, but finds fewer people; scripts/release/verify-apk.mjs refuses such a release.
+        if (!new File(modelsDir, "efficientdet_lite0_int8_v1.tflite").exists()) {
+            logger.warn("The person detector is missing: run `npm run assets` in the repository root.")
         }
     }
 }

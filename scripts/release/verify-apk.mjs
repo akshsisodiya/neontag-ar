@@ -61,6 +61,8 @@ export function verifyApk(file, expected) {
   // The licences of the drawing library ask for their text in every copy (ADR-0048). A ZIP file has the names of its files as plain text.
   const names = readFileSync(file);
   if (!names.includes('assets/third-party-notices.txt')) found.push('the notices for software by others are missing');
+  // The app would work without it, but miss many people (ADR-0062).
+  if (!names.includes('assets/models/efficientdet_lite0_int8_v1.tflite')) found.push('the person detector is missing');
   if (!names.includes('assets/sounds/hit.wav')) found.push('the sounds are missing');
   if (!names.includes('assets/fonts/LightOpsIcons.ttf')) found.push('the fonts are missing');
   if (found.length > 0) throw new Error(`This APK must not be published: ${found.join('; ')}`);

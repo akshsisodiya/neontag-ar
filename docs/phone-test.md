@@ -56,7 +56,7 @@ Write into #110, for each match: indoors or outdoors, light, how many people, ho
 10. If you can: a room with more than two phones and four people in view at once. Does the picture stutter? In the largest room comparing outfits is the most work (ADR-0061); so far it was only measured on a computer.
 
 11. In the **web app** (Safari and Chrome), once: play 5 minutes with the report on and look at its lines. "person detector in 1 of 2 pictures (pose … ms, detector … ms, crop … ms)" says what finding people costs; "off: too slow" or "not loaded" for more than
-    the first seconds is a finding. Does the page reload by itself (too little memory)? Is the phone hotter than before? The installed Android and iPhone apps do not have the detector yet (ADR-0062).
+    the first seconds is a finding. Does the page reload by itself (too little memory)? Is the phone hotter than before? Then the same once in the **installed Android and iPhone apps** (ADR-0062): also switch the camera, send the app to the background and back, and look whether the picture stutters or the app closes by itself.
 
 ## 4. At the end
 - Is the phone hot? How much battery did 15 minutes take?

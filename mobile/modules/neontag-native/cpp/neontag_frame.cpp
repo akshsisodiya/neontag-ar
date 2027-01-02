@@ -261,14 +261,15 @@ int nt_descriptor(const nt_image *image, const float *landmarks, float *out) {
 }
 
 size_t nt_write_frame(uint8_t *target, size_t capacity, const nt_frame_header *header, const float *landmarks,
-                      int32_t pose_count, const nt_image *image) {
+                      int32_t pose_count, const nt_person *people, const nt_image *image) {
   if (!target || !header || pose_count < 0 || (pose_count > 0 && !landmarks)) return 0;
   const int count = std::min<int32_t>(pose_count, NT_MAX_POSES);
   const size_t size = NT_HEADER_VALUES * sizeof(double) + static_cast<size_t>(count) * NT_POSE_FLOATS * sizeof(float);
   if (capacity < size) return 0;
   const double values[NT_HEADER_VALUES] = {NT_LAYOUT_VERSION, header->generation, header->capture_ms, header->width,
                                            header->height, header->crop_x, header->crop_y, header->crop_w, header->crop_h,
-                                           header->inference_ms, header->delegate, static_cast<double>(count)};
+                                           header->inference_ms, header->delegate, header->finder_every, header->finder_pose_ms,
+                                           header->finder_detector_ms, header->finder_crop_ms, static_cast<double>(count)};
   // memcpy: the target need not be aligned.
   std::memcpy(target, values, sizeof(values));
   uint8_t *p = target + sizeof(values);
@@ -277,14 +278,26 @@ size_t nt_write_frame(uint8_t *target, size_t capacity, const nt_frame_header *h
     const float *lms = landmarks + i * NT_LANDMARK_FLOATS;
     std::memcpy(pose, lms, NT_LANDMARK_FLOATS * sizeof(float));
     float *rest = pose + NT_LANDMARK_FLOATS;
-    const int kind = nt_descriptor(image, lms, rest + 1);
+    // A guessed body whose clothes cannot be read counts like a picture without pixels.
+    const nt_image *pixels = !people || people[i].readable > 0 ? image : nullptr;
+    const int kind = nt_descriptor(pixels, lms, rest + 1);
     rest[0] = static_cast<float>(kind);
     rest += 1 + NT_DESCRIPTOR_LENGTH;
-    rest[0] = nt_light(image, lms);
+    rest[0] = nt_light(pixels, lms);
+    rest += 1;
+    std::fill(rest, rest + 5, 0.0f);
+    if (people) {
+      const nt_person &p = people[i];
+      rest[0] = p.found_by;
+      rest[1] = static_cast<float>(header->crop_x + p.x * header->crop_w);
+      rest[2] = static_cast<float>(header->crop_y + p.y * header->crop_h);
+      rest[3] = static_cast<float>(p.w * header->crop_w);
+      rest[4] = static_cast<float>(p.h * header->crop_h);
+    }
     // Both descriptions or only the old one: the kind (whole or partial view) holds for both.
     uint8_t outfit[NT_OUTFIT_BYTES] = {};
-    if (kind != NT_DESCRIPTOR_NONE) nt_outfit(image, lms, outfit);
-    std::memcpy(rest + 1, outfit, sizeof(outfit));
+    if (kind != NT_DESCRIPTOR_NONE) nt_outfit(pixels, lms, outfit);
+    std::memcpy(rest + 5, outfit, sizeof(outfit));
     std::memcpy(p, pose, sizeof(pose));
     p += sizeof(pose);
   }

@@ -1121,6 +1121,7 @@ vision contract are in `docs/design/native-app.md`; setup is in `mobile/README.m
   as those of the camera pictures. It rests in the background.
 - **Movement in a public place** (ADR-0050): the app asks by itself at the first Ready or Start, in the lobby's *Motion* sheet or in Settings; nothing is shared without a yes (`motionRefused(services)`).
   `LobbyMovement` reports `ready` with `motion` as the web lobby does; the sensors run in the lobby only in a public place and after a yes.
+- **Person detector** (ADR-0062): `neontag_finder.cpp` is the twin of `personFinder.ts` (§5.2) with the same cases; loading, failures and threads: `docs/design/native-app.md`. `stats.finder`, `box`, `cropped` and `guessed` arrive through result layout 3.
 - **Outfit descriptor:** `neontag_frame.cpp` computes the values of `descriptor.ts` (§5.3), so web and native players can compare outfits.
 - **Screens:** Home, Settings (detection model, share movement, sound, vibration, server, app version, links to the privacy and support pages), Lobby (below), last results (from the lobby),
   outfit scan (landscape only), AR check (with turn, tilt, roll and compass; for testers, under Settings → Advanced, as is the server address), practice, and the match with its results.

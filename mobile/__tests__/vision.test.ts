@@ -111,6 +111,23 @@ describe('NativeVisionPipeline', () => {
     pipeline.dispose();
   });
 
+  it('hands on how people were found and what the person detector costs', async () => {
+    const { native, pipeline, frames } = setup();
+    await pipeline.init();
+    pipeline.start();
+    expect(pipeline.stats.finder).toBeNull();
+    const box = { x: 0.25, y: 0.125, w: 0.25, h: 0.5 };
+    const finder = { every: 2, poseMs: 20, detectorMs: 15, cropMs: 12 };
+    native.publish({ finder, poses: [{ ...person, foundBy: 1, box }, { ...person, kind: 0, foundBy: 2, box }] });
+    expect(pipeline.stats.finder).toEqual(finder);
+    expect(frames[0].poses.map((p) => [p.box, p.cropped, p.guessed])).toEqual([[box, true, undefined], [box, undefined, true]]);
+    // Without it, as before.
+    native.publish({ poses: [person] });
+    expect(pipeline.stats.finder).toBeNull();
+    expect(frames[1].poses[0]).not.toHaveProperty('box');
+    pipeline.dispose();
+  });
+
   it('is accepted by the reused outfit scan', async () => {
     const { native, pipeline, advance } = setup();
     await pipeline.init();

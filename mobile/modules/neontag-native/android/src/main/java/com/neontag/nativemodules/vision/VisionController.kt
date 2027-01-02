@@ -181,11 +181,9 @@ class VisionController private constructor(private val appContext: Context) : Po
     return ok
   }
 
-  private val header = DoubleArray(10)
+  private val header = DoubleArray(FrameWriter.HEADER_FIELDS)
 
-  override fun onPoses(
-      engine: PoseEngine, frame: InputFrame, landmarks: FloatArray, poseCount: Int, inferenceMs: Double, gpu: Boolean,
-  ) {
+  override fun onPoses(engine: PoseEngine, frame: InputFrame, result: PoseResult) {
     // Also keeps a replaced detector that is still finishing from writing at the same time as the new one.
     synchronized(lock) {
       if (engine !== active || frame.generation != generation) return
@@ -198,10 +196,13 @@ class VisionController private constructor(private val appContext: Context) : Po
       header[5] = g.crop.y
       header[6] = g.crop.w
       header[7] = g.crop.h
-      header[8] = inferenceMs
-      header[9] = if (gpu) 1.0 else 0.0
+      header[8] = result.inferenceMs
+      header[9] = if (result.gpu) 1.0 else 0.0
+      result.finder.copyInto(header, 10)
       val image = PixelImage(frame.buffer.pixels, g.inputWidth, g.inputHeight, g.inputWidth * 4)
-      results.publish { FrameWriter.write(it, header, landmarks, poseCount, image) }
+      results.publish {
+        FrameWriter.write(it, header, result.landmarks, result.count, if (result.found) result.people else null, image)
+      }
     }
   }
 

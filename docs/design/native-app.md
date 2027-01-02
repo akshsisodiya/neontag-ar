@@ -18,7 +18,7 @@ Added since: drawing, practice, the online match and sound (#79). Not built: sto
       | src/app/services.ts
       | NativeCamera, NativeVisionPipeline      JS thread: game logic imported from ../shared and ../client/src
       |        ^ onFrameReady (signal only)
-      v        | readFrame(buffer)  copies the newest result, 6 KB at most
+      v        | readFrame(buffer)  copies the newest result, 7 KB at most
  modules/neontag-native  (TurboModules NeonTagVision, NeonTagMotion, NeonTagStorage; Fabric view NeonTagCameraPreview)
       |                                   detector thread: MediaPipe, then cpp/neontag_frame.cpp (outfit descriptor)
       v
@@ -173,7 +173,16 @@ result and sends `onFrameReady` once until JS called `readFrame`: a busy JS thre
 is one port of `descriptor.ts` for both platforms; `__tests__/nativeFrame.test.ts` compiles it on the development computer
 and compares it with `descriptor.ts` on several hundred random poses (tolerance 1e-6, transport is float32). It must be
 compiled with `-ffp-contract=off`. Change both files together. `cpp/neontag_outfit.cpp` is the twin of `outfit.ts` (ADR-0061); its 72 bytes must be
-identical, also on `client/src/ar/outfit.cases.json`. Layout version 2: after the 56 numbers of a person come the light (float, −1 = unknown) and these 72 bytes.
+identical, also on `client/src/ar/outfit.cases.json`. Layout version 3 (`neontag_frame.h`): after the 56 numbers of a person come the light (float, −1 = unknown), how the person was found, the box (4 floats, 0..1 of the
+camera picture, width 0 = none) and these 72 bytes. The header has the numbers of the person detector for the tester report.
+
+**Person detector** (ADR-0062). What to search, how often, whom to look at closer and what becomes of the boxes is `cpp/neontag_finder.cpp`, the twin of `client/src/ar/personFinder.ts` for both platforms; `__tests__/nativeFinder.test.ts` runs
+`personFinder.cases.json` and random films through both. Change both files together. Kotlin (`PersonSearch`, `PersonDetector`) and Swift (files of the same names) only run the models and measure time:
+- An `ObjectDetector` (always CPU) and a second `PoseLandmarker` for the closer look (the delegate that works for the pose model), both in IMAGE mode, on the detector thread between pose model and `nt_write_frame()`. So a picture is in use by one
+  thread only, and its clothes are read from the same pixels. `nt_cut()` copies the part of the upright, unmirrored picture, black outside it; the order of the colours stays what it is (Android RGBA, iOS BGRA).
+- Loading starts after 5 analysed pictures on a thread of its own, with one trial run, and is handed over between two pictures. The pose model never waits for it.
+- File missing, loading or a run fails: no detector any more, and everything is as without it. On iOS a failure in the background is tried again, 3 times at most. Too slow (`FinderPace`): less often, or off.
+- A call that hangs stops the pictures; the watchdog in JS restarts the pose model after 10 s, and the new one does not load the person detector while the old call has not come back (`HangWatch`). A crash inside MediaPipe cannot be caught.
 
 **Preview.** `NeonTagCameraPreview` shows the running camera like CSS `object-fit: cover`, scaled by `zoom` around its centre
 (what `Viewport` computes), front camera mirrored. It attaches to the camera session; it does
@@ -223,8 +232,9 @@ name is in both files. On Android the bottom edge cannot be protected.
 |---|---|
 | `media/sounds/` | The sound files, for both platforms |
 | `src/specs/`, `cpp/neontag_frame.*` | The contract: module interfaces, result layout, outfit descriptor |
-| `android/` | Kotlin: `VisionModule` (JS face), `VisionController`, `CameraSession` + `CameraStatus` (CameraX), `PoseEngine` (detector thread), `FrameGeometry` + `resample.cpp` (rotate, crop, scale in one pass), `CameraPreviewView`, `storage/`, `haptics/`, `motion/`, `sound/`, `edges/`; unit tests in `src/test` |
-| `ios/*.swift`, `ios/*.mm` | Swift / Objective-C++ that needs Apple's frameworks: `VisionController`, `CameraSession`, `PoseDetector`, `PixelBuffers`, `CameraPreviewView`, `MotionController`, `SoundController`, module faces |
+| `cpp/neontag_finder.*`, `cpp/neontag_finder_rules.h` | Rules of the person detector and cutting parts out of a picture, for both platforms |
+| `android/` | Kotlin: `VisionModule` (JS face), `VisionController`, `CameraSession` + `CameraStatus` (CameraX), `PoseEngine` (detector thread), `PersonSearch` + `PersonDetector` (people whom the pose model misses), `FrameGeometry` + `resample.cpp` (rotate, crop, scale in one pass), `CameraPreviewView`, `storage/`, `haptics/`, `motion/`, `sound/`, `edges/`; unit tests in `src/test` |
+| `ios/*.swift`, `ios/*.mm` | Swift / Objective-C++ that needs Apple's frameworks: `VisionController`, `CameraSession`, `PoseDetector`, `PersonDetector`, `PixelBuffers`, `CameraPreviewView`, `MotionController`, `SoundController`, module faces |
 | `ios/Logic/`, `ios/Tests/` | Swift without Apple frameworks and its XCTest tests, run by `swift test` (`Package.swift`) on macOS or Linux |
 
 New source folders below `ios/` must be added to `NeonTagNative.podspec`.
@@ -241,6 +251,10 @@ one for `react-android` 0.89.1, so turning React Native's mirror setting off doe
 Generated files (`build/`, `Pods/`, `ios/models/`, `.cxx/`) are git-ignored.
 
 ## State of the checks (2026-12-23)
+
+**Person detector (2027-01-02):** the C++ agrees with the web rules. Android: the Kotlin of the vision code except the two React Native faces was compiled against the real MediaPipe 1.4.0 and CameraX 1.7.0 classes with the cached compiler, and its unit
+tests and one check through the real C++ passed on the computer. iOS: the logic passes `swift test`; the MediaPipe part was type-checked against stand-ins written from the headers of MediaPipe 1.0.1. **Not done:** Gradle, Xcode, CocoaPods, a run of the
+detector through either native library, any phone.
 
 Built and checked in a cloud session without a Mac, a phone or hardware emulation:
 

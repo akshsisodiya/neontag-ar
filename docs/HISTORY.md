@@ -3,6 +3,12 @@
 Newest first. One entry per working session: what was done, why, and what is next. Keep it short and link
 to ADRs / designs for details.
 
+## 2027-01-02 (#114: the person detector in the native apps)
+- The rules as a C++ twin (`neontag_finder.cpp`) for both platforms; Kotlin and Swift only run the two models. Result layout 3 carries box and way of finding, and the tester report gets the times. Details and what happens on failures: `docs/design/native-app.md`.
+- The model file goes into both apps, with a notice; the release checks of Android and TestFlight refuse an app without it.
+- Checked: C++ against TypeScript (cases, 300 random films), Jest, `swift test`, Kotlin with the cached compiler against the real MediaPipe classes. Not checked: Gradle, Xcode, the detector itself through the native libraries, any phone.
+- Next: CI, then a match on real phones with the report on (`docs/phone-test.md`).
+
 ## 2027-01-02 (#114: the person detector, rules and web)
 - Why: in a quarter of the time the opponent could not be named or hit because the pose model did not find them.
 - EfficientDet-Lite0 beside the pose model, a closer look at whoever has no skeleton, and a body made from the box for the rest. Rules in `personFinder.ts` with JSON cases for a C++ twin. ADR-0062.
@@ -10,7 +16,7 @@ to ADRs / designs for details.
 - The game does not depend on it: loaded after the first pictures, runs less often or not at all when it costs too much, and everything is as before without the file (unit tests and an E2E test).
 - The tester report says what it costs and how people were found.
 - Price on a cloud computer: 11 instead of 15 pictures a second with one person, 8 with three to six. Memory of MediaPipe 211 instead of 82 MB. Not measured on any phone.
-- Next: C++ twin, Kotlin, Swift; a match on real phones with the report on.
+- Next: the native apps; a match on real phones with the report on.
 
 ## 2027-01-01 (#112: faults found in the review of step 3)
 - **Names:** two players alone in very different light lost names compared with step 1. The only opponent now has a lower limit while nobody else is around: 77 / 64 % named (59 % before, step 1 63 %). The price with strangers: none to one point.

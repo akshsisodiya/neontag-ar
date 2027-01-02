@@ -1,5 +1,5 @@
 # ADR-0062: A person detector finds people whom the pose model misses
-- Status: Accepted; step 2 of `docs/design/recognition.md`. Built for the web. Native apps and phones are open
+- Status: Accepted; step 2 of `docs/design/recognition.md`. Built for the web and the native apps. Not yet on any phone
 - Date: 2027-01-02
 - Decided by: owner (the goal and the model file), engineering (the rest), #114
 
@@ -58,4 +58,5 @@ Memory of the three MediaPipe instances: 82 MB before, 211 MB with the detector.
 ## Open
 - Milliseconds, heat and memory on real phones, above all in Safari: an iPhone 13 and a mid-range Android phone.
 - The terms of the model **file** were not found in an official source (see "Licences" in the plan). The owner agreed to use it; the check is still worth doing before a store release.
-- C++ twin, Kotlin and Swift.
+- Native apps: built on 2027-01-02 (see `docs/design/native-app.md`, "Person detector"), but neither with Gradle nor with Xcode, and never run on a phone. Times, heat and memory there are unknown.
+- A crash inside MediaPipe's native code cannot be caught: it would end the app. Nothing remembers it for the next start.

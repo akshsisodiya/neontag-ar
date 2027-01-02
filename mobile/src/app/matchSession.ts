@@ -140,8 +140,8 @@ export class MatchSession {
 
   private look(): void {
     const { report, vision } = this.services;
-    const { fps, inferenceMs } = vision.stats;
-    report.add({ people: this.engine.peopleInView(), fps, inferenceMs });
+    const { fps, inferenceMs, finder } = vision.stats;
+    report.add({ people: this.engine.peopleInView(), fps, inferenceMs, finder });
   }
 
   private showReport(): void {

@@ -48,9 +48,23 @@ class InputFrame {
   var camera = 0
 }
 
-/** Result of one frame; [landmarks] is only valid during the call. */
+/** Result of one frame, reused for the next one. */
+class PoseResult {
+  /** 33 x (x, y, z, v) per person. */
+  val landmarks = FloatArray(FrameWriter.MAX_POSES * FrameWriter.LANDMARK_FLOATS)
+  var count = 0
+  /** What the person finder says about each of them ([FinderRules.PERSON_FLOATS]); only when [found]. */
+  val people = FloatArray(FrameWriter.MAX_POSES * FinderRules.PERSON_FLOATS)
+  var found = false
+  var inferenceMs = 0.0
+  var gpu = false
+  /** [FinderRules.stats]; the first value is -1 while the finder is not loaded. */
+  val finder = DoubleArray(4)
+}
+
 interface PoseEngineListener {
-  fun onPoses(engine: PoseEngine, frame: InputFrame, landmarks: FloatArray, poseCount: Int, inferenceMs: Double, gpu: Boolean)
+  /** [result] is only valid during the call. */
+  fun onPoses(engine: PoseEngine, frame: InputFrame, result: PoseResult)
 
   /** The engine gave up and has ended. */
   fun onEngineFailed(engine: PoseEngine, error: VisionException)
@@ -67,13 +81,21 @@ class PoseEngine(private val context: Context, private val options: DetectorOpti
   val detectMaxSize: Int
     get() = options.detectMaxSize
 
+  private val modelPath = "models/pose_landmarker_${options.model}.task"
   @Volatile private var closed = false
   private var landmarker: PoseLandmarker? = null
   private var gpu = false
   private var rebuilds = 0
   private var previous: TrackingContext? = null
   private val clock = VideoClock()
-  private val landmarks = FloatArray(FrameWriter.MAX_POSES * FrameWriter.LANDMARK_FLOATS)
+  private val result = PoseResult()
+  /** Finds people whom the pose model misses. Extra: without it the game goes on with the pose model alone. */
+  private var finder: PersonSearch? = null
+  private val loadedFinder = Handover<PersonSearch>()
+  /** Pictures analysed so far, up to [FinderRules.LOAD_AFTER]. */
+  private var pictures = 0
+  /** Milliseconds that reading the clothes took in the last picture. */
+  private var readMs = 0.0
   private val blank by lazy { PixelBuffer().apply { resize(BLANK_SIZE, BLANK_SIZE) }.fill(GREY) }
 
   /** Creates and warms up the detector; [done] is called on the detector thread before any frame is analysed. */
@@ -105,13 +127,15 @@ class PoseEngine(private val context: Context, private val options: DetectorOpti
     } finally {
       close()
       closeLandmarker()
+      closeFinder()
+      loadedFinder.close()
     }
   }
 
   // ---- loading ----
 
   private fun load(): DetectorInfo {
-    val path = "models/pose_landmarker_${options.model}.task"
+    val path = modelPath
     try {
       context.assets.open(path).close()
     } catch (e: IOException) {
@@ -142,7 +166,7 @@ class PoseEngine(private val context: Context, private val options: DetectorOpti
   private fun create(useGpu: Boolean) {
     val base =
         BaseOptions.builder()
-            .setModelAssetPath("models/pose_landmarker_${options.model}.task")
+            .setModelAssetPath(modelPath)
             .setDelegate(if (useGpu) Delegate.GPU else Delegate.CPU)
             .build()
     val created =
@@ -178,17 +202,98 @@ class PoseEngine(private val context: Context, private val options: DetectorOpti
   // ---- frames ----
 
   private fun analyse(frame: InputFrame) {
-    val startedAt = System.nanoTime()
-    val result =
+    val startedAt = nowMs()
+    val detected =
         try {
           detectFrame(frame)
         } catch (e: Throwable) {
           recover(e, frame)
         }
     if (closed) return
-    val poses = pack(result)
-    listener.onPoses(this, frame, landmarks, poses, (System.nanoTime() - startedAt) / 1e6, gpu)
+    result.count = packPoses(detected, result.landmarks)
+    result.inferenceMs = nowMs() - startedAt
+    findMissedPeople(frame)
+    if (closed) return
+    result.gpu = gpu
+    val foundAt = nowMs()
+    listener.onPoses(this, frame, result)
+    readMs = nowMs() - foundAt
+    if (pictures < FinderRules.LOAD_AFTER && ++pictures == FinderRules.LOAD_AFTER) loadFinder()
   }
+
+  // ---- people whom the pose model misses ----
+
+  /** Any failure switches the finder off and leaves the people of the pose model as they are. */
+  private fun findMissedPeople(frame: InputFrame) {
+    result.found = false
+    result.finder.fill(0.0)
+    result.finder[0] = -1.0
+    val search = finder ?: loadedFinder.take()?.also { finder = it } ?: return
+    val g = frame.geometry
+    try {
+      val count =
+          HangWatch.finder.during(nowMs()) {
+            search.run(
+                PixelImage(frame.buffer.pixels, g.inputWidth, g.inputHeight, g.inputWidth * 4), g.crop,
+                FinderScene(frame.generation, frame.camera, g.rotation), result.landmarks, result.count, result.people,
+                result.inferenceMs + readMs)
+          }
+      if (count != FinderRules.OFF) {
+        result.count = count
+        result.found = true
+      }
+      search.stats(result.finder)
+      result.inferenceMs += search.lastMs
+    } catch (e: Throwable) {
+      Log.w(TAG, "going on without the person detector", e)
+      closeFinder()
+    }
+  }
+
+  /**
+   * Once, after the first pictures, on a thread of its own: the pose model goes on meanwhile, even when loading hangs. Not with a lower
+   * priority: the threads that MediaPipe starts here would keep it for the detector's whole life.
+   */
+  private fun loadFinder() {
+    if (HangWatch.finder.isStuck(nowMs())) {
+      Log.w(TAG, "going on without the person detector: it hung before")
+      return
+    }
+    val useGpu = gpu
+    thread(name = "NeonTagFinderLoader", isDaemon = true) {
+      try {
+        HangWatch.finder.during(nowMs()) {
+          if (!closed) {
+            val models = MediaPipeFinder.create(context, modelPath, useGpu)
+            val rules =
+                try {
+                  NativeFinder()
+                } catch (e: Throwable) {
+                  models.close()
+                  throw e
+                }
+            loadedFinder.offer(PersonSearch(rules, models, ::nowMs))
+          }
+        }
+      } catch (e: Throwable) {
+        Log.w(TAG, "going on without the person detector", e)
+      }
+    }
+  }
+
+  private fun closeFinder() {
+    val old = finder ?: return
+    finder = null
+    try {
+      old.close()
+    } catch (e: Throwable) {
+      Log.w(TAG, "could not close the person detector", e)
+    }
+  }
+
+  // ---- the pose model ----
+
+  private fun nowMs() = System.nanoTime() / 1e6
 
   private fun detectFrame(frame: InputFrame): PoseLandmarkerResult {
     val g = frame.geometry
@@ -221,26 +326,10 @@ class PoseEngine(private val context: Context, private val options: DetectorOpti
     throw last
   }
 
-  private fun pack(result: PoseLandmarkerResult): Int {
-    var count = 0
-    for (pose in result.landmarks()) {
-      if (pose.size < LANDMARKS || count == FrameWriter.MAX_POSES) continue
-      val start = count * FrameWriter.LANDMARK_FLOATS
-      for (i in 0 until LANDMARKS) {
-        val l = pose[i]
-        PoseMath.packLandmark(
-            landmarks, start + i * 4, l.x(), l.y(), l.z(), l.visibility().orElse(null), l.presence().orElse(null))
-      }
-      count++
-    }
-    return count
-  }
-
   private fun describe(e: Throwable): String = e.message ?: e.javaClass.simpleName
 
   companion object {
     private const val TAG = "NeonTagVision"
-    private const val LANDMARKS = 33
     private const val CONFIDENCE = 0.5f
     private const val MAX_REBUILDS = 3
     private const val GREY: Byte = 128.toByte()
